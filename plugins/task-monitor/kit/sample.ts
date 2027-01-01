@@ -18,7 +18,7 @@ export function SAMPLE(now: number): State {
   const task = (ago: number, n: number, title: string, after: string, status = "done"): Filed => ({ taskId: `sample-${n}`, sessionId: "sample", worker, at: now - ago, title, goal: "", after, said: "", status });
   const at = now - 5 * HOUR;
   const found: Case = {
-    id: "sample-case", at, since: at, area: "unneeded", note: "I only wanted its opinion.", sessionId: "sample", worker, turn: "", taskId: "sample-2", title: "Assess whether a changelog fits", state: "found", problem: "", settled: false,
+    id: "sample-case", at, since: at, area: "unneeded", note: "I only wanted its opinion.", sessionId: "sample", worker, turn: "", taskId: "sample-2", title: "Assess whether a changelog fits", state: "found", problem: "", settled: false, by: "look", handed: [],
     finding: {
       summary: "You asked for an opinion, and it gave one. It also filed research nobody needed, because its instructions tell it to file a task for every fact.",
       steps: [
@@ -31,6 +31,7 @@ export function SAMPLE(now: number): State {
       sure: "high",
       rule: "When I ask what you think or for advice, answer from what you know. File a task only if I ask for research or a change, and offer it in one line if you think it would help.",
       change: "",
+      files: [],
     },
   };
   return { ...EMPTY, sample: true, signals, cases: [found], filed: [task(5 * HOUR, 2, "Assess whether a changelog fits", "Is it a good idea to keep a changelog in this project? What do you think?"), task(2 * DAY, 4, "Compare three email providers", "Compare Postmark, Resend and SES for our volume."), task(3 * DAY, 5, "Draft the pricing FAQ", "We need that FAQ."), task(6 * DAY, 6, "Check the staging logs", "Something is off on staging, have a look.", "failed")], reviews: { "sample-2": { needed: "no", why: "You asked for an opinion, and the reply gave one." }, "sample-4": { needed: "yes", why: "You asked for the comparison." } }, lookedAt: 0, seenAt: 0 };

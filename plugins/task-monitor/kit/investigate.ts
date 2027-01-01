@@ -9,9 +9,9 @@ import { areaOrOther, causeSchema, evidenceSchema } from "./schema";
 import { change, read, resources } from "./store";
 
 /** How tasks work here, so the investigator doesn't guess. Each line was tried in Workstation or read in its code. */
-const HOW = `How tasks work in Workstation:
+export const HOW = `How tasks work in Workstation:
 - A teammate files a task with createTask. Another teammate does it in the background. A task ends only when its worker returns ("done"), fails for good ("failed"), or is cancelled.
-- The teammate that filed a task can cancel it while it is open. It has no way to mark a task done, and it can't change, cancel or close one that already ended, a failed one included. A failed task is only ever followed by a new one (followUpOf).
+- The teammate that filed a task can cancel it while it is open. So can the user, with Stop task. It has no way to mark a task done, and it can't change, cancel or close one that already ended, a failed one included. A failed task is only ever followed by a new one (followUpOf).
 - A question to the user (askUser) is not a task. It waits in the user's Inbox until the user answers or skips it, or the teammate cancels it. listTasks doesn't show it. When the user writes while one waits in that conversation, the teammate is told which questions wait and can cancel one with cancelQuestion. In a turn a task's ending started, it can't.
 - When a task ends, the teammate that filed it is woken for a turn of its own. In that turn it reads the result as a tool's answer, with no message from the user, and a note that the user has sent nothing new. It can still answer the user's last message again: that comes from how the turn starts, not from the teammate's instructions, so call it "timing". A rule to report only the result helps.
 - A result that ends while the teammate is replying waits until that reply is over. Several results at once are handled one after another, each in its own turn.
@@ -31,7 +31,7 @@ Rules:
 - change: what to change in the teammate's instructions or in Workstation, in one to three sentences. Empty when the rule is enough.
 - summary: at most two short sentences a busy person understands. Plain words. No ids and no line numbers in summary, why, rule or change.`;
 
-const found = z.object({
+export const found = z.object({
   summary: z.string(),
   steps: z.array(z.object({ line: z.string(), says: z.string(), wrong: z.boolean() })),
   cause: causeSchema,
@@ -55,7 +55,7 @@ const lookInput = z.object({
 });
 type Look = z.infer<typeof lookInput>;
 
-const putCase = (state: State, one: Case): State => ({ ...(state.sample ? { ...state, sample: false, cases: [], signals: [], filed: [], fixes: [], reviews: {} } : state), cases: [one, ...state.cases.filter((held) => held.id !== one.id && !state.sample)].slice(0, KEEP.cases) });
+export const putCase = (state: State, one: Case): State => ({ ...(state.sample ? { ...state, sample: false, cases: [], signals: [], filed: [], fixes: [], reviews: {} } : state), cases: [one, ...state.cases.filter((held) => held.id !== one.id && !state.sample)].slice(0, KEEP.cases) });
 
 const begin = handler({
   name: "beginLook",
@@ -66,7 +66,7 @@ const begin = handler({
     const { evidence: _evidence, instructions: _instructions, ...about } = input;
     await change(ctx, (now) => {
       const held = now.cases.find((one) => one.id === input.id);
-      return { state: putCase(now, { ...about, at: held?.at ?? Date.now(), since: Date.now(), state: "looking", problem: "", finding: null, settled: false }), result: null };
+      return { state: putCase(now, { ...about, at: held?.at ?? Date.now(), since: Date.now(), state: "looking", problem: "", finding: null, settled: false, by: "look", handed: held?.handed ?? [] }), result: null };
     });
     return input;
   },
@@ -91,26 +91,30 @@ const investigator = generator({
     ].join("\n\n"),
 });
 
-/** The model's answer with each cited line looked up. A line that isn't in the record is dropped, and only the first wrong turn is kept. */
-export function checked(said: z.infer<typeof found>, evidence: readonly Evidence[]): Finding | null {
+/** What a model said about cited lines, with each line looked up. One that isn't in the record is dropped, and only the first wrong turn is kept. */
+/** "line E12" and "e12" both name E12. */
+export const refOf = (said: string) => said.trim().toUpperCase().replace(/[^E\d]/g, "").replace(/^(?:E(?=.*E))+/, "");
+
+export function checked(said: z.infer<typeof found>, evidence: readonly Evidence[], files: readonly string[] = []): Finding | null {
   const lines = new Map(evidence.map((one) => [one.ref, one]));
   let marked = false;
   const steps = said.steps
     .flatMap((step) => {
-      const at = lines.get(step.line.trim().toUpperCase().replace(/[^E\d]/g, ""));
+      const at = lines.get(refOf(step.line));
       return at === undefined ? [] : [{ at: at.at, who: at.who, quote: line(at.text, 320), says: line(step.says, 300), wrong: step.wrong }];
     })
     .sort((a, b) => a.at - b.at)
-    .slice(0, 8)
     .map((step) => {
       const wrong = step.wrong && !marked;
       marked ||= wrong;
       return { ...step, wrong };
-    });
+    })
+    // At most 8, and the place it went wrong is always one of them.
+    .filter((step, at, all) => step.wrong || all.slice(0, at).filter((one) => !one.wrong).length < 7);
   if (steps.length === 0) return null;
   // A rule Workstation would refuse is no rule.
   const rule = said.rule.replace(/\s+/g, " ").trim();
-  return { summary: line(said.summary, 500), steps, cause: said.cause, why: line(said.why, 900), sure: said.sure, rule: rule.length > 300 ? "" : rule, change: line(said.change, 900) };
+  return { summary: line(said.summary, 500), steps, cause: said.cause, why: line(said.why, 900), sure: said.sure, rule: rule.length > 300 ? "" : rule, change: line(said.change, 900), files: [...files] };
 }
 
 const failed = handler({ name: "lookFailed", inputSchema: z.unknown(), outputSchema: z.null(), execute: () => null });

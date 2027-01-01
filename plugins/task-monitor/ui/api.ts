@@ -1,10 +1,10 @@
 /** What the screens read and do: the record, the conversations themselves, and a teammate's instructions and rules. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Client } from "@flow-state-dev/client";
+import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient, rosterView, workerSessionsViewRef } from "@flow-state-dev/workforce/browser";
-import { errorText, newId, useLive, useRun, useTeam } from "@flow-state-dev/workstation/plugin-ui";
+import { errorText, messageTeammate, newId, useLive, useRun, useTeam } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
-import { type Area, type Case, DAY, evidenceOf, ITEM_TYPES, line, observe, type State, type Timeline, timelineOf } from "./rules";
+import { ANALYST, type Area, type Case, DAY, evidenceOf, type Handed, ITEM_TYPES, line, linesOf, observe, type State, type Timeline, timelineOf } from "./rules";
 
 const SLUG = "task-monitor";
 export const useShown = () => useLive<State>(SLUG, "show");
@@ -77,16 +77,20 @@ export function useLook(state: State | undefined, refresh: () => void): Look {
     setProgress({ done: 0, of: 0 });
     try {
       const now = Date.now();
-      const due = await conversationsSince(client, lookedAt === 0 ? now - PAST_DAYS * DAY : lookedAt - AGAIN);
+      // The analyst's own conversation is about other ones.
+      const all = (await conversationsSince(client, 0)).filter((one) => one.worker !== ANALYST);
+      const since = lookedAt === 0 ? now - PAST_DAYS * DAY : lookedAt - AGAIN;
+      const due = all.filter((one) => one.at >= since);
       const of = due.length;
       let [done, missed] = [0, 0];
-      const seen: { sessionId: string; signals: unknown[]; filed: unknown[]; upTo: number }[] = [];
+      const seen: { sessionId: string; signals: unknown[]; filed: unknown[]; upTo: number; worker: string; title: string; lines: unknown[] }[] = [];
       const next = async (): Promise<void> => {
         const one = due.shift();
         if (one === undefined || !live.current) return;
         try {
-          const { signals, filed, upTo } = observe(await readTimeline(client, one.id), { sessionId: one.id, worker: one.worker }, now);
-          seen.push({ sessionId: one.id, signals: signals.slice(-200), filed: filed.slice(-200), upTo });
+          const timeline = await readTimeline(client, one.id);
+          const { signals, filed, upTo } = observe(timeline, { sessionId: one.id, worker: one.worker }, now);
+          seen.push({ sessionId: one.id, signals: signals.slice(-200), filed: filed.slice(-200), upTo, worker: one.worker, title: line(one.title, 200), lines: linesOf(timeline) });
         } catch {
           missed += 1;
         }
@@ -97,7 +101,10 @@ export function useLook(state: State | undefined, refresh: () => void): Look {
       await Promise.all(Array.from({ length: AT_ONCE }, next));
       if (!live.current) return;
       // A few conversations at a time keeps each save small.
-      for (let at = 0; at === 0 || at < seen.length; at += 40) await run("record", { seen: seen.slice(at, at + 40), done: at + 40 >= seen.length });
+      for (let at = 0; at === 0 || at < seen.length; at += 10) {
+        const done = at + 10 >= seen.length;
+        await run("record", { seen: seen.slice(at, at + 10), ...(done ? { there: all.map((one) => one.id) } : {}), done });
+      }
       setUnread(missed);
       refresh();
     } catch (error) {
@@ -173,3 +180,101 @@ export function useRule() {
   }, [client, run]);
 }
 
+
+// --- Handing a finding on ---------------------------------------------------------------------
+
+const idsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+export interface Taker {
+  readonly id: string;
+  readonly name: string;
+}
+/** The coders that are ready here, the one Chief of Staff prefers first. Undefined until that is known. */
+export function useCoders(): readonly Taker[] | undefined {
+  const { value: context } = useLive<{ coding: { on: boolean } }>("lab-context", "context");
+  const on = context?.coding.on === true;
+  const { value: agents } = useLive<{ harness: string; ready: boolean }[]>("harnesses", "readiness", {}, { enabled: on });
+  const team = useTeam();
+  return useMemo(() => {
+    if (context === undefined || (on && (agents === undefined || team === undefined))) return undefined;
+    if (!on) return [];
+    const preferred = team!.find((one) => one.id === "teammates.chief-of-staff")?.settings.preferredCoder;
+    return team!
+      .filter(({ flow, settings }) => flow === "coder" && agents!.some((agent) => agent.harness === settings.harness && agent.ready))
+      .map(({ id, name }) => ({ id, name: name ?? id }))
+      .sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred));
+  }, [context, on, agents, team]);
+}
+
+/** A tool that makes an issue, whatever the service calls it: CreateIssue, create_issue, save-issue. */
+const MAKES_ISSUES = /^(create|save|add|new|open)[_-]?issue$/i;
+type Adds = Record<string, { kind: string; key: string; title: string }[]>;
+/**
+ * The teammate to ask for an issue, when a connector that can make one is installed, connected and
+ * hasn't that turned off. It is the teammate of the connector's own plugin: no service is named here.
+ */
+export function useIssueKeeper(): (Taker & { readonly service: string }) | undefined {
+  const client = useClient();
+  const team = useTeam();
+  const { value: adds } = useLive<Adds>("plugin-adds", "adds", {}, { every: 30_000 });
+  const found = useMemo(
+    () =>
+      Object.entries(adds ?? {}).flatMap(([plugin, added]) =>
+        added.filter((one) => one.kind === "connector").flatMap(({ key, title }) => {
+          const keeper = team?.find((one) => one.id.startsWith(`${key}.`) || one.id.startsWith(`${plugin}.`));
+          return keeper === undefined ? [] : [{ key, service: title, id: keeper.id, name: keeper.name ?? keeper.id }];
+        }),
+      ),
+    [adds, team],
+  );
+  const [keeper, setKeeper] = useState<Taker & { service: string }>();
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async () => {
+      let soon = false;
+      let keeper: (Taker & { service: string }) | undefined;
+      for (const { key, ...one } of found) {
+        const read = await client.view(viewRef("connectors", "show"), { connector: key } as never).catch(() => undefined);
+        const shown = read?.value as { status: string; tools: { name: string; permission: string }[] } | undefined;
+        if (shown?.status === "connected" && shown.tools.some((tool) => MAKES_ISSUES.test(tool.name) && tool.permission !== "off")) {
+          keeper = one;
+          break;
+        }
+        // The first question is what makes it connect.
+        soon ||= shown?.status === "connecting";
+      }
+      if (!live) return;
+      setKeeper(keeper);
+      timer = setTimeout(() => void ask(), soon ? 1_500 : 30_000);
+    };
+    void ask();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [client, found]);
+  return keeper;
+}
+
+/** File the task the user pressed for, in the analyst's conversation, so that is where they hear how it ended. */
+export function useHand() {
+  const client = useClient();
+  const run = useActions();
+  return useCallback(
+    async (one: Case, kind: Handed["kind"], to: Taker): Promise<void> => {
+      const { refused, ...task } = await run<{ title: string; goal: string; refused?: string }>("hand", { id: one.id, kind });
+      if (refused !== undefined) throw new Error(refused);
+      const { id: sessionId, flowKind } = await createWorkforceClient(client).ensureWorkerSession({ worker: ANALYST });
+      const done = await (await client.flow(flowKind).send("createTask_tasks", { assignee: to.id, ...task, ...(kind === "fix" ? { input: { landOn: "local-branch" } } : {}) }, { sessionId })).result({ pollMs: 200 });
+      const filed = done.output as { ok?: boolean; taskId?: string; error?: string } | undefined;
+      if (done.status !== "completed" || filed?.ok !== true || filed.taskId === undefined) throw new Error(`${to.name} didn’t get it. ${done.error?.message ?? filed?.error ?? ""}`.trim());
+      await run("handed", { id: one.id, kind, to: to.id, sessionId, taskId: filed.taskId });
+    },
+    [client, run],
+  );
+}
+/** Have the analyst look into a finding. The message holds only its key, and no words from a conversation. */
+export function useAnalyst() {
+  const client = useClient();
+  return useCallback((one: Case) => messageTeammate(client, ANALYST, `Look into [task-monitor:${one.id}] properly: find the cause, in the app’s code if it is there, and recommend what to change.`), [client]);
+}

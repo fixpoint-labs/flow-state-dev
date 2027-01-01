@@ -2,10 +2,12 @@
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
 import * as workforceBrowser from "@flow-state-dev/workforce/browser";
+import type { State } from "../../../plugins/task-monitor/ui/rules";
 import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "task-monitor";
@@ -89,4 +91,87 @@ describe("task-monitor screens", () => {
     expect(await screen.findByText("It filed research for an opinion.", {}, slow)).toBeTruthy();
     expect(screen.getByRole("button", { name: "See it in Task Monitor" })).toBeTruthy();
   }, 30_000);
+
+  describe("what the analyst wrote down", () => {
+    /** One recommendation of the analyst's, about a conversation that was read. */
+    async function found(app: OpenedPlugin, over: object = {}) {
+      const steps = [
+        callTool("writeRecommendation", { session: "talk", id: "", area: "unneeded", summary: "It filed research for an opinion.", steps: [{ line: "E1", says: "An opinion.", wrong: true }], cause: "app", why: "Nothing stops it.", sure: "high", rule: "", change: "Ask before filing.", files: ["package.json"], ...over }),
+        say("Written down."),
+      ];
+      play.push(...steps);
+      await app.client().flow(SLUG).send("record", { seen: [{ sessionId: "talk", upTo: 1, signals: [], filed: [], worker: CHIEF, title: "A changelog", lines: [{ id: "a", at: 1, who: "You", text: "What do you think?" }] }], done: false }, { sessionId: "x-1" }).then((sent) => sent.result());
+      const workforce = createWorkforceClient(app.client());
+      const session = await workforce.ensureWorkerSession({ worker: ANALYST });
+      const { requestId } = await workforce.send(session.id, "What went wrong?");
+      await app.client().flow(session.flowKind).request(requestId).result();
+      return { id: (await state(app)).cases[0]!.id, sessionId: session.id };
+    }
+    const ANALYST = "task-monitor.analyst";
+    const play: ReturnType<typeof say>[] = [];
+    afterEach(() => void play.splice(0));
+    const state = async (app: OpenedPlugin) => (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as State;
+    /** The same host, with a connector installed that has these tools, and `teammates.writer` for its teammate. */
+    const connected = (app: OpenedPlugin, tools: object[], ...statuses: string[]): OpenedPlugin => ({
+      ...app,
+      fetcher: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input instanceof Request ? input.url : input);
+        const answer = url.includes("plugin-adds") ? { teammates: [{ kind: "connector", key: "tracker", title: "Tracker" }] } : /connectors\b/.test(url) ? { title: "Tracker", status: (statuses.length > 1 ? statuses.shift() : statuses[0]) ?? "connected", problem: null, tools } : undefined;
+        return answer === undefined ? app.fetcher(input, init) : Response.json({ output: answer, topics: [], keys: [] });
+      }) as typeof fetch,
+    });
+    const MAKES = [{ name: "CreateIssue", permission: "ask" }];
+
+    it("gives the fix to a coder on a local branch, only once it is pressed", async () => {
+      const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(play).resolver }), loadScreen<Record<string, unknown>>(SLUG, "case-sheet.tsx")]);
+      const { id, sessionId } = await found(app);
+      const openTask = vi.fn();
+      show(app, Sheet, { item: id, openTask });
+      const press = await screen.findByRole("button", { name: "Make the fix" }, slow);
+      expect(screen.getByText("package.json")).toBeTruthy();
+      // No connector can make an issue here, so that isn't offered.
+      expect(screen.queryByRole("button", { name: "Log an issue" })).toBeNull();
+      expect((await state(app)).cases[0]!.handed).toEqual([]);
+      fireEvent.click(press);
+      fireEvent.click(await screen.findByRole("button", { name: "Open the task" }, slow));
+      const [handed] = (await state(app)).cases[0]!.handed;
+      expect(handed).toMatchObject({ kind: "fix", sessionId, to: expect.stringMatching(/^teammates\.(claude-code|codex|cursor)$/) });
+      expect(openTask).toHaveBeenCalledWith({ sessionId, taskId: handed!.taskId });
+      const items = (await app.client().sessions.state(sessionId, { includeItems: true, itemTypes: ["data"] })).items as { dataType?: string; value?: { task?: { input?: object; goal?: string } } }[];
+      const task = items.find((item) => item.dataType === "task-change")!.value!.task!;
+      expect(task.input).toMatchObject({ landOn: "local-branch" });
+      expect(task.goal).toContain("Ask before filing.");
+    }, 30_000);
+
+    it("offers an issue where a connector can make one, and no fix where nobody read the code", async () => {
+      const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(play).resolver }), loadScreen<Record<string, unknown>>(SLUG, "case-sheet.tsx")]);
+      const { id } = await found(app, { files: [] });
+      // Being asked is what makes a connector connect, so the first answer is never yes.
+      show(connected(app, MAKES, "connecting", "connected"), Sheet, { item: id });
+      fireEvent.click(await screen.findByRole("button", { name: "Log an issue" }, slow));
+      await waitFor(async () => expect((await state(app)).cases[0]!.handed).toMatchObject([{ kind: "issue" }]), slow);
+      expect(screen.queryByRole("button", { name: /Make the fix/ })).toBeNull();
+    }, 30_000);
+
+    it.each([["it isn't connected", MAKES, "failed"], ["it only reads", [{ name: "ListIssues", permission: "allow" }], "connected"], ["the user turned that off", [{ name: "CreateIssue", permission: "off" }], "connected"]])("offers no issue when %s", async (_why, tools, status) => {
+      const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(play).resolver }), loadScreen<Record<string, unknown>>(SLUG, "case-sheet.tsx")]);
+      const { id } = await found(app);
+      show(connected(app, tools, status), Sheet, { item: id });
+      await screen.findByRole("button", { name: "Make the fix" }, slow);
+      await new Promise((done) => setTimeout(done, 300));
+      expect(screen.queryByRole("button", { name: "Log an issue" })).toBeNull();
+    }, 30_000);
+
+    it("shows it as a card in the conversation and in the panel, each opening the sheet", async () => {
+      const [app, Card, Panel] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(play).resolver }), loadScreen<Record<string, unknown>>(SLUG, "case-card.tsx"), loadScreen<Record<string, unknown>>(SLUG, "panel.tsx")]);
+      const { id } = await found(app);
+      const openSheet = vi.fn();
+      const card = show(app, Card, { item: { id: "i", dataType: "task-monitor:case", value: { id } }, openSheet });
+      fireEvent.click(await screen.findByRole("button", { name: "See why, and what to do" }, slow));
+      expect(openSheet).toHaveBeenCalledWith("task-monitor/case", id);
+      card.unmount();
+      show(app, Panel, { workerId: ANALYST, sessionId: "s", SheetItem: ({ sheet, item, children }: { sheet: string; item: string; children: React.ReactNode }) => <div data-testid={`${sheet} ${item}`}>{children}</div> });
+      expect((await screen.findByTestId(`task-monitor/case ${id}`, {}, slow)).textContent).toContain("It filed research for an opinion.");
+    }, 30_000);
+  });
 });

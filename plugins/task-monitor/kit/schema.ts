@@ -13,11 +13,15 @@ export const filedSchema = z.object({ taskId: id, sessionId: id, worker: id, at:
 export const evidenceSchema = z.object({ ref: z.string().max(10), at: z.number(), who: words(120), text: words(900) });
 const stepSchema = z.object({ at: z.number(), who: z.string(), quote: z.string(), says: z.string(), wrong: z.boolean() });
 export const causeSchema = z.enum(Object.keys(CAUSES) as [keyof typeof CAUSES, ...(keyof typeof CAUSES)[]]);
-export const findingSchema = z.object({ summary: z.string(), steps: z.array(stepSchema), cause: causeSchema, why: z.string(), sure: z.enum(["high", "medium", "low"]), rule: z.string(), change: z.string() });
+export const findingSchema = z.object({ summary: z.string(), steps: z.array(stepSchema), cause: causeSchema, why: z.string(), sure: z.enum(["high", "medium", "low"]), rule: z.string(), change: z.string(), files: z.array(z.string()).default([]) });
 export const caseSchema = z.object({
   id, at: z.number(), area: areaOrOther, note: z.string(), sessionId: id, worker: id, turn: id, taskId: id, title: z.string(),
   state: z.enum(["looking", "found", "failed"]), since: z.number(), problem: z.string(), finding: findingSchema.nullable(), settled: z.boolean(),
+  by: z.enum(["look", "analyst"]).default("look"),
+  handed: z.array(z.object({ kind: z.enum(["issue", "fix"]), at: z.number(), to: id, sessionId: id, taskId: id })).default([]),
 });
+export const lineSchema = z.object({ id, at: z.number(), who: words(120), text: words(900) });
+export const talkSchema = z.object({ sessionId: id, worker: id, title: words(200), at: z.number(), next: z.number(), lines: z.array(lineSchema.extend({ n: z.number() })) });
 const fixSchema = z.object({ id, at: z.number(), caseId: id, area: areaOrOther, worker: id, text: z.string() });
 export const reviewSchema = z.object({ needed: z.enum(["yes", "no", "unsure"]), why: z.string() });
 

@@ -1,0 +1,1 @@
+When the user says a teammate handled something wrong, or asks why it went that way, file a task on `task-monitor.analyst`: their words, and which conversation. It finds the cause and recommends a change.

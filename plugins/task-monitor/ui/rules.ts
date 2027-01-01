@@ -150,13 +150,15 @@ export function timelineOf(items: readonly unknown[]): Timeline {
       // A question to the user stops the tool; that isn't a failure.
       const bad = output.ok === false || (item.status === "failed" && error.code !== "SUSPENSION" && name !== "askUser");
       // The question it asked is on record by itself, in plain words.
-      if ((!TASK_TOOLS.has(name) || name === "askUser") && !bad) continue;
-      const taskId = str(output.taskId) || str(input.id) || str(input.taskId) || undefined;
+      if ((name === "" || name === "askUser") && !bad) continue;
+      const ofTasks = TASK_TOOLS.has(name);
+      const taskId = (ofTasks && (str(output.taskId) || str(input.id) || str(input.taskId))) || undefined;
       if (name === "createTask" && !bad && taskId !== undefined) filedIn.set(taskId, turn);
       const read = raw(output.task);
       if (name === "getTask" && ENDED.has(str(read.status)) && taskId !== undefined) add({ kind: "heard", text: line(JSON.stringify(read.output ?? read.error ?? ""), 400), taskId, what: str(read.status) }, { id: `${id}/heard` });
       const why = str(output.error) || str(error.message) || str(output.message) || str(output.reason);
-      add({ kind: "tool", text: bad ? why || "It refused." : line(str(input.goal) || JSON.stringify(input), 600), what: name, bad, ...(taskId === undefined ? {} : { taskId }) });
+      const got = ofTasks ? "" : `, and got ${line(typeof item.output === "string" ? item.output : JSON.stringify(item.output ?? ""), 300)}`;
+      add({ kind: "tool", text: bad ? why || "It refused." : `${line(str(input.goal) || JSON.stringify(input), ofTasks ? 600 : 300)}${got}`, what: name, bad, ...(taskId === undefined ? {} : { taskId }) });
     } else if (item.type === "data") {
       const value = raw(item.value);
       const taskId = str(value.taskId);
@@ -372,20 +374,66 @@ export const MOST = { events: 90, chars: 700 } as const;
 
 /** The stretch of a conversation around one turn or task: that thread of work whole, and what surrounds it. */
 export function evidenceOf(timeline: Timeline, about: { readonly turn?: string; readonly taskId?: string; readonly at?: number }): Evidence[] {
-  const { events, woken } = timeline;
+  const { events } = timeline;
   const hit = (event: Event) => (about.taskId ? event.taskId === about.taskId : false) || (about.turn ? event.turn === about.turn : false);
   const linked = new Set(events.filter(hit).flatMap((event) => [event.taskId, event.turn]).filter((id) => id !== undefined && id !== ""));
   const middle = events.filter(hit).at(-1)?.at ?? about.at ?? events.at(-1)?.at ?? 0;
   const near = [...events].sort((a, b) => Number(linked.has(b.taskId ?? "") || linked.has(b.turn)) - Number(linked.has(a.taskId ?? "") || linked.has(a.turn)) || Math.abs(a.at - middle) - Math.abs(b.at - middle));
   const kept = new Set(near.slice(0, MOST.events));
-  return events
-    .filter((event) => kept.has(event))
-    .map((event, at) => {
-      const detail = event.kind === "tool" ? ` ${event.what}${event.bad ? " (refused)" : ""}` : event.kind === "ended" ? ` (${event.what})` : event.kind === "reply" && woken.has(event.turn) ? " (woken by a task's ending)" : "";
-      const task = event.taskId === undefined ? undefined : timeline.tasks.find((one) => one.id === event.taskId);
-      const named = task !== undefined && event.kind !== "filed" ? `[${line(task.title, 60)}] ` : "";
-      return { ref: `E${at + 1}`, at: event.at, who: `${WHO[event.kind]}${detail}`, text: line(`${named}${shown(event.text)}`, MOST.chars) };
-    });
+  const words = wordedBy(timeline);
+  return events.filter((event) => kept.has(event)).map((event, at) => ({ ref: `E${at + 1}`, at: event.at, ...words(event) }));
+}
+
+/** How one event reads as a line: who or what it was, and its words, cut. */
+function wordedBy({ tasks, woken }: Timeline) {
+  const named = new Map(tasks.map((task) => [task.id, task]));
+  return (event: Event): { readonly who: string; readonly text: string } => {
+    const detail = event.kind === "tool" ? ` ${event.what}${event.bad ? " (refused)" : ""}` : event.kind === "ended" ? ` (${event.what})` : event.kind === "reply" && woken.has(event.turn) ? " (woken by a task's ending)" : "";
+    const task = event.taskId === undefined ? undefined : named.get(event.taskId);
+    return { who: `${WHO[event.kind]}${detail}`.trim(), text: line(`${task !== undefined && event.kind !== "filed" ? `[${line(task.title, 60)}] ` : ""}${shown(event.text)}`, MOST.chars) };
+  };
+}
+
+// --- The conversations the analyst reads ------------------------------------------------------
+
+/** One line of a kept conversation. `n` is its number for good, so a cited line stays the same line. */
+export interface Kept {
+  readonly id: string;
+  readonly n: number;
+  readonly at: number;
+  readonly who: string;
+  readonly text: string;
+}
+/** A conversation as the analyst reads it: a copy, cut, with its newest lines. */
+export interface Talk {
+  readonly sessionId: string;
+  readonly worker: string;
+  readonly title: string;
+  readonly at: number;
+  /** The next line's number. */
+  readonly next: number;
+  readonly lines: readonly Kept[];
+}
+export type Unnumbered = Omit<Kept, "n">;
+/** What is kept of conversations, and how much of one a read answers. */
+export const TALKS = { kept: 80, lines: 300, page: 80 } as const;
+
+export function linesOf(timeline: Timeline): Unnumbered[] {
+  const words = wordedBy(timeline);
+  return timeline.events.slice(-TALKS.lines).map((event) => ({ id: event.id, at: event.at, ...words(event) }));
+}
+/** Add `lines` to a kept conversation. A line already there keeps its number; only a `whole` read, which knows more than a turn does, rewords it. */
+export function keepTalk(held: Talk | undefined, about: { readonly sessionId: string; readonly worker: string; readonly title?: string }, lines: readonly Unnumbered[], whole: boolean): Talk {
+  const byId = new Map((held?.lines ?? []).map((one) => [one.id, one]));
+  let next = held?.next ?? 1;
+  for (const one of lines) {
+    const old = byId.get(one.id);
+    if (old === undefined) byId.set(one.id, { ...one, n: next++ });
+    else if (whole) byId.set(one.id, { ...one, n: old.n });
+  }
+  const kept = [...byId.values()].sort((a, b) => a.at - b.at || a.n - b.n).slice(-TALKS.lines);
+  const first = kept.find((one) => one.who === WHO.user)?.text ?? kept[0]?.text ?? "";
+  return { sessionId: about.sessionId, worker: about.worker, title: line(about.title || held?.title || first, 100), at: kept.at(-1)?.at ?? held?.at ?? 0, next, lines: kept };
 }
 
 // --- What is kept -----------------------------------------------------------------------------
@@ -405,7 +453,7 @@ export const CAUSES = {
   judgment: "The model's judgment",
   tool: "A tool that can't do it",
   timing: "When results arrive",
-  app: "A fault in Workstation",
+  app: "A fault in the app",
   unclear: "Not clear from the record",
 } as const;
 export type Cause = keyof typeof CAUSES;
@@ -417,8 +465,18 @@ export interface Finding {
   readonly sure: "high" | "medium" | "low";
   /** A standing rule that would prevent it, or "". */
   readonly rule: string;
-  /** What to change in Workstation, or "". */
+  /** What to change in the app or the teammate's instructions, or "". */
   readonly change: string;
+  /** Files of the open project the change is about. Each one was there when it was written down. */
+  readonly files: readonly string[];
+}
+/** Something the user had done about a finding: a task, filed when they pressed its button. */
+export interface Handed {
+  readonly kind: "issue" | "fix";
+  readonly at: number;
+  readonly to: string;
+  readonly sessionId: string;
+  readonly taskId: string;
 }
 export interface Case {
   readonly id: string;
@@ -436,7 +494,12 @@ export interface Case {
   readonly problem: string;
   readonly finding: Finding | null;
   readonly settled: boolean;
+  /** Who found it: the quick look, or the teammate. */
+  readonly by: "look" | "analyst";
+  readonly handed: readonly Handed[];
 }
+/** The teammate that analyzes conversations. */
+export const ANALYST = "task-monitor.analyst";
 export interface Fix {
   readonly id: string;
   readonly at: number;
@@ -466,7 +529,7 @@ export interface State {
   readonly sample: boolean;
 }
 export const EMPTY: State = { signals: [], dismissed: [], filed: [], reviews: {}, cases: [], fixes: [], read: {}, lookedAt: 0, seenAt: 0, sample: false };
-export const KEEP = { signals: 300, filed: 200, cases: 60, fixes: 40, dismissed: 300, read: 300 } as const;
+export const KEEP = { handed: 10, signals: 300, filed: 200, cases: 60, fixes: 40, dismissed: 300, read: 300 } as const;
 /** An investigation still "looking" after this was cut off. */
 export const CUT_OFF = 5 * MINUTE;
 
@@ -540,6 +603,7 @@ export function briefOf(one: Case, name: string): string {
     `## Likely cause: ${CAUSES[finding.cause]} (${finding.sure} confidence)`,
     finding.why,
     ...(finding.change === "" ? [] : [`## Suggested change`, finding.change]),
+    ...(finding.files.length === 0 ? [] : [`Files: ${finding.files.join(", ")}`]),
     ...(finding.rule === "" ? [] : [`## Or as a standing rule`, finding.rule]),
     `Conversation ${one.sessionId}${one.taskId === "" ? "" : `, task ${one.taskId}`}`,
   ].join("\n\n");

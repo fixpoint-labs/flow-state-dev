@@ -1,11 +1,13 @@
 /** The plugin's flow: what its screens read (`show`, `waiting`) and the actions they run. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { add, EMPTY, KEEP, started, waiting as count } from "../ui/rules";
+import { add, EMPTY, KEEP, started, TALKS, waiting as count } from "../ui/rules";
 import { SAMPLE } from "./sample";
-import { areaOrOther, filedSchema, signalSchema, stateSchema } from "./schema";
+import { areaOrOther, filedSchema, lineSchema, signalSchema, stateSchema } from "./schema";
 import { investigate, reviewTasks } from "./investigate";
+import { hand, handed } from "./hand";
 import { change, read, resources } from "./store";
+import { keep, prune, talkResources } from "./talks";
 
 const ok = z.object({ ok: z.boolean() });
 const id = z.string().min(1).max(300);
@@ -13,15 +15,19 @@ const id = z.string().min(1).max(300);
 /** What the page read of past conversations, from before the plugin was added too. */
 const record = handler({
   name: "record",
-  inputSchema: z.object({ seen: z.array(z.object({ sessionId: id, upTo: z.number(), signals: z.array(signalSchema).max(200), filed: z.array(filedSchema).max(200) })).max(300), done: z.boolean() }),
+  inputSchema: z.object({ seen: z.array(z.object({ sessionId: id, upTo: z.number(), signals: z.array(signalSchema).max(200), filed: z.array(filedSchema).max(200), worker: id.optional(), title: z.string().max(300).optional(), lines: z.array(lineSchema).max(TALKS.lines).optional() })).max(300), there: z.array(id).max(10_000).optional(), done: z.boolean() }),
   outputSchema: ok,
-  resources,
-  execute: (input, ctx) =>
-    change(ctx, (now) => {
+  resources: { ...resources, ...talkResources },
+  execute: async (input, ctx) => {
+    for (const { sessionId, worker, title, lines } of input.seen) if (worker !== undefined && lines !== undefined) await keep(ctx, { sessionId, worker, title, lines }, true);
+    // A conversation the user deleted takes its copy along.
+    if (input.there !== undefined) await prune(ctx, new Set(input.there));
+    return change(ctx, (now) => {
       const base = now.sample ? EMPTY : now;
       const state = input.seen.reduce((held, one) => add(held, one.sessionId, one as never), base);
       return { state: input.done ? { ...state, lookedAt: Date.now(), seenAt: state.seenAt || Date.now() } : state, result: { ok: true } };
-    }),
+    });
+  },
 });
 const seen = handler({
   name: "seen",
@@ -97,6 +103,6 @@ const waiting = defineView({
 export const createFlow = () =>
   defineFlow({
     kind: "task-monitor",
-    actions: Object.fromEntries([record, seen, dismiss, settle, removeCase, noteFix, loadSample, clearSample, investigate, reviewTasks].map((block) => [block.name, { inputSchema: block.inputSchema, block }])) as never,
+    actions: Object.fromEntries([record, seen, dismiss, settle, removeCase, noteFix, loadSample, clearSample, investigate, reviewTasks, hand, handed].map((block) => [block.name, { inputSchema: block.inputSchema, block }])) as never,
     views: { show, waiting },
   })({ id: "task-monitor" });

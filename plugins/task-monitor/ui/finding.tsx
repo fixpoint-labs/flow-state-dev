@@ -1,8 +1,8 @@
 /** One look into a problem: what happened, where it went wrong, why, and what to do about it. */
 import { useEffect, useState } from "react";
 import { Announce, Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { AREAS, briefOf, type Case, CAUSES, CUT_OFF, type Fix } from "./rules";
-import { type About, useActions, useInvestigate, useRule } from "./api";
+import { ANALYST, AREAS, briefOf, type Case, CAUSES, CUT_OFF, type Fix, type Handed } from "./rules";
+import { type About, type Taker, useActions, useAnalyst, useCoders, useHand, useInvestigate, useIssueKeeper, useNames, useRule } from "./api";
 
 export const clock = (at: number) => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const second = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -13,6 +13,7 @@ export const aboutOf = (one: Case): About => ({ id: one.id, area: one.area, note
 export function FindingView({ one, fix, name, sample, refresh, openTask, openTeammate }: { one: Case; fix: Fix | undefined; name: string; sample: boolean; refresh: () => void } & Pick<WorkstationLinks, "openTask" | "openTeammate">) {
   const run = useActions();
   const investigate = useInvestigate();
+  const ask = useAnalyst();
   const rules = useRule();
   const [rule, setRule] = useState(one.finding?.rule ?? "");
   const [busy, setBusy] = useState(false);
@@ -99,10 +100,24 @@ export function FindingView({ one, fix, name, sample, refresh, openTask, openTea
           )}
         </section>
       )}
-      {finding.change === "" ? null : (
+      {finding.change === "" ? null : <Change one={one} sample={sample} busy={busy} act={act} openTask={openTask} />}
+      {one.by === "analyst" || sample ? null : (
         <section className="tkm-fix">
-          <h4>What to change in Workstation</h4>
-          <p>{finding.change}</p>
+          <h4>Want it checked against the code?</h4>
+          <div className="tkm-actions">
+            <Button
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  await ask(one);
+                  openTeammate(ANALYST);
+                })
+              }
+            >
+              Ask Session Analyst
+            </Button>
+            <span className="tkm-quiet">It reads the whole conversation, {name}’s instructions and the app’s code, and can say what to change.</span>
+          </div>
         </section>
       )}
       <div className="tkm-actions">
@@ -122,9 +137,11 @@ export function FindingView({ one, fix, name, sample, refresh, openTask, openTea
             <Button disabled={busy} onClick={() => void act(() => run("settle", { id: one.id, settled: !one.settled }))}>
               {one.settled ? "Reopen" : "Mark as dealt with"}
             </Button>
-            <Button look="quiet" disabled={busy} onClick={() => void act(() => investigate(aboutOf(one)))}>
-              Look again
-            </Button>
+            {one.by === "analyst" ? null : (
+              <Button look="quiet" disabled={busy} onClick={() => void act(() => investigate(aboutOf(one)))}>
+                Look again
+              </Button>
+            )}
             <Button look="quiet" disabled={busy} onClick={() => void act(() => run("removeCase", { id: one.id }))}>
               Delete
             </Button>
@@ -139,5 +156,73 @@ export function FindingView({ one, fix, name, sample, refresh, openTask, openTea
         {one.area === "other" ? "Something else" : AREAS[one.area].title}. The quotes are the record’s own words. The explanation is a model’s.
       </p>
     </div>
+  );
+}
+
+/** What to change in the app, and who can be asked to log it or do it. Each is one press, and shown first is all that is sent beside the steps above. */
+function Change({ one, sample, busy, act, openTask }: { one: Case; sample: boolean; busy: boolean; act: (work: () => Promise<unknown>, done?: string) => Promise<void> } & Pick<WorkstationLinks, "openTask">) {
+  const { change, files } = one.finding!;
+  const names = useNames();
+  const coders = useCoders();
+  const keeper = useIssueKeeper();
+  const hand = useHand();
+  const [picked, setPicked] = useState<string>();
+  const coder = coders?.find((each) => each.id === picked) ?? coders?.[0];
+  const last = (kind: Handed["kind"]) => one.handed.filter((each) => each.kind === kind).at(-1);
+  const give = (kind: Handed["kind"], to: Taker) => void act(() => hand(one, kind, to), kind === "issue" ? `Asked ${to.name} to log it.` : `${to.name} is making the fix.`);
+  const [issue, fix] = [last("issue"), last("fix")];
+  return (
+    <section className="tkm-fix">
+      <h4>What to change</h4>
+      <p>{change}</p>
+      {files.length === 0 ? null : (
+        <ul className="tkm-files" aria-label="Files it is about">
+          {files.map((file) => (
+            <li key={file}>
+              <code>{file}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+      {[issue, fix].map((each) =>
+        each === undefined ? null : (
+          <p key={each.kind} className="tkm-handed">
+            <span>{each.kind === "issue" ? `${names(each.to)} was asked to log it, ${clock(each.at)}.` : `${names(each.to)} was given the fix, ${clock(each.at)}.`}</span>
+            <Button look="quiet" onClick={() => openTask({ sessionId: each.sessionId, taskId: each.taskId })}>
+              Open the task
+            </Button>
+          </p>
+        ),
+      )}
+      {sample ? null : (
+        <div className="tkm-actions">
+          {coder === undefined || files.length === 0 ? null : (
+            <Button look="primary" disabled={busy} onClick={() => give("fix", coder)}>
+              {fix === undefined ? "Make the fix" : "Make the fix again"}
+            </Button>
+          )}
+          {keeper === undefined ? null : (
+            <Button disabled={busy} onClick={() => give("issue", keeper)}>
+              {issue === undefined ? "Log an issue" : "Log it again"}
+            </Button>
+          )}
+          {coder === undefined || files.length === 0 || coders!.length < 2 ? null : (
+            <select className="wsp-field tkm-coder" aria-label="Who makes the fix" value={coder.id} disabled={busy} onChange={(event) => setPicked(event.target.value)}>
+              {coders!.map((each) => (
+                <option key={each.id} value={each.id}>
+                  {each.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+      {sample || (files.length > 0 && coder === undefined && keeper === undefined) ? null : (
+        <p className="tkm-quiet">
+          {files.length === 0 ? "Nobody looked at the code yet, so there is no fix to make. " : coder === undefined ? "" : `The fix goes on a branch on this computer, for you to look at. `}
+          {keeper === undefined ? "" : `The issue goes to ${keeper.service}, through ${keeper.name}.`}
+        </p>
+      )}
+    </section>
   );
 }
