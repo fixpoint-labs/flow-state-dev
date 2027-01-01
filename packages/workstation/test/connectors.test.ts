@@ -344,6 +344,9 @@ describe("a connector the user signs in to", () => {
   };
   const signIn = async (host: Host) => {
     expect((await host.act("finishSignIn", answerOf(await start(host)))).status).toBe("completed");
+    // As the page does once it finds the connection down.
+    expect((await host.shown()).status).toBe("connecting");
+    await host.act("connect", { connector: "notes" });
     return host.settled("connected");
   };
 
@@ -368,6 +371,7 @@ describe("a connector the user signs in to", () => {
     expect((await host.shown()).status).toBe("signed-out");
     expect((await host.act("finishSignIn", answer)).status).toBe("completed");
     expect((await host.act("finishSignIn", answer)).status).toBe("failed");
+    expect((await host.act("connect", { connector: "notes" })).output).toEqual({ problem: null });
     expect((await host.settled("connected")).tools).toHaveLength(3);
   });
 
@@ -407,6 +411,18 @@ describe("a connector the user signs in to", () => {
     // No token is shown to a model, a page or the log.
     const seen = JSON.stringify([host.calls, await host.shown(), warned.mock.calls]);
     expect(service.given.filter((token) => seen.includes(token))).toEqual([]);
+  });
+
+  it.each(["a page looks", "another request ends"])("keeps a renewed sign-in when %s while the service asks for it", async (meanwhile) => {
+    const host = await open([call("list_notes"), say("Milk."), call("list_notes"), say("Milk.")], { signIn: service.url });
+    await signIn(host);
+    service.live.access.clear();
+    service.set.refusing = () => (meanwhile === "a page looks" ? host.shown() : host.act("connect", { connector: "notes" }));
+    await (await host.turn("Read them")).done();
+    service.set.refusing = undefined;
+    await (await host.turn("Read them")).done();
+    // The second read uses what the first one renewed: lost, it would have been renewed again, or refused.
+    expect([service.auth.renewals, service.calls.length]).toEqual([1, 2]);
   });
 
   it("forgets what is held on a sign-out", async () => {

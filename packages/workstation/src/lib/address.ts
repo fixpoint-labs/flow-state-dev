@@ -106,16 +106,8 @@ export function clearPluginsRequest(): void {
   window.history.replaceState(window.history.state, "", url);
 }
 
-/** What a service's sign-in page sent the browser back with (OAuth), for the connector its `state` starts with. */
-export interface SignInAnswer {
-  connector: string;
-  state: string;
-  /** Unset when the service gave none: the person said no, or it failed. */
-  code?: string;
-  issuer?: string;
-}
-
-function signInAnswer(search: URLSearchParams): SignInAnswer | undefined {
+/** What a service's sign-in page sent the browser back with (OAuth), for the connector its `state` starts with. No `code` when the person said no, or it failed. */
+function signInAnswer(search: URLSearchParams) {
   const state = param(search, "state");
   const connector = state === undefined ? undefined : /^([a-z0-9-]+)\.[0-9a-f-]{36}$/i.exec(state)?.[1];
   const code = param(search, "code");
@@ -125,7 +117,7 @@ function signInAnswer(search: URLSearchParams): SignInAnswer | undefined {
 }
 
 /** Take a sign-in's answer off the address, so a reload or Back never sends it again. */
-export function takeSignInAnswer(): SignInAnswer | undefined {
+export function takeSignInAnswer() {
   const url = new URL(window.location.href);
   const answer = signInAnswer(url.searchParams);
   if (answer === undefined) return undefined;

@@ -16,15 +16,18 @@ export const mcpStandIn = (key: string) => standIn((auth) => auth === `Bearer ${
 async function standIn(takes: (authorization: string | undefined) => boolean, other?: (url: URL, body: string) => { status?: number; body: unknown } | undefined) {
   const notes = ["Milk"];
   const calls: string[] = [];
-  /** `refuse`: takes no key. `silent`: does what it is asked, and the answer is lost on the way. `slow`: the same, and it never ends. `during`: what happens elsewhere while it works. */
-  const set: { refuse?: boolean; silent?: boolean; slow?: boolean; during?: () => Promise<unknown> } = {};
+  /** `refuse`: takes no key. `silent`: does what it is asked, and the answer is lost on the way. `slow`: the same, and it never ends. `during`: what happens elsewhere while it works, `refusing`: while it says no. */
+  const set: { refusing?: () => Promise<unknown>; refuse?: boolean; silent?: boolean; slow?: boolean; during?: () => Promise<unknown> } = {};
   const server = createServer(async (req, res) => {
     const send = (status: number, body?: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(body === undefined ? undefined : JSON.stringify(body));
     let body = "";
     for await (const part of req) body += String(part);
     const answer = other?.(new URL(req.url!, `http://${req.headers.host}`), body);
     if (answer !== undefined) return send(answer.status ?? 200, answer.body);
-    if (set.refuse === true || !takes(req.headers.authorization)) return send(401, { error: `Unauthorized: ${req.headers.authorization}` });
+    if (set.refuse === true || !takes(req.headers.authorization)) {
+      await set.refusing?.();
+      return send(401, { error: `Unauthorized: ${req.headers.authorization}` });
+    }
     if (req.method !== "POST") return send(req.method === "DELETE" ? 200 : 405);
     const { id, method, params } = JSON.parse(body) as { id?: number; method: string; params: Json };
     const ok = (result: unknown) => send(200, { jsonrpc: "2.0", id, result });

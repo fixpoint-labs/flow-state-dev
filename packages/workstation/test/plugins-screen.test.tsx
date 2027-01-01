@@ -210,10 +210,10 @@ describe("the Plugins screen", () => {
     await screen.findByRole("button", { name: "Sign in to Notes" }, LOAD);
   });
 
-  it("finishes the sign-in the address came back with, once, opens that plugin, and takes the answer off the address", async () => {
+  it("finishes the sign-in the address came back with, once, opens that plugin and connects it, and takes the answer off the address", async () => {
     window.history.replaceState(null, "", `/?worker=lead&code=abc&state=${STATE}&iss=https%3A%2F%2Fnotes.example`);
     let status = "signed-out";
-    const stand = signInServer(() => status, { finishSignIn: () => ((status = "connected"), { signedIn: true }) });
+    const stand = signInServer(() => status, { finishSignIn: () => ((status = "connecting"), { signedIn: true }), connect: () => ((status = "connected"), { problem: null }) });
     drawn(stand, { strict: true });
     await screen.findByRole("region", { name: "Notes Service" }, LOAD);
     await screen.findByRole("region", { name: "Only read" }, LOAD);

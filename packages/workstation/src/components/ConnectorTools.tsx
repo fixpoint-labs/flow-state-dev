@@ -57,6 +57,13 @@ export function ConnectorTools({ connector, title }: { connector: string; title:
     }
   };
 
+  // A view only looks. A connection that works by a sign-in is made by an action, which can renew it.
+  const idle = shown?.status === "connecting" && shown.signsIn;
+  useEffect(() => {
+    if (idle) void run(reconnect, { connector });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once each time it is found down.
+  }, [idle, connector]);
+
   const signIn = async () => {
     setSigningIn(false);
     const started = (await run(start, { connector, returnTo: `${window.location.origin}${window.location.pathname}` })) as { page: string } | undefined;

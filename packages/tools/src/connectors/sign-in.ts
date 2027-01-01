@@ -79,8 +79,8 @@ export function signInOf(connector: string, title: string, serverUrl: string) {
       void (await change((now) => {
         if (what === "verifier") return now;
         // Another request may have renewed the tokens since.
-        const renewed = context !== undefined && now.tokens?.access_token !== context.tokens.access_token;
-        return { ...now, tokens: renewed ? now.tokens : undefined, ...(what === "tokens" ? {} : { registration: undefined }) };
+        if (context !== undefined && now.tokens?.access_token !== context.tokens.access_token) return now;
+        return { ...now, tokens: undefined, ...(what === "tokens" ? {} : { registration: undefined }) };
       })),
     saveCodeVerifier: () => {},
     codeVerifier: () => "",

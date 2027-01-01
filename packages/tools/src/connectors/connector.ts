@@ -79,9 +79,9 @@ export interface Connector {
   readonly resources: Readonly<Record<string, DeclaredResourceEntry>>;
   /** The service's own client, for a connector's own screens. Unset with no key, and with a sign-in (`serverOf`). Its calls ask nobody. */
   readonly server: MCPManager | undefined;
-  /** The same, as `ctx`'s user: with a sign-in each has their own. */
+  /** The same, as `ctx`'s user: with a sign-in each has their own. For an action or a tool, not a view: a call can renew the sign-in, which a view can't keep. */
   readonly serverOf: (ctx: BlockContext) => MCPManager | undefined;
-  /** How the connection stands for `ctx`'s user, without waiting on it: a first look starts it. */
+  /** How the connection stands for `ctx`'s user, without waiting on it. With a key a first look starts it; with a sign-in, `connect` does. */
   readonly look: (ctx: BlockContext) => { status: ConnectorStatus; signsIn: boolean; problem: string | null; tools: ConnectorTool[] };
   /** Connect if it isn't, trying again after a failure. Answers what is wrong, or undefined. With a sign-in, `ctx` says for whom. */
   readonly connect: (ctx?: BlockContext) => Promise<string | undefined>;
@@ -185,7 +185,7 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
   /** With a key, the one connection everyone shares. With a sign-in, one for each user, as that user. */
   const shared = server === undefined || signIn ? undefined : linkTo(server);
   const perUser = new Map<string, Link>();
-  const linkOf = (ctx: BlockContext): Link | undefined => {
+  const linkFor = (ctx: BlockContext): Link | undefined => {
     if (!signIn || server === undefined) return shared;
     const user = JSON.stringify([ctx.org?.identity.id, ctx.user.identity.id]);
     let link = perUser.get(user);
@@ -194,7 +194,12 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
       link = linkTo({ ...server, authProvider: account.held }, account);
       perUser.set(user, link);
     }
-    link.account!.at(ctx);
+    return link;
+  };
+  /** The same, for a request at work, which a renewed sign-in is kept through. Never for a view: it keeps nothing. */
+  const linkOf = (ctx: BlockContext): Link | undefined => {
+    const link = linkFor(ctx);
+    link?.account?.at(ctx);
     return link;
   };
   /** Whether the user has to sign in before anything can be asked of the service. */
@@ -297,10 +302,11 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
       return typeof link === "string" ? link : undefined;
     },
     look: (ctx) => {
-      const link = linkOf(ctx);
+      const link = linkFor(ctx);
       if (link === undefined) return { status: "no-key", signsIn: signIn, problem: null, tools: [] };
       if (signedOut(ctx)) return { status: "signed-out", signsIn: signIn, problem: null, tools: [] };
-      void link.load();
+      // Connecting can renew a sign-in, which a view can't keep: the page asks for that with an action.
+      if (!signIn) void link.load();
       const problem = link.problemOf();
       const record = recordOf(ctx);
       const connected = link.manager.getCatalog().servers[0]?.status === "connected";
