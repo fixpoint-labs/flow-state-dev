@@ -54,7 +54,7 @@ export function Speaker({ turn, who, named, onSaid }: { turn: Turn; who: Person;
   const needsUser = stopped && lines.some((line) => line.kind === "suspension" && line.resolution === undefined);
   const teammate = stopped && !needsUser ? waitsFor(stream.items) : undefined;
   const wrote = lines.at(-1)?.kind === "assistant";
-  // The card of a task it started comes with the end of its request, so that is waited for.
+  // The chat hears of a task it started only at the end of its request. The task itself is in the stream before its answer is done.
   const said = stream.isFinishing && !(stream.items as readonly Sent[]).some(({ dataType }) => dataType === "workforce:task");
   const tell = useRef(onSaid);
   tell.current = onSaid;

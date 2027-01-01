@@ -79,6 +79,20 @@ describe("group-chat screens", () => {
     saved();
   }, 60_000);
 
+  it("keeps the task a teammate started while the app still saves its memory of the turn", async () => {
+    let saved = () => {};
+    const saving = new Promise<void>((resolve) => (saved = resolve));
+    const steps = [callTool("createTask", { title: "Count the requests", goal: "How many asked?", assignee: "self" }), "Counting now."];
+    await draw({ choose: once(WRITER), answer: (_, { read }) => (read.join("\n").includes("wrote in your group chat") ? (steps.shift() ?? "Eight.") : "Eight asked."), remembering: () => saving });
+    await start("How many asked for the import?");
+    await said("Writer", "Counting now.");
+    // Its answer is done, and the chat waits for the end of its request, which brings the task.
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(screen.getByText("is answering")).toBeTruthy();
+    saved();
+    fireEvent.click(await within(await screen.findByRole("list", { name: "Tasks started" }, SLOW)).findByRole("button", { name: /^Count the requests/ }));
+  }, 60_000);
+
   it("starts a chat with two teammates picked, and shows who was asked, why, and each answer under its name", async () => {
     await draw({ choose: once(RESEARCHER, WRITER), answer: (who) => `The view of ${who}.` });
     // Before there is a chat: what one looks like, marked as such.
