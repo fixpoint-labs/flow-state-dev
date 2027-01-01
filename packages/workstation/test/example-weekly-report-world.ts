@@ -19,6 +19,8 @@ export interface FakePull {
   readonly head?: string;
   /** Its merge commit is in these: a branch, or the head of a pull request as `h<number>`. */
   readonly within?: readonly string[];
+  /** GitHub answers a question about its merge commit with this status instead. */
+  readonly refused?: number;
   readonly draft?: boolean;
   readonly updated?: number;
   /** What it changed, by path. */
@@ -46,6 +48,7 @@ export function fakeGitHub(pulls: FakePull[]) {
     }
     if (commit !== null) {
       const pull = world.pulls.find((each) => each.number === Number(commit[2]))!;
+      if (pull.refused !== undefined) return new Response("{}", { status: pull.refused });
       return Response.json({ status: (pull.within ?? [pull.base ?? "main"]).includes(commit[1]!) ? "behind" : "diverged" });
     }
     if (url.pathname === "/repos/Acme/shop/pulls") return Response.json(world.pulls.filter((pull) => pull.head !== undefined && url.searchParams.get("head") === `Acme:${pull.head}`).map(listed));

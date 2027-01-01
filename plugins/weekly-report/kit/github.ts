@@ -8,6 +8,8 @@ import { areaOf, DAY, endOf, firstWords, isRead, kindOf, type Merged, MOST, plai
 
 /** GitHub can't be read, in words for the user. */
 export class Unread extends Error {}
+/** GitHub has nothing at that address, or doesn't show it. */
+class NotThere extends Unread {}
 
 const SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Workstation.";
 /** How many pull requests may have carried one on. It ends a loop of branches merged into each other. */
@@ -34,7 +36,7 @@ async function get<T>(path: string): Promise<T> {
     throw new Unread(`GitHub refused the sign-in Workstation has. ${SIGN_IN}`);
   }
   if (answer.status === 429 || (answer.status === 403 && (answer.headers.get("x-ratelimit-remaining") === "0" || answer.headers.has("retry-after")))) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
-  if (answer.status === 404 || answer.status === 403 || answer.status === 422) throw new Unread("GitHub doesn’t show that repository to the sign-in Workstation has. Check the name, and that the sign-in can read it.");
+  if (answer.status === 404 || answer.status === 403 || answer.status === 422) throw new (answer.status === 403 ? Unread : NotThere)("GitHub doesn’t show that repository to the sign-in Workstation has. Check the name, and that the sign-in can read it.");
   throw new Unread(`GitHub answered with an error (${answer.status}). Try again in a moment.`);
 }
 
@@ -70,7 +72,15 @@ const pullOf = (item: Found["items"][number]): Pull => ({ n: item.number, title:
 async function hasReached(repository: string, branch: string, n: number, carriedBy = 0): Promise<boolean> {
   const { base, merge_commit_sha: commit } = await get<{ base: { ref: string }; merge_commit_sha: string | null }>(`/repos/${repository}/pulls/${n}`);
   if (commit === null) return false;
-  const isIn = async (ref: string) => ["behind", "identical"].includes((await get<{ status: string }>(`/repos/${repository}/compare/${encodeURIComponent(ref)}...${commit}?per_page=1`)).status);
+  const isIn = (ref: string) =>
+    get<{ status: string }>(`/repos/${repository}/compare/${encodeURIComponent(ref)}...${commit}?per_page=1`).then(
+      ({ status }) => ["behind", "identical"].includes(status),
+      (error: unknown) => {
+        // GitHub drops commits no branch holds any more. Any other failure says nothing about this one.
+        if (error instanceof NotThere) return false;
+        throw error;
+      },
+    );
   if (await isIn(branch)) return true;
   if (base.ref === branch || carriedBy === LONGEST_STACK) return false;
   // Squashed on its way, its commit isn't there. Then a merged pull request from the branch it went into carried it,

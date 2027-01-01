@@ -1,6 +1,6 @@
 {
   "name": "weekly-report",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "private": true,
   "description": "What last week's merged pull requests changed, in one short report. Every line links to its pull requests.",
   "files": ["kit", "ui", "README.md", "icon.svg"],

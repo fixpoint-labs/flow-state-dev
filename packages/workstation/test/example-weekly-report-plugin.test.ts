@@ -203,6 +203,19 @@ describe("the packed plugin", () => {
     expect(report).toMatchObject({ total: 7, asideTotal: 3, lines: [{ pulls: [21] }] });
   });
 
+  it("leaves out one whose commit GitHub has dropped, and doesn't guess when GitHub fails", async () => {
+    const lost = { number: 21, title: "feat: dropped", merged: inLast(101), base: "one" };
+    const github = fakeGitHub([...WEEK, { ...lost, refused: 404 }]);
+    const app = await open(writingModel(() => WRITTEN));
+    await run(app, "make", { week: LAST });
+    const report = (await reportOf(app))!;
+    expect(report.merged.map((pull) => pull.n)).toEqual([12, 11, 10, 9, 8]);
+    expect(report.aside.map((pull) => pull.n).sort()).toEqual([21, 7]);
+    github.pulls = [...WEEK, { ...lost, refused: 500 }];
+    await run(app, "make", { week: LAST });
+    expect((await reportOf(app))!.at).toBe(report.at);
+  });
+
   it("saves a report to Artifacts only when asked, with every figure in it and nothing a title could run", async () => {
     const hostile = "</script><img src=x onerror=alert(1)> \"quoted\"";
     const github = fakeGitHub([...WEEK, { number: 13, title: `feat: ${hostile}`, merged: inLast(110), files: { "packages/<b>cart</b>/a.ts": 1 } }]);

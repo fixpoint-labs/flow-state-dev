@@ -751,6 +751,8 @@ import { mapLimit } from "@flow-state-dev/core/helpers";
 import { readOperatorGitHubToken } from "@flow-state-dev/github";
 var Unread = class extends Error {
 };
+var NotThere = class extends Unread {
+};
 var SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Workstation.";
 var LONGEST_STACK = 10;
 var API = "https://api.github.com";
@@ -773,7 +775,7 @@ async function get(path) {
     throw new Unread(`GitHub refused the sign-in Workstation has. ${SIGN_IN}`);
   }
   if (answer2.status === 429 || answer2.status === 403 && (answer2.headers.get("x-ratelimit-remaining") === "0" || answer2.headers.has("retry-after"))) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
-  if (answer2.status === 404 || answer2.status === 403 || answer2.status === 422) throw new Unread("GitHub doesn\u2019t show that repository to the sign-in Workstation has. Check the name, and that the sign-in can read it.");
+  if (answer2.status === 404 || answer2.status === 403 || answer2.status === 422) throw new (answer2.status === 403 ? Unread : NotThere)("GitHub doesn\u2019t show that repository to the sign-in Workstation has. Check the name, and that the sign-in can read it.");
   throw new Unread(`GitHub answered with an error (${answer2.status}). Try again in a moment.`);
 }
 async function repositoryOf(folder) {
@@ -794,7 +796,13 @@ var pullOf = (item) => ({ n: item.number, title: firstWords(item.title.trim(), 3
 async function hasReached(repository, branch, n, carriedBy = 0) {
   const { base, merge_commit_sha: commit } = await get(`/repos/${repository}/pulls/${n}`);
   if (commit === null) return false;
-  const isIn = async (ref) => ["behind", "identical"].includes((await get(`/repos/${repository}/compare/${encodeURIComponent(ref)}...${commit}?per_page=1`)).status);
+  const isIn = (ref) => get(`/repos/${repository}/compare/${encodeURIComponent(ref)}...${commit}?per_page=1`).then(
+    ({ status }) => ["behind", "identical"].includes(status),
+    (error) => {
+      if (error instanceof NotThere) return false;
+      throw error;
+    }
+  );
   if (await isIn(branch)) return true;
   if (base.ref === branch || carriedBy === LONGEST_STACK) return false;
   const carriers = await get(`/repos/${repository}/pulls?state=closed&head=${encodeURIComponent(`${repository.split("/")[0]}:${base.ref}`)}`);
