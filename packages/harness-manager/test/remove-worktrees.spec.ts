@@ -59,10 +59,24 @@ async function boot(afterMs: number | "never" = 0) {
   git(root, "clone", "-q", "--bare", repo, "origin.git");
   git(repo, "remote", "set-url", "origin", `file://${join(root, "origin.git")}`);
   git(repo, "fetch", "-q", "origin");
+  // A mockup folder and an install are both ignored, as in a real repository: git can't tell them apart.
+  writeFileSync(join(repo, ".git", "info", "exclude"), "/ideas\nnode_modules\n", { flag: "a" });
   // What a run does, by a word in its goal.
   const stub = harnessStub({
     finalMessage: "done",
     duringRun: (run) => {
+      // Files git ignores (the repository's info/exclude below): a run's mockup, and what an install writes.
+      if (run.prompt.includes("MOCKUP")) {
+        mkdirSync(join(run.cwd, "ideas"), { recursive: true });
+        writeFileSync(join(run.cwd, "ideas", "home.html"), "<h1>a design idea</h1>\n");
+      }
+      if (run.prompt.includes("INSTALL")) {
+        // The host's own files for the run sit in every checkout, ignored, and are not somebody's work.
+        mkdirSync(join(run.cwd, ".flow-state", "data", "harness-manager"), { recursive: true });
+        writeFileSync(join(run.cwd, ".flow-state", "data", "harness-manager", "ask.json"), "{}\n");
+        mkdirSync(join(run.cwd, "node_modules", "left-pad"), { recursive: true });
+        writeFileSync(join(run.cwd, "node_modules", "left-pad", "index.js"), "module.exports = 1;\n");
+      }
       if (run.prompt.includes("COMMIT") || run.prompt.includes("LEAVE")) writeFileSync(join(run.cwd, `${run.session}.txt`), `${run.session}\n`);
       if (!run.prompt.includes("COMMIT")) return;
       git(run.cwd, "add", ".");
@@ -200,6 +214,19 @@ describe("the worktrees of ended coding tasks", () => {
     const left = await run({ goal: "LEAVE a file" });
     await run({ goal: "Anything else?" });
     expect(existsSync(left.cwd)).toBe(true);
+  }, 60_000);
+
+  it("keeps one holding a hand-made ignored file, and removes one holding only what an install wrote", async () => {
+    const { run } = await boot();
+    // Git sees neither as a change, and both would go with the worktree. Only the mockup is somebody's work.
+    const mockup = await run({ goal: "Sketch a MOCKUP of the home page" });
+    expect(existsSync(join(mockup.cwd, "ideas", "home.html"))).toBe(true);
+    const installed = await run({ goal: "INSTALL the dependencies" });
+    expect(existsSync(installed.cwd)).toBe(false);
+    expect(existsSync(mockup.cwd)).toBe(true);
+    // It stays kept by later sweeps too, not only the one its own ending asked for.
+    await run({ goal: "What is left?" });
+    expect(existsSync(join(mockup.cwd, "ideas", "home.html"))).toBe(true);
   }, 60_000);
 
   it("keeps one whose task is open again, though its work merged and nothing runs in it", async () => {

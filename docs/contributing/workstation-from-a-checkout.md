@@ -373,7 +373,10 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
 Each time a coding task ends, the lab looks at that user's worktrees and removes the finished ones.
 A worktree is finished when every task and follow-up in it ended at least a day ago, its branch
 merged or has no commit of its own, nothing in it is uncommitted, and no run or message is working in
-it. Files git ignores there, such as `node_modules`, go with it. Everything else stays: unmerged work,
+it. Files git ignores there go with it only when something makes them again: `node_modules`, `dist`,
+`.next` and the like, and the run's own files under `.flow-state/data/harness-manager/`. One holding
+any other ignored file, a design mockup in an ignored `ideas/` folder say, stays, and so does one whose
+ignored files can't be read. Everything else stays too: unmerged work,
 a fast-forward merge (it leaves nothing to tell it by) and a worktree whose conversation was deleted.
 The branch and the coding agent's conversation are kept, so a retry, a follow-up or a message makes
 the worktree again in the same place. `fsdev worktrees` lists and removes the rest by hand.
