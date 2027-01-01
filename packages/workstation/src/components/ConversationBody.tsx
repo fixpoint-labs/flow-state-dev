@@ -60,12 +60,12 @@ export function parkedOn(lines: readonly ItemLine[]): readonly string[] {
 
 /** An answer is one message, opened before its turn's first tool runs, so it stands before the steps that led to it. Here each comes after them. */
 export function stepsFirst(lines: readonly ItemLine[]): readonly ItemLine[] {
-  const lastSteps = new Map(lines.flatMap((line) => (line.kind === "steps" ? [[line.requestId, line] as const] : [])));
+  const lastSteps = new Map(lines.flatMap((line, at) => (line.kind === "steps" ? [[line.requestId, { line, at }] as const] : [])));
   const held = new Map<ItemLine, ItemLine[]>();
   const out: ItemLine[] = [];
   lines.forEach((line, i) => {
     const steps = lastSteps.get(line.requestId);
-    if (line.kind === "assistant" && steps !== undefined && lines.indexOf(steps, i) > i) held.set(steps, [...(held.get(steps) ?? []), line]);
+    if (line.kind === "assistant" && steps !== undefined && steps.at > i) held.set(steps.line, [...(held.get(steps.line) ?? []), line]);
     else out.push(line, ...(held.get(line) ?? []));
   });
   return held.size === 0 ? lines : out;
