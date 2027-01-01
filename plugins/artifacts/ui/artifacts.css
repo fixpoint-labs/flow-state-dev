@@ -1228,7 +1228,7 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
 /* A version sits right under the answer it came with, whose Copy button shows only when pointed at. */
 @media (hover: hover) {
   .af-lines > [data-entry="assistant"] + .af-made {
-    margin-top: -14px;
+    margin-top: -8px;
   }
 }
 .af-lines > .af-did {
@@ -1284,6 +1284,11 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.af-made > span:first-child {
+  flex: 1 1 0;
+  align-self: center;
+  color: var(--ink2);
 }
 .af-made strong {
   margin-right: var(--s2);

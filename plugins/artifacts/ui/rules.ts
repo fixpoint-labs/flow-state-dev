@@ -56,6 +56,10 @@ export interface Library {
 }
 export const EMPTY: Library = { artifacts: [] };
 
+/** The teammates that run a coding agent, each on its own. */
+export const CODERS = ["teammates.claude-code", "teammates.codex", "teammates.cursor"] as const;
+export const isCoder = (id: string | null | undefined): boolean => (CODERS as readonly string[]).includes(id ?? "");
+
 /** An artifact as a list shows it: without its versions' details. */
 export interface Listed {
   readonly id: string;

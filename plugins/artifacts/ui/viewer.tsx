@@ -183,6 +183,7 @@ export function Viewer({ id, session, version: wanted, ...props }: ViewerProps) 
                   compare({ from: artifact!.versions[at - 1]!.n, to: n });
                   setOver(false);
                 }}
+                openTask={props.openTask}
                 onSaved={id === undefined ? (props.onMade ?? refresh) : refresh}
                 onSent={() => {
                   pick(undefined);
