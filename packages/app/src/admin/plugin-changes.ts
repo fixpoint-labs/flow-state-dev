@@ -23,8 +23,7 @@
  * built there with `bundleEntry` confined to the copy (never `pack`'s `buildKit`, which imports
  * the bundle), and its code read for what it can reach (`plugin-reach`). Code the check can't read
  * refuses the stage and leaves the slot as it was; a draft never replaces a staged pack or git
- * plugin. Its preview shows each changed file's lines against the installed plugin of its name.
- * A fourth is a plugin of the **app's own checkout** (`stageOffered`), named by its name there.
+ * plugin. Its preview shows each changed file's lines. A fourth is the **app's own checkout** (`stageOffered`).
  * `checkDraft` runs the same checks in a scratch folder and stages nothing, for Plugin Builder to
  * fix a draft before its card is shown.
  */

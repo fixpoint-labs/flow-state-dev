@@ -9,11 +9,7 @@
  * top counts and *Review and restart* approves in the app kit's `PluginApproval`, through
  * `usePluginChanges` (one stage, one Apply), then Workstation's restart. *Install plugin* opens
  * `InstallPluginDialog`, which reads packs or a git address into the same batch, so several
- * installs and the other changes wait together for one approval and one restart.
- *
- * Where Workstation runs from a checkout, *Discover* lists the plugins in its `plugins/` folder
- * (`DiscoverPlugins`), and each installed row says how it stands against that folder (`PluginUpdate`).
- * An install or an update from there joins the same batch. *Update all* gathers every one on offer.
+ * installs wait for one approval and one restart. `DiscoverPlugins` and `PluginUpdate` add to it too.
  */
 import { DropdownMenu } from "radix-ui";
 import { AlertTriangleIcon, DownloadIcon, EllipsisIcon, PlusIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
