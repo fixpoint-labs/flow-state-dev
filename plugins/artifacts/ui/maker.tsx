@@ -125,7 +125,7 @@ export function Progress({ order, standing, saved, name = "Maker", onStop, onAga
           disabled={stopping === order.taskId}
           onClick={() => {
             setStopping(order.taskId);
-            void onStop?.();
+            onStop?.().catch(() => setStopping(undefined));
           }}
         >
           {stopping === order.taskId ? "Stopping" : "Stop"}

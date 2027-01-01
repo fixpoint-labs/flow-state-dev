@@ -93,7 +93,7 @@ export async function save(ctx: BlockContext, kinds: readonly string[], given: S
     const after = await change(ctx, (now) => (one.artifact === undefined ? add(now, { id, title: one.title, kind: one.kind }, version) : addVersion(now, id, one.kind, version, one.newest)));
     return { id, version: after.artifacts.find((artifact) => artifact.id === id)!.versions.find((saved) => saved.key === key)!.n };
   } catch (error) {
-    await contentsOf(ctx).delete(key);
+    await contentsOf(ctx).delete(key).catch(() => undefined);
     throw error;
   }
 }
