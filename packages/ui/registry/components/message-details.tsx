@@ -28,8 +28,8 @@ const FENCE = /^[\s>]*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})(.*)$/;
  */
 export function spaceDetails(written: string): string {
   // The first character of a tag still streaming in. Streamdown holds the rest of one back itself.
+  if (!/<details[\s>]/i.test(written)) return written.replace(/(^|\n)[ \t]*<$/, "$1");
   const text = written.replace(/<$/, "");
-  if (!/<details[\s>]/i.test(text)) return text;
   let fence: string | undefined;
   /** The indent of each open fold, which its other tags take: one indented further would be a code block. */
   const indents: string[] = [];

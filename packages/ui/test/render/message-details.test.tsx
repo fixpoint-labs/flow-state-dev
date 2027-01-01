@@ -93,6 +93,11 @@ describe("what is not a fold", () => {
   });
 });
 
+it("keeps a `<` that ends a sentence", async () => {
+  const { container } = render(<MarkdownText text="Less than is written <" />);
+  await waitFor(() => expect(container.textContent).toBe("Less than is written <"));
+});
+
 describe("a fold while its reply streams", () => {
   const FULL = "Done.\n\n<details>\n<summary>What changed</summary>\n\n- **one**\n- two\n\n</details>\n\nNext?";
 
