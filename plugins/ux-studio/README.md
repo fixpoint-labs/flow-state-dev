@@ -7,7 +7,7 @@ Takes a picture of your running app and brings back ideas for a better one, draw
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Workstation, open **Plugins** in the left rail, press **Install plugin**, choose `/tmp/ux-studio-1.11.0.fsd-plugin`, and press **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail, press **Install plugin**, choose `/tmp/ux-studio-1.11.1.fsd-plugin`, and press **Approve and restart**.
 3. Press the light bulb on the left rail, then **Show me a sample**. **Try it** in its second set opens an idea that works.
 4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
 
@@ -22,7 +22,7 @@ You need:
 - **A set** is up to four ideas. Each has a picture, why it helps, what changes and how big a job it is. Open one to drag between the screen now and the idea.
 - **Try** an idea before it is built. Tick **Ideas I can try** when you ask for a set, and each of its up to three ideas is a page you can press and type in, with made-up data. **Try it** opens one over the whole window, with the others of its set a press away. **Make it work** on an idea you only have a picture of brings that one back as a page that works.
 - **Copy** any picture, of an idea or of the screen now, and paste it into a chat or a document. Where the browser won't copy images, as when Workstation is open from another computer over plain HTTP, the button saves the file instead.
-- **A conversation** with the UX Studio teammate is beside every brainstorm, one for each, and it stays with it. Say what should be different, ask about an idea, or give it pictures: press +, drop them or paste them, up to four a message. The teammate sees them, and so does the coding agent that draws the next set. The last twelve are kept. Each set shows as one line there, from being drawn to its ideas.
+- **A conversation** with the UX Studio teammate is beside every brainstorm, one for each, and it stays with it. Say what should be different, ask about an idea, or give it pictures: press +, drop them or paste them, up to four a message. The teammate sees them, and so does the coding agent that draws the next set. The teammate doesn't see the page's own pictures until you press the eye beside the box, which puts the one on screen in your message. The last twelve are kept. Each set shows as one line there, from being drawn to its ideas.
 - **Go on** by saying what you want in the conversation, by refining one idea, or with **Ask for a new set**. The agent is told what you have seen and what you chose.
 - **Build** is always your press, on the page or in the conversation. It asks the UX Studio teammate, one of your direct reports, for the chosen ideas in its main conversation. The teammate hands them to a coding agent as one task, shows that task in its conversation, tells you how it went and tries again when it failed. The work waits on a branch on this computer until you review it, and no pull request is opened by itself. Each idea's card shows where its build stands. One that never starts says so, and can be started again.
 - **Chief of Staff** can start a brainstorm: "Try some new ideas for the orders page", or "Prototype a screen for approving expenses".

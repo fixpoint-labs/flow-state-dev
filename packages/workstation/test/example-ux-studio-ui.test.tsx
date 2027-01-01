@@ -381,6 +381,9 @@ describe("ux-studio screens", () => {
     };
     fireEvent.paste(await box(), { clipboardData: { files: [new File(["x"], "Sketch.png", { type: "image/png" })] } });
     expect(await screen.findByRole("button", { name: "Take out Sketch.png" })).toBeTruthy();
+    // The page's own picture goes to the model when it is shown, and isn't kept as one the user gave.
+    fireEvent.click(await screen.findByRole("button", { name: "Show UX Studio this picture: Orders" }));
+    expect(await screen.findByRole("button", { name: "Take out Orders" })).toBeTruthy();
     await send("Which one?");
     // Refused once: the words and the picture are still there, and sending again keeps the picture once.
     await waitFor(() => expect(refuse).toBe(false), { timeout: 10_000 });
@@ -389,10 +392,11 @@ describe("ux-studio screens", () => {
     expect(screen.getByRole("button", { name: "Take out Sketch.png" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send to UX Studio" }));
     expect(await screen.findByText("The first one.", {}, { timeout: 20_000 })).toBeTruthy();
-    expect((await box()).value).toBe("");
+    // The answer can be on screen a moment before the box hears that its message went.
+    await waitFor(async () => expect((await box()).value).toBe(""), { timeout: 10_000 });
     expect(screen.queryByRole("button", { name: "Take out Sketch.png" })).toBeNull();
     expect((await read(client, one!.id))!.given.map((picture) => picture.label)).toEqual(["Sketch"]);
-    expect(asked[0]!.pictures).toBe(1);
+    expect(asked[0]!.pictures).toBe(2);
     expect(asked[0]!.system).toContain('i1-1 "Search on top"');
     // In the message that was sent, too.
     expect(await screen.findByRole("img", { name: "Sketch.png" }, { timeout: 10_000 })).toBeTruthy();

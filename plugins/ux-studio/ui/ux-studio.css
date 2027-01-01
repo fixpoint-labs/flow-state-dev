@@ -1203,7 +1203,7 @@
   border-color: var(--line3);
 }
 .ux-box textarea.wsp-field {
-  flex: 1 1 200px;
+  flex: 1 1 150px;
   width: auto;
   min-width: 0;
   min-height: 36px;

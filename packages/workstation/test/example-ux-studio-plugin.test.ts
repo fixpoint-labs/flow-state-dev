@@ -408,17 +408,25 @@ describe("ux-studio plugin", () => {
     await expect(createWorkforceClient(app.client("bob")).send(talking!.chat!, "Hello")).rejects.toThrow();
 
     await act(client, "giveUp", { id: one!.id, key: asked.rounds[0]!.key, why: "Stopped" });
-    expect((await turn(talking!.chat!, callTool("chooseUxIdeas", { ideas: ["i9-9"] }), say("Ok.")))[1]).toContain("There is no such idea here");
+    const [stopped, chosen] = await turn(talking!.chat!, callTool("chooseUxIdeas", { ideas: ["i9-9"] }), say("Ok."));
+    expect(stopped).toMatch(/Set 1 brought no ideas.+Stopped/);
+    expect(chosen).toContain("There is no such idea here");
     expect((await read(client, one!.id))!.builds).toEqual([]);
   });
 
-  it("says when a coding agent left nothing, and takes a new set after", { timeout: 60_000 }, async () => {
-    const app = await open();
+  it("says when a coding agent left nothing, to its teammate too, and takes a new set after", { timeout: 60_000 }, async () => {
+    const turns: string[] = [];
+    const step = async (options: { messages: unknown[] }) => (turns.push(JSON.stringify(options.messages)), say("Ok."));
+    const model = { modelId: "scripted/designer", generate: step, generateStep: step };
+    const app = await open(Object.assign(() => model, { resolveId: (id: string) => id }) as never);
     const client = app.client();
     const { one } = await act(client, "start", { wish: "", source: image });
     const { file } = await act(client, "ask", { id: one!.id, coder: CODER });
     await draw(client, file!, () => ({}));
     expect((await ended(client, one!.id)).rounds[0]!.failed).toMatch(/without leaving any ideas/);
+    // The task itself ended well. The turn that hears so, in the conversation that filed it, is told that nothing came.
+    await vi.waitFor(() => expect(turns.some((turn) => /Set 1 brought no ideas.+without leaving any ideas/.test(turn))).toBe(true), { timeout: 20_000 });
+    expect(turns.some((turn) => /Set 1 brought \d/.test(turn))).toBe(false);
     expect((await act(client, "ask", { id: one!.id, coder: CODER })).one!.rounds).toHaveLength(2);
   });
 

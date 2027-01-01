@@ -16,6 +16,8 @@ interface Picture {
   readonly status: "uploading" | "ready" | "refused";
   /** As the brainstorm keeps it, for the coding agent. */
   readonly image?: Image;
+  /** It is the page's own, which the coding agent has already. */
+  readonly own?: boolean;
   /** As the message carries it, for the model. */
   readonly file?: FileContent;
 }
@@ -24,9 +26,10 @@ const blobOf = (image: Image): Blob => new Blob([Uint8Array.from(atob(image.base
 
 export interface Pictures extends DraftSendAttachments<string> {
   readonly files: readonly Picture[];
-  readonly add: (files: readonly File[]) => void;
+  /** `own` marks pictures of the page itself. */
+  readonly add: (files: readonly File[], own?: boolean) => void;
   readonly remove: (id: string) => void;
-  /** The pictures behind what a message carries. */
+  /** The pictures behind what a message carries, but for the page's own. */
   readonly behind: (files: readonly FileContent[]) => readonly Image[];
 }
 /** The pictures in the box. `upload` puts one where a message can carry it. */
@@ -42,13 +45,13 @@ export function usePictures(upload: (data: Blob, name: string) => Promise<FileCo
   const set = useCallback((next: (files: readonly Picture[]) => readonly Picture[]) => setFiles((now.current = next(now.current))), []);
   const remove = useCallback((id: string) => set((all) => all.filter((one) => one.id !== id)), [set]);
   const add = useCallback(
-    (given: readonly File[]) => {
+    (given: readonly File[], own = false) => {
       const pictures = given.filter((file) => file.type.startsWith("image/"));
       const fit = pictures.slice(0, MOST - now.current.length);
       setRefusals([...(pictures.length < given.length ? ["Only pictures can go with a message."] : []), ...(fit.length < pictures.length ? [`Up to ${MOST} pictures go with one message.`] : [])]);
       for (const file of fit) {
         const id = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-        set((all) => [...all, { id, name: file.name || "Picture", status: "uploading" }]);
+        set((all) => [...all, { id, name: file.name || "Picture", status: "uploading", own }]);
         const work = (async () => {
           try {
             const image = await readImage(file);
@@ -83,7 +86,7 @@ export function usePictures(upload: (data: Blob, name: string) => Promise<FileCo
         if (lost.current > before) throw new Error("A picture didn’t go up, so nothing was sent.");
         return now.current.flatMap((one) => (one.file === undefined || !sending.includes(one.id) ? [] : [one.file]));
       },
-      behind: (sent) => now.current.flatMap((one) => (one.image === undefined || !sent.some((file) => file === one.file) ? [] : [one.image])),
+      behind: (sent) => now.current.flatMap((one) => (one.image === undefined || one.own === true || !sent.some((file) => file === one.file) ? [] : [one.image])),
       consume: (ids, shown) => {
         set((all) => all.filter((one) => !ids.includes(one.id)));
         setRefusals((all) => all.filter((one) => !shown.includes(one)));
@@ -91,6 +94,12 @@ export function usePictures(upload: (data: Blob, name: string) => Promise<FileCo
     }),
     [files, refusals, add, remove, set],
   );
+}
+
+/** One of the page's pictures, as a file to put in the box. */
+export function fileOf(data: string, name: string): File {
+  const [, type, base64] = /^data:([^;]+);base64,(.*)$/s.exec(data)!;
+  return new File([Uint8Array.from(atob(base64!), (char) => char.charCodeAt(0))], name, { type });
 }
 
 /** The pictures over the words, each with a way to take it out. */
