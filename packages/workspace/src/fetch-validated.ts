@@ -214,8 +214,13 @@ async function followRedirects(
   }
 }
 
-/** Reads `response`'s body as bytes, refusing past `maxBytes`, and stops reading when `signal` aborts. */
-async function readCapped(response: Response, url: string, maxBytes: number, signal: AbortSignal | undefined): Promise<Uint8Array> {
+/**
+ * Reads `response`'s body as bytes, refusing past `maxBytes` with
+ * {@link ResponseTooLargeError} as soon as the stream passes it, and stops
+ * reading when `signal` aborts. For a caller whose request `fetchValidated`
+ * can't make (one carrying its own credentials) but whose body needs the same cap.
+ */
+export async function readCapped(response: Response, url: string, maxBytes: number, signal: AbortSignal | undefined): Promise<Uint8Array> {
   if (response.body === null) return new Uint8Array();
   const reader = response.body.getReader();
   const onAbort = () => void reader.cancel(signal!.reason).catch(() => {});

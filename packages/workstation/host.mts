@@ -13,7 +13,7 @@ import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite"
 import { fetch, search } from "@flow-state-dev/tools";
 import { connectors } from "@flow-state-dev/tools/connectors";
 import { github as gitHubKit, githubTrustedReviewers, operatorGitHub, type OperatorGitHubTokenRead } from "@flow-state-dev/github";
-import { runProjectLookup, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { currentTimeTool, runProjectLookup, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { projectSourceTools } from "@flow-state-dev/projects";
 import { workItems } from "@flow-state-dev/work-items";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -161,7 +161,7 @@ export async function openWorkstation(options: WorkstationOptions) {
         showSettings: ["icon", "color", "avatar", "model", "suggestions", "preferredCoder"],
         retiredSettings: ["harness", { name: "model", drops: namesGateway }],
         model: options.model,
-        catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search({ outsideText }), fetch: fetch({ outsideText }) },
+        catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search({ outsideText }), fetch: fetch({ outsideText }), ...github.readTools, currentTime: currentTimeTool() },
         uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, ...sessionMixins, ...(coding.on ? [codersMixin(() => installation, destination, options.codingModels)] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },

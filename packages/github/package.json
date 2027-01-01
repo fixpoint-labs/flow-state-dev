@@ -63,11 +63,13 @@
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/work-items": "workspace:*",
     "@flow-state-dev/workforce": "workspace:*",
+    "@flow-state-dev/workspace": "workspace:*",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@flow-state-dev/client": "workspace:*",
     "@flow-state-dev/engine": "workspace:*",
+    "@flow-state-dev/testing": "workspace:*",
     "@types/node": "^22.0.0",
     "vitest": "^3.2.4"
   },

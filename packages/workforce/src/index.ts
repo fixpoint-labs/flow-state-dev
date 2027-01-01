@@ -53,6 +53,7 @@
 
 export { AGENT_FLOW, defineAgentWorkerFlow, type AgentWorkerFlowOptions } from "./agent-worker-flow";
 export { workerDate } from "./worker-default-layer";
+export { currentTimeTool } from "./current-time-tool";
 export { definePersona, type PersonaResourceConfig, type PersonaCollectionConfig } from "./define-persona";
 export { createWorkforceMixin, type WorkforceMixinOptions } from "./workforce-mixin";
 export { type HireOptions, type WorkerFlowEntry } from "./hire";
