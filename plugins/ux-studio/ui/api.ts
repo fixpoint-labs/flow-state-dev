@@ -239,6 +239,8 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
   const studio = useStudio();
   const { value, failed, refresh } = useLive<{ one: Brainstorm | null }>(FLOW, "one", { id });
   const [answered, setAnswered] = useState<Brainstorm>();
+  /** Ideas ticked here whose answer isn't back. */
+  const [ticks, setTicks] = useState<readonly Change[]>([]);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const workforce = useWorkforce();
@@ -247,7 +249,9 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
   const read = value?.one ?? undefined;
   // The newer of the last read and the last answer: a read that began before a change can land after it.
   const gone = value !== undefined && value.one === null;
-  const one = gone ? undefined : answered !== undefined && (read === undefined || answered.rev > read.rev) ? answered : read;
+  const known = gone ? undefined : answered !== undefined && (read === undefined || answered.rev > read.rev) ? answered : read;
+  // Drawn at once, over whatever the server says meanwhile of something else.
+  const one = useMemo(() => known && ticks.reduce(apply, known), [known, ticks]);
   const shown = useRef(one);
   shown.current = one;
 
@@ -305,12 +309,10 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
     choose: (idea: string, on: boolean) => {
       const change: Change = { do: "choose", idea, on };
       setProblem(undefined);
-      // Drawn at once. If the server doesn't take it, what it has is drawn again.
-      setAnswered((shown.current = apply(shown.current!, change)));
-      void edit(change).catch((error: unknown) => {
-        setAnswered(undefined);
-        failedWith(error);
-      });
+      setTicks((now) => [...now, change]);
+      void edit(change)
+        .catch(failedWith)
+        .finally(() => setTicks((now) => now.filter((tick) => tick !== change)));
     },
     rename: (title: string) =>
       during("rename", async () => {

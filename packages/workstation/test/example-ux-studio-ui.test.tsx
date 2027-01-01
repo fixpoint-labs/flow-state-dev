@@ -249,6 +249,40 @@ describe("ux-studio screens", () => {
     );
   });
 
+  it("keeps an idea ticked while the server answers something older", { timeout: 60_000 }, async () => {
+    const app = await open();
+    const client = app.client();
+    const { one } = await act(client, "start", { wish: "Orders", source: image });
+    const { file } = await act(client, "ask", { id: one!.id, coder: CODER });
+    await draw(client, file!, (of) => ({ "idea-1.html": "<h1>Search</h1>", "ideas.json": JSON.stringify([{ file: "idea-1.html", screen: of, title: "Search on top", why: "It helps.", changes: [], effort: "small" }]) }));
+    await ended(client, one!.id);
+
+    // Opening it marks its ideas as seen. The tick is sent, and waits until that answer has come.
+    let send = () => undefined as void;
+    const mayGo = new Promise<void>((done) => (send = done));
+    const ticked = vi.fn();
+    const fetcher: typeof fetch = async (input, init) => {
+      if (String(init?.body).includes('"choose"')) {
+        ticked();
+        await mayGo;
+      }
+      return app.fetcher(input, init);
+    };
+    await show({ app: { ...app, fetcher } });
+    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    const box = () => screen.getByRole("checkbox", { name: "Build: Search on top" }) as HTMLInputElement;
+    await screen.findByRole("checkbox", { name: "Build: Search on top" }, { timeout: 10_000 });
+    fireEvent.click(box());
+    await waitFor(() => expect(ticked).toHaveBeenCalled());
+    // Another window's change is an answer without the tick.
+    await act(client, "edit", { id: one!.id, change: { do: "rename", title: "Orders, calmer" } });
+    expect(await screen.findByRole("heading", { name: "Orders, calmer" }, { timeout: 10_000 })).toBeTruthy();
+    expect(box().checked).toBe(true);
+    send();
+    await waitFor(async () => expect((await read(client, one!.id))!.chosen).toEqual(["i1-1"]), { timeout: 10_000 });
+    expect(box().checked).toBe(true);
+  });
+
   it("keeps one conversation for each brainstorm, with its pictures, its sets and what to build", { timeout: 90_000 }, async () => {
     const folder = mkdtempSync(join(tmpdir(), "ux-studio-chat-"));
     vi.spyOn(process, "cwd").mockReturnValue(folder);
