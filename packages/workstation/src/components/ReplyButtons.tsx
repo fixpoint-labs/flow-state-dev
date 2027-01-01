@@ -26,7 +26,7 @@ export function ToolbarButton({ icon, words, ...button }: { icon: ReactNode; wor
       <button
         type="button"
         {...button}
-        className="inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded px-1 text-xs text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-3"
+        className="inline-flex h-7 min-w-7 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-3"
       >
         {icon}
         <span className="sr-only pointer-coarse:not-sr-only">{words}</span>
