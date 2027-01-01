@@ -58,8 +58,8 @@ export interface Status {
   move?: WorkingMove;
 }
 
-/** One thing that waits on you: its key (one per approval or question, or per hold of a task, for the notifier), what it asks, and the session it waits in. */
-export type Need = { key: string; text: string; kind: "approval" | "question" | "task"; sessionId: string };
+/** One thing that waits on you: its key (one per approval or question, or per hold of a task, for the notifier), what it asks, the session it waits in, and for a task the worker whose session that is. */
+export type Need = { key: string; text: string; kind: "approval" | "question" | "task"; sessionId: string; worker?: string };
 
 /**
  * Everything that waits on you, oldest first, each in the session you answer it
@@ -74,8 +74,10 @@ export function needsOf(inbox: Pick<InboxViewValue, "items" | "tasks"> | undefin
     const hold = holds[0]!;
     const text = hold.ask.prompt;
     if (task !== null) {
-      const filedIn = inbox!.tasks.find((each) => each.boardRef === task.board && each.id === task.taskId)?.ownerSessionId;
-      return filedIn === undefined ? [] : [{ key: `waiting:${task.taskId}:${hold.id}`, text, kind: "task", sessionId: filedIn }];
+      const filed = inbox!.tasks.find((each) => each.boardRef === task.board && each.id === task.taskId);
+      // `@<worker>`, or the session's own id when it is no worker's.
+      const worker = filed?.owner?.startsWith("@") === true ? { worker: filed.owner.slice(1) } : {};
+      return filed === undefined ? [] : [{ key: `waiting:${task.taskId}:${hold.id}`, text, kind: "task", sessionId: filed.ownerSessionId, ...worker }];
     }
     const sessionId = hold.detail?.sessionId;
     if (sessionId == null || hold.source.kind !== "suspension") return [];
