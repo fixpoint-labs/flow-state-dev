@@ -6,7 +6,8 @@ import { handler, router, sequencer } from "@flow-state-dev/core";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import type { DefinedWorkItemType } from "./type";
+import type { WorkerInstallation } from "@flow-state-dev/workforce";
+import { builtBlock, type DefinedWorkItemType } from "./type";
 import type { WorkItemTypes } from "./writes";
 
 const notYetSchema = z.object({ notYet: z.string().min(1) });
@@ -17,7 +18,7 @@ export const acceptedOf = z.union([z.string(), notYetSchema, z.object({ failed: 
 export const acceptAnswer = (type: DefinedWorkItemType) => z.union([z.enum(type.outcomes as unknown as [string, ...string[]]), notYetSchema]).nullable();
 
 /** Run the type's check beside whatever turn asked. A check that breaks is an answer too: it never ends the turn. */
-export function acceptRouter(types: WorkItemTypes, prefix: string): BlockDefinition<any, any> {
+export function acceptRouter(types: WorkItemTypes, prefix: string, installation: WorkerInstallation): BlockDefinition<any, any> {
   const checks = new Map(
     Object.values(types).map((type) => {
       const broke = handler({
@@ -30,7 +31,7 @@ export function acceptRouter(types: WorkItemTypes, prefix: string): BlockDefinit
         },
       });
       const check = sequencer({ name: `${prefix}-${type.name}-accept`, inputSchema: z.any() })
-        .step(type.accept as never)
+        .step(builtBlock(type.accept, installation) as never)
         .map((answer: unknown) => acceptAnswer(type).parse(answer))
         .rescue([{ block: broke }]);
       return [type.name, check as unknown as BlockDefinition<any, any>];

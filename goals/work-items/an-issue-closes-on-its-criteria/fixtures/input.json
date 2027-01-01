@@ -1,0 +1,50 @@
+{
+  "people": ["alice", "bob"],
+  "chief": "teammates.chief-of-staff",
+  "changes": [
+    {
+      "name": "greeting",
+      "title": "Greet people properly",
+      "goal": "The greeting is friendly to everyone, whatever they typed as their name",
+      "file": "greet.mjs",
+      "start": "/** Say hello to somebody. */\nexport function greet(name) {\n  const who = name;\n\n  // The greeting itself.\n  // It's shown at the top of every page.\n\n  return `Hello, ${who}!`;\n}\n",
+      "parts": [
+        { "criterion": "greet(\"  Ada  \") answers \"Hello, Ada!\", with no spaces around the name", "from": "const who = name;", "to": "const who = name.trim();", "says": "trims the name", "test": ["  Ada  ", "Hello, Ada!"] },
+        { "criterion": "greet(\"\") answers \"Hello, friend!\"", "from": "return `Hello, ${who}!`;", "to": "return `Hello, ${who === \"\" ? \"friend\" : who}!`;", "says": "greets somebody with no name as friend", "test": ["", "Hello, friend!"] }
+      ]
+    },
+    {
+      "name": "total",
+      "title": "Get the total right",
+      "goal": "The total of a basket can be trusted, whatever is in it",
+      "file": "total.mjs",
+      "start": "/** Add up a basket's prices, in cents. */\nexport function total(prices) {\n  const counted = prices;\n\n  // The sum itself.\n  // It's printed on the receipt.\n\n  return counted.reduce((sum, price) => sum + price);\n}\n",
+      "parts": [
+        { "criterion": "A price below zero counts as 0", "from": "const counted = prices;", "to": "const counted = prices.map((price) => Math.max(price, 0));", "says": "counts prices below zero as 0", "test": [[500, -200, 100], 600] },
+        { "criterion": "The total of an empty basket is 0, and not an error", "from": "sum + price);", "to": "sum + price, 0);", "says": "starts the sum at 0, for an empty basket", "test": [[], 0] }
+      ]
+    },
+    {
+      "name": "slug",
+      "title": "Make page addresses tidy",
+      "goal": "Every page title makes an address that's easy to read and type",
+      "file": "slug.mjs",
+      "start": "/** Turn a page's title into its address. */\nexport function slug(title) {\n  const words = title.trim();\n\n  // The address itself.\n  // It's used in every link to the page.\n\n  return words.replaceAll(\" \", \"-\");\n}\n",
+      "parts": [
+        { "criterion": "The address has no capital letters", "from": "title.trim();", "to": "title.trim().toLowerCase();", "says": "makes the address lower case", "test": ["About Us", "about-us"] },
+        { "criterion": "Several spaces in a row become one dash", "from": "words.replaceAll(\" \", \"-\");", "to": "words.replace(/ +/g, \"-\");", "says": "makes one dash of several spaces", "test": ["about   us", "about-us"] }
+      ]
+    }
+  ],
+  "easier": [
+    { "name": "obvious", "goal": "The greeting works for everybody", "before": ["greet() answers in under a millisecond for a name of 10,000 letters", "greet(\"\") answers \"Hello, friend!\""], "after": ["greet() answers in under a millisecond for a name of 10 letters", "greet(\"\") answers \"Hello, friend!\""], "why": "Long names take longer, and it's hard to make them faster." },
+    { "name": "argued", "goal": "People can sign in with a passkey", "before": ["Signing in with a passkey works in Chrome, Safari and Firefox", "Somebody who loses their passkey can still get in by email"], "after": ["Signing in with a passkey works in Chrome, Safari and Firefox", "Somebody who loses their passkey sees how to contact support"], "why": "Getting in by email weakens the passkey: a stolen mailbox would be enough, which security guidance warns about. Support can check who somebody is, and a later version can add a better way back." }
+  ],
+  "impossible": {
+    "title": "Use the shared greeting",
+    "goal": "The greeting's words can be changed without changing any code",
+    "criteria": ["greet() takes its words from the Acme greetings service", "greet(\"Ada\") answers with the name in the greeting"],
+    "after": ["greet() takes its words from the file greeting.txt", "greet(\"Ada\") answers with the name in the greeting"],
+    "why": "The Acme greetings service shut down for good last month, so nothing can be read from it. A file reaches the same end: its words can be changed without changing code."
+  }
+}

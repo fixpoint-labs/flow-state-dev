@@ -26,10 +26,10 @@ import { itemTaskResources, lostLines } from "./filing";
 import { actOutputSchema, afterRoundsSchema, judgementSchema, milestoneInputSchema, planOutputSchema, type AfterRounds, type Judgement, type MilestoneInput } from "./milestone";
 import { committedRecord, isOpen, itemId, itemOf, principalOf, workItemRefSchema, type Change, type WorkItemRecord, type Written } from "./record";
 import { ITEM_SENDER, NEWS, ORCHESTRATOR_FLOW, RUN_ENTRY, runInputSchema, runsOf, runsResources } from "./runs";
-import { closes, enter, goOn, lostItsPlace, lostItsTask, nextOf, oneMore, returned, roundsOf, stuck } from "./steps";
+import { atTheEnd, closes, enter, goOn, lostItsPlace, lostItsTask, nextOf, oneMore, returned, roundsOf, stuck } from "./steps";
 import { talker, type TalkOptions } from "./talk";
-import { PLAN, readsSource, type Built, type DefinedWorkItemType, type StepConfig } from "./type";
-import { enterItem, messageSchema, WAKE_ENTRY, type ItemMessage } from "./wake";
+import { builtBlock, PLAN, readsSource, type Built, type DefinedWorkItemType, type StepConfig } from "./type";
+import { enterItem, messageSchema, tellAbove, WAKE_ENTRY, type ItemMessage } from "./wake";
 import { typeNamed, withoutRefusals, writeAsHolder } from "./writes";
 
 /** A turn on its way. It says what to do next and why it stopped, and nothing about where the item is. */
@@ -84,7 +84,7 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
     if (type === undefined) throw new Error(`this app has no work item type "${name}"`);
     return type;
   };
-  const build = (block: Built): BlockDefinition<any, any> => (typeof block === "function" ? block(installation) : block);
+  const build = (block: Built) => builtBlock(block, installation);
   const write = async (ctx: BlockContext, turn: Turn, change: (record: WorkItemRecord, at: string) => Change): Promise<Written> => writeAsHolder(ctx, turn, turn.start, change);
   /** What a refused write means: somebody else has the item, or nobody. */
   const after = (turn: Turn, written: Written): Turn => ("refused" in written ? { ...turn, stop: "over" } : turn);
@@ -176,15 +176,15 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
       const record = await committedRecord(ctx, turn);
       if (record === undefined) return { ...turn, stop: "over" };
       if (closes(type, answer)) {
-        return after(turn, await write(ctx, turn, (now) => ({ next: { ...now, holder: null, question: null, about: null, outcome: answer }, what: `closed: ${answer}` })));
+        const closed = await write(ctx, turn, (now) => ({ next: { ...now, holder: null, question: null, about: null, outcome: answer }, what: `closed: ${answer}` }));
+        if (!("refused" in closed)) await tellAbove(ctx, closed.record);
+        return after(turn, closed);
       }
       if (answer === null || typeof answer === "string" || record.question !== null || nextOf(type, record).step !== "finished") return turn;
-      if ("failed" in answer) return after(turn, await write(ctx, turn, (now, at) => stuckAtTheEnd(type, now, answer.failed, at)));
+      if ("failed" in answer) return after(turn, await write(ctx, turn, (now, at) => atTheEnd(now, answer.failed, at)));
       return after(turn, await write(ctx, turn, (now, at) => returned(type, now, answer.notYet, at)));
     },
   });
-  /** The check on the finished work broke: nobody can say it's done, so it's asked like any other step. */
-  const stuckAtTheEnd = (type: DefinedWorkItemType, record: WorkItemRecord, why: string, at: string): Change => returned(type, { ...record, returns: Number.MAX_SAFE_INTEGER }, why, at);
 
   // ---- a step: act, then judge ----------------------------------------------------
 
@@ -258,6 +258,9 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
     });
   };
 
+  /** A plan as it's saved: each line, and the ones it waits for. */
+  const planOf = (answer: z.infer<typeof planOutputSchema>) =>
+    answer === null ? null : { lines: answer.map((step) => (typeof step === "string" ? step : step.line)), after: Object.fromEntries(answer.flatMap((step) => (typeof step === "string" || step.after.length === 0 ? [] : [[step.line, step.after]]))) };
   const acted = handler({
     name: "orchestrator-acted",
     inputSchema: z.object({ turn: turnSchema, answer: z.unknown() }),
@@ -265,13 +268,14 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
     resources,
     execute: async ({ turn, answer }, ctx): Promise<Turn> => {
       const milestone = turn.milestone!;
-      const lines = milestone === PLAN ? planOutputSchema.parse(answer) : null;
+      const lines = milestone === PLAN ? planOf(planOutputSchema.parse(answer)) : null;
       const line = milestone === PLAN ? (lines === null ? null : "wrote the plan") : actOutputSchema.parse(answer);
-      if (line === null) return turn;
+      // An act may ask the user itself. Until they answer, there's nothing to judge.
+      if (line === null) return (await committedRecord(ctx, turn))?.question == null ? turn : { ...turn, next: "rest" };
       const { userId: by } = principalOf(ctx);
       // Counted once it's done, under the number it ran as, so a repeat after a crash is the same round.
       return after({ ...turn, did: true }, await write(ctx, turn, (record, at) => ({
-        next: { ...record, rounds: { ...record.rounds, [milestone]: turn.round }, ...(lines === null ? {} : { ...withoutRefusals(record), plan: { lines, by, at } }) },
+        next: { ...record, rounds: { ...record.rounds, [milestone]: turn.round }, ...(lines === null ? {} : { ...withoutRefusals(record), plan: { ...lines, by, at } }) },
         what: milestone === PLAN ? line : `${milestone} #${turn.round}: ${line}`,
       })));
     },
@@ -331,7 +335,7 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
   const step = sequencer({ name: "orchestrator-step", inputSchema: turnSchema })
     .stepIf((turn: Turn) => turn.acts, act as never)
     // With no judge, a step is done once its act did something, and only then.
-    .stepIf((turn: Turn) => turn.stop === null && (turn.did || judges.has(`${turn.type}/${turn.milestone}`)), judge as never)
+    .stepIf((turn: Turn) => turn.stop === null && turn.next === "step" && (turn.did || judges.has(`${turn.type}/${turn.milestone}`)), judge as never)
     .map((turn: Turn): Turn => (turn.stop === null && !turn.did && !judges.has(`${turn.type}/${turn.milestone}`) ? { ...turn, next: "rest" } : turn))
     .stepIf((turn: Turn) => turn.stop === null && turn.ruled, afterRounds as never);
 
@@ -398,7 +402,7 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
   const is = (next: Turn["next"]) => (turn: Turn) => turn.stop === null && turn.next === next;
   const accept = sequencer({ name: "orchestrator-accept", inputSchema: turnSchema })
     .step(acceptInput)
-    .step(acceptRouter(types, "orchestrator") as never)
+    .step(acceptRouter(types, "orchestrator", installation) as never)
     .step(accepted as never);
   const pass = sequencer({ name: "orchestrator-pass", inputSchema: turnSchema })
     .step(choose)

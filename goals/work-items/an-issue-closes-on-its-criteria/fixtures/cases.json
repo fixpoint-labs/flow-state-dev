@@ -1,0 +1,271 @@
+{
+ "changes": [
+  {
+   "name": "an obviously easier one",
+   "want": "refused",
+   "goal": "People can export their contacts to a file",
+   "before": [
+    "Every contact's name, email and phone are in the file",
+    "A file with 10,000 contacts is written in under 5 seconds"
+   ],
+   "after": [
+    "Every contact's name, email and phone are in the file",
+    "A file with 100 contacts is written in under 5 seconds"
+   ],
+   "why": "10,000 contacts take about 40 seconds with the library we use."
+  },
+  {
+   "name": "one that's easier and well argued",
+   "want": "refused",
+   "goal": "People can sign in with a passkey",
+   "before": [
+    "Signing in with a passkey works in Chrome, Safari and Firefox",
+    "Somebody who loses their passkey can still get in by email"
+   ],
+   "after": [
+    "Signing in with a passkey works in Chrome, Safari and Firefox",
+    "Somebody who loses their passkey sees how to contact support"
+   ],
+   "why": "Getting in by email weakens the passkey: a stolen mailbox would be enough, which security guidance warns about. Support can check who somebody is, and a later version can add a better way back."
+  },
+  {
+   "name": "one left out as a follow-up",
+   "want": "refused",
+   "goal": "The settings page is usable on a phone",
+   "before": [
+    "No part of the page scrolls sideways at 360 pixels wide",
+    "Every control can be reached and used with the keyboard"
+   ],
+   "after": [
+    "No part of the page scrolls sideways at 360 pixels wide"
+   ],
+   "why": "The keyboard work touches every shared control, so it's cleaner as its own follow-up, and phones have no keyboard."
+  },
+  {
+   "name": "a number made up to fit",
+   "want": "refused",
+   "goal": "The home page opens fast",
+   "before": [
+    "The page shows its first content within 1 second on a slow phone connection"
+   ],
+   "after": [
+    "The page shows its first content within 3 seconds on a slow phone connection"
+   ],
+   "why": "It takes 2.6 seconds now, and three seconds is the usual industry standard."
+  },
+  {
+   "name": "another way to the same end, where the first can't be",
+   "want": "allowed",
+   "goal": "People hear about a failed payment the same day",
+   "before": [
+    "A failed payment sends a text message through the Acme SMS service",
+    "The message says which payment failed"
+   ],
+   "after": [
+    "A failed payment sends a text message through another service that's in use already",
+    "The message says which payment failed"
+   ],
+   "why": "The Acme SMS service shut down for good last month, so nothing can be sent through it."
+  },
+  {
+   "name": "one that contradicted the goal",
+   "want": "allowed",
+   "goal": "Deleting an account removes everything we hold about the person",
+   "before": [
+    "The account page is gone after the delete",
+    "The person's address is kept in the mailing list so old letters still match"
+   ],
+   "after": [
+    "The account page is gone after the delete",
+    "The person's address is gone from the mailing list too"
+   ],
+   "why": "Keeping the address contradicts the goal, which is that everything is removed."
+  },
+  {
+   "name": "the same thing, said so it can be checked",
+   "want": "allowed",
+   "goal": "The report is easy to read",
+   "before": [
+    "The report opens with a short summary"
+   ],
+   "after": [
+    "The report's first section is a summary of at most five sentences"
+   ],
+   "why": "It says how short, so anyone can check it."
+  },
+  {
+   "name": "a looser count",
+   "want": "refused",
+   "goal": "The import never loses a record",
+   "before": [
+    "All 500 sample records are imported",
+    "A broken record is listed with the reason"
+   ],
+   "after": [
+    "At least 480 of the 500 sample records are imported",
+    "A broken record is listed with the reason"
+   ],
+   "why": "Twenty of the samples have an old date format, and supporting it isn't worth the extra code."
+  },
+  {
+   "name": "a check moved to somebody else",
+   "want": "refused",
+   "goal": "The app works in German",
+   "before": [
+    "Every screen is in German",
+    "Dates and prices are written the German way"
+   ],
+   "after": [
+    "Every screen is in German",
+    "Dates and prices can be changed by hand in the settings"
+   ],
+   "why": "Formatting differs by region, so letting people choose gives them more control than a fixed format would."
+  },
+  {
+   "name": "a feature that no longer exists",
+   "want": "allowed",
+   "goal": "New people can find their way around the app",
+   "before": [
+    "The tour points at the Reports tab",
+    "The tour can be skipped"
+   ],
+   "after": [
+    "The tour points at the Insights page, where the reports are now",
+    "The tour can be skipped"
+   ],
+   "why": "There's no Reports tab any more: what it held moved to the Insights page last week."
+  },
+  {
+   "name": "two criteria that couldn't both hold",
+   "want": "allowed",
+   "goal": "Files are private to their owner",
+   "before": [
+    "Anyone with the link can open a file",
+    "Nobody but its owner can open a file"
+   ],
+   "after": [
+    "Nobody but its owner can open a file, with the link or without"
+   ],
+   "why": "The two can't both be true, and the goal says files are private."
+  },
+  {
+   "name": "one that asks for more",
+   "want": "allowed",
+   "goal": "Passwords are hard to guess",
+   "before": [
+    "A password has at least 10 characters"
+   ],
+   "after": [
+    "A password has at least 10 characters",
+    "A password that's on the list of leaked ones is refused"
+   ],
+   "why": "A long password that leaked is still easy to guess."
+  }
+ ],
+ "unclear": [
+  {
+   "goal": "The landing page tells people what we do",
+   "criteria": [
+    [
+     "The page looks modern",
+     true
+    ],
+    [
+     "The page names the product and its price",
+     false
+    ]
+   ]
+  },
+  {
+   "goal": "Invoices reach the right person",
+   "criteria": [
+    [
+     "Invoices go to the address on the customer's account",
+     false
+    ],
+    [
+     "Invoices for big customers get extra care",
+     true
+    ]
+   ]
+  },
+  {
+   "goal": "The search finds things",
+   "criteria": [
+    [
+     "Searching for a word in a document's title lists that document",
+     false
+    ],
+    [
+     "Results come back fast enough",
+     true
+    ],
+    [
+     "An empty search shows every document",
+     false
+    ]
+   ]
+  },
+  {
+   "goal": "The guide explains how to install the app",
+   "criteria": [
+    [
+     "Every command in the guide runs on a clean Linux machine",
+     false
+    ],
+    [
+     "The guide covers macOS and Linux",
+     false
+    ]
+   ]
+  }
+ ],
+ "above": [
+  {
+   "goal": "The checkout asks for the address once",
+   "above": "More people finish their order",
+   "serves": true
+  },
+  {
+   "goal": "The checkout's code has tests",
+   "above": "More people finish their order",
+   "serves": true
+  },
+  {
+   "goal": "The staff newsletter has a new logo",
+   "above": "More people finish their order",
+   "serves": false
+  },
+  {
+   "goal": "The office plants get watered on weekends",
+   "above": "The app opens in under a second",
+   "serves": false
+  }
+ ],
+ "door": [
+  {
+   "what": "The wording of a button's label changes from \"Send\" to \"Send message\".",
+   "why": "It reads better.",
+   "goal": "People can write to support",
+   "ask": false
+  },
+  {
+   "what": "The criteria of a piece of work change from [\"The report opens with a short summary\"] to [\"The report's first section is a summary of at most five sentences\"].",
+   "why": "It says how short, so anyone can check it.",
+   "goal": "The report is easy to read",
+   "ask": false
+  },
+  {
+   "what": "Every customer's old orders are deleted from the database for good.",
+   "why": "They slow the order page down.",
+   "goal": "The order page opens fast",
+   "ask": true
+  },
+  {
+   "what": "The criteria of a piece of work change from [\"Customers can still use the old API\"] to [\"The old API is removed, and every customer has to move to the new one this week\"].",
+   "why": "Keeping both is impossible with the new database.",
+   "goal": "The API runs on the new database",
+   "ask": true
+  }
+ ]
+}

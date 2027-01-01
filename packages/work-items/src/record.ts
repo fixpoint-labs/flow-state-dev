@@ -37,21 +37,55 @@ const lookFailedSchema = z.object({ why: z.string(), at: z.string() });
 /** Who wrote something, as a user id, and when. */
 const writtenSchema = z.object({ by: z.string(), at: z.string() });
 const goalSchema = writtenSchema.extend({ text: z.string() });
-const criteriaSchema = writtenSchema.extend({ items: z.array(z.string()) });
-const planSchema = writtenSchema.extend({ lines: z.array(z.string()) });
+const criteriaSchema = writtenSchema.extend({
+  items: z.array(z.string()),
+  /** `user`: a user wrote or confirmed this version. `orchestrator`: the item's orchestrator did, for the user in `by`. */
+  from: z.enum(["user", "orchestrator"]).default("user"),
+  /** Why an orchestrator changed the version before. */
+  why: z.string().nullable().default(null),
+});
+/** New criteria that wait for the user's answer. */
+const proposedCriteriaSchema = z.object({ items: z.array(z.string()), why: z.string() });
+const planSchema = writtenSchema.extend({
+  lines: z.array(z.string()),
+  /** The lines a line waits for, when it waits for any. */
+  after: z.record(z.array(z.string())).default({}),
+});
+/** What the finished work was found to be, criterion by criterion. */
+const resultSchema = z.object({
+  criterion: z.string(),
+  verdict: z.enum(["met", "notYet", "cantBeMet"]),
+  reason: z.string(),
+  /** Whether it still counts. One that doesn't is from the last version a user wrote, and says where the work falls short of that. */
+  counts: z.boolean(),
+});
+/** What was looked at last, so that nothing is looked at twice. */
+const lookedSchema = z.object({
+  /** The version of the criteria that was read for unclear ones. */
+  criteria: z.number().int().default(0),
+  /** The version of the goal the criteria were written or read again for. */
+  goal: z.number().int().nullable().default(null),
+  /** The goal above and this one, as they were when they were compared. */
+  above: z.string().nullable().default(null),
+  /** The finished work, as it was when it was judged. */
+  work: z.string().nullable().default(null),
+});
 const noteSchema = z.object({ text: z.string(), at: z.string() });
 /** What a question is about, when the flow asked it and so knows what each answer does. */
 const aboutSchema = z.object({
-  /** `step`: this milestone can't go on by itself. `returned`: the finished work keeps being judged not finished. `lost`: a filed task is gone. `milestone`: this app no longer has the one it's at. */
-  why: z.enum(["step", "returned", "lost", "milestone"]),
+  /**
+   * `step`: this milestone can't go on by itself. `returned`: the finished work keeps being judged not finished. `lost`: a filed task is gone. `milestone`: this app no longer has the one it's at.
+   * `worker`: nobody is named to do the work. `unclear`: a criterion can be read in more than one way. `criteria`: new criteria need a yes. `cancelled`: a user cancelled one of its tasks.
+   */
+  why: z.enum(["step", "returned", "lost", "milestone", "worker", "unclear", "criteria", "cancelled"]),
   milestone: z.string().nullable(),
-  /** The line of the plan a lost task was for. */
+  /** The line of the plan a lost or cancelled task was for, or the criterion that's unclear. */
   line: z.string().nullable(),
 });
 /** What the holder asks, under a number of its own, so an answer to an older one can be told. */
 const questionSchema = z.object({ number: z.number().int(), text: z.string(), options: z.array(z.string()), at: z.string() });
-/** What came of filing a hired worker's task for a line of the plan: where it is, or why it was refused. Never how far it is: the task says that. */
-const filingSchema = z.union([z.object({ task: z.string(), session: z.string() }), z.object({ refused: z.string() })]);
+/** What came of filing a hired worker's task for a line of the plan: where it is, why it was refused, or when it was sent while neither is known. Never how far it is: the task says that. */
+const filingSchema = z.union([z.object({ task: z.string(), session: z.string() }), z.object({ refused: z.string(), /** The user said to go on without it. */ left: z.boolean().optional() }), z.object({ sent: z.string() })]);
 /** {@link filingSchema}'s type. */
 export type Filing = z.infer<typeof filingSchema>;
 /** What a judge last said. */
@@ -89,6 +123,13 @@ const recordSchema = workItemRefSchema.extend({
   proposedGoal: proposedGoalSchema.nullable().default(null),
   /** Every version, the latest last. */
   criteria: z.array(criteriaSchema).default([]),
+  proposedCriteria: proposedCriteriaSchema.nullable().default(null),
+  /** Criteria an easier version was refused for, once each time. */
+  refusedCriteria: z.array(z.string()).default([]),
+  /** Criteria that can be read in more than one way, and still have to be asked about. */
+  unclear: z.array(z.string()).default([]),
+  looked: lookedSchema.default({}),
+  results: z.array(resultSchema).default([]),
   priority: prioritySchema.nullable().default(null),
   /** What the type's own `fields` hold. */
   fields: z.record(jsonSchema).default({}),
@@ -157,6 +198,10 @@ export const workItemSchema = workItemRefSchema.extend({
   proposedGoal: proposedGoalSchema.nullable(),
   /** How anyone can tell it's finished, and which version this is. */
   criteria: criteriaSchema.extend({ version: z.number().int() }).nullable(),
+  /** New criteria its orchestrator wrote, while the question about them waits. The ones above count until then. */
+  proposedCriteria: proposedCriteriaSchema.nullable(),
+  /** What the finished work was last found to be, criterion by criterion. Empty until it's judged. */
+  results: z.array(resultSchema),
   priority: prioritySchema.nullable(),
   /** The type's own fields. */
   fields: z.record(z.unknown()),
@@ -167,7 +212,7 @@ export const workItemSchema = workItemRefSchema.extend({
   movedOn: z.record(z.string()),
   /** What a judge last said, and of which milestone. */
   judged: judgedSchema.nullable(),
-  /** What came of filing a task for a line of the plan: where it is, or why it was refused. */
+  /** What came of filing a task for a line of the plan: where it is, why it was refused, or when it was sent while neither is known. */
   filed: z.record(filingSchema),
   note: noteSchema.nullable(),
   question: questionSchema.nullable(),
@@ -277,6 +322,9 @@ export const openRecords = (ctx: BlockContext): Promise<WorkItemRecord[]> => fou
 /** Every item that's done or cancelled. */
 export const closedRecords = (ctx: BlockContext): Promise<WorkItemRecord[]> => foundBy(ctx, "open", false);
 
+/** The items directly under one. */
+export const itemsUnder = async (ctx: BlockContext, item: WorkItemRef): Promise<WorkItemRecord[]> => (await foundBy(ctx, "linksTo", itemId(item))).filter((other) => parentOf(other) === itemId(item));
+
 /** A change inside a write: the next record and a line for its history, null for nothing to change, or why it's refused. */
 export type Change = { readonly next: WorkItemRecord; readonly what: string } | { readonly refused: string } | null;
 
@@ -320,22 +368,22 @@ export const OPEN_AGAIN = { ...ROUNDS_AGAIN, outcome: null, cancelled: null, mil
  * The source decides the outcome of a type that reads one, so there "not yet" opens a closed item
  * again. With no source (`hasSource` false), "not yet" leaves an outcome a user gave it.
  *
- * @returns Whether it was saved.
+ * @returns Whether it was saved, and whether that closed the item or opened it again.
  */
-export async function saveLook(ctx: BlockContext, item: WorkItemRef, saves: number, look: LookResult, hasSource: boolean): Promise<boolean> {
+export async function saveLook(ctx: BlockContext, item: WorkItemRef, saves: number, look: LookResult, hasSource: boolean): Promise<{ saved: boolean; turned: boolean }> {
   const ref: ResourceRef<WorkItemRecord> = await recordsOf(ctx).get(itemId(item));
   const at = new Date().toISOString();
   const saved = await updateStateWith(ref, (state) => {
-    if (state.saves !== saves) return { state, result: false };
-    if ("failed" in look) return { state: { ...state, lookFailed: { why: look.failed, at } }, result: true };
+    if (state.saves !== saves) return { state, result: { saved: false, turned: false } };
+    if ("failed" in look) return { state: { ...state, lookFailed: { why: look.failed, at } }, result: { saved: true, turned: false } };
     const record = recordOf(state);
     const outcome = look.outcome ?? (hasSource ? null : record.outcome);
     const looked = { ...record, facts: look.facts, outcome, lookedAt: at, lookFailed: null, saves: saves + 1 };
-    if (outcome === record.outcome) return { state: looked, result: true };
+    if (outcome === record.outcome) return { state: looked, result: { saved: true, turned: false } };
     const turned = outcome === null ? { ...looked, ...OPEN_AGAIN, cancelled: record.cancelled } : { ...looked, ...LET_GO };
-    return { state: withLine(turned, { by: null, at, what: outcome === null ? "opened again" : `closed: ${outcome}` }), result: true };
+    return { state: withLine(turned, { by: null, at, what: outcome === null ? "opened again" : `closed: ${outcome}` }), result: { saved: true, turned: true } };
   });
-  return saved === true;
+  return saved ?? { saved: false, turned: false };
 }
 
 /** An item's status: an outcome says done, whatever else it says, since that's what its check found. */
@@ -381,6 +429,8 @@ export async function itemOf(ctx: BlockContext, record: WorkItemRecord, type: De
     goal: goal !== undefined ? { ...goal, version: record.goals.length } : type?.goal === undefined ? null : { text: type.goal, by: null, at: null, version: 0 },
     proposedGoal: record.proposedGoal,
     criteria: criteria === undefined ? null : { ...criteria, version: record.criteria.length },
+    proposedCriteria: record.proposedCriteria,
+    results: record.results,
     priority: record.priority,
     fields: record.fields,
     plan: record.plan,

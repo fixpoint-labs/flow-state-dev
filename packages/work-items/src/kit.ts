@@ -18,7 +18,9 @@ import { orchestratorFlow } from "./orchestrator";
 import { makeOrFind, principalOf, refOfId, workItemRefSchema, workItemResources, type WorkItemRef } from "./record";
 import { ORCHESTRATOR_FLOW } from "./runs";
 import { workItemTools } from "./tools";
-import { isWorkItemType, type DefinedWorkItemType } from "./type";
+import { ISSUE, issueType, type CodingOptions } from "./issue";
+import { isWorkItemType, type Built, type DefinedWorkItemType } from "./type";
+import type { WorkItemTypes } from "./writes";
 import { enterItem, OPEN_ENTRY, WAKE_ENTRY } from "./wake";
 
 /** The mixin a worker picks the four tools through, in its file: `mixins: { workItems: [tools] }`. */
@@ -48,12 +50,14 @@ export const workItems = defineKit({
   requires: [workforce],
   config: z
     .object({
-      /** The model that reads what a user typed, before a model starts, cancels or reopens an item for them: one model id, as an evaluator takes. Left out, those are only the user's buttons. */
+      /** The evaluation model, by id, that checks what a model wants to do: start, cancel or reopen an item because of what a user typed, or change an issue's criteria. Left out, those are only the user's buttons, and there's no `issue` type. */
       judgeModel: z.string().min(1).optional(),
-      /** The model that answers whoever writes to an item's orchestrator. Its steps use whatever their own blocks say. */
+      /** The model that answers whoever writes to an item's orchestrator, and that plans and judges an issue. Another type's steps use whatever their own blocks say. */
       model: z.string().min(1).default("intent/chat"),
       /** The worker, by id, that an orchestrator writes to about another item when nobody runs that one: the worker your users talk to most. Left out, it tells its user. */
       contact: z.string().min(1).optional(),
+      /** How the app's coders are found and read, for the `issue` type: the worker flow they run on, and a block that reads what one's finished task changed. Left out, an issue goes to any hired worker, and is judged by what they answered. */
+      coding: z.object({ flow: z.string().min(1), changes: z.custom<Built>().optional() }).strict().optional(),
     })
     .strict(),
   slots: {
@@ -64,13 +68,16 @@ export const workItems = defineKit({
     for (const [name, type] of Object.entries(slots.types)) {
       if (type.name !== name) throw new Error(`work items: the type "${type.name}" is filled under "${name}". Fill it under its own name.`);
     }
-    const { judgeModel, model, contact } = config;
+    const { judgeModel, model, contact, coding } = config;
     const judging = judgeModel === undefined ? {} : { judgeModel };
-    const tools = workItemTools({ types: slots.types, ...judging });
+    // An app's own type of that name takes its place.
+    const types: WorkItemTypes =
+      judgeModel === undefined || Object.hasOwn(slots.types, ISSUE) ? slots.types : { ...slots.types, [ISSUE]: issueType({ types: () => types, model, judgeModel, ...(coding === undefined ? {} : { coding: coding as CodingOptions }) }) };
+    const tools = workItemTools({ types, ...judging });
     return {
       [workforce.slots.flows]: {
-        [WORK_ITEM_FLOW]: (installation: WorkerInstallation) => [workItemFlow(slots.types, installation, judgeModel)],
-        [ORCHESTRATOR_FLOW]: (installation: WorkerInstallation) => [orchestratorFlow({ types: slots.types, installation, model, ...judging, ...(contact === undefined ? {} : { contact }) })],
+        [WORK_ITEM_FLOW]: (installation: WorkerInstallation) => [workItemFlow(types, installation, judgeModel)],
+        [ORCHESTRATOR_FLOW]: (installation: WorkerInstallation) => [orchestratorFlow({ types, installation, model, ...judging, ...(contact === undefined ? {} : { contact }) })],
       },
       [workforce.slots.hooks.taskSettled]: [tellItsItem],
       [workforce.slots.uses]: [defineMixin({ name: WORK_ITEMS_MIXIN, resources: workItemResources, presets: { tools: { tools: [...tools] } } })],

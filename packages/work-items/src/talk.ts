@@ -2,11 +2,12 @@
  * What an orchestrator says and does when somebody writes to it: its user, or another item's
  * orchestrator. One generator for each type, with the base tools and the type's own.
  */
-import { generator, handler } from "@flow-state-dev/core";
+import { generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { messageWorkerAsService, newMessageId, workerMessagesResources } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
+import { criteriaChange } from "./criteria";
 import { changeItemTask, fileItemTask, itemTaskResources, itemTasks } from "./filing";
 import { isOpen, itemId, itemOf, principalOf, savedRecord, workItemRefSchema, type WorkItemRef, type Written } from "./record";
 import { ITEM_SENDER, ORCHESTRATOR_FLOW } from "./runs";
@@ -117,6 +118,19 @@ export function talker({ type, types, installation, model, judgeModel, contact }
     },
   );
 
+  const changeCriteria =
+    type.escalate === undefined || judgeModel === undefined
+      ? []
+      : [
+          sequencer({
+            name: "changeCriteria",
+            description: "Change this item's criteria, all of them at once, when one can't be met or doesn't serve the goal. Keep every other one word for word. It's checked first: an easier version is refused, and the user may be asked.",
+            inputSchema: z.object({ criteria: z.array(text).min(1).max(20), why: text }).strict(),
+          })
+            .map((wanted: { criteria: string[]; why: string }, ctx: unknown) => ({ ...here(ctx as BlockContext).item, ...wanted }))
+            .step(criteriaChange(types, judgeModel, type.escalate, installation, `${type.name}-criteria-in-chat`) as never),
+        ];
+
   const itemTools = toolsHeard({ types, ...(judgeModel === undefined ? {} : { judgeModel }), limit: { item: (ctx) => here(ctx).item, ...(contact === undefined ? {} : { elsewhere: contact }) } }, (ctx) => here(ctx).said ?? undefined);
   return generator({
     name: `${type.name}-orchestrator-answer`,
@@ -135,6 +149,6 @@ export function talker({ type, types, installation, model, judgeModel, contact }
     history: true,
     itemVisibility: { client: true, history: true },
     user: ({ messages }: { messages: ItemMessage[] }) => messages.map(lineOf).join("\n\n"),
-    tools: [...itemTools, fileTask, messageTask, goToMilestone, askUser, messageItem, ...(type.tools ?? [])] as never,
+    tools: [...itemTools, fileTask, messageTask, goToMilestone, askUser, messageItem, ...changeCriteria, ...(type.tools ?? [])] as never,
   } as never) as unknown as BlockDefinition<any, any>;
 }

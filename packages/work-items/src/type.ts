@@ -25,6 +25,9 @@ export type LookBlock = BlockDefinition<any, any>;
 /** A block, or a function that builds it from Workforce's installation, for one that files a hired worker's task or listens to something. */
 export type Built = BlockDefinition<any, any> | ((installation: WorkerInstallation) => BlockDefinition<any, any>);
 
+/** The block a {@link Built} is. */
+export const builtBlock = (block: Built, installation: WorkerInstallation): BlockDefinition<any, any> => (typeof block === "function" ? block(installation) : block);
+
 /** The work of a step, and how anyone can tell it's done. Leave `judge` out and it's done once the act did something. */
 export interface StepConfig {
   /** `milestoneInputSchema` in, `actOutputSchema` out: `planOutputSchema` for a plan. */
@@ -55,6 +58,8 @@ export interface WorkItemTypeConfig<TFacts extends z.ZodTypeAny = z.ZodTypeAny, 
   readonly parents?: readonly string[];
   /** What an item keeps from its source. Anyone in the org can read it, so only what a badge and a panel need. Left out with `look`, for work with no outside source. */
   readonly facts?: TFacts;
+  /** What an item of this type begins with, when nobody says. */
+  readonly priority?: "P0" | "P1" | "P2" | "P3";
   /** The ways an item can close. `cancelled` is built in. */
   readonly outcomes: readonly [TOutcome, ...TOutcome[]];
   /**
@@ -69,7 +74,18 @@ export interface WorkItemTypeConfig<TFacts extends z.ZodTypeAny = z.ZodTypeAny, 
    * yet", or `{ notYet }` with what's missing: once every milestone is done, that sends the item
    * back to its plan. For a type with a source, null after an outcome opens the item again.
    */
-  readonly accept: BlockDefinition<any, any>;
+  readonly accept: Built;
+  /**
+   * What its finished work is, for a model that judges it, or judges the item above it: `workInputSchema` in and
+   * `workOutputSchema` out. A pull request's is its diff and its checks. Left out: what its tasks answered and changed.
+   */
+  readonly work?: Built;
+  /**
+   * Whether the user is told or asked, when its orchestrator changes the criteria: `escalateInputSchema` in and
+   * `escalateOutputSchema` out. With it, the orchestrator may change them, once a check has found that the goal is still
+   * met and that nothing was dropped for being hard. Left out: only a user changes them.
+   */
+  readonly escalate?: Built;
   /** What its orchestrator should know when a user talks to it. */
   readonly instructions?: string;
   /** How an agreed item gets its plan. Left out: it goes straight to its milestones. */
@@ -84,6 +100,24 @@ export interface WorkItemTypeConfig<TFacts extends z.ZodTypeAny = z.ZodTypeAny, 
 export type DefinedWorkItemType<TFacts extends z.ZodTypeAny = z.ZodTypeAny, TOutcome extends string = string> = Readonly<
   WorkItemTypeConfig<TFacts, TOutcome>
 >;
+
+/** What a type's `work` block takes: the item whose finished work it reads. */
+export const workInputSchema = z.object({ type: z.string(), key: z.string() });
+/** What a `work` block answers: the work itself, whole, or why it can't be read. */
+export const workOutputSchema = z.union([z.object({ failed: z.string().min(1) }), z.object({ work: z.string() })]);
+
+/** What an `escalate` block takes. */
+export const escalateInputSchema = z.object({
+  /** What's about to happen. */
+  what: z.string(),
+  why: z.string(),
+  goal: z.string(),
+  priority: z.string().nullable(),
+  /** How many items wait on this one. */
+  waiting: z.number().int(),
+});
+/** What an `escalate` block answers. `flag` waits for the user, as `ask` does. */
+export const escalateOutputSchema = z.object({ then: z.enum(["carryOn", "tell", "flag", "ask"]), reason: z.string().min(1) });
 
 /** Whether `type` reads an outside source, which then decides when its items close. */
 export const readsSource = (type: DefinedWorkItemType): type is DefinedWorkItemType & Required<Pick<WorkItemTypeConfig, "facts" | "look">> =>

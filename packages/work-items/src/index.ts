@@ -7,8 +7,9 @@
  * are a model's four tools, held to what code lets them change.
  */
 export { changeItemTask, fileItemTask, itemTaskResources, itemTasks, type ItemTask, type ItemTaskStatus } from "./filing";
+export { finishedTaskSchema, taskChangesSchema, type CodingOptions } from "./issue";
 export { openWorkItem, workItems, type OpeningTask } from "./kit";
 export { actOutputSchema, afterRoundsSchema, judgementSchema, milestoneInputSchema, planOutputSchema, type Accepted, type AfterRounds, type Judgement, type MilestoneInput } from "./milestone";
 export { readWorkItem, workItemResources, type WorkItem, type WorkItemRef } from "./record";
 export { workItemTools, type WorkItemLimit, type WorkItemToolsOptions } from "./tools";
-export { defineWorkItemType, lookInputSchema, type DefinedWorkItemType, type LookAnswer } from "./type";
+export { defineWorkItemType, escalateInputSchema, escalateOutputSchema, lookInputSchema, workInputSchema, workOutputSchema, type DefinedWorkItemType, type LookAnswer } from "./type";

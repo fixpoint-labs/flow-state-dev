@@ -6,7 +6,7 @@
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { isOpen, principalOf, writeRecord, type Change, type WorkItemRecord, type WorkItemRef, type Written } from "./record";
 import { DEFAULT_ROUNDS, PLAN, readsSource, type DefinedWorkItemType } from "./type";
-import { typeNamed, withoutRefusals, withQuestion, type WorkItemTypes } from "./writes";
+import { replan, typeNamed, withCriteria, withQuestion, type WorkItemTypes } from "./writes";
 
 /** How many times a plan may be judged not good enough before the user is asked. */
 const PLAN_ROUNDS = 3;
@@ -18,6 +18,12 @@ const AGAIN = "Try again";
 const MOVE_ON = "Move on";
 const STOP = "Stop";
 const LEAVE_IT = "Leave it";
+/** The answer that leaves an unclear criterion as it is. Anything else a user types says what it means. */
+export const AS_WRITTEN = "Judge it as written";
+const USE_NEW = "Use the new ones";
+const KEEP_OLD = "Keep the old ones";
+const PLAN_IT_AGAIN = "Plan it again";
+const GO_ON_WITHOUT = "Go on without it";
 
 /** What comes next for an item that's held and has nothing else going on. */
 export type Next = { readonly step: "plan" | "milestone"; readonly milestone: string } | { readonly step: "enter" | "finished" | "unknown" };
@@ -69,26 +75,18 @@ export const goTo = (type: DefinedWorkItemType, record: WorkItemRecord, mileston
 /** Add a round of a milestone to what its type allows. */
 export const oneMore = (record: WorkItemRecord, milestone: string): WorkItemRecord => ({ ...record, extraRounds: { ...record.extraRounds, [milestone]: (record.extraRounds[milestone] ?? 0) + 1 } });
 
-/** Go back to the plan, or to the first milestone of a type without one, with every count starting over but how often that happened. */
-const replan = (type: DefinedWorkItemType, record: WorkItemRecord): WorkItemRecord => ({
-  ...record,
-  ...withoutRefusals(record),
-  status: type.plan === undefined ? "inProgress" : "defined",
-  milestone: null,
-  finished: false,
-  rounds: {},
-  extraRounds: {},
-});
-
 /** The finished work isn't there yet: back to the plan, or ask once that has happened {@link RETURNS} times. */
 export function returned(type: DefinedWorkItemType, record: WorkItemRecord, missing: string, now: string): Change {
   const judged = { milestone: "finished", verdict: "notYet", reason: missing, waits: false, at: now };
-  if (record.returns >= RETURNS) {
-    const question = `The finished work has gone back to the plan ${record.returns} times, and it still isn't there: ${missing}`;
-    return { next: { ...withQuestion(record, question, [AGAIN, STOP], now, { why: "returned", milestone: null, line: null }), judged }, what: "has a question" };
-  }
+  if (record.returns >= RETURNS) return atTheEnd({ ...record, judged }, `The finished work has gone back to the plan ${record.returns} times, and it still isn't there: ${missing}`, now);
   return { next: { ...replan(type, record), returns: record.returns + 1, judged }, what: `not finished yet: ${missing}` };
 }
+
+/** Ask about finished work that nobody can say is done. */
+export const atTheEnd = (record: WorkItemRecord, question: string, now: string): Change => ({
+  next: withQuestion(record, question, [AGAIN, STOP], now, { why: "returned", milestone: null, line: null }),
+  what: "has a question",
+});
 
 /** Ask what to do about a step that can't go on by itself. */
 export function stuck(record: WorkItemRecord, milestone: string, why: string, now: string): Change {
@@ -109,16 +107,65 @@ export const lostItsTask = (record: WorkItemRecord, line: string, now: string): 
   what: "has a question",
 });
 
+/** Ask who does the work, out of `workers`. Nobody to pick means somebody has to be hired first. */
+export const needsWorker = (record: WorkItemRecord, field: string, gone: string | undefined, workers: readonly string[], now: string): Change => ({
+  next: withQuestion(
+    record,
+    `${gone === undefined ? "Nobody is named to do the work." : `"${gone}" isn't on your roster.`} ${workers.length === 0 ? "There's nobody you could give it to. Hire somebody first." : "Who should do it?"}`,
+    workers.length === 0 ? [AGAIN, STOP] : workers,
+    now,
+    { why: "worker", milestone: null, line: field },
+  ),
+  what: "has a question",
+});
+
+/** Ask what an unclear criterion means. */
+export const needsMeaning = (record: WorkItemRecord, criterion: string, now: string): Change => ({
+  next: { ...withQuestion(record, `"${criterion}" can be read in more than one way. What has to be true for it?`, [AS_WRITTEN], now, { why: "unclear", milestone: null, line: criterion }), unclear: record.unclear.filter((each) => each !== criterion) },
+  what: "has a question",
+});
+
+/** Ask whether new criteria may take the place of the ones that count. */
+export function needsYes(record: WorkItemRecord, items: readonly string[], why: string, because: string, now: string): Change {
+  const listed = (criteria: readonly string[]) => criteria.map((each) => `- ${each}`).join("\n");
+  const text = `Should the criteria change? ${because}\n\nNow:\n${listed(record.criteria.at(-1)?.items ?? [])}\n\nNew:\n${listed(items)}\n\nWhy: ${why}`;
+  return { next: { ...withQuestion(record, text, [USE_NEW, KEEP_OLD, STOP], now, { why: "criteria", milestone: null, line: null }), proposedCriteria: { items: [...items], why } }, what: "has a question" };
+}
+
+/** Ask about a task the user cancelled: it's never filed again by itself. */
+export const wasCancelled = (record: WorkItemRecord, line: string, now: string): Change => ({
+  next: withQuestion(record, `The task for "${line}" was cancelled. What now?`, [PLAN_IT_AGAIN, GO_ON_WITHOUT, STOP], now, { why: "cancelled", milestone: null, line }),
+  what: "has a question",
+});
+
+const sentBack = (type: DefinedWorkItemType, record: WorkItemRecord, reason: string, now: string): WorkItemRecord => ({ ...replan(type, record), judged: { milestone: "finished", verdict: "notYet", reason, waits: false, at: now } });
+
 /** Do what the user answered, for a question the flow asked. */
-function answered(type: DefinedWorkItemType | undefined, record: WorkItemRecord, about: NonNullable<WorkItemRecord["about"]>, answer: string): WorkItemRecord | { readonly refused: string } {
+function answered(type: DefinedWorkItemType | undefined, record: WorkItemRecord, about: NonNullable<WorkItemRecord["about"]>, answer: string, by: string, now: string): WorkItemRecord | { readonly refused: string } {
   const { milestone, line } = about;
   if (answer === STOP) return { ...record, holder: null };
   if (type === undefined) return { refused: `This app has no work item type "${record.type}".` };
   if (about.why === "milestone") return at(record, answer);
+  if (about.why === "worker") return answer === AGAIN ? record : { ...record, fields: { ...record.fields, [line!]: answer } };
+  if (about.why === "unclear") {
+    if (answer === AS_WRITTEN) return record;
+    const items = record.criteria.at(-1)!.items.map((each) => (each === line ? `${each} (${answer})` : each));
+    return withCriteria(record, items, { by, at: now, from: "user", why: null });
+  }
+  if (about.why === "criteria") {
+    const { proposedCriteria: wanted, ...rest } = record;
+    const open = { ...rest, proposedCriteria: null };
+    if (answer === USE_NEW) return withCriteria(open, wanted!.items, { by, at: now, from: "user", why: wanted!.why });
+    return open.finished ? { ...sentBack(type, open, `The criteria stay as they are. ${open.judged?.reason ?? wanted!.why}`, now), returns: open.returns + 1 } : open;
+  }
+  if (about.why === "cancelled") {
+    if (answer === PLAN_IT_AGAIN) return sentBack(type, record, `The task for "${line}" was cancelled, and you said to plan it again.`, now);
+    return { ...record, filed: { ...record.filed, [line!]: { refused: "You cancelled it, and said to go on without it.", left: true } } };
+  }
   if (about.why === "returned") return { ...replan(type, record), returns: 0 };
   if (about.why === "lost") {
     const { [line!]: _gone, ...others } = record.filed;
-    return { ...record, filed: answer === AGAIN ? others : { ...others, [line!]: { refused: "The task was gone, and you said to leave it." } } };
+    return { ...record, filed: answer === AGAIN ? others : { ...others, [line!]: { refused: "The task was gone, and you said to leave it.", left: true } } };
   }
   if (answer === AGAIN) return oneMore(record, milestone!);
   const on = goOn(type, record, milestone!, record.judged?.milestone === milestone ? record.judged!.reason : "you said to go on");
@@ -134,15 +181,16 @@ function answered(type: DefinedWorkItemType | undefined, record: WorkItemRecord,
 export async function answerItem(ctx: BlockContext, types: WorkItemTypes, item: WorkItemRef, number: number, answer: string, note?: string): Promise<{ written: Written; forModel?: string }> {
   const { userId: by } = principalOf(ctx);
   let forModel: string | undefined;
-  const written = await writeRecord(ctx, item, by, (record): Change => {
+  const written = await writeRecord(ctx, item, by, (record, at): Change => {
     forModel = undefined;
     const { question, about } = record;
     if (!isOpen(record) || question === null) return { refused: "It isn't waiting for an answer any more." };
     if (record.forUser !== by) return { refused: `Only ${record.forUser} can answer. It's for them.` };
     if (question.number !== number) return { refused: "It has another question now. Read that one first." };
-    if (about !== null && !question.options.includes(answer)) return { refused: `Answer with one of these: ${question.options.join(", ")}.` };
-    const open = { ...record, question: null, about: null };
-    const next = about === null ? open : answered(typeNamed(types, item.type), open, about, answer);
+    if (about !== null && about.why !== "unclear" && !question.options.includes(answer)) return { refused: `Answer with one of these: ${question.options.join(", ")}.` };
+    // Whatever it was about, the finished work is looked at again.
+    const open = { ...record, question: null, about: null, looked: { ...record.looked, work: null } };
+    const next = about === null ? open : answered(typeNamed(types, item.type), open, about, answer, by, at);
     if ("refused" in next) return next;
     if (about === null || note !== undefined) forModel = question.text;
     return { next, what: `answered "${question.text}": ${answer}${note === undefined ? "" : ` (${note})`}` };

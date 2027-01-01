@@ -218,6 +218,10 @@ export interface AppOptions {
   kits?: readonly KitInstance[];
   /** On Workstation: who a request is taken as. Left out, always {@link USER}. */
   user?: (context: PrincipalResolutionContext) => string | undefined;
+  /** On Workstation: put more into the repository and the team's folder, before the first start. */
+  prepare?: (at: { repo: string; tree: string }) => void;
+  /** On Workstation: anything else it's opened with. */
+  workstation?: Partial<Parameters<typeof openWorkstation>[0]>;
 }
 
 /** One conversation, and the flow it is served at. */
@@ -354,10 +358,11 @@ export async function openTeamApp(options: AppOptions): Promise<App> {
     mkdirSync(repo, { recursive: true });
     writeFileSync(join(repo, "NOTES.md"), "The launch is on a Tuesday.\n");
     const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd: repo });
+    cpSync(join(REPO_ROOT, "packages/workstation/workforce"), tree, { recursive: true });
+    options.prepare?.({ repo, tree });
     git("init", "-q", "-b", "main");
     git("add", ".");
     git("commit", "-qm", "start");
-    cpSync(join(REPO_ROOT, "packages/workstation/workforce"), tree, { recursive: true });
     for (const [id, tools] of Object.entries(options.tools)) widen(join(tree, "teams/teammates/workers", id.split(".")[1]!, "WORKER.md"), options.plugin.mixin, tools);
   }
   process.env.GITHUB_REVIEWERS = TRUSTED;
@@ -375,7 +380,8 @@ export async function openTeamApp(options: AppOptions): Promise<App> {
     githubApiUrl: `https://${API}`,
     adapters: [webhooks()],
     kits: [pluginKit(options.plugin.mixin, options.plugin.tool, pluginFile(root)), ...(options.kits ?? [])],
-    ...(options.user === undefined ? {} : { user: options.user })
+    ...(options.user === undefined ? {} : { user: options.user }),
+    ...options.workstation
   });
   delete process.env.GITHUB_REVIEWERS;
   return opened(host as never, options);
