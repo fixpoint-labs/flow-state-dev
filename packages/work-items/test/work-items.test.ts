@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { workItemView } from "../src/browser";
 import { itemSessionId } from "../src/record";
-import { bootApp, gate, changeType, gate } from "./harness";
+import { bootApp, changeType, gate } from "./harness";
 
 const KEY = "acme/app#42";
 type App = Awaited<ReturnType<typeof bootApp>>;
