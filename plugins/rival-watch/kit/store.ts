@@ -67,8 +67,8 @@ type Text = z.infer<typeof textSchema>;
 
 /** One record per user, and the text of each page in it. */
 export const resources = {
-  rivalWatch: defineResource({ scope: "user", flowIsolation: false, stateSchema: watchSchema, default: NOTHING as z.infer<typeof watchSchema> }),
-  rivalWatchText: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "rival-watch-text/*", stateSchema: textSchema }),
+  rivalWatch: defineResource({ ref: "rival-watch/pages", scope: "user", flowIsolation: false, stateSchema: watchSchema, default: NOTHING as z.infer<typeof watchSchema> }),
+  rivalWatchText: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "rival-watch/texts/*", stateSchema: textSchema }),
 } as const;
 
 interface Ref<T> {
