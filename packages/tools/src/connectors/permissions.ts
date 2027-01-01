@@ -27,10 +27,12 @@ export const connectorResources = {
 } as const;
 
 type Ref = { readonly state: State };
-const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { connectorPermissions: Ref }).connectorPermissions;
+/** All that reading needs of a context: a block's and a tools preset's both have it. */
+export type WithResources = { readonly resources: unknown };
+const refOf = (ctx: WithResources) => (ctx.resources as { connectorPermissions: Ref }).connectorPermissions;
 
 /** The user's own choice for a tool, or undefined. */
-export function chosenPermission(ctx: BlockContext, connector: string, tool: string): ToolPermission | undefined {
+export function chosenPermission(ctx: WithResources, connector: string, tool: string): ToolPermission | undefined {
   const { permissions } = refOf(ctx).state;
   const tools = Object.hasOwn(permissions, connector) ? permissions[connector]! : {};
   return Object.hasOwn(tools, tool) ? tools[tool] : undefined;

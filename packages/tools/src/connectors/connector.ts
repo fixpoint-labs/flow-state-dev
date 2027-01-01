@@ -6,7 +6,7 @@
 import { defineMixin, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import { createMcpManager, getMcpToolMeta, MCP_TOOL_META, type MCPManager, type MCPTransportConfig } from "../mcp";
-import { chosenPermission, connectorResources, listCall, wasListed, type ToolPermission } from "./permissions";
+import { chosenPermission, connectorResources, listCall, wasListed, type ToolPermission, type WithResources } from "./permissions";
 
 type Args = Record<string, unknown>;
 
@@ -122,7 +122,7 @@ export function defineConnector({ name, title, server, tools: picked, resources:
   const offered = (tool: string) => picked === undefined || Object.hasOwn(picked, tool);
   const optionsOf = (tool: string): ConnectorToolOptions => (picked !== undefined && Object.hasOwn(picked, tool) ? picked[tool]! : {});
   const listed = () => (manager?.getCatalog().servers[0]?.tools ?? []).filter((tool) => offered(tool.originalName));
-  const permissionOf = (ctx: BlockContext, tool: string, readOnly: boolean): ToolPermission => chosenPermission(ctx, name, tool) ?? optionsOf(tool).permission ?? (readOnly ? "allow" : "ask");
+  const permissionOf = (ctx: WithResources, tool: string, readOnly: boolean): ToolPermission => chosenPermission(ctx, name, tool) ?? optionsOf(tool).permission ?? (readOnly ? "allow" : "ask");
 
   const problemOf = (): string | undefined => {
     const entry = manager?.getCatalog().servers[0];
@@ -195,7 +195,7 @@ export function defineConnector({ name, title, server, tools: picked, resources:
           return listed().flatMap(({ name: full, originalName, readOnly }) => {
             const tool = all.find((one) => one.name === full);
             // One that is off isn't given at all, and is refused if it is called anyway.
-            return tool === undefined || permissionOf(ctx as unknown as BlockContext, originalName, readOnly) === "off" ? [] : [held(tool, originalName, readOnly)];
+            return tool === undefined || permissionOf(ctx, originalName, readOnly) === "off" ? [] : [held(tool, originalName, readOnly)];
           });
         },
       },
