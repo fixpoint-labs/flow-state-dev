@@ -6,7 +6,7 @@
 
 | Someone who… | Today | After |
 |---|---|---|
-| **wants to know what plugins there are** | Reads the repository's `plugins/` folder, if they know it exists | Opens Plugins → *Discover* and sees each one with its icon, what it does, its version, a picture and its README |
+| **wants to know what plugins there are** | Reads the repository's `plugins/` folder, if they know it exists | Opens Plugins → *Discover* and sees each one with its icon, name, what it does and its version |
 | **wants one of them** | Packs it, or is sent a file, then picks that file | Presses *Install*. Several wait together and go in with one approval and one restart |
 | **pulls a new version and restarts Workstation** | Stays on the old version until they install a new file by hand | Is on the new version. The Plugins screen says what was updated |
 | **pulls a version that asks for a new key** | Same | Stays on the version they have. The row says what the new one asks for, and waits for their yes |
@@ -39,7 +39,7 @@ The check reads the words each plugin's running page draws, never the version nu
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/plugins-follow-the-checkout/` · no model · headless browser · run by the implementer at completion, verdict in the implementation PR |
-| **Signal** | `plain-updated`: its page draws the new version's words. `changed-kept`: a copy changed by an applied Plugin Builder draft still draws its own. `switched-off-kept`: so does one with *Update automatically* off. `asks-first`: the one whose new version adds a key draws the old words, and its row names the key. `found`: a plugin that the pull added is on Discover. `comes-back`: with a setting saved that stops the start, Workstation returns with the plugin on |
+| **Signal** | `plain-updated`: its page draws the new version's words. `changed-kept`: a copy changed by an applied Plugin Builder draft still draws its own. `switched-off-kept`: so does one with *Update automatically* off. `asks-first`: the one whose new version adds a key draws the old words, and its row names the key. `found`: a plugin that the pull added is on Discover. `broken-goes-off`: with an update whose code throws at start, Workstation is up, that plugin is off, and its row says why |
 | **Input** | Small plugins in a scratch clone, named to the host by an in-process override, each below the pulled version, or *never older* would hide a miss. Other names and words must pass too. A package test covers the real choice of folder |
 | **Anti-game** | Don't assert on the enable record, the listing or the version shown. All three can be right while the old code runs |
 | **Control that must fail** | `GOAL_CONTROL=update-anything` must fail `changed-kept`, `switched-off-kept` and `asks-first`. Today's `main` must fail `found` |
@@ -70,11 +70,11 @@ flowchart LR
   F --> S["Workstation starts"]
   S --> Q{"newer, unchanged here, switched on, asks for nothing new?"}
   Q -->|"yes"| A["addPlugin swaps it in"]
-  A --> L["plugins load; the old copy is kept until the start is up"]
+  A --> L["plugins load; one that stops the start is turned off, as today"]
   Q -->|"no"| W["the row says why, and offers it"]
 ```
 
-Updates happen at one moment, before any plugin loads. If the start then fails, the old copy goes back, so an update never leaves you with less than you had. The row says what happened.
+Updates happen at one moment, before any plugin loads. If a new version then stops the start, that plugin is turned off and its row says why, as for any plugin today. Its settings and data stay, and the row offers the next version.
 
 ## What stays as it is
 
@@ -90,7 +90,7 @@ Updates happen at one moment, before any plugin loads. If the start then fails, 
 | `plugins` · `addPlugin`, which swaps a tree in whole or not at all | **Builds on.** Every install and update goes through it |
 | `app-kit-admin` · the one preview slot, the batch and its one approval | **Extends.** A plugin named from the folder is a fourth thing to stage |
 | `app-folder-trust` · each enable's hash and source | **Extends.** They already tell an unchanged copy from a changed one. The per-plugin switch joins them |
-| `startPlugins` and the restart's put-back | **Extends.** Today both would turn the updated plugin off. They put back the version from before the update first |
+| `startPlugins` and the restart's put-back | **Builds on, unchanged.** They turn off a plugin that stops the start. Neither restores files, and this doesn't either |
 | `packPlugin`'s rule for which files ship | **Builds on.** The folder holds more than ships |
 | FIX-3173 and FIX-3227: nothing is enabled until the operator approves its hash | **Amended** by [D1](DECISIONS.md#d1), for this folder's plugins only |
 | `docs/objectives.md`: no "plugin registry, marketplace or discovery service" | **Kept.** This lists our own folder. The line will say so |
@@ -98,13 +98,14 @@ Updates happen at one moment, before any plugin loads. If the start then fails, 
 
 | Adds | Existing piece considered | Why it doesn't fit, or how it is composed |
 |---|---|---|
-| A view of the folder's plugins | `app-kit-admin`'s plugin list | That lists what is installed. This reads manifests the same way, from another folder |
+| One module for plugins a folder offers: what is there, the files that ship, and how each compares with the installed copy | `app-kit-admin`'s plugin list, `packPlugin`, `buildDraft` | The list covers installed plugins only, and packing writes into its source folder. The module shares `packPlugin`'s file rule and `buildDraft`'s copy step. Discover, the rows and the update step all ask it, so D1's rule exists once |
 | The update step at start | `startPlugins` | That reacts to a failed start. This runs once before it, and calls `addPlugin` |
+| One record per plugin beside its enable: updates on or off, and the checkout it came from | The enable, and `trust.json`'s `broken` list | An enable is rewritten by each install and deleted by each turn-off. The record takes `broken` in, so there is one list and not three |
 | The version and bundle check in CI | None. Searched `scripts/` and the workflows | Nothing checks `plugins/` today |
 
 | The debt | |
 |---|---|
-| **Removes** | Nothing |
+| **Removes** | The separate `broken` list |
 | **Adds** | One way for plugin code to be enabled without a yes. Permanent by design, and limited to this folder |
 | **Leaves** | No checkout, no Discover (FIX-3399) · an upload's code can't be read before approval (FIX-3263) |
 

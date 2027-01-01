@@ -25,7 +25,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 | **Because** | The `git pull` that brought the plugin also brought Workstation's own code, which runs with the same rights and asks for no approval. A yes on the plugin alone protects nothing |
 | **Locks in** | This folder is trusted as much as Workstation is. People will expect a pull to be enough, so taking it back later is a visible change |
 
-*Something new* is a key it didn't take before or now sends elsewhere, a library or another plugin it didn't need, or an install script that wasn't allowed. Any of them, or a version this Workstation can't run, keeps the installed version and says why on its row.
+*Something new* is a key it didn't take before or now sends elsewhere, a library or another plugin it didn't need, or a library with an install script, even one you allowed before, since that yes was for the old version. Any of them, or a version this Workstation can't run, keeps the installed version and says why on its row.
 
 ![Does a new version from the folder need your yes? No, unless it asks for something new, chosen, beside yes, every time. Decides it: what the yes protects. Price: new plugin code runs unread on that machine. Flips if the folder ever holds code from outside our review](figures/d1-ask.svg)
 
@@ -65,11 +65,12 @@ It comes down to a trial build under the same name: matching by name would overw
 
 - **Changed here** means the enable says the copy came from Plugin Builder, or its files no longer match the hash it was enabled at. The update step is the one automatic writer, so the check sits there. Nothing stores a second "modified" mark.
 - **Replacing a changed copy** is an install like any other: you approve it, the card says it replaces your changes, and automatic updates are on again afterwards.
-- **Your own "off" stays off**, through updates, turning the plugin off and on, replacing it, and a failed restart. So does where a copy came from. An enable can't hold them alone: it is rewritten by each install and deleted by each turn-off.
+- **Your own "off" stays off**, through updates, turning the plugin off and on, replacing it, and a failed restart. So does where a copy came from. Both sit in one record per plugin beside its enable, which also takes in today's `broken` list. Removing the plugin removes its record.
 - **A copy follows the checkout it was installed from**, recorded by its path. Your own plugins are shared by every checkout on the machine, so otherwise a worktree's unmerged version would reach them all.
 - **Never to an older version.** Checking out an old branch changes nothing. The same version with other files is not an update; the CI check is what stops that from merging.
 - **A plugin that is off isn't updated by itself.** Its row offers the version, which is also how a plugin that broke a start gets its fix.
-- **An update that the start fails on is undone.** The old copy is kept until the start is up, and both nets, `startPlugins` and the restart's put-back, restore it. Only if the old one fails too is the plugin turned off, as today. That version isn't tried again by itself.
+- **An update that breaks the start turns that plugin off**, with the reason on its row, as FIX-3515 does for any plugin. The old version isn't restored, which keeps FIX-3227's "Enables, not trees". Off plugins aren't updated by themselves, so a bad version isn't tried twice.
+- **The start that recovers from a failed restart installs no updates.** If that restart had updated plugins, they come back off, even when something else caused the failure. Their rows say so, and *Update all* turns them on again in one approval.
 - **An update that can't be fetched or installed**, such as a library with no network, keeps the old version and never blocks the start.
 - **A plugin that reads your project's files** (`agents-skills`, `claude-skills`) always asks. Its hash covers those files, and they aren't from our folder.
 - **The page names a plugin, never a path.** The server picks the folder. One that can't be installed here is listed with the reason.
@@ -82,6 +83,8 @@ It comes down to a trial build under the same name: matching by name would overw
 | Running folder plugins straight from the checkout, with no copy | The simplest: a pull is the update. But a running page would change under you, switching branches would change or remove plugins, and Plugin Builder would edit the checkout |
 | A generated index file | A second list to keep right. Reading a few dozen small manifests is fast enough |
 | Plugins from a `plugins/` folder in the project Workstation is opened on | That is another project's code, trusted by nobody here |
+| Restoring the old version when an update breaks the start | It needs the old files kept, a mark that outlives the put-back, and a fresh process, because the running one has the new code cached. Turning the plugin off is the rule today, and the next version fixes it |
+| A picture and the README on Discover | Needs new image and text reading, and neither committed plugin ships a picture. Icon, name and description are enough to choose |
 | A separate Discover entry on the left rail | Jake asked for it inside the Plugins section |
 
 ## Settled
@@ -100,11 +103,12 @@ It comes down to a trial build under the same name: matching by name would overw
 4. **New factors** — about 40 recent issues; FIX-3522 and FIX-3515 are built on.
 5. **Necessity** — right size. The non-goal in `objectives.md` is handled.
 6. **Ergonomics** — an author only raises a version.
-7. **Concerns** — four, all folded: a failed restart would have turned an updated plugin off; several checkouts share one person's plugins; the spec promised more than a restart does after a pull; the goal check missed the switch.
+7. **Concerns** — four, all folded: a failed restart turns an updated plugin off, now stated as the rule; several checkouts share one person's plugins; the spec promised more than a restart does after a pull; the goal check missed the switch.
 
 ## How it got here
 
 - **Draft** — framed as the folder being both the catalog and the source of updates, over the existing installer and its enable record.
-- **Analysis** — an update is undone when the start fails, and a copy follows one checkout, because the restart's put-back and the shared plugin folder would have broken both.
+- **Analysis** — a copy follows one checkout, because all of a person's checkouts share one plugin folder. An update was to be undone when the start fails.
+- **Review** — the undo is dropped: it couldn't work on the restart and load paths we have, and turning the plugin off is already the rule. One module and one record replace several. Install scripts always ask. The picture and README are cut.
 
 **Open: none.**
