@@ -233,7 +233,7 @@ A screen that follows a whole session (every finished item any request in it kee
 
 | Answer field | Carries |
 |-------|---------|
-| `items` | The finished items kept since the floor, filtered as the session snapshot filters its items (`item_types` too) |
+| `items` | The finished items kept since the floor, filtered as the session snapshot filters its items (`item_types` too: item types, or `data:<dataType>` for the `data` items of one `dataType`) |
 | `runs` | Every unfinished run under the session, newest first: the whole set, unless `cursor` is present |
 | `cursor` | Present when the open runs are more than a page (`SESSION_RUNS_PAGE`, 50): read on with it at once, a page per request, until an answer comes without one |
 | `restarted` | The cursor could not be followed (expired, unreadable, from another session under the id, or its run gone): this is page 1 again |

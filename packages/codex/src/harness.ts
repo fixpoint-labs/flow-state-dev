@@ -32,11 +32,13 @@
  * run is narrowed to at most it.
  */
 import { appendGitConfigEnv, harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess, type HarnessFeeds, type HarnessModel } from "@flow-state-dev/core/harness";
+import { ALL_OWN_READS } from "@flow-state-dev/core/internal";
 import { checkCodexReadiness } from "./account-probe";
 import { codexRunProfile } from "./access";
 import { codexAgent, type CodexAgentOptions } from "./agent";
 import { CODEX_PASS } from "./env-pass";
 import { listCodexModels } from "./model-list";
+import { CODEX_UNCHECKED_READS } from "./outside-text";
 import type { CodexEffort } from "./types";
 import { readCodexUsage } from "./usage";
 
@@ -116,8 +118,7 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
   return {
     id: "codex",
     label: "Codex",
-    // Its hooks can't yet put a warning beside what it reads (FIX-3453).
-    readsUnchecked: true,
+    readsUnchecked: agentOptions.outsideText === undefined ? ALL_OWN_READS : CODEX_UNCHECKED_READS,
     ...(own === undefined ? {} : { access: own }),
     ...(defaultModel === undefined || defaultModel === "" ? {} : { defaultModel }),
     agent: (feeds) => {

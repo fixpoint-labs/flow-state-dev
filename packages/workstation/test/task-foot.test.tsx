@@ -23,6 +23,7 @@ function draw(task: CodingBoardTask, over: Partial<TaskFootCalls> = {}, { stuck 
   const calls: TaskFootCalls = {
     steer: vi.fn(async (words: string) => (sent.push(`steer ${words}`), undefined)),
     answer: vi.fn(async (words: string) => void sent.push(`answer ${words}`)),
+    decide: vi.fn(async (approved: boolean) => void sent.push(`decide ${approved}`)),
     verdict: vi.fn(async (answer) => void sent.push(`verdict ${answer.verdict}`)),
     start: vi.fn(async () => void sent.push("start")),
     retry: vi.fn(async () => void sent.push("retry")),
@@ -41,6 +42,14 @@ const press = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 const button = () => document.querySelector<HTMLButtonElement>("[data-task-button]")!;
 
 describe("the foot of a task's sheet", () => {
+  it.each([["Approve", "decide true"], ["Don't", "decide false"]])("shows what an approval is for, and sends %s", async (label, sends) => {
+    const { sent } = draw(codingTask({ id: "t1", status: "running", run: RUN, asks: [{ ...hold("question", ""), ask: { kind: "approval", prompt: "Use Notes: Add note?" } } as never] }));
+    expect(screen.getByText("Use Notes: Add note?")).toBeTruthy();
+    press(label);
+    await screen.findByText("Sent.");
+    expect(sent).toEqual([sends]);
+  });
+
   it("runs a failed task again, then gives the new run the words: the board takes none for an ended task", async () => {
     const { sent } = draw(failed);
     type("Use the old API.");

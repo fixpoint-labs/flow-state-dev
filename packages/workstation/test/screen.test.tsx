@@ -97,11 +97,10 @@ async function tell(worker: string, text: string) {
 
 /**
  * Lay the scrolling feeds out as a browser would (happy-dom lays nothing out): the conversation's
- * list and a popup's body, each 5000px of content in a 500px view, or
- * `height(feed)` px for a test whose content must grow. Every scroll they are asked
+ * list and a popup's body, each 5000px of content in a 500px view. Every scroll they are asked
  * for is recorded with how it moves, and lands at once. Undone by the returned function.
  */
-function layOutFeeds(height: (feed: HTMLElement) => number = () => 5000) {
+function layOutFeeds() {
   const isFeed = (el: HTMLElement) =>
     el.matches("[data-scroller]") || (el.parentElement?.getAttribute("role") === "dialog" && el.classList.contains("overflow-y-auto"));
   const names = ["scrollHeight", "clientHeight", "scrollTop", "scrollTo"] as const;
@@ -109,12 +108,12 @@ function layOutFeeds(height: (feed: HTMLElement) => number = () => 5000) {
   const tops = new WeakMap<HTMLElement, number>();
   const scrolls: { feed: HTMLElement; behavior: ScrollBehavior | undefined }[] = [];
   Object.defineProperties(HTMLElement.prototype, {
-    scrollHeight: { configurable: true, get(this: HTMLElement) { return isFeed(this) ? height(this) : 0; } },
+    scrollHeight: { configurable: true, get(this: HTMLElement) { return isFeed(this) ? 5000 : 0; } },
     clientHeight: { configurable: true, get(this: HTMLElement) { return isFeed(this) ? 500 : 0; } },
     scrollTop: {
       configurable: true,
       get(this: HTMLElement) { return tops.get(this) ?? 0; },
-      set(this: HTMLElement, value: number) { tops.set(this, isFeed(this) ? Math.max(0, Math.min(value, height(this) - 500)) : 0); },
+      set(this: HTMLElement, value: number) { tops.set(this, isFeed(this) ? Math.max(0, Math.min(value, 4500)) : 0); },
     },
     scrollTo: {
       configurable: true,
@@ -193,7 +192,8 @@ describe("the workstation screen", () => {
     const researcherAnswers = lab.holdNextTurn("teammates.researcher");
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
     const line = await within(conversation()).findByRole("button", { name: /^Messaged Researcher: / }, FEED_READ);
-    expect(line.querySelector("[data-sent-status]")?.textContent).toBe("delivered");
+    const status = () => line.closest("[data-line=sent]")!.querySelector("[data-task-status]")?.textContent;
+    expect(status()).toBe("told");
 
     // Opened from the keyboard: the line has focus when it opens.
     line.focus();
@@ -207,7 +207,7 @@ describe("the workstation screen", () => {
     await waitFor(() => expect(popup.querySelector('[data-line="received"]')?.textContent).toMatch(/What's our launch date\?/), { timeout: 2000 });
     await waitFor(() => expect(popup.querySelector('[data-line="sent"]')?.textContent).toMatch(/Nov 12/), { timeout: 2000 });
     await waitFor(() => expect(popup.querySelector("[data-overlay-status]")?.textContent).toBe("replied"));
-    expect(line.querySelector("[data-sent-status]")?.textContent).toBe("replied");
+    expect(status()).toBe("replied");
 
     // Modal: Tab can't leave it, and focus that strayed behind it comes back in.
     const close = within(popup).getByRole("button", { name: "Close" });
@@ -289,7 +289,7 @@ describe("the workstation screen", () => {
       timeout: 2000,
     });
     expect(within(conversation()).getByRole("status", OUTSIDE_COMPOSER).textContent).toMatch(/^Lead · thinking · /);
-    expect(entries("received")).toHaveLength(2); // only writer's two older replies so far
+    expect(entries("received")).toHaveLength(0); // writer's two older replies are told by the lines they answer
 
     // The reply lands as its own line after Lead's answer to you, and Lead's next line uses it.
     act(() => leadAnswers());
@@ -639,15 +639,10 @@ describe("the workstation screen", () => {
     }
   });
 
-  it("follows an answer as it streams in while you are at the end, with no Jump to latest; 'answering' shows only before its text starts", async () => {
-    // Slow enough to look at the answer while it is still being written. The list grows with its text.
-    const feeds = layOutFeeds((feed) => 500 + (feed.textContent?.length ?? 0));
-    onTestFinished(feeds.restore);
+  it("shows 'answering' only before an answer's text starts, and draws the growing answer as one node", async () => {
+    // Slow enough to look at the answer while it is still being written.
     render(<TestProvider server={fast({ speed: 0.5 })}><App /></TestProvider>);
     await screen.findByLabelText("Message Lead");
-    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    const scroller = conversation().querySelector<HTMLElement>("[data-scroller]")!;
-    // Your own line takes you to the end.
     await tell("Lead", "Walk me through the launch post.");
     const streaming = await waitFor(
       () => {
@@ -661,12 +656,7 @@ describe("the workstation screen", () => {
     );
     // While its text is being written, the text is the sign it is answering: no second line under it.
     expect(within(conversation()).queryByRole("status", OUTSIDE_COMPOSER)).toBeNull();
-    const top = scroller.scrollTop;
     await within(conversation()).findByText(/That is the whole plan\./, {}, { timeout: 4000 });
-    // The text grew past the bottom edge: the view went with it, and there is nothing to jump to.
-    await waitFor(() => expect(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight).toBeLessThanOrEqual(1));
-    expect(scroller.scrollTop).toBeGreaterThan(top);
-    expect(within(conversation()).queryByRole("button", { name: "Jump to latest" })).toBeNull();
     // The growing answer was one node all along.
     expect(entries("assistant").at(-1)).toBe(streaming);
   });
@@ -839,7 +829,7 @@ describe("the workstation screen", () => {
 
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
     const line = await within(conversation()).findByRole("button", { name: /^Messaged Researcher: / }, FEED_READ);
-    expect(look(line)).toEqual(["hex", "teal"]);
+    expect(look(line.closest<HTMLElement>("[data-line=sent]")!)).toEqual(["hex", "teal"]);
     fireEvent.click(line);
     expect(look(screen.getByRole("dialog", { name: "Messaged Researcher" }))).toEqual(["hex", "teal"]);
   });

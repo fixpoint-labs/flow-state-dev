@@ -14,6 +14,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { utility } from "@flow-state-dev/core";
+import { outsideSourceOf, warnBesideTool } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { ClaudeCodeQueryOptions } from "./types";
 
@@ -32,9 +33,8 @@ const CHECK_TIMEOUT_S = 600;
 function sourceOf(tool: string, input: ToolInput["tool_input"]): string | undefined {
   if (tool === "WebFetch") return typeof input?.url === "string" ? input.url : tool;
   if (tool === "WebSearch") return typeof input?.query === "string" ? `${tool}: ${input.query}` : tool;
-  if (tool.startsWith("mcp__") || tool.startsWith("ReadMcpResource")) return tool;
-  if (tool === "Bash" && typeof input?.command === "string" && utility.commandReadsOutside(input.command)) return input.command;
-  return undefined;
+  const mcp = tool.startsWith("mcp__") || tool.startsWith("ReadMcpResource");
+  return outsideSourceOf(tool, { mcp, command: tool === "Bash" ? input?.command : undefined });
 }
 
 /** What a web search found: its answer also repeats the run's query and the call's id, which aren't from outside. */
@@ -56,24 +56,15 @@ async function wholeOutput(answer: unknown): Promise<string | null | undefined> 
 /** The SDK callbacks that check what a run's tools read from outside. */
 export function outsideTextHooks(outsideText: utility.OutsideTextCheck, ctx: BlockContext): NonNullable<ClaudeCodeQueryOptions["hooks"]> {
   const check = async (fired: ToolInput): Promise<Record<string, unknown>> => {
-    const source = sourceOf(fired.tool_name ?? "", fired.tool_input);
+    const tool = fired.tool_name ?? "";
+    const source = sourceOf(tool, fired.tool_input);
     if (source === undefined) return {};
     const answer = fired.hook_event_name === "PostToolUseFailure" ? fired.error : fired.tool_response;
-    const from = { source: source.slice(0, 200) };
     // Only a shell's answer is Claude Code's own; an MCP server could name a clean file.
-    const whole = fired.tool_name === "Bash" ? await wholeOutput(answer) : undefined;
-    let line: string | undefined;
-    if (whole === null) {
-      const mark = { verdict: "flagged", reason: "too-long" } as const;
-      utility.noteOutsideText(ctx, from, mark);
-      line = utility.outsideTextLine(mark);
-    } else {
-      line = await outsideText.warn({ ...from, text: whole ?? utility.wordsOf(fired.tool_name === "WebSearch" ? foundBy(answer) : answer) }, ctx);
-    }
-    if (line === undefined) return {};
-    // The calls of one step share their added context, so the line names its own.
-    const about = source === fired.tool_name ? "" : ` for ${JSON.stringify(from.source)}`;
-    return { hookSpecificOutput: { hookEventName: fired.hook_event_name, additionalContext: `About what ${fired.tool_name} just returned${about}. ${line}` } };
+    const whole = tool === "Bash" ? await wholeOutput(answer) : undefined;
+    const text = whole === undefined ? utility.wordsOf(tool === "WebSearch" ? foundBy(answer) : answer) : whole;
+    const line = await warnBesideTool(outsideText, { tool, source, text }, ctx);
+    return line === undefined ? {} : { hookSpecificOutput: { hookEventName: fired.hook_event_name, additionalContext: line } };
   };
   const matcher = [{ timeout: CHECK_TIMEOUT_S, hooks: [check] }];
   return { PostToolUse: matcher, PostToolUseFailure: matcher };

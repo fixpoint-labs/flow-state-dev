@@ -235,7 +235,9 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
       catalog.push({
         name: `mcp__${entry.config.name}__${originalName}`,
         originalName,
+        ...(mcpTool.title === undefined ? {} : { title: mcpTool.title }),
         description: mcpTool.description ?? `Tool from MCP server: ${entry.config.name}`,
+        readOnly: mcpTool.metadata?.annotations?.readOnlyHint === true,
         inputSchema: mcpTool.inputSchema,
         jsonSchema: plainJsonSchema(mcpTool.inputSchema),
       });

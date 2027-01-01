@@ -48,7 +48,7 @@ To build your own app on it, fork this repository and work in the starter's fold
 
 Workstation needs Node 24. The published packages still support Node 22 and newer.
 
-Set keys in your shell, or in a `.env.local` at the repository root. A fresh clone isn't trusted yet, so `.env.local` is skipped until you run `pnpm flow-state init` once:
+Set keys in your shell, or in `.flow-state/.env` at the repository root (the Settings screen writes it too). A fresh clone isn't trusted yet, so `.flow-state/.env` is skipped until you run `pnpm flow-state init` once. A `.env.local` is read by `pnpm fsdev`, not by Workstation:
 
 | Key | Needed for |
 | --- | --- |
@@ -56,7 +56,7 @@ Set keys in your shell, or in a `.env.local` at the repository root. A fresh clo
 | Claude Code signed in (an API key or a Claude subscription), or `CLAUDE_CODE_API_KEY` | Coding tasks on Claude Code. |
 | Codex signed in (`codex login`, with an API key or a ChatGPT sign-in), or `CODEX_API_KEY` | Coding tasks on Codex. |
 | Cursor signed in, or `CURSOR_API_KEY` | Coding tasks on Cursor. Workstation's default coder runs on it. |
-| `TAVILY_API_KEY`, `EXA_API_KEY` or `BRAVE_API_KEY` | Optional. Workstation's researcher uses one to search the web. |
+| `TAVILY_API_KEY`, `EXA_API_KEY` or `BRAVE_SEARCH_API_KEY` (or `PARALLEL_API_KEY`, `SERPER_API_KEY`, `PERPLEXITY_API_KEY`) | Optional. Workstation's researcher uses one to search the web; without one it can only fetch pages it has an address for. Set it in Settings under Accounts; `pnpm flow-state doctor` has a *Web search* row. |
 
 You only need the coding-agent sign-ins for the coding workers. At startup Workstation logs which coding agents this machine can run and what to run for any that can't.
 

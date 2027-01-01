@@ -7,6 +7,7 @@ import { ClientHttpError, viewRef, type Client } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { CODER_FLOW } from "./coder-flow-name";
 import type { CodingBoardView } from "./kit/coding-board";
+import type { HarnessModelsViewDefinition } from "./kit/models-view";
 import type { RecordedWorkView } from "./recorded-work-view";
 import type { harnessRunChangesView } from "./run-changes";
 
@@ -14,6 +15,8 @@ import type { harnessRunChangesView } from "./run-changes";
 export const HARNESSES_FLOW = "harnesses";
 /** The coding board view's name on {@link HARNESSES_FLOW}. */
 export const CODING_BOARD_VIEW = "codingBoard";
+/** The harnesses' models view's name on {@link HARNESSES_FLOW}. */
+export const HARNESS_MODELS_VIEW = "models";
 // FIX-3442.
 /**
  * The action on {@link HARNESSES_FLOW} that reads every pull request the
@@ -53,6 +56,9 @@ export async function refreshPullRequests(client: Pick<Client, "flow">): Promise
 
 /** A conversation's coding board: `useView(codingBoardViewRef(), { sessionId })`, at user scope. */
 export const codingBoardViewRef = () => viewRef<CodingBoardView>(HARNESSES_FLOW, CODING_BOARD_VIEW);
+
+/** The models each coding harness offers, at user scope: `useView(harnessModelsViewRef())`. Each read asks every harness again, so don't poll it. */
+export const harnessModelsViewRef = () => viewRef<HarnessModelsViewDefinition>(HARNESSES_FLOW, HARNESS_MODELS_VIEW);
 
 /** A run's plan and pull requests, a session view on the coding worker flow: `useView(recordedWorkViewRef(), { requestId }, { sessionId })`. */
 export const recordedWorkViewRef = (flow: string = CODER_FLOW) => viewRef<RecordedWorkView>(flow, RECORDED_WORK_VIEW);
