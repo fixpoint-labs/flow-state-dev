@@ -81,7 +81,9 @@ async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, us
   const state = await workstationApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never, ...(scripted ? { scriptedHarnessStepMs: 1 } : {}) });
   cleanups.push(() => state.dispose().catch(() => {}));
   const loopback = createInProcessFetch(state as never) as unknown as typeof fetch;
+  const asked: string[] = [];
   const served = (async (input, init) => {
+    asked.push(input instanceof Request ? input.url : String(input));
     const answer = await loopback(input, init);
     if (used === undefined || !answer.headers.get("content-type")?.includes("json")) return answer;
     return new Response((await answer.text()).replace('"accounts":[]', `"accounts":${JSON.stringify(used)}`), { status: answer.status, headers: answer.headers });
@@ -94,7 +96,7 @@ async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, us
     </AppProvider>
   );
   const view = render(within(ui));
-  return { root, rerender: (next: React.ReactElement) => view.rerender(within(next)) };
+  return { root, /** Every address the page has read, in order. */ asked, rerender: (next: React.ReactElement) => view.rerender(within(next)) };
 }
 
 
@@ -559,6 +561,16 @@ describe("the Settings screen", () => {
     fireEvent.change(choice("Cursor: Complex tasks"), { target: { value: "" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save changes" }, LOAD));
     await waitFor(() => expect(savedSettings(root)).toEqual({ codingModels: { codex: { default: "codex-m2", simple: "codex-m1" } } }), LOAD);
+  });
+
+  // Each read of the lists starts every coding agent, so a screen left open must not ask again on a timer.
+  it("reads the coding agents' models once while the section stays open", async () => {
+    const { asked } = await drawn(<SettingsScreen />, { scripted: true });
+    await openSection("Coding");
+    const codex = (await screen.findByLabelText("Codex: Default", undefined, LOAD)) as HTMLSelectElement;
+    await waitFor(() => expect(codex.options.length).toBe(3), LOAD);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 4_000)));
+    expect(asked.filter((url) => url.includes("harnesses") && url.includes("models"))).toHaveLength(1);
   });
 
   it("keeps a saved model its agent no longer lists, and says so", async () => {

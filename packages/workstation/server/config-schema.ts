@@ -42,7 +42,7 @@ const workModel = z.string().trim().regex(MODEL_ID, MODEL_ID_PROBLEM);
 /** A model by its name alone: the maker, then the model, and no account. */
 const modelName = z.string().trim().regex(MODEL_NAME, "write each as maker/model, such as openai/gpt-6.1-sol");
 
-/** A model as a coding agent lists it (`claude-sonnet-5-6`): its own id, with no maker in front. */
+/** A model as a coding agent lists it (`claude-sonnet-5-6`): its own id, with no maker in front. Not `trustedOnly`, as `model` isn't: it runs nothing and hands over no key. */
 const agentModel = z.string().trim().min(1);
 
 /**

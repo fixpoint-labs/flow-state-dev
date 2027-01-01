@@ -37,8 +37,8 @@ export const codingModelsOf = (text: string): CodingModelChoices | "" => {
 /** The models of each coding agent. `inherited` is the user settings' choices, which stand where the folder makes none. */
 export function CodingModels({ value, inherited, disabled, onChange }: { value: string; inherited: unknown; disabled: boolean; onChange: (text: string) => void }) {
   const { client } = useAppClient();
-  // Read once as the section opens: each read starts every agent to ask it.
-  const list = useView(LIST, {}, { client });
+  // Read once as the section opens, never on a timer: each read starts every agent to ask it.
+  const list = useView(LIST, {}, { client, pollIntervalMs: null });
   const own = codingModelsOf(value) || {};
   const under = codingModelsOf(codingModelsText(inherited)) || {};
   const pick = (harness: string, tier: Tier, model: string) => onChange(codingModelsText({ ...own, [harness]: { ...own[harness], [tier]: model || undefined } }));
