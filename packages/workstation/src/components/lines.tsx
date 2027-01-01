@@ -129,7 +129,7 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
       {compact || text.trim() === "" ? null : (
         // Runs the reply's height, so the toolbar stays on screen while a reply taller than the screen is read.
         <div className="pointer-events-none absolute -top-7 right-0 bottom-0 z-10 pointer-coarse:static">
-          <div data-part="reply-buttons" className="sticky top-2 flex w-fit items-center rounded-md border border-border bg-card p-0.5 opacity-0 shadow-(--shadow-card) transition-opacity group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:mt-1 pointer-coarse:flex-wrap pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:p-0 pointer-coarse:opacity-100 pointer-coarse:shadow-none">
+          <div data-part="reply-buttons" className="sticky top-2 flex w-fit items-center rounded-md border border-border bg-card p-0.5 opacity-0 shadow-(--shadow-card) transition-opacity group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:mt-1 pointer-coarse:flex-wrap pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:p-0 pointer-coarse:opacity-100 pointer-coarse:shadow-none">
             <RailTips>
               <CopyReply text={text} />
               {/* A half-written reply gets none, one whose run died and will run again included; one cut off for good is all there is of it. */}
