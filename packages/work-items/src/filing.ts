@@ -112,11 +112,17 @@ export async function saveFiling(ctx: BlockContext, item: WorkItemRef, line: str
 /** The task for one line, as it's stored now, or undefined when it's gone. It's in the conversation of whoever filed it, so to anybody else it's gone too. */
 async function taskAt(ctx: BlockContext, { task, session, by }: Extract<Filing, { task: string }>) {
   if (by !== principalOf(ctx).userId) return undefined;
-  const board = await conversationLedgerAt(ctx, session);
-  // A board that isn't there can't say a task is gone.
-  if (board === undefined) throw new Error("This block reads an item's tasks: declare `resources: itemTaskResources(installation)` on it.");
-  await board.load?.([task]);
-  return readCommittedTask(board, task);
+  try {
+    const board = await conversationLedgerAt(ctx, session);
+    // A board that isn't there can't say a task is gone.
+    if (board === undefined) throw new Error("This block reads an item's tasks: declare `resources: itemTaskResources(installation)` on it.");
+    await board.load?.([task]);
+    return readCommittedTask(board, task);
+  } catch (error) {
+    // A conversation that was deleted took its tasks with it.
+    if (error instanceof Error && error.name === "SessionNotFoundError") return undefined;
+    throw error;
+  }
 }
 
 /**
