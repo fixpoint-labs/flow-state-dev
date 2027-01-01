@@ -23,11 +23,11 @@ const refresh = handler({
 function servedBy(model: Model, vercelRead: boolean, { order, first }: z.infer<typeof showInput>): Served {
   const own = ownKeyServes(model);
   const route = (routeOrder: readonly string[]) => describeModelRoute(model.id, process.env, { routeOrder, routeFirst: first });
-  const gateways = order.filter((one) => one !== "direct");
+  const gateways = order.filter((one) => (model.free === null ? one !== "direct" : one === "openrouter"));
   for (const routeOrder of own ? [order] : gateways.map((one) => [one])) {
     const found = route(routeOrder);
     if (!found.available) continue;
-    // Its maker's own key can't run it, and would be asked before this gateway: the settings must name the gateway first.
+    // Another account that can't run it would be asked before this gateway: the settings must name the gateway first.
     const asked = route(order);
     const ahead = !own && asked.available && asked.via !== found.via ? { first: routeOrder[0] as Account } : {};
     if (found.via !== "Vercel AI Gateway") return { via: found.via, id: model.id, ...ahead };

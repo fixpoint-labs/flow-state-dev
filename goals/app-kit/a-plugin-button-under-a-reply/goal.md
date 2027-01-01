@@ -6,6 +6,7 @@
 **Signal:**
 - `a:waits`: while the model pauses half way through a reply, that reply has Copy and no plugin button.
 - `a:beside-copy`: each finished reply has Copy, then *Start note*; pointed at, both show, in one row.
+- `a:above`: pointed at, they stand above the reply's top right corner, no wider than they need.
 - `a:quiet`: the plugin whose button throws draws nothing, and the console has it once, not once per reply.
 - `a:right-reply`: *Start note* on the second of three replies opens a sheet that quotes it and names its teammate and conversation.
 - `a:label`: then only that reply reads *Open note*: not the other teammate's reply of the same words, nor a reply that comes later.
@@ -28,3 +29,4 @@
 | 2026-12-22 | fix/FIX-3365 (pre-push) | n/a | FAIL (expected) | `fixed-label`: a:label, all four replies read Start note; also a:from-record, a:opens-existing, b:kept |
 | 2026-12-22 | fix/FIX-3365 (pre-push) | n/a | FAIL (expected) | by hand, the wait for a finished reply and the page root's `onCaughtError` taken out: a:waits and a:quiet, and nothing else in leg a |
 | 2026-12-22 | fix/FIX-3365 (pre-push) | n/a | PASS | Start on the second of three opens the sheet on question 2's reply; labels then Start, Open, Start, Start; Researcher's same words read Start; Open, Open, Start, Start after the outside note, a reload, a restart and a new profile; Copy only with no plugin; the slot is listed |
+| 2027-01-01 | FIX-3548 (pre-push) | n/a | PASS | with `a:above` added; buttons are drawn as icons, read by their words |
