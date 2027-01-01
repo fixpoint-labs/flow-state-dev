@@ -26,13 +26,23 @@ Your teammates write briefs, build small apps, design screens and draw diagrams,
 
 ## Good to know
 
-- An app runs in a closed box: it can't see Workstation or your other artifacts, and nothing loads from the web. A link you press in one shows where it leads, and opens in your browser when you say so. What it stores is forgotten when it restarts, and pop-up messages and downloads don’t work in it. An app stuck in an endless loop can still freeze the window; reload, and it stays paused until you say so.
+- An app runs in a closed box: it can't see Workstation or your other artifacts, and nothing loads from the web. A link you press in one shows where it leads, and opens in your browser when you say so. Pop-up messages and downloads don’t work in it. An app stuck in an endless loop can still freeze the window; reload, and it stays paused until you say so.
 - One gap is left in the box. A browser may look up the name of a site before the box refuses to go there, so hostile code could pass on a few letters that way.
 - It holds 300 artifacts, the newest 30 versions of each, and 200,000 characters a version. Maker can read and change any of it: in a long one it goes to the part that matters and writes only what changes.
 - It holds 30 templates. A template keeps its own copy, so deleting the artifact doesn’t harm it. When Chief of Staff picks a template whose model you turned off in Settings but still have a key for, it is made on that model.
 - A diagram in a document written as Mermaid is kept as its source. Ask Maker to draw it instead.
 - A game made in the Game Design plugin can be kept too: export it as a web page there and add the file here.
 - Artifacts belong to one user, on the machine Workstation runs on.
+
+## What an app keeps
+
+An app's `localStorage` is kept for that artifact, for you, so what you enter in it is there after a reload, in a new session and after Workstation restarts. It is text, and keys and values together may be 200,000 characters. An app that tries to keep more gets the error a full browser storage gives, and the page says so. What it had saved stays.
+
+- **A new version opens onto the same data**, and so does going back to an older one. A version that changes how it writes its data has to read what the last one wrote. Maker is told so.
+- **Only the artifact's own page, on its newest version, keeps what an app changes.** An older version, a comparison and a preview start on a copy to read, and say *Changes here aren’t saved*. A gallery picture starts on nothing.
+- **Start fresh**, in the strip above an app, forgets everything it saved after asking. The versions stay.
+- **Deleting the artifact deletes its data.** An exported app, and a template made from one, start empty.
+- `sessionStorage` is still only for the run. Two windows of one app merge by key, and one shows the other's changes when it next starts.
 
 ## Add a kind
 
