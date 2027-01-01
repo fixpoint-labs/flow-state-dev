@@ -90,7 +90,8 @@ new try.
   something opens, closes or reopens. Everything else about an item that's for somebody stays with its own follow.
 - **Two people in one repository means two follows.** Each reads GitHub with its own access and knows only its own
   branches. One shared watch would need somebody's access to stand in for everyone's.
-- **Past 30 events an hour,** an outside item that nobody waits on can go stale, until somebody opens it.
+- **Past 30 events an hour in one repository,** an outside item that none of your items waits on can go stale, until
+  somebody opens it.
 - **If nobody in the org works there any more,** an outside item goes stale until somebody opens it.
 - **The build starts by proving this path** on the scripted GitHub: an outside pull request opens, gets its item,
   and closes. I've read the code for it and not run it.
