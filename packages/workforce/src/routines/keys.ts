@@ -19,6 +19,9 @@ export const ROUTINE_VERBS = {
   delete: "deleteRoutine"
 } as const;
 
+/** The mixin that gives a worker the four verbs as tools, and its preset: what a `mixins:` setting picks. */
+export const ROUTINES_MIXIN = { name: "routines", preset: "tools" } as const;
+
 /** A clock routine's id: `clock:<key in the schedule collection>`. */
 export const CLOCK_ROUTINE_PREFIX = "clock:";
 

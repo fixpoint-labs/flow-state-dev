@@ -18,6 +18,7 @@ const entry = (id: string, flow: string): RosterEntry => ({
   forkedFrom: null,
   edited: false,
   userSession: "as-needed",
+  managesRoutines: false,
   settings: {},
   shownSettings: [],
 });
