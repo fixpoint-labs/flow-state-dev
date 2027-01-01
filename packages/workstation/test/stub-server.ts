@@ -35,6 +35,8 @@ export interface StubData {
    * `detail` is served on the read that names it only, as the view does.
    */
   board?: Record<string, CodingBoardTask[]>;
+  /** Whose session each board's is, by session id: the worker the inbox view names. */
+  owners?: Record<string, string>;
   /** Each session's stored items, by session id. */
   items?: Record<string, unknown[]>;
   /** Request start times as replayed in their request-created events. */
@@ -137,7 +139,7 @@ export const hold = (
   }) as InboxHold;
 
 /** What the inbox view answers of the board tasks: each open one, and an item for each that holds something for you, in the session it was filed in. */
-export function inboxOfBoard(board: Record<string, CodingBoardTask[]>): Pick<InboxViewValue, "items" | "tasks"> {
+export function inboxOfBoard(board: Record<string, CodingBoardTask[]>, owners: Record<string, string> = {}): Pick<InboxViewValue, "items" | "tasks"> {
   const open = Object.entries(board).flatMap(([sessionId, tasks]) => tasks.filter((task) => !["done", "completed", "cancelled"].includes(task.status)).map((task) => ({ task, sessionId, boardRef: `${sessionId}.tasks` })));
   return {
     items: open
@@ -146,7 +148,7 @@ export function inboxOfBoard(board: Record<string, CodingBoardTask[]>): Pick<Inb
         const holds = task.asks as InboxViewValue["items"][number]["holds"];
         return { id: `${boardRef}/${task.id}`, task: { board: boardRef, taskId: task.id, title: task.title, assignee: task.assignee ?? null }, holds, since: holds[0]!.openedAt, answerable: true, unanswerable: null };
       }),
-    tasks: open.map(({ task, sessionId, boardRef }) => ({ boardRef, ownerSessionId: sessionId, id: task.id, title: task.title, status: task.status })) as unknown as InboxViewValue["tasks"],
+    tasks: open.map(({ task, sessionId, boardRef }) => ({ boardRef, ownerSessionId: sessionId, id: task.id, title: task.title, status: task.status, owner: owners[sessionId] === undefined ? sessionId : `@${owners[sessionId]}` })) as unknown as InboxViewValue["tasks"],
   };
 }
 
@@ -195,7 +197,7 @@ export function stubServer(data: StubData = {}) {
         const steps = data.plan?.[requestId];
         return json({ output: { plan: steps === undefined ? null : { rows: steps.map((r, i) => ({ id: `p${i}`, ...r })), truncated: false }, pullRequests: { rows: [], truncated: false } }, topics: [] });
       }
-      if (path.endsWith("/views/inbox")) return json({ output: inboxOfBoard(board), topics: [] });
+      if (path.endsWith("/views/inbox")) return json({ output: inboxOfBoard(board, data.owners), topics: [] });
       if (/\/views\/(sessionTurns|workerMessages|workerSessions)$/.test(path)) return json({ output: [], topics: [] });
       if (path.endsWith("/views/routines")) return json({ output: { routines: data.routines ?? [] }, topics: [] });
       if (path.endsWith("/flows/work-item/views/item")) return json({ output: data.records?.[(body.input as { key: string }).key] ?? null, topics: [] });
