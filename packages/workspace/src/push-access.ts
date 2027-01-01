@@ -17,7 +17,7 @@ import { readFetchPins } from "./repository";
 
 /** What git and GitHub print when a push is turned away for who is pushing, and not for what is pushed. */
 const DENIED =
-  /Permission to .+ denied to|returned error: 40[13]\b|Authentication failed for|could not read (Username|Password) for|Permission denied \(publickey|Repository not found|Write access to repository not granted|deploy key .*read.only|key you are authenticating with has been marked as read only/i;
+  /Permission to .+ denied to|returned error: 40[13]\b|Authentication failed for|could not read (Username|Password) for|Permission denied \(publickey|Write access to repository not granted|deploy key .*read.only|key you are authenticating with has been marked as read only/i;
 
 /** The line of a failed push that says its login was refused, or `undefined` when it failed for another reason. */
 export function pushDenied(error: unknown): string | undefined {

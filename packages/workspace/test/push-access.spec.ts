@@ -56,6 +56,8 @@ describe("a refused push", () => {
     expect(pushDenied({ stderr: "remote: Permission to acme/widgets.git denied to x.\nfatal: unable to access: The requested URL returned error: 403" })).toContain("denied to x");
     expect(pushDenied({ stderr: "fatal: could not read Username for 'https://github.com': terminal prompts disabled" })).toContain("could not read Username");
     expect(pushDenied({ stderr: " ! [remote rejected] main -> main (protected branch hook declined)" })).toBeUndefined();
+    // A remote that was renamed or mistyped reads the same as a hidden one, so it says nothing about the login.
+    expect(pushDenied({ stderr: "ERROR: Repository not found.\nfatal: Could not read from remote repository." })).toBeUndefined();
     expect(pushDenied({ stderr: " ! [rejected] a -> a (fetch first)" })).toBeUndefined();
   });
 

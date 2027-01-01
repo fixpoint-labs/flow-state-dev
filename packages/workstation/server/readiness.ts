@@ -63,8 +63,8 @@ export async function workstationReadiness(workingRoot: string) {
         const read = readOperatorGitHubToken();
         if (read.token === undefined) return { ready: false, reason: "no GITHUB_TOKEN, so routines that follow pull requests are off", remedy: "Set GITHUB_TOKEN in Settings, or sign in with gh auth login" };
         // That token reads GitHub. A coding task's push signs in with git's own login, unless the agents have an account.
-        const pushes = "answer" in state && state.answer.on && !process.env.WORKSTATION_AGENT_GITHUB_TOKEN;
-        const refused = pushes ? await checkPushAccess(state.answer.repository!) : undefined;
+        const repository = "answer" in state && state.answer.on && !process.env.WORKSTATION_AGENT_GITHUB_TOKEN ? state.answer.repository : undefined;
+        const refused = repository === undefined ? undefined : await checkPushAccess(repository);
         return refused === undefined ? { ready: true } : { ready: false, ...refused };
       },
     },
