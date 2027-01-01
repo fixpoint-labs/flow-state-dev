@@ -34,7 +34,7 @@ import { installationPolling, pollingOn } from "@flow-state-dev/workforce/intern
 import { errorText } from "@flow-state-dev/core/helpers";
 import { openWorkItem, workItemResources } from "@flow-state-dev/work-items";
 import { GITHUB_PROVIDER, githubThreadKey } from "./normalize";
-import { PULL_REQUEST_ITEM } from "./pull-request-item";
+import { PULL_REQUEST_ITEM } from "./pull-request-facts";
 import { repositoryAt, watchRepository } from "./watch-repository";
 
 /** The kinds a followed pull request is heard for. **Pinned.** */

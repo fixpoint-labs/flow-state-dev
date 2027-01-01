@@ -11,3 +11,5 @@ export { SUBSCRIPTION_POLLS_PATTERN } from "./keys";
 export { installationPolling, pollingOn } from "./poll";
 // FIX-3483: `subscriptionsOf` says whether a pull request's work item is already followed.
 export { GITHUB_REVIEWERS_SCREEN, subscriptionsOf, type IndexEntry } from "./rows";
+// FIX-3538: a review the app posts is put on record before it's posted, so the coding task hears it.
+export { appReviewResources, appReviewsOf, claimAppReview, matchAppReview, type AppReview } from "./app-reviews";

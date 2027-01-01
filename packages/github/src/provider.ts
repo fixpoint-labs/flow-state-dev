@@ -33,7 +33,12 @@ export interface GitHubSubscriptionProviderOptions {
 export type GitHubSubscriptionProvider = SubscriptionProvider & {
   /** One GET of GitHub's REST API as the running request's user, on that user's token; `undefined` when they have none. */
   readonly call: GitHubCall;
+  /** One POST of a JSON body to it, as the account the running user's own actions carry; `undefined` when they have none. */
+  readonly post: GitHubPost;
 };
+
+/** One POST of a JSON body as the running user: the response, or `undefined` when there is no token. */
+export type GitHubPost = (ctx: BlockContext, path: string, body: unknown) => Promise<Response | undefined>;
 
 /** How long one request to GitHub may take, its body included, so a GitHub that never answers holds nobody. */
 const GITHUB_TIMEOUT_MS = 20_000;
@@ -91,6 +96,7 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
   const trusted = options.screens?.custom?.[GITHUB_REVIEWERS_SCREEN];
   return {
     call,
+    post: (ctx, path, body) => ask(ctx, `${api}${path}`, { "content-type": "application/json" }, body),
     ...(trusted === undefined
       ? {}
       : {
@@ -99,7 +105,7 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
             if (event.words === undefined) return false;
             const { writers, node } = event.words;
             const listed = async (writer: { id: string; bot: boolean }) =>
-              (await trusted.screen({ ...event, kind: "comment", sender: { id: writer.id, name: writer.id, role: writer.bot ? "bot" : "unknown" } }, entry, ctx)) === undefined;
+              (await trusted.screen({ ...event, kind: "comment", sender: { id: writer.id, name: writer.id, role: writer.bot ? "bot" : "unknown" } }, entry, ctx, { appReview: false })) === undefined;
             for (const writer of writers) if (!(await listed(writer))) return false;
             if (node === undefined) return true;
             const editor = await lastEditorOf(event, node, ctx);

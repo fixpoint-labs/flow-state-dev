@@ -27,7 +27,7 @@ import { worktreesCollection, type WorktreeCollection } from "@flow-state-dev/wo
 import { remoteRepositoryOf } from "@flow-state-dev/workspace/internal";
 import { z } from "zod";
 import { GITHUB_PROVIDER, githubThreadKey, obj } from "./normalize";
-import { PULL_REQUEST_ITEM, pullRequestState, type PullRequestFacts } from "./pull-request-item";
+import { PULL_REQUEST_ITEM, pullRequestState, type PullRequestFacts } from "./pull-request-facts";
 import type { GitHubSubscriptionProvider } from "./provider";
 
 /** The flow's kind, part of its sessions' stored records. **Pinned.** */
@@ -112,6 +112,12 @@ export async function watchRepository(ctx: BlockContext, repository: string, wai
 export function repositoryAt(remote: string): string | undefined {
   const at = /^(?:www\.)?github\.com\/(.+)$/i.exec(remoteRepositoryOf(remote) ?? "")?.[1];
   return at !== undefined && repositorySchema.safeParse(at).success ? at : undefined;
+}
+
+/** Whether one of the running user's coding tasks has worked in `repository`. The calling block declares `resources: { worktrees: worktreesCollection }`. */
+export async function worksIn(ctx: BlockContext, repository: string): Promise<boolean> {
+  const { worktrees } = ctx.resources as unknown as { worktrees: WorktreeCollection };
+  return (await worktrees.list()).some(({ state }) => state.repo != null && repositoryAt(state.repo)?.toLowerCase() === repository.toLowerCase());
 }
 
 /** A pull request as a repository's list has it. */

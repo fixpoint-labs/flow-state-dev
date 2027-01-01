@@ -374,10 +374,10 @@ export type LookResult = { readonly facts: JsonValue; readonly outcome: string |
 
 /** What an item drops as it closes: its holder, so a run left over is refused at once, and a question nobody has to answer now. */
 export const LET_GO = { holder: null, question: null, about: null, goesOn: false } as const;
-/** What starts over when a user changes what the work is for: every count, so the change is looked at like the first of it. */
-export const ROUNDS_AGAIN = { rounds: {}, extraRounds: {}, returns: 0 } as const;
+/** What starts over when a user changes what the work is for: every count, and what was moved on from, so the change is looked at like the first of it. */
+export const ROUNDS_AGAIN = { rounds: {}, extraRounds: {}, movedOn: {}, returns: 0 } as const;
 /** What an item that opens again starts over with. Its history stays. */
-export const OPEN_AGAIN = { ...ROUNDS_AGAIN, outcome: null, cancelled: null, milestone: null, finished: false, movedOn: {}, judged: null } as const;
+export const OPEN_AGAIN = { ...ROUNDS_AGAIN, outcome: null, cancelled: null, milestone: null, finished: false, judged: null } as const;
 
 /**
  * Save a look, unless a newer one has saved since it began: `saves` is the count it noted then.

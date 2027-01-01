@@ -120,7 +120,7 @@ export interface OperatorGitHubOptions {
    * have their own. A subscription's self is then that account, asked of
    * GitHub with this token, so the own screen drops the agents' comments and
    * hears the operator's, and review replies are written with it, so their
-   * echo is dropped too. Everything else still reads GitHub with `token`.
+   * echo is dropped too. So are reviews. Everything else still reads GitHub with `token`.
    * Absent: self is the operator's own account.
    */
   agentToken?: string;
@@ -175,7 +175,7 @@ export function operatorGitHub(options: OperatorGitHubOptions): OperatorGitHub {
     agentToken === undefined ? undefined : githubSubscriptionProvider({ token: (ctx) => (reads(ctx) ? agentToken : undefined), ...(apiUrl === undefined ? {} : { apiUrl }) });
   return {
     ...github,
-    ...(agents === undefined ? {} : { self: agents.self }),
+    ...(agents === undefined ? {} : { self: agents.self, post: agents.post }),
     ...(outsideText === undefined ? {} : { outsideText }),
     reviewReplies: reviewReplies({
       operator,
