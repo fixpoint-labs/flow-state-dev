@@ -7,7 +7,7 @@ import { handler } from "@flow-state-dev/core";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { changeItemTask, defineWorkItemType, fileItemTask, itemTaskResources, itemTasks, milestoneInputSchema, type ItemTaskStatus } from "../src/index";
+import { defineWorkItemType, fileItemTask, itemTaskResources, itemTasks, milestoneInputSchema, type ItemTaskStatus } from "../src/index";
 import { bootApp, gate, until } from "./harness";
 
 type App = Awaited<ReturnType<typeof bootApp>>;
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 /** Work that's done once the tasks for it are: each line goes to whoever it names. */
-async function boot(lines: string[], options: { repeat?: number; hold?: boolean } = {}) {
+async function boot(lines: string[], options: { repeat?: number; hold?: boolean; before?: (user: string) => Promise<void> } = {}) {
   const release = gate<void>();
   releases.push(release.release);
   const seen: ItemTaskStatus[][] = [];
@@ -38,6 +38,7 @@ async function boot(lines: string[], options: { repeat?: number; hold?: boolean 
             outputSchema: z.any(),
             resources: itemTaskResources(installation),
             execute: async ({ item }, ctx) => {
+              await options.before?.(item.forUser!);
               for (const line of item.plan!.lines) {
                 const [assignee, goal] = line.split(": ") as [string, string];
                 await Promise.all(Array.from({ length: options.repeat ?? 1 }, () => fileItemTask(ctx, installation, item, { line, assignee, goal })));
@@ -107,7 +108,7 @@ describe("a task filed for an item", () => {
   it("is asked about once its conversation is deleted, and filed again only when the user says so", async () => {
     const line = "core.helper: Put the kettle on";
     const { wait, mia, ref, script } = await boot([line, "core.nobody: Pour it"]);
-    const asked = await wait((now) => now.question, "a question");
+    const asked = await wait((now) => now.question && "task" in now.filed[line]!, "a question");
     const filing = asked.filed[line] as { task: string; session: string };
     await mia.client.sessions.delete(filing.session);
     await mia.act("answer", { ...ref, number: 1, answer: "Try again" });
@@ -119,10 +120,36 @@ describe("a task filed for an item", () => {
     await until(async () => script.turns.length === 2, "the helper's second task");
   });
 
+  it("stays its own user's when somebody else takes the item over, who is asked about each and keeps the item", async () => {
+    const line = "core.helper: Put the kettle on";
+    const { wait, as, ref, script } = await boot([line], { hold: true });
+    await wait((now) => "task" in (now.filed[line] ?? {}), "filed");
+    const leo = as("leo");
+    await leo.act("press", { ...ref, press: "takeOver", seen: { goal: 0, criteria: 0 } });
+    const asked = await wait((now) => now.question, "a question");
+    expect(asked).toMatchObject({ holder: "leo", note: null, question: { text: expect.stringMatching(/is mia's, and nobody else can see/), options: ["Try again", "Leave it"] } });
+    await leo.act("answer", { ...ref, number: 1, answer: "Try again" });
+    expect((await wait((now) => (now.filed[line] as { by?: string } | undefined)?.by === "leo", "leo's own task")).holder).toBe("leo");
+    await until(async () => script.turns.length === 2, "the helper at work for each");
+  });
+
+  it("isn't filed, and leaves nothing on the item, once somebody else has taken it over", async () => {
+    const line = "core.helper: Put the kettle on";
+    const [stalled, going, leos] = [gate<void>(), gate<void>(), gate<void>()];
+    releases.push(going.release, leos.release);
+    const { as, ref, see, script } = await boot([line], { before: async (user) => (user === "mia" ? (stalled.release(), going.held) : leos.held) });
+    await stalled.held;
+    await as("leo").act("press", { ...ref, press: "takeOver", seen: { goal: 0, criteria: 0 } });
+    going.release();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(await see()).toMatchObject({ holder: "leo", filed: {} });
+    expect(script.turns).toEqual([]);
+  });
+
   it("hears a message and a cancel through its line", async () => {
     const line = "core.helper: Put the kettle on";
     const { wait, mia, ref, script, seen } = await boot([line], { hold: true });
-    await wait((now) => now.filed[line], "filed");
+    await wait((now) => "task" in (now.filed[line] ?? {}), "filed");
     await until(async () => script.turns.length === 1, "the helper at work");
     script.orchestrator.calls.push({ toolName: "changeItemTask", args: { line: "Another line", cancel: true } });
     await mia.act("message", { ...ref, text: "Stop that." });

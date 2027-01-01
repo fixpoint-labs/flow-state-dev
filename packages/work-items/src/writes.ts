@@ -185,6 +185,7 @@ export const replan = (type: DefinedWorkItemType, record: WorkItemRecord): WorkI
   finished: false,
   rounds: {},
   extraRounds: {},
+  movedOn: {},
 });
 
 /**

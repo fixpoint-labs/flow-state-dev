@@ -102,6 +102,37 @@ describe("out of rounds", () => {
     expect(done.history.map(({ what }) => what).join("\n")).not.toMatch(/draft: met/);
   });
 
+  it("no longer says it went on without a milestone that was met since", async () => {
+    const steps = essaySteps();
+    steps.rounds = 1;
+    steps.afterRounds = "moveOn";
+    steps.judge = () => ({ verdict: "notYet", reason: "No ending." });
+    steps.accept = ({ movedOn, rounds, judged }) => {
+      if (judged?.milestone !== "sources" || rounds.draft === undefined) return null;
+      if (movedOn.draft === undefined) return "published";
+      steps.judge = () => ({ verdict: "met", reason: "It ends." });
+      return { notYet: "It has no ending." };
+    };
+    const { as } = await boot(steps);
+    const mia = as("mia");
+    const item = await essay(mia);
+    await start(mia, item.ref);
+    expect((await item.until((now) => now.outcome, "published")).movedOn).toEqual({});
+  });
+
+  it("asks when the check on the finished work breaks, and says only that", async () => {
+    const steps = essaySteps();
+    steps.accept = () => {
+      throw new Error("The editor is out.");
+    };
+    const { as } = await boot(steps);
+    const mia = as("mia");
+    const item = await essay(mia);
+    await start(mia, item.ref);
+    const { question } = await item.until((now) => now.question, "a question");
+    expect(question!.text).toBe("The check on the finished work didn't work: The editor is out.");
+  });
+
   it("asks what to do when a judge breaks or says it can't be met", async () => {
     const steps = essaySteps();
     steps.judge = () => ({ verdict: "perhaps" });
@@ -217,6 +248,9 @@ describe("hearing", () => {
     expect(script.orchestrator.heard.join()).toMatch(/Note that it is blue/);
     await until(async () => script.orchestrator.results.length > 0, "an answer");
     expect(script.orchestrator.heard).toHaveLength(1);
+    // Somebody else's words never reach a run that isn't theirs.
+    expect((await as("leo").act("message", { ...item.ref, text: "Paint it red." })).refused).toMatch(/mia runs it/);
+    expect(script.orchestrator.heard.join()).not.toMatch(/red/);
   });
 
   it("goes on from the milestone and the count its run saved, and refuses a milestone the type doesn't have", async () => {

@@ -81,6 +81,23 @@ describe("an issue", () => {
     await item.wait((now) => now.outcome, "closed");
   });
 
+  it("goes on with a task of their own for whoever takes it over", async () => {
+    const working = gate<void>();
+    const { as, issue, script, calls } = await boot({ hold: working.held });
+    const item = await issue();
+    await item.wait((now) => now.filed["Say both"]?.task, "mia's task");
+    const leo = as("leo");
+    const { goal, criteria } = await item.see();
+    await leo.act("press", { ...item.ref, press: "takeOver", seen: { goal: goal.version, criteria: criteria.version } });
+    const asked = await item.wait((now) => now.question, "a question");
+    expect(asked).toMatchObject({ holder: "leo", question: { text: expect.stringContaining("is mia's") } });
+    working.release();
+    await leo.act("answer", { ...item.ref, number: 1, answer: "Try again" });
+    expect((await item.wait((now) => now.outcome, "closed")).filed["Say both"].by).toBe("leo");
+    expect(script.turns).toHaveLength(2);
+    expect(calls("issue-judge")).toHaveLength(1);
+  });
+
   it("goes back to the plan with what's missing, and files a line that's planned again", async () => {
     const { issue, script, calls, boards } = await boot();
     let times = 0;

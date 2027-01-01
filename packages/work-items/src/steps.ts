@@ -57,7 +57,7 @@ export const enter = (type: DefinedWorkItemType, record: WorkItemRecord): Change
 };
 
 /** Go on from a step that's met, or from one that isn't: then `open` is what was still missing, and it never reads as met. */
-export function goOn(type: DefinedWorkItemType, record: WorkItemRecord, milestone: string, open?: string): Change {
+export function goOn(type: DefinedWorkItemType, record: WorkItemRecord, milestone: string, open?: string): NonNullable<Change> {
   const kept = open === undefined ? record : { ...record, movedOn: { ...record.movedOn, [milestone]: open } };
   const said = open === undefined ? `${milestone}: met` : `went on from ${milestone} without it being met: ${open}`;
   if (milestone === PLAN) return record.plan === null ? { refused: "It has no plan yet." } : { next: { ...kept, status: "planned" }, what: said };
@@ -101,9 +101,9 @@ export const lostItsPlace = (type: DefinedWorkItemType, record: WorkItemRecord, 
   what: "has a question",
 });
 
-/** Ask about a task that was filed and is gone. */
+/** Ask about a task that was filed and is gone, or that only whoever had the item before can read. */
 export const lostItsTask = (record: WorkItemRecord, line: string, now: string): Change => ({
-  next: withQuestion(record, `The task for "${line}" is gone, maybe with the conversation it was in. Should it be filed again?`, [AGAIN, LEAVE_IT], now, { why: "lost", milestone: record.milestone, line }),
+  next: withQuestion(record, `${whereItWent(record, line)} Should it be filed again?`, [AGAIN, LEAVE_IT], now, { why: "lost", milestone: record.milestone, line }),
   what: "has a question",
 });
 
@@ -140,6 +140,11 @@ export const wasCancelled = (record: WorkItemRecord, line: string, now: string):
 
 const sentBack = (type: DefinedWorkItemType, record: WorkItemRecord, reason: string, now: string): WorkItemRecord => ({ ...replan(type, record), judged: { milestone: "finished", verdict: "notYet", reason, waits: false, at: now } });
 
+const whereItWent = ({ filed, forUser }: WorkItemRecord, line: string): string => {
+  const filing = filed[line];
+  return filing !== undefined && "task" in filing && filing.by !== forUser ? `The task for "${line}" is ${filing.by}'s, and nobody else can see how it went.` : `The task for "${line}" is gone, maybe with the conversation it was in.`;
+};
+
 /** Do what the user answered, for a question the flow asked. */
 function answered(type: DefinedWorkItemType | undefined, record: WorkItemRecord, about: NonNullable<WorkItemRecord["about"]>, answer: string, by: string, now: string): WorkItemRecord | { readonly refused: string } {
   const { milestone, line } = about;
@@ -165,11 +170,12 @@ function answered(type: DefinedWorkItemType | undefined, record: WorkItemRecord,
   if (about.why === "returned") return { ...replan(type, record), returns: 0 };
   if (about.why === "lost") {
     const { [line!]: _gone, ...others } = record.filed;
-    return { ...record, filed: answer === AGAIN ? others : { ...others, [line!]: { refused: "The task was gone, and you said to leave it.", left: true } } };
+    // It isn't on its way any more, so what files it runs again.
+    return { ...record, judged: record.judged === null ? null : { ...record.judged, waits: false }, filed: answer === AGAIN ? others : { ...others, [line!]: { refused: "The task was gone, and you said to leave it.", left: true } } };
   }
   if (answer === AGAIN) return oneMore(record, milestone!);
   const on = goOn(type, record, milestone!, record.judged?.milestone === milestone ? record.judged!.reason : "you said to go on");
-  return on === null ? record : "refused" in on ? on : on.next;
+  return "refused" in on ? on : on.next;
 }
 
 /**

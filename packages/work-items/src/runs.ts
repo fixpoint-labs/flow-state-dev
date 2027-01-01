@@ -88,7 +88,8 @@ export async function passOn(ctx: BlockContext, item: WorkItemRef, messages: rea
   if (record?.forUser !== userId && record?.forUser != null) await stopListening(ctx, item);
   const waiting = unheardSchema.parse(ctx.session.state.unheard);
   const said = [...waiting, ...messages];
-  let unheard: ItemMessage[] = [];
+  // What was said as the item was stopped is heard once its user starts it again.
+  let unheard: ItemMessage[] = !held && record !== undefined && isOpen(record) && record.forUser === userId ? said : [];
   if (held && open === undefined) {
     const input: RunInput = { type: item.type, key: item.key, start: record.starts, messages: said };
     await board.createTask({ goal: `Run the ${item.type} "${record.title ?? item.key}".`, title: record.title ?? item.key, assignee: "orchestrator", input });

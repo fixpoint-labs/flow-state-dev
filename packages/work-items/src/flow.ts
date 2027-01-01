@@ -339,7 +339,7 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
         [WAKE_ENTRY]: { block: pass("work-item-wake", wakeInputSchema, ({ messages }, ctx) => passOn(ctx, here(ctx), messages, true)), concurrency: "defer" },
         [FILED_ENTRY]: {
           block: pass("work-item-filed", ownersAnswerSchema, async ({ line, filed, refused }, ctx) => {
-            await saveFiling(ctx, here(ctx), line, filed ?? { refused: refused ?? "No reason was given." });
+            await saveFiling(ctx, here(ctx), line, filed !== undefined ? { ...filed, by: principalOf(ctx).userId } : { refused: refused ?? "No reason was given." });
             await passOn(ctx, here(ctx), [], true);
           }),
           concurrency: "defer",
