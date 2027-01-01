@@ -7,7 +7,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { useState, type ComponentType } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -19,7 +19,7 @@ import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-sta
 import { FlowProvider } from "@flow-state-dev/react";
 import * as pluginUi from "../plugin-ui";
 
-const { Button, FullWindow, Icon, Screen, errorText, useLive, useRun } = pluginUi;
+const { Button, FullWindow, Icon, Screen, errorText, useAnswer, useLive, useRun } = pluginUi;
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -54,7 +54,8 @@ function Notes() {
   const add = (text: string) => run<{ count: number }>("add", { text }).then(({ count }) => (setSaid(`Kept ${count}`), refresh()), (error) => setSaid(errorText(error)));
   return (
     <Screen accent="teal">
-      <p>{answered ? `Notes: ${value?.join(", ")}` : "Waiting"}</p>
+      <p>{value === undefined ? "Waiting" : `Notes: ${value.join(", ")}`}</p>
+      <p>{answered ? "Read" : "Not read yet"}</p>
       <p>{failed ?? "In date"}</p>
       <p>{said}</p>
       <Button onClick={() => void add("milk")}>Add</Button>
@@ -107,6 +108,203 @@ describe("reads and actions", () => {
     expect(screen.getByText("Notes: milk")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(screen.getAllByText(unreachable)).toHaveLength(2));
+  });
+});
+
+describe("a screen opened again", () => {
+  /** Two tabs over the notes, one on screen at a time, as the right panel draws them. */
+  function Tabs() {
+    const [tab, setTab] = useState("notes");
+    return (
+      <>
+        <button onClick={() => setTab("notes")}>Notes tab</button>
+        <button onClick={() => setTab("other")}>Other tab</button>
+        {tab === "notes" ? <Notes /> : <p>Other</p>}
+      </>
+    );
+  }
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  it("shows what it held at once, then what changed since", async () => {
+    const real = notes();
+    let held: Promise<void> | undefined;
+    const fetcher: typeof fetch = async (input, init) => (await held, real(input, init));
+    render(<FlowProvider userId="alice" baseUrl="" fetcher={fetcher}><Tabs /></FlowProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Notes: milk")).toBeTruthy();
+    press("Other tab");
+    await real("/api/flows/notes/actions/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: "alice", sessionId: "elsewhere", input: { text: "eggs" } }) });
+    let release = () => {};
+    held = new Promise((done) => (release = done));
+    press("Notes tab");
+    // No read has answered yet.
+    expect(screen.getByText("Notes: milk")).toBeTruthy();
+    expect(screen.getByText("Not read yet")).toBeTruthy();
+    release();
+    expect(await screen.findByText("Notes: milk, eggs")).toBeTruthy();
+    expect(screen.getByText("Read")).toBeTruthy();
+  });
+
+  it("says so when what it held can't be read anew", async () => {
+    const real = notes();
+    let down = false;
+    const fetcher: typeof fetch = (input, init) => (down ? Promise.reject(new TypeError("Failed to fetch")) : real(input, init));
+    render(<FlowProvider userId="alice" baseUrl="" fetcher={fetcher}><Tabs /></FlowProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Notes: milk")).toBeTruthy();
+    press("Other tab");
+    down = true;
+    press("Notes tab");
+    expect(await screen.findByText("Workstation isn't answering. Try again in a moment.", {}, { timeout: 5_000 })).toBeTruthy();
+    expect(screen.getByText("Notes: milk")).toBeTruthy();
+  });
+
+  it("never shows one user what another read", async () => {
+    const shown = render(<FlowProvider userId="alice" baseUrl="" fetcher={notes()}><Notes /></FlowProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Notes: milk")).toBeTruthy();
+    shown.unmount();
+    render(<FlowProvider userId="bob" baseUrl="" fetcher={notes()}><Notes /></FlowProvider>);
+    expect(screen.getByText("Waiting")).toBeTruthy();
+  });
+});
+
+describe("useAnswer", () => {
+  /** A flow whose one action answers how often it ran, each run held until it is let go. */
+  function counted() {
+    let runs = 0;
+    const waiting: Array<(fail?: boolean) => void> = [];
+    const count = handler({
+      name: "count",
+      inputSchema: z.object({ of: z.string() }),
+      outputSchema: z.string(),
+      execute: async ({ of }) => {
+        const n = ++runs;
+        await new Promise<void>((done, refuse) => waiting.push((fail) => (fail === true ? refuse(new Error("The service is down.")) : done())));
+        return `${of} ${n}`;
+      },
+    });
+    const flow = defineFlow({ kind: "counted", actions: { count: { inputSchema: count.inputSchema, block: count } } })({ id: "counted" });
+    const app = createFlowState({ flows: [flow], stores: { default: { primary: inMemoryStores() } }, resolvePrincipal: () => ({ userId: "alice", orgId: "org" }) });
+    cleanups.push(async () => (app as unknown as { dispose?: () => Promise<void> }).dispose?.());
+    return {
+      fetcher: createInProcessFetch(app as never) as unknown as typeof fetch,
+      runs: () => runs,
+      /** Let the run that waits answer, once there is one. */
+      async release(fail?: boolean) {
+        await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+        waiting.shift()!(fail);
+      },
+    };
+  }
+  function Count({ of = "apples", when }: { of?: string; when?: string }) {
+    const { value, failed, busy, again } = useAnswer<string>("counted", "count", { of }, { when });
+    return (
+      <>
+        <p>{value ?? "Nothing"}</p>
+        <p>{failed ?? "No problem"}</p>
+        <button disabled={busy} onClick={again}>Again</button>
+      </>
+    );
+  }
+  const within = (fetcher: typeof fetch, children: ReactNode) => <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>{children}</FlowProvider>;
+
+  it("shows the last answer at once when opened again, and asks anew only once it is stale", async () => {
+    const { fetcher, runs, release } = counted();
+    const shown = render(within(fetcher, <Count />));
+    await release();
+    expect(await screen.findByText("apples 1")).toBeTruthy();
+    shown.rerender(within(fetcher, null));
+    shown.rerender(within(fetcher, <Count />));
+    expect(screen.getByText("apples 1")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Again" })).toHaveProperty("disabled", false);
+    shown.rerender(within(fetcher, null));
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now + 61_000);
+    shown.rerender(within(fetcher, <Count />));
+    expect(screen.getByText("apples 1")).toBeTruthy();
+    await release();
+    expect(await screen.findByText("apples 2")).toBeTruthy();
+    expect(runs()).toBe(2);
+  });
+
+  it("keeps an answer that lands after its screen closed", async () => {
+    const { fetcher, runs, release } = counted();
+    const shown = render(within(fetcher, <Count />));
+    await waitFor(() => expect(runs()).toBe(1));
+    shown.rerender(within(fetcher, null));
+    await release();
+    shown.rerender(within(fetcher, <Count />));
+    expect(await screen.findByText("apples 1")).toBeTruthy();
+    expect(runs()).toBe(1);
+  });
+
+  it("asks once for two screens with one question, and apart for another", async () => {
+    const { fetcher, runs, release } = counted();
+    render(within(fetcher, <><Count /><Count /><Count of="pears" /></>));
+    await release();
+    await release();
+    await waitFor(() => expect(screen.queryByText("Nothing")).toBeNull());
+    expect(screen.getAllByText(/^apples/)).toHaveLength(2);
+    expect(screen.getAllByText(/^pears/)).toHaveLength(1);
+    expect(runs()).toBe(2);
+  });
+
+  /** The looks that open screens take every 5 seconds, to take by hand. */
+  function looks() {
+    const ticks: Array<() => void> = [];
+    const real = globalThis.setInterval;
+    vi.spyOn(globalThis, "setInterval").mockImplementation(((tick: () => void, ms?: number) => {
+      if (ms === 5_000) ticks.push(tick);
+      return real(tick, ms);
+    }) as typeof setInterval);
+    return ticks;
+  }
+
+  it("asks anew when a read never ends, but leaves a slow one its time", async () => {
+    const ticks = looks();
+    const { fetcher, runs, release } = counted();
+    render(within(fetcher, <Count />));
+    await waitFor(() => expect(runs()).toBe(1));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now + 90_000);
+    for (const tick of ticks) tick();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(runs()).toBe(1);
+    clock.mockImplementation(() => now + 121_000);
+    for (const tick of ticks) tick();
+    await waitFor(() => expect(runs()).toBe(2));
+    await release();
+    await release();
+    expect(await screen.findByText("apples 2")).toBeTruthy();
+  });
+
+  it("doesn't ask in turns for two screens that disagree on `when`", async () => {
+    const ticks = looks();
+    const { fetcher, runs, release } = counted();
+    render(within(fetcher, <><Count when="a" /><Count when="b" /></>));
+    await release();
+    await release();
+    await waitFor(() => expect(screen.getAllByText("apples 2")).toHaveLength(2));
+    expect(ticks.length).toBeGreaterThanOrEqual(2);
+    for (const tick of ticks) tick();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(runs()).toBe(2);
+  });
+
+  it("asks anew when `when` changes, and keeps the old answer on screen if that fails", async () => {
+    const { fetcher, release } = counted();
+    const shown = render(within(fetcher, <Count when="a" />));
+    await release();
+    expect(await screen.findByText("apples 1")).toBeTruthy();
+    shown.rerender(within(fetcher, <Count when="b" />));
+    await release(true);
+    expect(await screen.findByText(/The service is down\./)).toBeTruthy();
+    expect(screen.getByText("apples 1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Again" }));
+    await release();
+    expect(await screen.findByText("apples 3")).toBeTruthy();
+    expect(screen.getByText("No problem")).toBeTruthy();
   });
 });
 
