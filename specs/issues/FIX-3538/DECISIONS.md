@@ -82,7 +82,8 @@ new try.
 <a name="watch"></a>
 **Who watches a repository**
 
-- **You do, once one of your coding tasks starts in it.** It's one subscription to the whole repository, in a
+- **You do, once one of your coding tasks starts in it,** or once an item of yours waits on a pull request there.
+  It's one subscription to the whole repository, in a
   small session of its own, using your GitHub access. GitHub's message arrives as the service, and is then
   handled as you, as for every follow today. So nothing has to read GitHub as nobody.
 - **It does two things.** It makes or refreshes items that are for nobody, and it tells your waiting items when
@@ -97,7 +98,6 @@ new try.
 
 - **A blocker that closes tells your own waiting items,** whatever its type. If it's a pull request that belongs
   to somebody else, your follow of its repository hears the close, so a waiting item needs no second follow.
-  Linking to one in a repository you don't follow yet starts that follow.
 - **An issue that somebody else runs** can't wake your item when it closes. Your item finds out on its next turn,
   or when its page is opened.
 

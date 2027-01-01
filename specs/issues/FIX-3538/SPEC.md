@@ -101,7 +101,7 @@ priority from P0 to P3, a file and a line.
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | The `reviewers` slot | Workstation's slot on that branch | An app without Workstation couldn't use it |
-| A follow of each repository your tasks work in | An item's own follow | That one needs an item first. This one is an ordinary subscription to the whole repository, as you ([who watches](DECISIONS.md#watch)) |
+| A follow of each repository your tasks work in, or your items wait on | An item's own follow | That one needs an item first. This one is an ordinary subscription to the whole repository, as you ([who watches](DECISIONS.md#watch)) |
 | An item for a pull request no task recorded | `openWorkItem` | It makes items only for whoever calls it. This makes one for nobody, and the repository's follow keeps it fresh |
 
 | The debt | |

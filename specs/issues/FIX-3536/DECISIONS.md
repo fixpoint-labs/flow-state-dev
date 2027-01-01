@@ -79,7 +79,8 @@ It comes down to what a busy item costs as it goes on. [FIX-3539](../FIX-3539/SP
   the caller only learns that the request was sent.
 - **The tasks say what's filed,** and the plan keeps no copy of that. A line with no task gets one. Filing looks
   first for a task with the same item and line, one request at a time, so sending it again files nothing twice.
-  Only a refusal and its reason are saved on the item, since no task exists to carry them.
+  Only a refusal and its reason are saved on the item, since no task exists to carry them. A refused line isn't
+  filed again until the plan changes or you start the item again.
 - **Messaging and cancelling** go the same way, to the task for that line.
 - **Its ending is a line in the lead's conversation** and a turn for the item. The lead's model isn't called.
 - **An ending nobody hears,** such as when that conversation is gone, is caught the next time anything wakes the
