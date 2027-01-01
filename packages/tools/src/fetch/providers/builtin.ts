@@ -9,6 +9,20 @@ import {
 } from "../errors";
 import { BlockedUrlError, fetchValidated, ResponseTooLargeError } from "@flow-state-dev/workspace/internal";
 
+/** HTML first; JSON and other text are read as they are (see {@link isText}). */
+const ACCEPT = "text/html,application/xhtml+xml,application/json;q=0.9,text/*;q=0.8";
+
+/**
+ * Whether a response is text to return as written rather than a page to parse:
+ * JSON (`application/json`, `*+json`) and any `text/*` but HTML. A body with no
+ * markup, such as an npm registry answer, is not something the page parser reads.
+ */
+function isText(contentType: string): boolean {
+  const type = contentType.split(";")[0]!.trim().toLowerCase();
+  if (type === "text/html") return false;
+  return type.startsWith("text/") || type === "application/json" || type.endsWith("+json");
+}
+
 export const builtinFetchAdapter: FetchProviderAdapter = {
   name: "builtin",
   async fetch(url, options): Promise<FetchResult> {
@@ -22,6 +36,7 @@ export const builtinFetchAdapter: FetchProviderAdapter = {
         signal: options.signal,
         timeoutMs: false,
         allowedHosts: options.allowedHosts,
+        accept: ACCEPT,
       }));
     } catch (cause) {
       // A blocked destination is a policy refusal — permanent, so non-retryable,
@@ -51,7 +66,9 @@ export const builtinFetchAdapter: FetchProviderAdapter = {
     }
 
     const contentType = response.headers.get("content-type") ?? "text/html";
-    const parsed = htmlToMarkdown(body);
+    const parsed = isText(contentType)
+      ? { title: "", markdown: body, wordCount: body.split(/\s+/).filter(Boolean).length }
+      : htmlToMarkdown(body);
 
     return {
       url: finalUrl,

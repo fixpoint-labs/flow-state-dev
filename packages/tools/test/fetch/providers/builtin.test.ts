@@ -41,6 +41,66 @@ describe("builtin fetch adapter", () => {
     ).rejects.toThrow("builtin fetch failed: 404 Not Found");
   });
 
+  // A registry or API answers JSON, which has no markup for the page parser to
+  // find: parsing it threw, so a teammate could see a package existed but not read
+  // its versions. The body is the content, so it comes back as written.
+  it("returns a JSON response as its text, not parsed as a page", async () => {
+    const packument = JSON.stringify({
+      name: "@flow-state-dev/core",
+      "dist-tags": { latest: "0.4.1" },
+      versions: { "0.4.0": {}, "0.4.1": {} },
+    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(packument, { headers: { "content-type": "application/json" } })
+    );
+
+    const result = await builtinFetchAdapter.fetch("https://registry.npmjs.org/@flow-state-dev%2fcore", {
+      waitForJS: false,
+    });
+
+    expect(result.markdown).toBe(packument);
+    expect(JSON.parse(result.markdown)["dist-tags"].latest).toBe("0.4.1");
+    expect(result.metadata.contentType).toBe("application/json");
+    expect(result.title).toBe("");
+    expect(result.metadata.wordCount).toBeGreaterThan(0);
+  });
+
+  it("returns a +json media type and a body that isn't valid JSON as their text", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response("{ not json", {
+        headers: { "content-type": "application/vnd.npm.install-v1+json; charset=utf-8" },
+      })
+    );
+
+    const result = await builtinFetchAdapter.fetch("https://registry.npmjs.org/x", { waitForJS: false });
+
+    expect(result.markdown).toBe("{ not json");
+  });
+
+  it("returns a plain-text response as its text", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response("0.4.1\n", { headers: { "content-type": "text/plain; charset=utf-8" } })
+    );
+
+    const result = await builtinFetchAdapter.fetch("https://example.com/VERSION", { waitForJS: false });
+
+    expect(result.markdown).toBe("0.4.1\n");
+    expect(result.metadata.wordCount).toBe(1);
+  });
+
+  it("asks for JSON and other text as well as HTML", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response("{}", { headers: { "content-type": "application/json" } })
+    );
+
+    await builtinFetchAdapter.fetch("https://example.com/api", { waitForJS: false });
+
+    const accept = vi.mocked(globalThis.fetch).mock.calls[0]![1]!.headers as Record<string, string>;
+    expect(accept.Accept).toMatch(/^text\/html/);
+    expect(accept.Accept).toContain("application/json");
+    expect(accept.Accept).toContain("text/*");
+  });
+
   it("sends proper user-agent header", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(
       new Response("<html><body>test</body></html>", {
