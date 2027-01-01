@@ -618,6 +618,7 @@ export function App() {
                 key={sessionId}
                 worker={worker}
                 sessionId={sessionId}
+                main={sessionId === mains[worker.id]}
                 nameOf={nameOf}
                 lookOf={lookOf}
                 isCoding={isCoding}
