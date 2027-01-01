@@ -1,12 +1,16 @@
-import { memo, type HTMLAttributes, type ReactNode } from "react";
+import { Fragment, memo, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { attemptRunningMs, destinationLabel, harnessOf, modelOf, taskStanding, taskStatus, workerOf } from "../lib/task";
-import { landedLabel } from "../lib/pull-requests";
+import { useEntrySize } from "../lib/conversation-look";
+import { isMerged, landedLabel } from "../lib/pull-requests";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
 import { useNow } from "../lib/use-watch";
 import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
-import { HarnessMark } from "./HarnessLogo";
+import { HarnessLogo, HarnessMark } from "./HarnessLogo";
+import { LineTime } from "./LineTime";
+import { Landed, TaskReply } from "./TaskResult";
+import { EntryStateMark, WorkEntry, type EntryState } from "./WorkEntry";
 
 /** "Draft the PM role" as it reads after "Asked writer to". */
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
@@ -27,6 +31,16 @@ export const taskLabel = (line: string, task: { harness?: string; model?: string
   const on = runsOn(task);
   return on === undefined ? line : `${line}, on ${on}`;
 };
+
+/** The `parts` there are, a dot between each two. */
+const dotted = (parts: readonly (ReactElement | null)[]) =>
+  parts.filter((part) => part !== null).map((part, i) => (
+    <Fragment key={part.key}>
+      {i === 0 ? null : <span aria-hidden>·</span>}
+      {part}
+    </Fragment>
+  ));
+
 /** How long an active task has run, coarse for its card: "42s", "2m", "3h", "2d". */
 function sinceShort(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -78,10 +92,14 @@ export function TaskRow({
 }
 
 /**
- * A task a conversation filed, as a card in the thread: a tile (its harness's
- * mark for a coding task, the teammate's avatar for a teammate's), its title, what
- * it runs on and spent, how it stands, and *Open*, which opens the task's
- * run in a popup, where its buttons are. Memoized, like a conversation's entries.
+ * A task a conversation filed, in the thread, at the size this viewer chose
+ * (`lib/conversation-look`): a line, a small box, or a full-width card. Each
+ * shows whose it is (a harness's mark for a coding task, the teammate's
+ * picture for a teammate's), its title and how it stands, and opens the
+ * task's run in a popup, where its buttons are. What it runs on, what it
+ * spent and where it lands are on the card, and in what a line opens to; a
+ * finished one's line opens to its result too.
+ * Memoized, like a conversation's entries.
  */
 export const TaskCard = memo(function TaskCard({
   task,
@@ -102,6 +120,7 @@ export const TaskCard = memo(function TaskCard({
   stale?: boolean;
   onOpen: (taskId: string) => void;
 }) {
+  const size = useEntrySize(coding ? "coding" : "task");
   const line = taskLine({ title: task.title, to: workerOf(task) }, coding, nameOf);
   const runs = { harness: harnessOf(task), model: modelOf(task) };
   // The tile's mark names the harness, so the line names only the model.
@@ -115,64 +134,79 @@ export const TaskCard = memo(function TaskCard({
   // Only a task that runs or waits on you counts up (`taskStanding`), and not past its hold; an idle one says what it waits on, an ended one how it ended.
   const running = standing === "running" || standing === "waiting" ? attemptRunningMs(task, now) : undefined;
   const since = running === undefined ? undefined : sinceShort(running);
-  // A coding task leads with its title (the tile says it is code); a teammate's says what was asked of whom.
-  const title = coding ? task.title : line;
+  const stood: EntryState = state.word === "done" && isMerged(task) ? { ...state, word: "merged" } : state;
+  const spent = coding && task.spend != null;
+  // What it runs on and spent, and where it goes: mono, like every other model, token and path in the app.
+  const facts = [
+    on === undefined ? null : (
+      <span key="on" className="truncate" data-harness>
+        {on}
+      </span>
+    ),
+    // What its runs spent: tokens, and the charge when the vendor reported one. The tag before names the model.
+    spent ? <Spend key="spend" spend={{ ...task.spend!, model: null }} className="w-auto shrink-0" /> : null,
+    goes === undefined ? null : (
+      <span key="goes" data-task-destination className="shrink-0">
+        {goes}
+      </span>
+    ),
+  ];
+  const label = coding ? taskLabel(line, runs) : line;
+  const open = () => onOpen(task.id);
+  const drawn = { "data-entry": "task", "data-status": status };
+  if (size !== "large") {
+    const ended = status === "done" || status === "failed" || status === "cancelled";
+    const told = dotted([
+      ...facts,
+      coding && status === "done" ? <Landed key="landed" task={task} /> : null,
+      ended && task.completedAt != null ? (
+        <span key="ended">
+          ended <LineTime ts={task.completedAt} />
+        </span>
+      ) : null,
+    ]);
+    return (
+      <WorkEntry
+        {...drawn}
+        size={size}
+        face={coding ? <HarnessLogo harness={task.harness} /> : avatar}
+        who={coding ? (runs.harness ?? "Coding task") : nameOf(workerOf(task))}
+        title={task.title}
+        state={stood}
+        time={since}
+        label={label}
+        onOpen={open}
+      >
+        {told.length === 0 ? null : <span className="flex max-w-full flex-wrap items-center gap-1.5 font-mono text-xs text-text-3">{told}</span>}
+        {/* What was asked, for a task whose title is only its name. */}
+        {task.goal === task.title ? null : <p className="line-clamp-3 wrap-anywhere text-text-2">{task.goal}</p>}
+        {ended ? <TaskReply taskId={task.id} /> : null}
+      </WorkEntry>
+    );
+  }
   return (
     <TaskRow
-      data-entry="task"
-      data-status={status}
+      {...drawn}
       className="hover:border-border-strong"
       tile={coding ? <HarnessMark harness={task.harness} className="size-4" /> : avatar}
-      title={title}
-      // What it runs on and spent, then where it landed: mono, like every other model, token and path in the app.
-      meta={
-        <>
-          {on === undefined ? null : (
-            <span className="truncate" data-harness>
-              {on}
-            </span>
-          )}
-          {/* What its runs spent: tokens, and the charge when the vendor reported one. The tag before names the model. */}
-          {coding && task.spend ? (
-            <>
-              {on === undefined ? null : <span aria-hidden>·</span>}
-              <Spend spend={{ ...task.spend, model: null }} className="w-auto shrink-0" />
-            </>
-          ) : null}
-          {goes === undefined ? null : (
-            <>
-              {on === undefined && !(coding && task.spend) ? null : <span aria-hidden>·</span>}
-              <span data-task-destination className="shrink-0">
-                {goes}
-              </span>
-            </>
-          )}
-          {task.landed == null ? null : (
-            <>
-              {on === undefined && !(coding && task.spend) ? null : <span aria-hidden>·</span>}
-              <span data-task-landed={task.landed.kind} className="shrink-0">
-                {landedLabel(task.landed)}
-              </span>
-            </>
-          )}
-        </>
-      }
+      // A coding task leads with its title (the tile says it is code); a teammate's says what was asked of whom.
+      title={coding ? task.title : line}
+      // The card is one control, so where its work landed is words here, and the link is in its popup.
+      meta={dotted([
+        ...facts,
+        task.landed == null ? null : (
+          <span key="landed" data-task-landed={task.landed.kind} className="shrink-0">
+            {landedLabel(task.landed)}
+          </span>
+        ),
+      ])}
       trailing={
         <>
-          <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium", state.pill)} data-task-pill>
-            <span className="inline-block first-letter:uppercase" data-task-status>
-              {state.word}
-            </span>
-            {since === undefined ? null : (
-              <span className="font-mono" data-task-since>
-                · {since}
-              </span>
-            )}
-          </span>
+          <EntryStateMark state={stood} time={since} pill />
           <button
             type="button"
-            aria-label={coding ? taskLabel(line, runs) : line}
-            onClick={() => onOpen(task.id)}
+            aria-label={label}
+            onClick={open}
             // One control: its ::after stretches over the card, so a click anywhere on the card is this button's, with one tab stop.
             className="shrink-0 rounded-md border border-border-strong px-2.5 py-1 text-xs font-medium text-foreground after:absolute after:inset-0 after:rounded-xl after:content-[''] hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
           >
