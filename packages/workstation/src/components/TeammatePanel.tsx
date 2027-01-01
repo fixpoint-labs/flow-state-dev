@@ -176,7 +176,8 @@ function botState(task: CodingBoardTask, section: Section): BotStatus {
  * *Long-running*: only what it waits on, when the row says. Then
  * what this conversation's coding tasks spent. *Routines*: each clock routine
  * it files and event routine it hears, with when it next runs or what it
- * follows, and *Paused* on a paused one.
+ * follows, and *Paused* on a paused one. Only a teammate that can save a routine
+ * has the tab (`managesRoutines`).
  * The teammate's own description and *Edit* live in the conversation's header.
  */
 export function TeammatePanel({
@@ -231,14 +232,16 @@ export function TeammatePanel({
   // The panel's own tabs, the open one kept per teammate; the pull requests its tasks' runs recorded, newest task first.
   const panelTabs = useRef<Record<string, HTMLButtonElement | null>>({});
   const pullRequests = useMemo(() => (board.value === undefined ? undefined : teammatePullRequests(newestFirst(board.value))), [board.value]);
-  // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines and every plugin tab always show.
+  // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines shows on a teammate that can keep its own. Every plugin tab always shows.
   const { settled: pluginTabsSettled, fills: pluginTabs } = usePluginTabs(worker.id);
-  const visibleTabs: string[] = [
+  const withContent: string[] = [
     ...PANEL_TABS.filter((id) =>
-      id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,
+      id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : worker.managesRoutines,
     ),
     ...pluginTabs.map((fill) => fill.key),
   ];
+  // With none of them, Tasks shows its empty state, so the panel always has a tab to fold to and open from.
+  const visibleTabs = withContent.length > 0 ? withContent : ["tasks"];
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs, !pluginTabsSettled);
   const pluginTab = pluginTabs.find((fill) => fill.key === panelTab);
   // A kept plugin tab whose fill hasn't been listed yet is named once it is.
