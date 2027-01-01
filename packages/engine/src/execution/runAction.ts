@@ -49,7 +49,7 @@ import type { HarnessRunSpend } from "@flow-state-dev/core/harness";
 import type { ReplayLog, RuntimeItem } from "@flow-state-dev/core/internal";
 import type { BlockTraceItem, ContinuationItem, SuspensionItem, SuspensionResumeItem } from "@flow-state-dev/core/items";
 import type { ResumeContext } from "@flow-state-dev/core/types";
-import { createExecutionContext } from "../context/createExecutionContext";
+import { createExecutionContext, noteRequestRecordFields } from "../context/createExecutionContext";
 import {
   isSameSession,
   resolveLineageId,
@@ -2306,14 +2306,17 @@ async function runActionAttempt<
     // that ended the request after admission (an interrupted request no gate
     // holds is ended `aborted`, FIX-2377) leaves it ended, and this run is
     // stopped before any block executes instead of running the discarded turn.
+    const running = { status: "in_progress", result: undefined, finalizedAtMs: null, heartbeatsUntilFinalized: false } as const;
     const took = await options.stores.request.setFieldsIfStatus(
       requestId,
-      { status: "in_progress", result: undefined, finalizedAtMs: null, heartbeatsUntilFinalized: false },
+      running,
       ["suspended", "interrupted"],
       Date.now(),
       currentIncarnation
     );
     if (took.applied) {
+      // The context loaded the record while it was parked: left at that, its next state write would park it again.
+      noteRequestRecordFields(ctx, running);
       ctx.requestRuntime.status = "in_progress";
       await response.emitRequestStatus("in_progress");
     } else {
