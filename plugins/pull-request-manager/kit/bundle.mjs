@@ -647,7 +647,8 @@ var modelNames = (ids) => {
 };
 var quiet = (text) => text.replace(/@(?=[\w-])/g, "@\u200B");
 var bare = (text) => quiet(text).replace(/\\/g, "\\\\").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/([[\]])/g, "\\$1");
-var safe = (text) => /``|\\`/.test(text) || text.split("`").length % 2 === 0 ? bare(text) : text.split("`").map((part, at) => at % 2 === 0 ? bare(part) : quiet(part)).join("`");
+var codeIn = (text) => /``|\\`/.test(text) || text.split("`").length % 2 === 0 ? [text] : text.split("`");
+var safe = (text) => codeIn(text).map((part, at) => at % 2 === 0 ? bare(part) : quiet(part)).join("`");
 var fence = (text) => {
   const ticks = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((one) => one[0].length + 1)));
   return `${ticks}
@@ -838,7 +839,7 @@ var findingSchema = z2.object({
   said: z2.array(z2.object({ model: z2.string(), severity: z2.enum(SEVERITIES), topic: z2.enum(TOPICS), title: z2.string(), why: z2.string(), fix: z2.string() })),
   votes: z2.array(z2.object({ model: z2.string(), says: z2.enum(["agrees", "disagrees", "unsure"]), why: z2.string() })),
   settled: z2.object({ as: z2.enum(["fixed", "dismissed"]), at: z2.number() }).nullable(),
-  // Findings from before 1.5.0 have none.
+  // Findings of an early build have none.
   posted: z2.object({ at: z2.number(), url: z2.string() }).optional()
 });
 var runSchema = z2.object({

@@ -107,7 +107,7 @@ describe("pull-request-manager screens", () => {
 
   it("lets the user choose the models, compares them, and settles a finding", async () => {
     const { calls } = await draw([JOIN], {
-      find: (model) => (model === SOL ? [claim()] : [claim(), claim({ topic: "tests", severity: "minor", title: "No test", quote: "return { ok: true, id };", line: 3 })]),
+      find: (model) => (model === SOL ? [claim()] : [claim(), claim({ topic: "tests", severity: "minor", title: "No test", why: "Nothing calls `join` here.", quote: "return { ok: true, id };", line: 3 })]),
     });
     await setUp();
     fireEvent.click(await within(main()).findByRole("button", { name: /^feat: join a team/ }, SLOW));
@@ -124,6 +124,8 @@ describe("pull-request-manager screens", () => {
     expect(await within(main()).findByRole("heading", { name: /^Both found/ }, SLOW)).toBeTruthy();
     expect(within(main()).getByRole("heading", { name: /^Only Claude Sonnet 5.6 found/ })).toBeTruthy();
     expect(within(main()).getByText(/Your instructions: “Mind the ids.”/)).toBeTruthy();
+    // What a model marks as code is drawn as code.
+    expect(within(main()).getByText("join", { selector: "code" }).closest("p")!.textContent).toBe("Nothing calls join here.");
     expect(new Set(calls.map((call) => call.model))).toEqual(new Set([SOL, SONNET]));
     expect(within(main()).getByRole("link", { name: "src/join.ts, line 2" }).getAttribute("href")).toBe("https://github.com/Acme/shop/blob/head12/src/join.ts#L2");
     expect(await within(main()).findByText("Something is outstanding", undefined, SLOW)).toBeTruthy();

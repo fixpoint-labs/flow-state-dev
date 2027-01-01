@@ -5,7 +5,10 @@ import { useAct } from "./api";
 import { FixButton, FixNote } from "./fix";
 import { Posting } from "./post";
 import { canPost, compared, type Finding, isDisputed, isRunning, leading, lineLink, type Reviewed, type Run, severityOf, tally } from "./rules";
-import { count, findingMarkdown, foundBy, modelName, modelNames, moment, reviewMarkdown, SEVERITY_WORDS, TOPIC_WORDS, VOTE_WORDS } from "./words";
+import { codeIn, count, findingMarkdown, foundBy, modelName, modelNames, moment, reviewMarkdown, SEVERITY_WORDS, TOPIC_WORDS, VOTE_WORDS } from "./words";
+
+/** A model's words, with its code as code. */
+const drawn = (text: string): ReactNode => codeIn(text).map((part, at) => (at % 2 === 0 ? part : <code key={at}>{part}</code>));
 
 interface Props {
   readonly run: Run;
@@ -193,27 +196,27 @@ function Card({ finding, run, repository, busy, fixable, onSettle, ticked, onTic
           </label>
         )}
       </header>
-      <h5>{lead.title}</h5>
+      <h5>{drawn(lead.title)}</h5>
       <a href={lineLink(repository, run.head, finding.path, finding.line)} target="_blank" rel="noreferrer">
         {finding.path}, line {finding.line}
       </a>
       <pre>{finding.quote}</pre>
-      <p>{lead.why}</p>
+      <p>{drawn(lead.why)}</p>
       {lead.fix === "" ? null : (
         <p>
-          <strong>Suggested.</strong> {lead.fix}
+          <strong>Suggested.</strong> {drawn(lead.fix)}
         </p>
       )}
       {others.length + finding.votes.length === 0 ? null : (
         <ul className="prm-said">
           {others.map((one) => (
             <li key={one.model}>
-              <strong>{modelName(one.model)}</strong> found it too{one.severity === lead.severity ? "" : `, as “${SEVERITY_WORDS[one.severity].toLowerCase()}”`}: {one.title}. {one.why}
+              <strong>{modelName(one.model)}</strong> found it too{one.severity === lead.severity ? "" : `, as “${SEVERITY_WORDS[one.severity].toLowerCase()}”`}: {drawn(one.title)}. {drawn(one.why)}
             </li>
           ))}
           {finding.votes.map((vote) => (
             <li key={vote.model} data-says={vote.says}>
-              <strong>{modelName(vote.model)}</strong> {finding.said.some((one) => one.model === vote.model) ? `checked it again and ${{ agrees: "stands by it", disagrees: "takes it back", unsure: "can’t tell" }[vote.says]}` : `checked it and ${VOTE_WORDS[vote.says]}`}: {vote.why}
+              <strong>{modelName(vote.model)}</strong> {finding.said.some((one) => one.model === vote.model) ? `checked it again and ${{ agrees: "stands by it", disagrees: "takes it back", unsure: "can’t tell" }[vote.says]}` : `checked it and ${VOTE_WORDS[vote.says]}`}: {drawn(vote.why)}
             </li>
           ))}
         </ul>

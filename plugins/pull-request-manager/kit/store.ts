@@ -62,7 +62,7 @@ const findingSchema = z.object({
   said: z.array(z.object({ model: z.string(), severity: z.enum(SEVERITIES), topic: z.enum(TOPICS), title: z.string(), why: z.string(), fix: z.string() })),
   votes: z.array(z.object({ model: z.string(), says: z.enum(["agrees", "disagrees", "unsure"]), why: z.string() })),
   settled: z.object({ as: z.enum(["fixed", "dismissed"]), at: z.number() }).nullable(),
-  // Findings from before 1.5.0 have none.
+  // Findings of an early build have none.
   posted: z.object({ at: z.number(), url: z.string() }).optional(),
 });
 const runSchema = z.object({

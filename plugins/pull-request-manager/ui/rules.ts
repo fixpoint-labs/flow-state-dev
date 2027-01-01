@@ -293,7 +293,7 @@ export interface Summary {
   readonly head: string;
   readonly models: readonly string[];
   readonly state: Run["state"];
-  /** The pull request's, for when GitHub no longer lists it. Reviews from before 1.4.0 have none. */
+  /** The pull request's, for when GitHub no longer lists it. Reviews of an early build have none. */
   readonly title?: string;
   /** Findings still open, by how serious they are. */
   readonly must: number;
