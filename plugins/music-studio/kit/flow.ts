@@ -7,7 +7,7 @@ import { hasKey } from "./makers";
 import { SAMPLE, SAMPLE_BRIEF, SAMPLE_TITLE } from "./sample";
 import { id, listSchema, modelSchema, planSchema, songSchema } from "./schema";
 import { change, drop, dropSound, listResources, needOne, readList, readOne, resources, told } from "./store";
-import { begin, make, mend, settled, stopTake } from "./studio";
+import { begin, make, makeSketch, mend, settled, stopTake } from "./studio";
 
 const refused = z.string().optional();
 const answer = z.object({ one: songSchema.optional(), refused });
@@ -58,6 +58,14 @@ const makeTake = handler({
   resources,
   execute: ({ id, ...what }, ctx) => told(async () => ({ one: await make(ctx, id, what) })) as never,
 });
+/** The user changed the plan by hand: sketch it, unless a sketch of it is there. */
+const sketch = handler({
+  name: "sketch",
+  inputSchema: z.object({ id }),
+  outputSchema: answer,
+  resources,
+  execute: (input, ctx) => told(async () => ({ one: await makeSketch(ctx, input.id, true) })) as never,
+});
 const stop = handler({
   name: "stop",
   inputSchema: z.object({ id, take: id }),
@@ -93,7 +101,7 @@ const sample = handler({
       const there = readList(ctx).find((line) => line.sample);
       if (there !== undefined) return { one: await needOne(ctx, there.id) };
       const song = await begin(ctx, { brief: SAMPLE_BRIEF, title: SAMPLE_TITLE, plan: SAMPLE, by: "user", sample: true });
-      return { one: await make(ctx, song.id, { model: "sketch", part: null, follows: false, price: 0 }) };
+      return { one: await makeSketch(ctx, song.id) };
     }) as never,
 });
 
@@ -130,6 +138,6 @@ const waiting = defineView({
 export const createFlow = () =>
   defineFlow({
     kind: "music-studio",
-    actions: Object.fromEntries([start, talk, edit, makeTake, stop, remove, sample].map((block) => [block.name, { inputSchema: block.inputSchema, block }])) as never,
+    actions: Object.fromEntries([start, talk, edit, makeTake, sketch, stop, remove, sample].map((block) => [block.name, { inputSchema: block.inputSchema, block }])) as never,
     views: { list, one, models, waiting },
   })({ id: "music-studio" });

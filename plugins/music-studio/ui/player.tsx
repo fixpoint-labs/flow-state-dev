@@ -2,7 +2,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, type Sound, useSound } from "./api";
-import { clock, type Heard, isOld, lengthOf, nameOf, type Plan, sameMoment, type Span, spansOf, spread, type Take } from "./rules";
+import { clock, type Heard, isOld, lengthOf, nameOf, type Plan, sameMoment, sketchOf, type Span, spansOf, spread, type Take } from "./rules";
 import { sungIn } from "./sung";
 
 const Drawn = ({ d }: { d: string }) => (
@@ -49,10 +49,13 @@ export interface PlayerProps {
   /** Counts the presses, outside the player, that start it. */
   readonly started: number;
   readonly onPlay: (take: string) => void;
+  readonly onPlaying: (playing: boolean) => void;
+  /** Go to another take and play it. */
+  readonly onTake: (take: string) => void;
   readonly onSketch: () => void;
   readonly onSection: (id: string) => void;
 }
-export function Player({ held, take, started, onPlay, onSketch, onSection }: PlayerProps) {
+export function Player({ held, take, started, onPlay, onPlaying, onTake, onSketch, onSection }: PlayerProps) {
   const { one } = held;
   const audio = useRef<HTMLAudioElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -156,6 +159,7 @@ export function Player({ held, take, started, onPlay, onSketch, onSection }: Pla
   const waiting = take !== undefined && read === undefined;
   const length = shown.lasts;
   const old = take !== undefined && isOld(take, one.plan);
+  const current = old ? sketchOf(one) : undefined;
   return (
     <section ref={root} className="ms-player" aria-label="Player" data-playing={playing || undefined}>
       {/* The lyrics are on the page. */}
@@ -166,11 +170,13 @@ export function Player({ held, take, started, onPlay, onSketch, onSection }: Pla
         onLoadedMetadata={ready}
         onPlay={() => {
           setPlaying(true);
+          onPlaying(true);
           if (take !== undefined) onPlay(take.id);
           if (take !== undefined && !take.heard) held.change({ do: "heard", take: take.id });
         }}
         onPause={() => {
           setPlaying(false);
+          onPlaying(false);
           // A sound taken away for the next one pauses too, and that one goes on.
           if (left.current !== undefined && !audio.current?.ended && audio.current?.src === sound?.url) left.current.playing = false;
         }}
@@ -237,6 +243,7 @@ export function Player({ held, take, started, onPlay, onSketch, onSection }: Pla
             </a>
           )}
           {old ? <span className="ms-soft">The plan has changed since.</span> : null}
+          {current?.state === "ready" ? <Button onClick={() => onTake(current.id)}>Play {nameOf(current)}</Button> : null}
           {old && take.part === null && one.plan !== null ? (
             <Button look="quiet" onClick={() => void held.rewrite(() => take.plan).catch(() => undefined)}>
               Go back to this take's plan

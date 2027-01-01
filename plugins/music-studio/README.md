@@ -5,7 +5,7 @@ Plan a song with a teammate, hear a free sketch of it, and have music models rec
 ![A song in Music Studio: its sections over the sound, the lyrics as they are sung, its takes, and the conversation with Producer](screenshot.png)
 
 - **The plan** holds the sound, tempo, key and sections, each with its chords, energy and lyrics. Producer writes it from what you ask for. You can change every field by hand, and undo.
-- **A sketch** plays the chords, tempo and energy with plain sounds. It is made on your computer and costs nothing.
+- **A sketch** plays the chords, tempo and energy with plain sounds near the instruments you name. It is made on your computer and costs nothing. Each change of the plan gets a new one by itself. While you change the plan by hand, a sketch you haven't played makes room for the next.
 - **A take** is recorded by a music model. The price is on the button, and only you can press it: Producer can't spend your money.
 - **The player** shows the sections over the sound. Going from one take to another keeps your place in the song. You can repeat a section, and the lyrics follow the singer where the model says when each word is sung.
 

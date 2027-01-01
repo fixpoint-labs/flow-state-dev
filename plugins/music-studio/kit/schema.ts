@@ -22,6 +22,7 @@ export const takeSchema = z.object({
   mediaType: z.string(),
   timed: z.boolean(),
   heard: z.boolean(),
+  draft: z.boolean().default(false),
   plan: planSchema,
 });
 export const songSchema = z.object({

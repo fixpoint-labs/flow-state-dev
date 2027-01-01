@@ -4,6 +4,7 @@
 const WORDS: Readonly<Record<string, readonly [now: string, done: string]>> = {
   writeSongPlan: ["Writing the plan", "wrote the plan"],
   startSong: ["Starting a song", "started a song"],
+  sketchSong: ["Making a sketch", "made a sketch"],
   askUser: ["Asking you", ""],
 };
 export interface Used {

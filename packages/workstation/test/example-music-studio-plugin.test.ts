@@ -6,7 +6,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { compositionPlan, lastsOf, lyriaPrompt } from "../../../plugins/music-studio/kit/makers";
 import { SAMPLE } from "../../../plugins/music-studio/kit/sample";
 import { sketch } from "../../../plugins/music-studio/kit/sketch";
-import { apply, BLANK, checked, lengthOf, type Plan, priceOf, readChord, readKey, sameMoment, type Song } from "../../../plugins/music-studio/ui/rules";
+import { apply, BLANK, checked, lengthOf, type Plan, priceOf, readChord, readKey, sameMoment, type Song, soundsIn, soundsSame } from "../../../plugins/music-studio/ui/rules";
 import { sungIn } from "../../../plugins/music-studio/ui/sung";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -204,16 +204,62 @@ describe("music-studio plugin", () => {
     // Its second write started from an edition that was gone by then.
     expect(calls[2]!.prompt).toContain("The user changed the plan meanwhile");
     expect(await me.song(id)).toMatchObject({ title: "Harbor", edition: 3, plan: { tempo: 104 } });
+    // The plan it wrote has a free sketch of its own, and it is told so.
+    expect((await me.song(id))!.takes).toMatchObject([{ n: 1, model: "sketch", state: "ready", cost: 0, heard: false, plan: { tempo: 104 } }]);
+    expect(calls[1]!.prompt).toContain("Sketch 1, a free sketch of it, is in Takes now.");
     expect((await me.run("edit", { id, change: { do: "undo", edition: 3 } })).one!.plan!.tempo).toBe(96);
 
     // Elsewhere it can only start songs.
     await turn(own.id);
     expect(calls[4]!.prompt).toContain("works only in the conversation beside a song");
-    expect((await me.view<{ songs: { title: string }[] }>("list")).songs.map((song) => song.title)).toContain("New one");
+    expect((await me.view<{ songs: object[] }>("list")).songs).toContainEqual(expect.objectContaining({ title: "New one", takes: 1, unheard: 1 }));
     const writer = await workforce.ensureWorkerSession({ worker: "teammates.writer" });
     await turn(writer.id, writer.flowId ?? writer.flowKind);
     expect(calls.at(-1)!.tools).not.toContain("writeSongPlan");
     expect(sent).toEqual([]);
+  });
+
+  it("adds a sketch for each plan Producer writes, keeps the ones before, and says when it can't sound different", async () => {
+    const lyrics = { ...SAMPLE, sections: SAMPLE.sections.map((section) => ({ ...section, lyrics: section.lyrics && "New words" })) };
+    const { resolver, calls } = scriptedModel([
+      callTool("writeSongPlan", { title: "", edition: 2, plan: { ...SAMPLE, tempo: 110 } }),
+      say("Faster."),
+      callTool("writeSongPlan", { title: "", edition: 3, plan: { ...lyrics, tempo: 110 } }),
+      say("New words."),
+      callTool("sketchSong", {}),
+      say("It's there."),
+    ]);
+    const me = userOf(await openPlugin(SLUG, { model: resolver }));
+    const workforce = createWorkforceClient(me.client);
+    const { id } = await planned(me);
+    const chat = (await me.run("talk", { id })).one!.chat!;
+    const own = await workforce.ensureWorkerSession({ worker: PRODUCER });
+    const flow = own.flowId ?? own.flowKind;
+    await me.client.flow(flow).createSession({ sessionId: chat, state: { workerId: PRODUCER } });
+    for (let n = 0; n < 3; n += 1) expect((await me.client.flow(flow).request((await workforce.send(chat, "Go on")).requestId).result()).status).toBe("completed");
+    expect(calls[1]!.prompt).not.toContain("It sounds the same");
+    expect(calls[3]!.prompt).toContain("It sounds the same as Sketch 1");
+    expect(calls[5]!.prompt).toContain("Sketch 2 is already of this plan.");
+    expect((await me.song(id))!.takes.map((take) => [take.n, take.state])).toEqual([[1, "ready"], [2, "ready"]]);
+    expect(sent).toEqual([]);
+  });
+
+  it("sketches a change by hand once, in place of the last one nobody played", async () => {
+    const me = userOf(await openPlugin(SLUG));
+    let song = await planned(me);
+    const { id } = song;
+    const change = async (tempo: number) => {
+      song = (await me.run("edit", { id, change: { do: "plan", plan: { ...SAMPLE, tempo }, edition: song.edition } })).one!;
+      return (song = (await me.run("sketch", { id })).one!);
+    };
+    const [first] = (await change(100)).takes;
+    expect((await me.run("sketch", { id })).one!.takes).toHaveLength(1);
+    expect((await change(110)).takes).toMatchObject([{ n: 1, state: "ready", plan: { tempo: 110 } }]);
+    await expect(me.file(`${first!.id}.audio`)).rejects.toMatchObject({ status: 404 });
+    // Once played, it stays.
+    await me.run("edit", { id, change: { do: "heard", take: song.takes[0]!.id } });
+    expect((await change(120)).takes.map((take) => [take.n, take.plan.tempo])).toEqual([[1, 110], [2, 120]]);
+    expect((await me.file(`${song.takes[0]!.id}.audio`)).size).toBeGreaterThan(1_000);
   });
 
   it("shows a sample with its sketch, one at a time, gone in one press", async () => {
@@ -264,6 +310,29 @@ describe("the rules of a song", () => {
     const plan = { ...BLANK, sections: [{ ...BLANK.sections[1]!, lyrics: "Salt on the railing,\ntar on the pier" }] };
     const words = [["salt", 1, 2], ["ooh", 2, 3], ["railing", 3, 4], ["Tar", 5, 6], ["pier", 7, 8]] as const;
     expect(sungIn(plan, null, words)[0]!.lines.map((line) => line.map((word) => word.from))).toEqual([[1, undefined, undefined, 3], [5, undefined, undefined, 7]]);
+  });
+});
+
+describe("what a sketch plays", () => {
+  const of = (change: object, feel = "") => soundsIn({ ...BLANK, ...change }, { ...BLANK.sections[1]!, feel });
+  it("plays near the instruments named first, in the section and then in the style", () => {
+    expect(of({ style: "slow, crystal singing bowls, bansuri flute, nylon guitar" }).families).toEqual(["bells", "held"]);
+    expect(of({ style: "flute and bowls" }, "guitar alone").families).toEqual(["plucked"]);
+    expect(of({ style: "no piano, harp" }).families).toEqual(["plucked"]);
+    expect(of({ style: "harp, strings", avoid: "strings, heavy reverb" }).families).toEqual(["plucked"]);
+    expect(of({ style: "lofi, bass guitar" })).toEqual({ families: ["keys"], drums: 2 });
+  });
+  it("leaves out drums the plan doesn't want, and not those it only wants different", () => {
+    expect(of({ style: "nearly beatless, bowls" }).drums).toBe(0);
+    expect(of({ style: "nearly beatless, bowls" }, "a faint frame drum once a bar").drums).toBe(1);
+    expect(of({ avoid: "drums, distortion" }).drums).toBe(0);
+    expect(of({ avoid: "electronic drums" }).drums).toBe(2);
+    expect(of({ avoid: "heavy drums" }).drums).toBe(1);
+    expect(of({ style: "brushed drums" }, "without drums").drums).toBe(0);
+  });
+  it("tells a change that is heard in a sketch from one that isn't", () => {
+    expect(soundsSame(SAMPLE, { ...SAMPLE, vocals: "a choir", avoid: "reverb" })).toBe(true);
+    expect(soundsSame(SAMPLE, { ...SAMPLE, style: "singing bowls, no drums" })).toBe(false);
   });
 });
 

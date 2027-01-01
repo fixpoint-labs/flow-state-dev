@@ -57,7 +57,7 @@ export interface Plan {
 }
 
 export const MODELS = {
-  sketch: { label: "Sketch", maker: "", about: "Plays the tempo, chords and energy of the plan with plain sounds. Nobody sings.", env: null, parts: true, follows: false },
+  sketch: { label: "Sketch", maker: "", about: "Plays the tempo, chords and energy of the plan, with plain sounds near its instruments. Nobody sings.", env: null, parts: true, follows: false },
   "elevenlabs/music-v2.5": { label: "ElevenLabs Music v2.5", maker: "ElevenLabs", about: "Keeps to the length of each section, and can make one alone. Takes your chords as a hint.", env: "AI_GATEWAY_API_KEY", parts: true, follows: false },
   "google/lyria-4": { label: "Google Lyria 4", maker: "Google", about: "One price for 45 seconds to 5 minutes. Built on the sketch, it keeps to your chords.", env: "OPENROUTER_API_KEY", parts: false, follows: true },
 } as const;
@@ -84,6 +84,8 @@ export interface Take {
   /** Its words are kept with the time each is sung. */
   readonly timed: boolean;
   readonly heard: boolean;
+  /** A sketch that came by itself after a change by hand. The next one takes its place, unless the user played it. */
+  readonly draft: boolean;
   /** The plan it was made from. */
   readonly plan: Plan;
 }
@@ -313,6 +315,51 @@ export const nameOf = (take: Take): string => {
 export const isOld = (take: Take, plan: Plan | null): boolean => plan !== null && JSON.stringify(partOf(take.plan, take.part)) !== JSON.stringify(partOf(plan, take.part));
 const partOf = (plan: Plan, part: string | null) => ({ ...plan, sections: part === null ? plan.sections : plan.sections.filter((section) => section.id === part) });
 
+/** The sketch of the plan as it is now, if one is there or being made. */
+export const sketchOf = (song: Song): Take | undefined => song.takes.findLast((take) => take.model === "sketch" && take.part === null && take.state !== "failed" && !isOld(take, song.plan));
+
+// What a sketch plays
+
+const FAMILIES = {
+  bells: "bowls?|bells?|chimes?|gongs?|glockenspiel|vibraphone|celesta|music box",
+  plucked: "guitars?|ukuleles?|kalimba|harps?|banjo|mandolin|lute|koto|sitar|marimba|pizzicato",
+  held: "strings|violins?|violas?|cellos?|pads?|organ|harmonium|accordion|flutes?|clarinet|oboe|sax\\w*|trumpets?|brass|horns?|choir|drones?|synth\\w*",
+  keys: "pianos?|rhodes|wurlitzer|keys|keyboards?",
+} as const;
+export type Family = keyof typeof FAMILIES;
+const DRUMS = "drums?|drumming|percussion|beats?|shakers?|snares?|kick|cymbals?|hi-?hats?";
+const names = (words: string, text: string) => new RegExp(`\\b(?:${words})\\b`, "i").test(text);
+const clauses = (text: string) => text.replace(/bass guitar/gi, "bass").split(/[,;.\n]+| but /i).map((one) => one.trim());
+const denies = (clause: string) => /\b(no|not|without|never|hardly)\b/i.test(clause);
+/** `avoid` names these themselves, and not one kind of them, such as "electronic drums". */
+const avoids = (plan: Plan, words: string) => clauses(plan.avoid).some((one) => new RegExp(`^(?:any |all )?(?:${words})$`, "i").test(one));
+
+/** What a sketch plays in a section: up to two families of instruments, the one named first in front, and drums: 0 for none, 1 for one soft beat a bar, 2 for a groove. */
+export function soundsIn(plan: Plan, section: Section): { readonly families: readonly Family[]; readonly drums: 0 | 1 | 2 } {
+  const style = clauses(plan.style);
+  const feel = clauses(section.feel);
+  const named = (all: readonly string[]): Family[] => {
+    const text = all.filter((one) => !denies(one)).join(", ");
+    return (Object.keys(FAMILIES) as Family[])
+      .map((family) => ({ family, at: text.search(new RegExp(`\\b(?:${FAMILIES[family]})\\b`, "i")) }))
+      .filter(({ family, at }) => at !== -1 && !avoids(plan, FAMILIES[family]))
+      .sort((a, b) => a.at - b.at)
+      .map(({ family }) => family);
+  };
+  const here = named(feel);
+  const all = here.length > 0 && /\b(alone|only|solo)\b/i.test(section.feel) ? here : [...new Set([...here, ...named(style)])];
+  const drum = (text: readonly string[], denied: boolean) => text.some((one) => denies(one) === denied && names(DRUMS, one));
+  const calm = names("beatless|drumless", plan.style) || drum(style, true) || avoids(plan, DRUMS) || (names("ambient|meditati\\w+", plan.style) && !drum(style, false));
+  const light = clauses(plan.avoid).some((one) => names(DRUMS, one) && names("heavy|loud|busy|driving|strong|prominent|big", one)) || feel.some((one) => names(DRUMS, one) && names("faint|sparse|single|once a bar|heartbeat", one));
+  const drums = drum(feel, true) ? 0 : calm ? (drum(feel, false) ? 1 : 0) : light ? 1 : 2;
+  return { families: all.length === 0 ? ["keys"] : all.slice(0, 2), drums };
+}
+/** Whether a sketch of each sounds the same. Lyrics, the voice and much of what is said of the sound are heard only in a recorded take. */
+export const soundsSame = (a: Plan, b: Plan): boolean => {
+  const played = (plan: Plan) => JSON.stringify([plan.tempo, plan.beats, plan.sections.map((section) => [section.bars, chordNames(section.chords), section.energy, soundsIn(plan, section)])]);
+  return played(a) === played(b);
+};
+
 // Changes
 
 export type Change =
@@ -333,6 +380,12 @@ export function apply(song: Song, change: Change): Song {
   return next === song ? song : { ...next, rev: song.rev + 1 };
 }
 const withTake = (song: Song, id: string, by: (take: Take) => Take): Song => ({ ...song, takes: song.takes.map((take) => (take.id === id ? by(take) : take)) });
+/** Draft `id` takes the place, and the number, of an earlier draft nobody played. */
+function replacing(song: Song, id: string): Song {
+  const draft = song.takes.find((take) => take.id === id && take.draft);
+  const before = draft && song.takes.findLast((take) => take.draft && take.state === "ready" && !take.heard && take.id !== id && song.best !== take.id);
+  return before === undefined ? song : withTake({ ...song, takes: song.takes.filter((take) => take !== before) }, id, (take) => ({ ...take, n: before.n }));
+}
 function changed(song: Song, change: Change): Song {
   switch (change.do) {
     case "rename": {
@@ -364,7 +417,7 @@ function changed(song: Song, change: Change): Song {
     case "came":
       // One the user stopped or deleted meanwhile stays so.
       if (song.takes.find((take) => take.id === change.take)?.state !== "making") return song;
-      return withTake(song, change.take, (take) => ({ ...take, state: "ready", seconds: change.seconds, cost: change.cost, mediaType: change.mediaType, timed: change.timed }));
+      return replacing(withTake(song, change.take, (take) => ({ ...take, state: "ready", seconds: change.seconds, cost: change.cost, mediaType: change.mediaType, timed: change.timed })), change.take);
     case "failed":
       if (song.takes.find((take) => take.id === change.take)?.state !== "making") return song;
       return withTake(song, change.take, (take) => ({ ...take, state: "failed", why: line(change.why, 400) }));

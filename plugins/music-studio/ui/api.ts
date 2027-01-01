@@ -14,6 +14,9 @@ export const useList = () => useLive<{ songs: readonly Line[] }>(FLOW, "list");
 /** The music models whose key is there. `undefined` until it was read. */
 export const useModels = (): readonly string[] | undefined => useLive<{ ready: readonly string[] }>(FLOW, "models", {}, { every: 30_000 }).value?.ready;
 
+/** How long the user leaves the plan alone before it is sketched. */
+const SETTLES_MS = 2_500;
+
 type Answer = { readonly one?: Song; readonly refused?: string };
 /** Run one of the plugin's actions. What it refuses is thrown, in its words. */
 export function useStudio() {
@@ -90,6 +93,9 @@ export function useSong(id: string): { readonly held: Held | undefined; readonly
   const shown = useRef(one);
   shown.current = one;
   const writing = useRef<Promise<unknown>>(Promise.resolve());
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const sketching = useRef<Promise<unknown>>(Promise.resolve());
+  useEffect(() => () => clearTimeout(settling.current), []);
 
   const take = useCallback((next: Song | undefined) => {
     if (next === undefined) return;
@@ -101,6 +107,16 @@ export function useSong(id: string): { readonly held: Held | undefined; readonly
     refresh();
   };
   const edit = async (change: Change) => take((await studio("edit", { id, change })).one);
+  /** After a change by hand: once the user stops for a moment, sketch what the plan is then. One after the other, so each takes the place of the one before. */
+  const sketchSoon = () => {
+    clearTimeout(settling.current);
+    settling.current = setTimeout(() => {
+      sketching.current = sketching.current.then(() => {
+        setTimeout(refresh, 250);
+        return studio("sketch", { id }).then(({ one }) => take(one), wrong);
+      });
+    }, SETTLES_MS);
+  };
   const during = (work: Promise<unknown>) => {
     setProblem(undefined);
     work.catch(wrong);
@@ -124,10 +140,10 @@ export function useSong(id: string): { readonly held: Held | undefined; readonly
           await write();
         });
       });
-      writing.current = work.catch(() => undefined);
+      writing.current = work.then(sketchSoon, () => undefined);
       return work;
     },
-    undo: () => during(edit({ do: "undo", edition: one.edition })),
+    undo: () => during(edit({ do: "undo", edition: one.edition }).then(sketchSoon)),
     make: (what) => {
       // The answer comes when the take does. Until then the song, read again, shows that it is being made.
       const work = studio("make", { id, ...what }).then(({ one }) => take(one));

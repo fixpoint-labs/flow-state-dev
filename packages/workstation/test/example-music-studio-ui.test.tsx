@@ -54,6 +54,8 @@ describe("music-studio screens", () => {
     expect(await screen.findByDisplayValue("happy ukulele", {}, { timeout: 8_000 })).toBeTruthy();
     expect(await screen.findByText("A tiny choir sells bread.", {}, { timeout: 5_000 })).toBeTruthy();
     expect(calls[0]!.prompt).toContain("A jingle for a bakery");
+    // Its sketch came by itself.
+    expect(await button(/^Sketch 1/)).toBeTruthy();
     expect(screen.getByLabelText("Name of the song")).toHaveProperty("value", "Good Day");
 
     const tempo = screen.getByLabelText("Tempo");
@@ -65,6 +67,9 @@ describe("music-studio screens", () => {
     // Twice as slow, twice as long, and so is the price.
     expect(await screen.findByText("The whole song, 0:32")).toBeTruthy();
     expect(screen.getByText("$0.08")).toBeTruthy();
+    // So does one of a change by hand, and it is the one shown.
+    expect((await button(/^Sketch 2/)).getAttribute("aria-current")).toBe("true");
+    expect(await button(/^Sketch 1/)).toBeTruthy();
     fireEvent.click(await button("Undo last change"));
     expect(await screen.findByText("The whole song, 0:16")).toBeTruthy();
   }, 30_000);

@@ -1,5 +1,5 @@
 /** One song: its player, its takes, its plan, and beside them the conversation with Producer. */
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { Announce, Button, Loading, Problem, SampleNote, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useSong, useStudio } from "./api";
 import { Chat } from "./chat";
@@ -93,8 +93,15 @@ function Work({ held, busy, toggle, onTalk, openPage }: { held: Held; busy: bool
   const [part, setPart] = useState<string | null>(null);
   const [wrong, setWrong] = useState<string>();
   const ready = one.takes.filter((take) => take.state === "ready");
-  // The one the user picked or plays, else the newest: one that comes in never cuts into what plays.
+  // One that comes in is shown at once, unless another is playing: it never cuts into that.
+  const playing = useRef(false);
+  const [newest, setNewest] = useState(ready.at(-1)?.id);
+  if (ready.at(-1)?.id !== newest) {
+    setNewest(ready.at(-1)?.id);
+    if (!playing.current) setChosen(undefined);
+  }
   const take = ready.find((each) => each.id === chosen) ?? ready.at(-1);
+  const start = (id: string) => (setChosen(id), setStarted((now) => now + 1));
   const remove = () => {
     studio("remove", { id: one.id }).then(
       () => openPage("music-studio"),
@@ -119,7 +126,7 @@ function Work({ held, busy, toggle, onTalk, openPage }: { held: Held; busy: bool
       {one.plan === null ? (
         <div className="ms-none">
           <h3>{busy ? "Producer is writing the plan" : "No plan yet"}</h3>
-          <p className="ms-soft">{busy ? "It shows up here, with its sections, chords and lyrics. Then you can hear a free sketch." : "Tell Producer what you want to hear, or write the plan by hand."}</p>
+          <p className="ms-soft">{busy ? "It shows up here, with its sections, chords and lyrics. A free sketch of it comes right after." : "Tell Producer what you want to hear, or write the plan by hand."}</p>
           {busy ? null : (
             <div className="ms-actions">
               <Button onClick={onTalk}>Talk to Producer</Button>
@@ -131,9 +138,9 @@ function Work({ held, busy, toggle, onTalk, openPage }: { held: Held; busy: bool
         </div>
       ) : (
         <>
-          <Player held={held} take={take} started={started} onPlay={setChosen} onSection={setSection} onSketch={() => void held.make({ model: "sketch", part: null, follows: false, price: 0 })} />
+          <Player held={held} take={take} started={started} onPlay={setChosen} onPlaying={(now) => (playing.current = now)} onTake={start} onSection={setSection} onSketch={() => void held.make({ model: "sketch", part: null, follows: false, price: 0 })} />
           <div className="ms-two">
-            <Takes held={held} on={take?.id} onTake={(id) => (setChosen(id), setStarted((now) => now + 1))} />
+            <Takes held={held} on={take?.id} onTake={start} />
             <Maker held={held} part={part} onPart={setPart} />
           </div>
           <PlanEditor held={held} open={section} onOpen={setSection} />
