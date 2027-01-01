@@ -40,7 +40,7 @@ describe("questionnaires plugin", () => {
   it("fills known questions, asks about near ones, drafts with a quote it checked, says what is missing, and later names who was sent the old words", async () => {
     const { resolver, prompts, models } = lookingModel(({ question, entry, passage }) => {
       if (question === "Do all staff need a second factor to sign in?") return { same: entry(MFA) };
-      if (question === BACKUPS) return { answer: "We test restoring from a backup twice a year.", quotes: [{ passage: passage("Backups."), words: "We test restoring from a backup twice a year." }] };
+      if (question === BACKUPS) return { answer: "We test restoring from a backup twice a year.", quotes: [{ passage: passage("Backups."), words: "We test restoring from a backup twice a year." }], missing: "None." };
       // A quote that isn't in the document, under a claim nobody made.
       if (question === INSURED) return { choice: "Yes", answer: "Yes, for ten million.", quotes: [{ passage: passage("Backups."), words: "We hold cyber insurance for ten million." }] };
       return { missing: "The date of the last test." };
@@ -65,6 +65,8 @@ describe("questionnaires plugin", () => {
       ["match", "No", "Not yet."],
     ]);
     expect((await items())[2]!.quotes[0]).toMatchObject({ name: "Policy.md", words: "We test restoring from a backup twice a year." });
+    // A model's "None." isn't something to find out.
+    expect((await items())[2]!.missing).toBeNull();
     expect((await items())[4]!.missing).toBe("The date of the last test.");
     expect((await read<One>(client, "one", { id: "f1" })).questionnaire!.run).toBeNull();
     // On the model the team runs on, and none of the plugin's own choosing.
