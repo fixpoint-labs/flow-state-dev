@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { readCatalog, readFree } from "../../../plugins/models-gallery/kit/catalog";
-import { bare, freeFirst, lineOf, type Mine, picks, ranked, sameModel, withModel, workOf } from "../../../plugins/models-gallery/ui/rules";
+import { bare, freeFirst, lineOf, type Mine, picks, ranked, sameModel, waits, withModel, workOf } from "../../../plugins/models-gallery/ui/rules";
 import { MODEL_LIST } from "@flow-state-dev/core/helpers";
 import { configSchema } from "../server/config-schema";
 import { enabledModels } from "../server/model-list";
@@ -160,6 +160,16 @@ describe("saving which models are on", () => {
     expect(on).toEqual({ routeFirst: { "x/other": "vercel", "openai/gpt-oss-2": "openrouter" }, modelsAdded: ["openai/gpt-oss-2"], modelsOff: [] });
     expect(configSchema.safeParse(on).success).toBe(true);
     expect(configSchema.safeParse(withModel({ user: null, folder: on }, "openrouter:x/other", false)).success).toBe(true);
+  });
+  it("waits for the restart that has a model's own account asked first, also when another is added meanwhile", () => {
+    const none = { user: null, folder: {} };
+    const free = withModel(none, "google/gemma-5:free", true, "openrouter");
+    const more = withModel({ user: null, folder: free }, "x/one", true);
+    expect(waits(none, free, [])).toBe(true);
+    expect(waits({ user: null, folder: free }, more, ["google/gemma-5"])).toBe(true);
+    expect(waits({ user: null, folder: free }, more, ["google/gemma-5:free"])).toBe(false);
+    expect(waits({ user: null, folder: free }, withModel({ user: null, folder: free }, "google/gemma-5:free", false), [])).toBe(false);
+    expect(waits(none, withModel(none, "x/one", true), [])).toBe(false);
   });
   it("adds a free version beside the paid one, and takes off only the one asked for", () => {
     const both = withModel({ user: null, folder: withModel(null, "x/one", true) }, "x/one:free", true);

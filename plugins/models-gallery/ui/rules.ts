@@ -132,6 +132,16 @@ export function withModel(saved: Saved | null, id: string, on: boolean, first?: 
   return { ...saved?.folder, ...routes, modelsAdded: on ? [...without(added), name] : without(added), modelsOff: on ? without(off) : [...without(off), name] };
 }
 
+/**
+ * Whether saving `next` as the folder's settings has to wait for a restart: it adds a model whose own account to ask
+ * first is taken up only then, and until then another account would be asked. `running` are the models in use now.
+ */
+export function waits(saved: Saved | null, next: Readonly<Record<string, unknown>>, running: readonly string[]): boolean {
+  const first = Object.keys({ ...(saved?.user?.routeFirst ?? {}), ...(next.routeFirst ?? {}) });
+  const has = (list: readonly string[], id: string) => list.some((one) => sameModel(one, id));
+  return ids(next.modelsAdded).some((id) => has(first, id) && !has(running, id));
+}
+
 /** The line a model belongs to, without its version: `anthropic/claude-opus` for every Claude Opus. */
 export function lineOf(id: string): string {
   const words = id.replace(/^.*\//, "").toLowerCase().split(/[-_]/);
