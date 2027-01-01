@@ -15,6 +15,7 @@ import { signedInClient } from "../../workstation-lab/lab.mts";
 import { here, type LegContext } from "../goal.mts";
 import { assertPatched, freePort, intentFreeEnv, modulePatchEnv, REPO_ROOT, repoPath, stopProcessGroup, type ModulePatch } from "../index.mts";
 import { scriptedGitHub } from "../scripted-github.mts";
+import type { PlantedChange } from "./planted.mts";
 
 /** Longer than two polls: what an absence is watched for. */
 export const QUIET_MS = 130_000;
@@ -42,13 +43,21 @@ export interface Filed {
   word: string;
 }
 
+/** A model that plays the reviewer plugin, and the files its tasks change, by word. */
+export interface Reviewed {
+  /** The model the plugin runs on, or undefined to leave the plugin out. */
+  readonly model: string | undefined;
+  readonly changes: Readonly<Record<string, PlantedChange>>;
+}
+
 export const word = () => randomBytes(4).toString("hex");
 
 /**
  * Serve it under `scratch`, `patches` made to the host beside its poll. With `pages` (a built pages
- * folder) it serves those too, and takes every request as the owner.
+ * folder) it serves those too, and takes every request as the owner. With `reviewed`, its tasks can open
+ * a pull request with a planted fault, and the reviewer plugin reads it.
  */
-export async function pullRequestHost({ scratch, defer, say, until }: LegContext, fixture: PullRequestFixture, { patches: more = [], pages }: { patches?: readonly ModulePatch[]; pages?: string } = {}) {
+export async function pullRequestHost({ scratch, defer, say, until }: LegContext, fixture: PullRequestFixture, { patches: more = [], pages, reviewed }: { patches?: readonly ModulePatch[]; pages?: string; reviewed?: Reviewed } = {}) {
   const checks = [`ci / ${word()}`, `ci / ${word()}`] as const;
   const mergedAtOnce = `at-once-${word()}`;
   const gh = await scriptedGitHub(join(scratch, "github"), checks, { "README.md": "# App\n" }, (title) => title.endsWith(mergedAtOnce));
@@ -68,12 +77,15 @@ export async function pullRequestHost({ scratch, defer, say, until }: LegContext
   const origin = `http://127.0.0.1:${port}`;
   const mark = join(scratch, "patched.txt");
   const modelLog = join(scratch, "models.jsonl");
+  const changesFile = join(scratch, "changes.json");
+  if (reviewed !== undefined) writeFileSync(changesFile, JSON.stringify(reviewed.changes));
   const patches = [...MINUTE_POLL, ...more];
   const env = intentFreeEnv(gitEnv, {
     GOAL_CONTROL: "", GOAL_PAGES: pages ?? "", GH_TOKEN: "",
     GITHUB_TOKEN: gh.operatorToken, GOAL_AGENT_GITHUB_TOKEN: gh.agentToken, GITHUB_REVIEWERS: gh.operator, GOAL_GITHUB_API: gh.api, GOAL_PR_REPO: gh.repo,
     GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_FOLDER: folder, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_MODEL_LOG: modelLog,
-    AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "",
+    GOAL_CHANGES: reviewed === undefined ? "" : changesFile, GOAL_REVIEWER: reviewed?.model ?? "",
+    AI_GATEWAY_API_KEY: reviewed?.model === undefined ? "" : (process.env.AI_GATEWAY_API_KEY ?? ""), OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "",
     ...modulePatchEnv(patches, REPO_ROOT, mark),
   });
   let log = "";
@@ -98,7 +110,7 @@ export async function pullRequestHost({ scratch, defer, say, until }: LegContext
     return (await alice.sessions.requests(conversation, { limit: 50, includeResultOutput: true })).find((request) => request.id === done.id)?.result?.output;
   };
   const task = async (id: string, conversation = main.id): Promise<Json> => ((await alice.view(codingBoardViewRef(), { sessionId: conversation })).value as Json[]).find((entry) => entry.id === id) ?? {};
-  const file = async (plan: "opens" | "again", about: string, conversation = main.id): Promise<Filed> => {
+  const file = async (plan: "opens" | "again" | "change" | "draft", about: string, conversation = main.id): Promise<Filed> => {
     const filed = await act("createTask", { assignee: fixture.coder, title: fixture.task.title, goal: `${fixture.task.goal} [[goal ${plan} ${about}]]` }, conversation);
     if (filed?.ok !== true) throw new Error(`createTask refused: ${JSON.stringify(filed)}`);
     return { task: filed.taskId as string, word: about };

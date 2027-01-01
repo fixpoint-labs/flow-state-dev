@@ -1815,11 +1815,12 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     // removal lands wholly before the provision or wholly after it.
     const place = await provisionPlace(answer, request, {
       before: () => markWorktreeProvisioning(recording, key, request.place),
-      after: (made) =>
-        markWorktreeReady(recording, key, request.place, {
+      after: async (made) =>
+        await markWorktreeReady(recording, key, request.place, {
           path: made.cwd,
           branch: made.repo?.branch ?? null,
           repo: made.repo !== undefined ? redactRemote(made.repo.remote) : null,
+          pullRequestsIn: made.repo === undefined ? null : ((await repositoryFor({ cwd: made.cwd, baseRef: made.repo.baseRef, remote: made.repo.remote }).catch(() => undefined)) ?? null),
           baseCommit: made.repo?.baseCommit ?? null,
           fresh: made.repo?.branchCut === true,
         }),

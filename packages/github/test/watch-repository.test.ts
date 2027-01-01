@@ -25,7 +25,7 @@ import { watchRepository } from "../src/watch-repository";
 
 type Json = Record<string, unknown>;
 const keyOf = (number: number) => `github.com/acme/api/${number}`;
-const MINE = `${"https://github.com"}/acme/api.git`;
+const MINE = "github.com/acme/api";
 
 /** acme/api as GitHub has it. */
 const source = { pulls: new Map<number, Json>(), down: false, lists: 0 };
@@ -87,7 +87,7 @@ async function boot() {
               outputSchema: z.object({}),
               resources: { ...follower.resources, ...workItemResources, worktrees: worktreesCollection },
               execute: async ({ branch, cutAt, waitsOn }, ctx) => {
-                if (branch !== undefined) await (ctx.resources as any).worktrees.upsert(`host/${branch}`, { key: `host/${branch}`, branch, repo: MINE, cutAt: cutAt ?? Date.now() - 5_000, state: "ready" });
+                if (branch !== undefined) await (ctx.resources as any).worktrees.upsert(`host/${branch}`, { key: `host/${branch}`, branch, pullRequestsIn: MINE, cutAt: cutAt ?? Date.now() - 5_000, state: "ready" });
                 if (waitsOn !== undefined) await watchRepository(ctx, "acme/api", waitsOn);
                 else await follower.started!(ctx, MINE);
                 return {};

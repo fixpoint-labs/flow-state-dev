@@ -92,7 +92,8 @@ const github: GitHubSubscriptionProvider = {
   canRead: (thread) => thread.startsWith("github:acme/api"),
   self: (ctx) => `${(ctx.session.identity as { userId: string }).userId}-gh`,
   // Read by the pull request's work item, which this goal doesn't grade: GitHub gives it no answer.
-  call: async () => undefined
+  call: async () => undefined,
+  post: async () => undefined
 };
 
 const directory = workforceTree([{ id: "eng.coder", declared: { flow: "coder", description: "Opens pull requests." }, body: "" }]);

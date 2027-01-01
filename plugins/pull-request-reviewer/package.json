@@ -1,0 +1,11 @@
+{
+  "name": "pull-request-reviewer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reviews each commit of the pull requests your coding tasks open. The task fixes what the review finds.",
+  "files": ["kit", "README.md"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": { "category": "development" }
+}

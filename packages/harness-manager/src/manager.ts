@@ -2272,7 +2272,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       }
       if (place.repo !== undefined) {
         try {
-          await onPullRequestRecorded?.started?.(ctx, place.repo.remote);
+          const repository = onPullRequestRecorded?.started === undefined ? undefined : await host.pullRequestRepository?.({ cwd: place.cwd, baseRef: place.repo.baseRef ?? null, remote: place.repo.remote });
+          if (repository !== undefined) await onPullRequestRecorded!.started!(ctx, repository);
         } catch (error) {
           ctx.emit.status(`The repository's other pull requests aren't being watched: ${errorText(error)}`, { transient: false });
         }

@@ -170,7 +170,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       hire: { models, routeOrder, routeFirst: options.routeFirst }, messages: { resolveSession: mainSessionResolver(() => installation) },
     }),
     workItems({ judgeModel: options.judgeModel ?? JUDGE_MODEL, contact: LEAD_WORKER, ...(coding.on ? { coding: { flow: CODER_FLOW, changes: codingTaskChanges() } } : {}) }),
-    gitHubKit({ provider: github, poll: true }),
+    gitHubKit({ provider: github, poll: true, ...(coding.on ? { coding: { flow: CODER_FLOW } } : {}) }),
     harnesses({
       ...(coding.on ? { workspace } : {}),
       review: true,

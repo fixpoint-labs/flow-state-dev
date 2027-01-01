@@ -42,8 +42,6 @@ export { holds as holdsLock } from "./lock";
 // The branch a run's checkout switched to beside its own, read as a landing
 // reads it: harness-manager's review checks a recorded pull request against it.
 export { switchedBranch } from "./land";
-// Which GitHub repository a checkout's remote names: the GitHub package matches a pull request to the branches a host cut.
-export { repoOf as remoteRepositoryOf } from "./land";
 // FIX-3022: whether a merged pull request's head holds a run's head, as GitHub says; the harness manager asks it.
 export { commitInPullRequestHead, type CommitInPullRequestHeadOptions } from "./branch-pull-requests";
 

@@ -140,8 +140,8 @@ export function followPullRequest(options: FollowPullRequestOptions): PullReques
   };
   return Object.assign(follower, {
     // FIX-3538: whoever's tasks work in a repository hears about its other pull requests too.
-    started: async (ctx: BlockContext, remote: string): Promise<void> => {
-      const repository = repositoryAt(remote);
+    started: async (ctx: BlockContext, at: string): Promise<void> => {
+      const repository = repositoryAt(at);
       if (repository !== undefined) await watchRepository(ctx, repository);
     },
     resources: { ...subscriptionResources, ...workItemResources, ...(options.installation === undefined ? {} : installationPolling(options.installation).resources) }

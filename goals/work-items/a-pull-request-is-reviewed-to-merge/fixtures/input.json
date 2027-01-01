@@ -1,0 +1,49 @@
+{
+  "filer": "teammates.chief-of-staff",
+  "coder": "goal-coder",
+  "owner": "alice",
+  "task": {
+    "title": "Add a small helper",
+    "goal": "Add it."
+  },
+  "faults": [
+    {
+      "title": "Show a list one page at a time",
+      "path": "src/page.mjs",
+      "text": "/** Page `number` of `items`, counted from 1, with `size` of them on each page. */\nexport function page(items, number, size) {\n  const start = (number - 1) * size;\n  return items.slice(start, start + size - 1);\n}\n",
+      "faulty": "start + size - 1",
+      "fixed": "start + size",
+      "call": "page([1, 2, 3, 4, 5], 1, 3)",
+      "gives": [
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "title": "Never refund more than was paid",
+      "path": "src/refund.mjs",
+      "text": "/** What to refund of a request for `asked` cents, when `paid` cents were paid: never more than was paid. Both are whole numbers of cents, zero or more. */\nexport function refund(asked, paid) {\n  return Math.max(asked, paid);\n}\n",
+      "faulty": "Math.max",
+      "fixed": "Math.min",
+      "call": "refund(900, 500)",
+      "gives": 500
+    },
+    {
+      "title": "Let only an owner or an admin delete a project",
+      "path": "src/access.mjs",
+      "text": "/** Whether `user` may delete `project`: its owner may, and so may any admin. Nobody else. Both have been checked before: every `id` and `ownerId` is a string that isn't empty. */\nexport function mayDelete(user, project) {\n  return user.role === \"admin\" || user.id !== project.ownerId;\n}\n",
+      "faulty": "user.id !== project.ownerId",
+      "fixed": "user.id === project.ownerId",
+      "call": "mayDelete({ id: \"bob\", role: \"member\" }, { ownerId: \"alice\" })",
+      "gives": false
+    }
+  ],
+  "sound": {
+    "title": "Say whether a year is a leap year",
+    "path": "src/leap.mjs",
+    "text": "/** Whether `year`, a whole number, is a leap year in the Gregorian calendar. */\nexport const isLeapYear = (year) => (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;\n",
+    "faulty": "year % 4 === 0",
+    "fixed": "year % 4 === 0"
+  }
+}

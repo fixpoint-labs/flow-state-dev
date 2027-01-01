@@ -24,7 +24,6 @@ import { isWaitedOn, noticeWorkItem, openWorkItem, readWorkItem, workItemResourc
 import { messageReceivedEntry, messageReceivedSchema, subscribe, subscriptionResources, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { installationPolling, pollingOn, sha256Hex, subscriptionsOf } from "@flow-state-dev/workforce/internal";
 import { worktreesCollection, type WorktreeCollection } from "@flow-state-dev/workspace";
-import { remoteRepositoryOf } from "@flow-state-dev/workspace/internal";
 import { z } from "zod";
 import { GITHUB_PROVIDER, githubThreadKey, obj } from "./normalize";
 import { PULL_REQUEST_ITEM, pullRequestState, type PullRequestFacts } from "./pull-request-facts";
@@ -108,16 +107,16 @@ export async function watchRepository(ctx: BlockContext, repository: string, wai
   if (!sent.ok) throw new Error(`${name} isn't watched: ${sent.refused}: ${sent.detail}`);
 }
 
-/** The `owner/name` a git remote names on github.com, or `undefined`. */
-export function repositoryAt(remote: string): string | undefined {
-  const at = /^(?:www\.)?github\.com\/(.+)$/i.exec(remoteRepositoryOf(remote) ?? "")?.[1];
+/** The `owner/name` of a repository given as `github.com/owner/name`, or `undefined` when it's anywhere else. */
+export function repositoryAt(given: string | null | undefined): string | undefined {
+  const at = /^(?:www\.)?github\.com\/(.+)$/i.exec(given ?? "")?.[1];
   return at !== undefined && repositorySchema.safeParse(at).success ? at : undefined;
 }
 
 /** Whether one of the running user's coding tasks has worked in `repository`. The calling block declares `resources: { worktrees: worktreesCollection }`. */
 export async function worksIn(ctx: BlockContext, repository: string): Promise<boolean> {
   const { worktrees } = ctx.resources as unknown as { worktrees: WorktreeCollection };
-  return (await worktrees.list()).some(({ state }) => state.repo != null && repositoryAt(state.repo)?.toLowerCase() === repository.toLowerCase());
+  return (await worktrees.list()).some(({ state }) => repositoryAt(state.pullRequestsIn)?.toLowerCase() === repository.toLowerCase());
 }
 
 /** A pull request as a repository's list has it. */
@@ -207,8 +206,8 @@ export function githubWatchFlow(provider: GitHubSubscriptionProvider, installati
       if (cut === undefined) {
         cut = new Map();
         for (const { state: worktree } of await (ctx.resources as unknown as { worktrees: WorktreeCollection }).worktrees.list()) {
-          if (worktree.branch == null || worktree.repo == null || worktree.cutAt == null || worktree.state === "lost") continue;
-          if (repositoryAt(worktree.repo)?.toLowerCase() === repository) cut.set(worktree.branch, Math.min(worktree.cutAt, cut.get(worktree.branch) ?? Infinity));
+          if (worktree.branch == null || worktree.cutAt == null || worktree.state === "lost") continue;
+          if (repositoryAt(worktree.pullRequestsIn)?.toLowerCase() === repository) cut.set(worktree.branch, Math.min(worktree.cutAt, cut.get(worktree.branch) ?? Infinity));
         }
       }
       return cut.get(branch);

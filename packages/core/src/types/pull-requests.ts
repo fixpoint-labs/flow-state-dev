@@ -438,8 +438,8 @@ export interface FollowingRun {
  */
 export interface PullRequestFollower {
   (ctx: BlockContext, pr: RecordedPullRequest, run?: FollowingRun): void | Promise<void>;
-  /** A run got its checkout of the repository at `remote`, before its agent starts. Called at each run; what it throws is a status note. */
-  readonly started?: (ctx: BlockContext, remote: string) => void | Promise<void>;
+  /** A run got its checkout of a repository whose pull requests are in `repository` (`github.com/owner/name`), before its agent starts. Called at each run; what it throws is a status note. */
+  readonly started?: (ctx: BlockContext, repository: string) => void | Promise<void>;
   readonly resources?: Readonly<Record<string, DeclaredResourceEntry>>;
 }
 

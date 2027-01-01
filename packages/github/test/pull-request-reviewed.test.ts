@@ -105,7 +105,7 @@ async function boot(reviewers: Record<string, (diff: PullRequestDiff) => PullReq
               resources: { ...follower.resources, worktrees: worktreesCollection },
               execute: async (_input, ctx) => {
                 const ref = { host: "github.com", owner: "acme", name: "api", number: 412 };
-                await (ctx.resources as any).worktrees.upsert("host/rename", { key: "host/rename", branch: "rename", repo: "https://github.com/acme/api.git", cutAt: Date.now() - 5_000, state: "ready" });
+                await (ctx.resources as any).worktrees.upsert("host/rename", { key: "host/rename", branch: "rename", pullRequestsIn: "github.com/acme/api", cutAt: Date.now() - 5_000, state: "ready" });
                 await follower(ctx, { ...ref, url: "https://github.com/acme/api/pull/412", key: pullRequestKey(ref), state: "open" } as never, { taskId: "one", patchMetadata: async () => undefined } as never);
                 return {};
               },

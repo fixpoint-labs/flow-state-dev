@@ -87,6 +87,8 @@ export const worktreeResourceStateSchema = z.object({
   branch: z.string().nullable().default(null),
   /** The remote the worktree's repository was cut from, credentials removed. */
   repo: z.string().nullable().default(null),
+  /** The GitHub repository a pull request from it is in, as `host/owner/name`; null when it has none. `repo` may be a folder on this machine, which doesn't say. */
+  pullRequestsIn: z.string().nullable().default(null),
   /** The commit the branch was cut at, or the tip it was checked out at. */
   baseCommit: z.string().nullable().default(null),
   /** When its branch was cut, in epoch millis; null for a branch that was there already, or cut before this was kept. */
@@ -115,6 +117,7 @@ const WORKTREE_FIELDS = [
   "path",
   "branch",
   "repo",
+  "pullRequestsIn",
   "baseCommit",
   "cutAt",
   "owner",
@@ -230,6 +233,8 @@ export interface MadeWorktree {
   readonly path: string;
   readonly branch: string | null;
   readonly repo: string | null;
+  /** The GitHub repository a pull request from it would be in, as `WorkspaceHost.pullRequestRepository` says it. */
+  readonly pullRequestsIn: string | null;
   /** The commit it was cut or checked out at, when this provision knows it. */
   readonly baseCommit: string | null;
   /**
@@ -256,6 +261,7 @@ export async function markWorktreeReady(
     path: made.path,
     branch: made.branch,
     repo: made.repo,
+    pullRequestsIn: made.pullRequestsIn,
     baseCommit: made.fresh ? made.baseCommit : (prior?.baseCommit ?? made.baseCommit),
     cutAt: made.fresh ? Date.now() : (prior?.cutAt ?? null),
     owner: prior?.owner ?? recording.owner,

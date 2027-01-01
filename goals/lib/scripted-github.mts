@@ -5,8 +5,9 @@
  * Two accounts by token: the operator, who reviews and merges, and the coding agents', who opens. A
  * pull request's head is its branch's tip in the bare repository, so a push is a real push. No check
  * reports until the run says so (`check`), so the run decides whether anything follows a push.
- * Reviews, the merge, a close and a reopen are the run's to make too, as whoever it names, and so is
- * someone else's commit on `main`, which git itself says conflicts or not.
+ * Reviews, the merge, a close and a reopen are the run's to make too, as whoever it names, and so are
+ * someone else's pull request and their commit on `main`, which git itself says conflicts or not. The
+ * app reads a pull request's files and posts a review of its own, as the account whose token it sends.
  * `bin/` holds the `gh` a run's own commands reach, and the `ssh` git does: both go first on `PATH`.
  */
 import { execFileSync } from "node:child_process";
@@ -19,6 +20,8 @@ import { fileURLToPath } from "node:url";
 
 const REPO = "acme/app";
 const OPERATOR = "goal-operator";
+/** Who opens a pull request the app had no part in. */
+const STRANGER = "goal-stranger";
 const LOGINS: Record<string, string> = { "operator-token": OPERATOR, "agent-token": "goal-agent" };
 
 type Row = Record<string, any>;
@@ -62,6 +65,12 @@ export interface ScriptedGitHub {
   check(sha: string, name: string, conclusion?: "success" | "failure"): void;
   /** Post a review on pull request `n`'s head as `by`. */
   review(n: number, by: string, state: ReviewState): void;
+  /** Open a pull request that puts `files` on a branch of their own, as a stranger to the app does. @returns its number. */
+  openOutside(title: string, files: Record<string, string>): number;
+  /** Mark draft `n` ready for review. */
+  ready(n: number): void;
+  /** What `file` says on pull request `n`'s latest commit. */
+  fileOn(n: number, file: string): string;
   /** Merge pull request `n`, as its owner does. */
   merge(n: number): void;
   /** Put `files` on `main` in one commit, as someone else's merge does. */
@@ -86,12 +95,15 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
   const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=goal", "-c", "user.email=goal@example.com", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
   git(bare, "init", "-q", "--bare", "-b", "main");
   git(seed, "init", "-q", "-b", "main");
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(join(seed, name, ".."), { recursive: true });
-    writeFileSync(join(seed, name), text);
-  }
-  git(seed, "add", "-A");
-  git(seed, "commit", "-q", "-m", "start");
+  const commitFiles = (changes: Record<string, string>, message: string) => {
+    for (const [name, text] of Object.entries(changes)) {
+      mkdirSync(join(seed, name, ".."), { recursive: true });
+      writeFileSync(join(seed, name), text);
+    }
+    git(seed, "add", "-A");
+    git(seed, "commit", "-q", "-m", message);
+  };
+  commitFiles(files, "start");
   git(seed, "push", "-q", bare, "main:main");
 
   const now = () => `${new Date().toISOString().slice(0, 19)}Z`;
@@ -128,12 +140,23 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
       return false;
     }
   };
+  /** Each file the pull request changes, with its diff, as GitHub lists them. */
+  const filesOf = (p: Pull): Row[] =>
+    git(bare, "diff", "--name-status", "--no-renames", `main...${p.head}`)
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => {
+        const [status, filename] = line.split("\t") as [string, string];
+        const diff = git(bare, "diff", "--no-renames", `main...${p.head}`, "--", filename);
+        return { filename, status: { A: "added", D: "removed" }[status] ?? "modified", patch: diff.slice(diff.indexOf("\n@@") + 1) };
+      });
   const pullJson = (p: Pull) => ({
-    number: p.number, html_url: url(p.number), title: p.title, body: "", draft: p.draft, labels: [],
+    number: p.number, html_url: url(p.number), title: p.title, body: "", draft: p.draft, labels: [], changed_files: git(bare, "diff", "--name-only", `main...${p.head}`).split("\n").filter(Boolean).length,
     state: p.state, mergeable: mergeable(p), merged: p.mergedAt !== null, merged_at: p.mergedAt, closed_at: p.state === "closed" ? p.updatedAt : null,
     created_at: p.createdAt, updated_at: p.updatedAt, user: user(p.by), author_association: "COLLABORATOR",
     head: { ref: p.branch, sha: p.head, repo: repository }, base: { ref: "main", sha: tip("main"), repo: repository },
   });
+  const issueJson = (p: Pull) => ({ ...pullJson(p), pull_request: { url: `https://api.github.com/repos/${REPO}/pulls/${p.number}`, merged_at: p.mergedAt }, closed_by: p.closedBy === null ? null : user(p.closedBy) });
   const runJson = (run: (typeof runs)[number]) => ({
     id: run.id, name: run.name, head_sha: run.sha, status: run.conclusion === null ? "in_progress" : "completed", conclusion: run.conclusion,
     started_at: run.startedAt, completed_at: run.completedAt, html_url: `https://github.com/${REPO}/runs/${run.id}`,
@@ -172,13 +195,23 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
       const head = query.get("head")?.split(":").pop();
       return [200, pulls.filter((p) => (head === undefined || p.branch === head) && (query.get("state") === "all" || p.state === "open")).map(pullJson)];
     }
+    // The whole repository, as a follow of it reads: everything as an issue, and what happened to each.
+    if (at === "/issues") return [200, pulls.map(issueJson)];
+    if (at === "/issues/comments" || at === "/pulls/comments") return [200, []];
+    if (at === "/issues/events") return [200, pulls.flatMap((p) => p.timeline.map((event): Row => ({ ...event, issue: issueJson(p) }))).sort((a, b) => b.id - a.id).slice(0, 100)];
     let m = /^\/(pulls|issues)\/(\d+)(?:\/(.+))?$/.exec(at);
     if (m !== null) {
       const p = pulls[Number(m[2]) - 1];
       if (p === undefined || hidden.has(p.number)) return [404, { message: "Not Found" }];
       const [, kind, , rest] = m;
-      if (rest === undefined) return [200, kind === "pulls" ? pullJson(p) : { ...pullJson(p), pull_request: { url: `${api}${at}` }, closed_by: p.closedBy === null ? null : user(p.closedBy) }];
+      if (rest === undefined) return [200, kind === "pulls" ? pullJson(p) : issueJson(p)];
+      if (rest === "reviews" && method === "POST") {
+        const state = ({ APPROVE: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED" } as const)[String(body.event) as "APPROVE"] ?? "COMMENTED";
+        review(p, login, String(body.commit_id ?? p.head), state, String(body.body ?? ""));
+        return [200, p.reviews.at(-1)!];
+      }
       if (rest === "reviews") return [200, p.reviews];
+      if (rest === "files") return [200, filesOf(p)];
       if (rest === "comments") return [200, []];
       if (rest === "timeline") return [200, p.timeline];
     }
@@ -251,7 +284,7 @@ const call = async (method, path, body) => {
   return text;
 };
 (async () => {
-  if (args[0] === "pr" && args[1] === "create") return process.stdout.write(JSON.parse(await call("POST", "repos/${REPO}/pulls", { title: flag("--title"), head: flag("--head"), base: flag("--base") })).html_url + "\\n");
+  if (args[0] === "pr" && args[1] === "create") return process.stdout.write(JSON.parse(await call("POST", "repos/${REPO}/pulls", { title: flag("--title"), head: flag("--head"), base: flag("--base"), draft: args.includes("--draft") })).html_url + "\\n");
   // How the harness asks whether a run already pushed its work to a pull request of its own.
   if (args[0] === "pr" && args[1] === "list") return process.stdout.write(JSON.stringify(JSON.parse(await call("GET", "repos/${REPO}/pulls?state=open&head=acme:" + flag("--head"))).map((pr) => ({ number: pr.number, url: pr.html_url, baseRefName: pr.base.ref, isCrossRepository: false, headRefOid: pr.head.sha }))));
   if (args[0] === "api" && !args.includes("-X") && !args.includes("--method")) return process.stdout.write(await call("GET", args.at(-1).replace(/^\\//, "")));
@@ -276,14 +309,24 @@ const call = async (method, path, body) => {
       if (conclusion !== undefined) [run.conclusion, run.completedAt] = [conclusion, now()];
     },
     review: (n, by, state) => (refresh(), review(pulls[n - 1]!, by, pulls[n - 1]!.head, state, "")),
+    openOutside: (title, files) => {
+      const branch = `outside-${++ids}`;
+      git(seed, "switch", "-q", "-c", branch, "main");
+      commitFiles(files, title);
+      git(seed, "push", "-q", bare, `${branch}:${branch}`);
+      git(seed, "switch", "-q", "main");
+      pulls.push({ number: pulls.length + 1, title, branch, by: STRANGER, state: "open", draft: false, createdAt: now(), updatedAt: now(), mergedAt: null, closedBy: null, head: tip(branch), reviews: [], timeline: [] });
+      return pulls.length;
+    },
+    ready: (n) => {
+      const p = pulls[n - 1]!;
+      p.draft = false;
+      p.timeline.push({ event: "ready_for_review", id: ++ids, created_at: changed(p), actor: user(OPERATOR) });
+    },
+    fileOn: (n, file) => (refresh(), `${git(bare, "show", `${pulls[n - 1]!.head}:${file}`)}\n`),
     merge: (n) => (refresh(), close(pulls[n - 1]!, true)),
     pushToMain: (files) => {
-      for (const [name, text] of Object.entries(files)) {
-        mkdirSync(join(seed, name, ".."), { recursive: true });
-        writeFileSync(join(seed, name), text);
-      }
-      git(seed, "add", "-A");
-      git(seed, "commit", "-q", "-m", "someone else's change");
+      commitFiles(files, "someone else's change");
       git(seed, "push", "-q", bare, "main:main");
     },
     closeUnmerged: (n) => (refresh(), close(pulls[n - 1]!, false)),
