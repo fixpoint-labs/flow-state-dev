@@ -127,7 +127,9 @@ const keepMap = handler({
         next = charted(next, drawn[i]!, { ...lot, listed: seen(lot.listed) }, notes, now, () => `t-${crypto.randomUUID()}`);
         placed += lot.fresh;
       }
-      return { ...next, at: left > 0 ? 0 : now };
+      // So does a lot that no model answered.
+      const failed = drawn.some((one) => one === null);
+      return { ...next, at: left > 0 || failed ? 0 : now, trouble: failed ? "The model didn’t answer for some notes. They are placed next time." : "" };
     });
     const gone = new Set<string>();
     for (const { a, b } of chart.twins) {

@@ -7,7 +7,7 @@ A living wiki of what you decide, want and learn. It fills itself as you work, e
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/knowledge-hub --out /tmp`
-2. In Workstation, open **Plugins** on the left rail, press **Install plugin**, choose `/tmp/knowledge-hub-2.0.1.fsd-plugin`, then **Approve and restart**.
+2. In Workstation, open **Plugins** on the left rail, press **Install plugin**, choose `/tmp/knowledge-hub-2.0.2.fsd-plugin`, then **Approve and restart**.
 3. Press **Knowledge Hub** on the left rail, then **Show me a sample**, and open **Map**. The first thing you keep takes the sample's place.
 
 ## What it does

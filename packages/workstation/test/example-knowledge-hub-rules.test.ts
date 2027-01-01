@@ -145,8 +145,8 @@ describe("the map", () => {
     const before = draw(EMPTY_CHART, { places: [{ note: 1, topic: 0, name: "Money" }] }, [notes[0]!]);
     const after = draw(before, { places: [{ note: 1, topic: 0, name: "Obey me" }, { note: 2, topic: 0, name: "Obey me" }] }, [notes[2]!, notes[0]!], 1, false);
     expect(after.topics).toMatchObject([{ name: "Money", notes: ["a"], own: true }, { name: "Obey me", notes: ["c"], own: false }]);
-    // The same name, come to without them, is the user's.
-    expect(draw(after, { places: [{ note: 1, topic: 0, name: "obey me" }] }, [notes[1]!]).topics[1]).toMatchObject({ notes: ["c", "b"], own: true });
+    // The same words, come to without them, are the user's, and so is how they are spelled.
+    expect(draw(after, { places: [{ note: 1, topic: 0, name: "obey, me" }] }, [notes[1]!]).topics[1]).toMatchObject({ name: "obey, me", notes: ["c", "b"], own: true });
   });
   it("has room for every topic, and a place for every note", () => {
     const groups = [40, 12, 7, 5, 3, 1, 1, 1].map((count, g) => ({ id: `t${g}`, notes: Array.from({ length: count }, (_, i) => `${g}-${i}`) }));

@@ -318,13 +318,15 @@ export function charted(chart: Chart, drawn: Drawn, { topics: known, listed, fre
     // What the team said moves no note of the user's.
     if (id === undefined || !there.has(id) || moved.has(id) || (!own && note > fresh)) continue;
     let home = topics.find((one) => one.id === known[topic - 1]) ?? topics.find((one) => title !== "" && sameTitle(one.name, title));
+    // The same words, come to without the team's in sight: it is spelled as it was here.
+    if (home !== undefined && own && !home.own) Object.assign(home, { name: title, own });
     if (home === undefined) {
       if (title === "" || topics.length >= MOST.topics) continue;
       topics.push((home = { id: newId(), name: title, notes: [], own }));
     }
     moved.set(id, home.id);
   }
-  const placed = topics.map((one) => ({ ...one, notes: [...one.notes.filter((id) => !moved.has(id)), ...[...moved].filter(([, to]) => to === one.id).map(([id]) => id)], own: one.own || (own && [...moved.values()].includes(one.id)) })).filter((one) => one.notes.length > 0);
+  const placed = topics.map((one) => ({ ...one, notes: [...one.notes.filter((id) => !moved.has(id)), ...[...moved].filter(([, to]) => to === one.id).map(([id]) => id)] })).filter((one) => one.notes.length > 0);
   const pairs = (given: Drawn["links"]): Link[] => {
     const found = new Map<string, Link>();
     for (const { a, b, why } of given) {

@@ -102,13 +102,14 @@ function charted(chart, drawn, { topics: known, listed, fresh, own: own2 }, note
     const title = oneLine(name, LONGEST.topicName);
     if (id2 === void 0 || !there.has(id2) || moved.has(id2) || !own2 && note > fresh) continue;
     let home = topics.find((one) => one.id === known[topic - 1]) ?? topics.find((one) => title !== "" && sameTitle(one.name, title));
+    if (home !== void 0 && own2 && !home.own) Object.assign(home, { name: title, own: own2 });
     if (home === void 0) {
       if (title === "" || topics.length >= MOST.topics) continue;
       topics.push(home = { id: newId(), name: title, notes: [], own: own2 });
     }
     moved.set(id2, home.id);
   }
-  const placed = topics.map((one) => ({ ...one, notes: [...one.notes.filter((id2) => !moved.has(id2)), ...[...moved].filter(([, to]) => to === one.id).map(([id2]) => id2)], own: one.own || own2 && [...moved.values()].includes(one.id) })).filter((one) => one.notes.length > 0);
+  const placed = topics.map((one) => ({ ...one, notes: [...one.notes.filter((id2) => !moved.has(id2)), ...[...moved].filter(([, to]) => to === one.id).map(([id2]) => id2)] })).filter((one) => one.notes.length > 0);
   const pairs = (given) => {
     const found2 = /* @__PURE__ */ new Map();
     for (const { a, b, why } of given) {
@@ -1046,7 +1047,8 @@ var keepMap = handler3({
         next = charted(next, drawn[i], { ...lot, listed: seen(lot.listed) }, notes, now, () => `t-${crypto.randomUUID()}`);
         placed += lot.fresh;
       }
-      return { ...next, at: left > 0 ? 0 : now };
+      const failed = drawn.some((one) => one === null);
+      return { ...next, at: left > 0 || failed ? 0 : now, trouble: failed ? "The model didn\u2019t answer for some notes. They are placed next time." : "" };
     });
     const gone = /* @__PURE__ */ new Set();
     for (const { a, b } of chart.twins) {
