@@ -39,7 +39,7 @@ const claudeCodeFileOpKindSchema = z.enum(["created", "edited"]);
  * field defaults to null so a partial entry parses inside a recorder that must
  * never break the run.
  */
-export const claudeCodeFileOpStateSchema = z.object({
+const claudeCodeFileOpStateSchema = z.object({
   /** How the path was last touched. */
   lastKind: claudeCodeFileOpKindSchema.nullable().default(null),
   /** How the last touch settled. */
