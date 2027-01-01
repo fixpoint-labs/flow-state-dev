@@ -34,7 +34,7 @@ afterEach(async () => {
 const call = (tool: string, args: Record<string, unknown> = {}) => callTool(`mcp__notes__${tool}`, args);
 
 /** Workstation with the notes connector, and a worker of its own that picks it. */
-async function open(steps: GeneratorModelResult[], { key = KEY, tools, signIn }: { key?: string | null; tools?: ConnectorOptions["tools"]; signIn?: string } = {}) {
+async function open(steps: GeneratorModelResult[], { key = KEY, tools, signIn, address }: { key?: string | null; tools?: ConnectorOptions["tools"]; signIn?: string; address?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), "workstation-connectors-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q", root]);
@@ -68,6 +68,7 @@ async function open(steps: GeneratorModelResult[], { key = KEY, tools, signIn }:
     modelResolver: resolver,
     folders: { scopes: [{ path: scope, scope: "folder" }], trusted: (path) => path === scope },
     kits: [plugin() as KitInstance],
+    ...(address === undefined ? {} : { address }),
   });
   cleanups.push(() => (app as unknown as { dispose: () => Promise<void> }).dispose());
   const fetcher = createInProcessFetch(app as never) as unknown as typeof fetch;
@@ -459,9 +460,34 @@ describe("a connector the user signs in to", () => {
     expect((await host.shown()).status).toBe("connected");
   });
 
-  it("sends the browser back only over https or to this machine", async () => {
-    const host = await open([], { signIn: service.url });
-    expect((await start(host, "http://example.com/")).status).toBe("failed");
+  it("sends the browser back only to this machine or the app's own address, so nobody has another user's code sent to themselves", async () => {
+    const host = await open([], { signIn: service.url, address: "https://team.example/" });
+    for (const elsewhere of ["http://example.com/", "https://evil.example/cb", "https://team.example.evil.example/", "https://team.example:444/", "http://team.example/"]) expect((await start(host, elsewhere)).status).toBe("failed");
     expect(service.clients.size).toBe(0);
+    expect((await start(host, "https://team.example/plugins")).status).toBe("completed");
+    const unset = await open([], { signIn: service.url });
+    expect((await start(unset, "https://team.example/")).status).toBe("failed");
+  });
+
+  it("signs in at another host the service names, reached only at a public address", async () => {
+    const at = "https://signin.example";
+    service.auth.at = at;
+    const real = globalThis.fetch;
+    const guarded: boolean[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith(at)) return real(input, init);
+      const { dispatcher, ...sent } = init as RequestInit & { dispatcher?: unknown };
+      guarded.push(dispatcher !== undefined);
+      return real(url.replace(at, new URL(service.url).origin), sent);
+    });
+    cleanups.push(() => vi.restoreAllMocks());
+    const host = await open([call("list_notes"), say("Milk.")], { signIn: service.url });
+    await signIn(host);
+    service.live.access.clear();
+    await (await host.turn("Read them")).done();
+    expect([service.auth.renewals, service.calls]).toEqual([1, ["list_notes"]]);
+    expect(guarded.length).toBeGreaterThan(0);
+    expect(guarded).not.toContain(false);
   });
 });

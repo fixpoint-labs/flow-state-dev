@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import type { OAuthClientInformation, OAuthClientProvider, OAuthTokens } from "@ai-sdk/mcp";
 import { defineResource } from "@flow-state-dev/core";
 import { readCommitted, retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
+import { publicHostFetch } from "@flow-state-dev/workspace/internal";
 import { z } from "zod";
 import type { WithResources } from "./permissions";
 
@@ -53,12 +54,26 @@ function webAddress(address: string | URL): URL {
   throw new Error("A sign-in needs https, or an address on this machine.");
 }
 
+/**
+ * Refuses to have a service send a sign-in's code anywhere but to this app: `address`, which whoever runs it sets, or this
+ * machine. To any other address, a user could start a sign-in, have someone else say yes to it, and take their code.
+ */
+export function onlyHere(returnTo: string, address: string | undefined): void {
+  const { origin, hostname } = webAddress(returnTo);
+  if (LOOPBACK.has(hostname) || (address !== undefined && origin === new URL(address).origin)) return;
+  throw new Error(`A sign-in can't come back to ${origin} until whoever runs this app sets that as its address.`);
+}
+
 /** One user's sign-in to one service. `ctx` is the request at work: `at` moves it on. */
 export function signInOf(connector: string, title: string, serverUrl: string) {
   let ctx: WithResources;
   const read = async () => of((await readCommitted(refOf(ctx) as never, (now) => now as Held)) ?? refOf(ctx).state, connector);
   const change = (next: (now: SignIn) => SignIn) =>
     retryOnConflict(() => updateStateWith(refOf(ctx) as never, (now) => ({ state: { services: { ...(now as Held).services, [connector]: next(of(now as Held, connector)) } } as never, result: undefined })));
+
+  // The service names the addresses to sign in at, maybe on other hosts. Only its own, which the connector's author chose, may be a private one.
+  const service = new URL(serverUrl).origin;
+  const fetch: typeof globalThis.fetch = (input, init) => (new URL(input instanceof Request ? input.url : input).origin === service ? globalThis.fetch(input, init) : publicHostFetch(input, init));
 
   const basis = (returnTo: string) => ({
     redirectUrl: returnTo,
@@ -102,6 +117,7 @@ export function signInOf(connector: string, title: string, serverUrl: string) {
   return {
     at: (now: WithResources) => void (ctx = now),
     held,
+    fetch,
     /** The service's page to sign in on, which sends the browser back to `returnTo`. */
     start: async (returnTo: string): Promise<string> => {
       const back = webAddress(returnTo).href;
@@ -123,7 +139,7 @@ export function signInOf(connector: string, title: string, serverUrl: string) {
           codeVerifier: () => verifier,
           redirectToAuthorization: (url) => void (page = webAddress(url).href),
         },
-        { serverUrl },
+        { serverUrl, fetchFn: fetch },
       );
       if (page === undefined || client === undefined) throw new Error(`${title} gave no page to sign in on.`);
       const pending = { client, returnTo: back, state, verifier, at: Date.now() };
@@ -147,7 +163,7 @@ export function signInOf(connector: string, title: string, serverUrl: string) {
           storedState: () => pending.state,
           redirectToAuthorization: () => {},
         },
-        { serverUrl, authorizationCode: code, callbackState: state, ...(issuer === undefined ? {} : { callbackIssuer: issuer }) },
+        { serverUrl, fetchFn: fetch, authorizationCode: code, callbackState: state, ...(issuer === undefined ? {} : { callbackIssuer: issuer }) },
       );
     },
     /** Forget what is held. The registration stays, for the next sign-in. */

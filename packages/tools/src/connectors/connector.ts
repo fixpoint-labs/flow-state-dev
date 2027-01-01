@@ -192,7 +192,7 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
     let link = perUser.get(user);
     if (link === undefined) {
       const account = signInOf(name, title, server.url);
-      link = linkTo({ ...server, authProvider: account.held }, account);
+      link = linkTo({ ...server, authProvider: account.held, fetch: account.fetch }, account);
       perUser.set(user, link);
     }
     return link;
