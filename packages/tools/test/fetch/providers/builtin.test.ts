@@ -223,6 +223,59 @@ describe("builtin fetch adapter — bounds", () => {
     });
   });
 
+  // A link to a PDF or an image is common in search results. Decoded as text it
+  // reached the model as replacement characters, or the page parser threw an
+  // unclassified error; the model should instead learn the file can't be read,
+  // and not retry it.
+  it.each(["image/png", "application/pdf", "application/octet-stream", "application/zip", "font/woff2", "video/mp4"])(
+    "refuses a %s response as binary, without reading its body",
+    async (type) => {
+      const pull = vi.fn();
+      const cancel = vi.fn();
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(new ReadableStream({ pull, cancel }, { highWaterMark: 0 }), {
+          headers: { "content-type": `${type}; name=file` },
+        })
+      );
+
+      await expect(
+        builtinFetchAdapter.fetch("https://example.com/file", { waitForJS: false })
+      ).rejects.toMatchObject({
+        code: "fetch_unsupported_content",
+        retryable: false,
+        message: expect.stringContaining(type),
+        details: { errorType: "unsupported", contentType: type, url: "https://example.com/file" },
+      });
+      expect(pull).not.toHaveBeenCalled();
+      expect(cancel).toHaveBeenCalled();
+    }
+  );
+
+  it.each(["application/xhtml+xml", "application/xml", "application/rss+xml", "TEXT/HTML; charset=utf-8"])(
+    "reads a %s response as a page, not as binary",
+    async (type) => {
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response("<html><body><p>Hello world content here</p></body></html>", {
+          headers: { "content-type": type },
+        })
+      );
+
+      const result = await builtinFetchAdapter.fetch("https://example.com/page", { waitForJS: false });
+
+      expect(result.markdown).toContain("Hello world");
+    }
+  );
+
+  it("reads a response with no content type as a page", async () => {
+    const response = new Response("<html><body><p>Hello world content here</p></body></html>");
+    response.headers.delete("content-type");
+    globalThis.fetch = vi.fn().mockResolvedValue(response);
+
+    const result = await builtinFetchAdapter.fetch("https://example.com/page", { waitForJS: false });
+
+    expect(result.markdown).toContain("Hello world");
+  });
+
   it("keeps the HTTP error and its retry when the error page is past the cap", async () => {
     // The status decides retryability; an unreadable body only loses the excerpt.
     globalThis.fetch = vi.fn().mockResolvedValue(

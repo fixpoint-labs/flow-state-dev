@@ -6,6 +6,7 @@ import {
   responseTooLargeFetchError,
   transportFetchError,
   truncateBody,
+  unsupportedContentFetchError,
 } from "../errors";
 import { BlockedUrlError, fetchValidated, ResponseTooLargeError } from "@flow-state-dev/workspace/internal";
 
@@ -40,6 +41,14 @@ export const builtinFetchAdapter: FetchProviderAdapter = {
       throw httpFetchError("builtin", finalUrl, response, excerpt);
     }
 
+    // An image, a PDF or an archive decoded as text is noise, and the page
+    // parser can throw on it. Refuse it by its type, without reading the body.
+    const mediaType = mediaTypeOf(response.headers.get("content-type"));
+    if (mediaType !== undefined && isBinary(mediaType)) {
+      await response.body?.cancel();
+      throw unsupportedContentFetchError("builtin", finalUrl, mediaType);
+    }
+
     let body: string;
     try {
       body = await readBody();
@@ -66,3 +75,23 @@ export const builtinFetchAdapter: FetchProviderAdapter = {
     };
   },
 };
+
+/** The `type/subtype` of a `Content-Type` header, lowercased; `undefined` when there is none. */
+function mediaTypeOf(header: string | null): string | undefined {
+  const type = header?.split(";")[0]!.trim().toLowerCase();
+  return type ? type : undefined;
+}
+
+/** The `application/*` types that are text rather than a file format. */
+const TEXT_APPLICATION_TYPES = new Set(["application/json", "application/xml", "application/javascript"]);
+
+/**
+ * Whether a response is binary: anything but `text/*`, a `+json` or `+xml` type
+ * (XHTML, RSS, JSON-LD), or a text `application/*` type. An image, a PDF, an
+ * archive and `application/octet-stream` are binary.
+ */
+function isBinary(mediaType: string): boolean {
+  if (mediaType.startsWith("text/")) return false;
+  if (mediaType.endsWith("+json") || mediaType.endsWith("+xml")) return false;
+  return !TEXT_APPLICATION_TYPES.has(mediaType);
+}
