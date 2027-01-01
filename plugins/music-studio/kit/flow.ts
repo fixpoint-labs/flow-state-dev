@@ -7,7 +7,7 @@ import { hasKey } from "./makers";
 import { SAMPLE, SAMPLE_BRIEF, SAMPLE_TITLE } from "./sample";
 import { id, listSchema, modelSchema, planSchema, songSchema } from "./schema";
 import { change, drop, dropSound, listResources, needOne, readList, readOne, resources, told } from "./store";
-import { begin, make, settled, stopTake } from "./studio";
+import { begin, make, mend, settled, stopTake } from "./studio";
 
 const refused = z.string().optional();
 const answer = z.object({ one: songSchema.optional(), refused });
@@ -44,6 +44,7 @@ const edit = handler({
   resources,
   execute: (input, ctx) =>
     told(async () => {
+      if (input.change.do === "drop") await mend(ctx, await needOne(ctx, input.id));
       const one = await change(ctx, input.id, input.change);
       if (input.change.do === "drop") await dropSound(ctx, input.change.take);
       return { one: settled(one) };

@@ -131,7 +131,7 @@ function Work({ held, busy, toggle, onTalk, openPage }: { held: Held; busy: bool
         </div>
       ) : (
         <>
-          <Player held={held} take={take} started={started} onPlay={setChosen} onSection={setSection} onSketch={() => held.make({ model: "sketch", part: null, follows: false, price: 0 })} />
+          <Player held={held} take={take} started={started} onPlay={setChosen} onSection={setSection} onSketch={() => void held.make({ model: "sketch", part: null, follows: false, price: 0 })} />
           <div className="ms-two">
             <Takes held={held} on={take?.id} onTake={(id) => (setChosen(id), setStarted((now) => now + 1))} />
             <Maker held={held} part={part} onPart={setPart} />

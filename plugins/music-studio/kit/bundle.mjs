@@ -593,6 +593,10 @@ var begin = (ctx, from) => add(ctx, {
 var LONGEST_MS = 10 * 6e4;
 var going = /* @__PURE__ */ new Map();
 var settled = (song) => song.takes.every((take) => take.state !== "making" || going.has(take.id)) ? song : { ...song, takes: song.takes.map((take) => take.state === "making" && !going.has(take.id) ? { ...take, state: "failed", why: "Workstation was closed while it was being made. It may still have been charged." } : take) };
+async function mend(ctx, song) {
+  const shown = settled(song);
+  for (const [at, take] of song.takes.entries()) if (shown.takes[at] !== take) await change(ctx, song.id, { do: "failed", take: take.id, why: shown.takes[at].why });
+}
 async function make(ctx, id2, { model, part, follows, price }) {
   let song = await needOne(ctx, id2);
   const { plan } = song;
@@ -601,8 +605,8 @@ async function make(ctx, id2, { model, part, follows, price }) {
   if (why !== void 0) throw new Refused(why);
   if (!hasKey(model)) throw new Refused(`${MODELS[model].label} needs ${MODELS[model].env}. Add it in Settings.`);
   const cost = priceOf(model, plan, part);
-  if (cost > price + 5e-3) throw new Refused(`The plan changed: this take is ${dollars(cost)} now. Press again if that's fine.`);
-  for (const take2 of song.takes) if (take2.state === "making" && !going.has(take2.id)) await change(ctx, id2, { do: "failed", take: take2.id, why: settled(song).takes.find((one2) => one2.id === take2.id).why });
+  if (cost > price) throw new Refused(`The plan changed: this take is ${dollars(cost)} now. Press again if that's fine.`);
+  await mend(ctx, song);
   const take = newId("t");
   const stop2 = new AbortController();
   going.set(take, stop2);
@@ -617,6 +621,7 @@ async function make(ctx, id2, { model, part, follows, price }) {
       if (model === "sketch") made = await sketch(plan, part, signal);
       else made = await MAKERS[model]({ plan, part, signal, ...follows && MODELS[model].follows ? { over: await sketch(plan, null, signal) } : {} });
       await keepSound(ctx, take, made);
+      stop2.signal.throwIfAborted();
       song = await change(ctx, id2, { do: "came", take, seconds: lastsOf(made) ?? lengthOf(plan, part), cost: made.cost ?? cost, mediaType: made.mediaType, timed: made.words !== void 0 });
     } catch (error) {
       await dropSound(ctx, take).catch(() => void 0);
@@ -675,6 +680,7 @@ var edit = handler({
   outputSchema: answer,
   resources,
   execute: (input, ctx) => told(async () => {
+    if (input.change.do === "drop") await mend(ctx, await needOne(ctx, input.id));
     const one2 = await change(ctx, input.id, input.change);
     if (input.change.do === "drop") await dropSound(ctx, input.change.take);
     return { one: settled(one2) };

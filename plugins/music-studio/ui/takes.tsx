@@ -20,7 +20,7 @@ export function Maker({ held, part, onPart }: { held: Held; part: string | null;
   const [follows, setFollows] = useState(true);
   // The press is on its way until the take is in the list.
   const [sent, setSent] = useState<number>();
-  const starting = sent !== undefined && sent === one.takes.length && held.problem === undefined;
+  const starting = sent !== undefined && sent === one.takes.length;
   const of = plan.sections.some((section) => section.id === part) ? part : null;
   const price = priceOf(model, plan, of);
   const { env, label } = MODELS[model];
@@ -34,7 +34,7 @@ export function Maker({ held, part, onPart }: { held: Held; part: string | null;
         event.preventDefault();
         if (why !== undefined || starting) return;
         setSent(one.takes.length);
-        held.make({ model, part: of, follows: follows && MODELS[model].follows, price });
+        held.make({ model, part: of, follows: follows && MODELS[model].follows, price }).catch(() => setSent(undefined));
       }}
     >
       <h3>Make a take</h3>

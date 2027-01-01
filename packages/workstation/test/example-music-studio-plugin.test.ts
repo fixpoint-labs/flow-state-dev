@@ -131,6 +131,8 @@ describe("music-studio plugin", () => {
     );
     expect(status).not.toBe("completed");
     expect((await me.run("make", { id, model: "elevenlabs/music-v2.5", price: 0.1 })).refused).toMatch(/\$0\.25 now/);
+    // Less than half a cent over what the user saw is over it too.
+    expect((await me.run("make", { id, model: "elevenlabs/music-v2.5", price: 0.246 })).refused).toMatch(/Press again/);
     expect((await me.run("make", { id, model: "google/lyria-4", part: "s2", price: 1 })).refused).toMatch(/whole songs/);
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
     expect((await me.run("make", { id, model: "elevenlabs/music-v2.5", price: 1 })).refused).toMatch(/needs AI_GATEWAY_API_KEY/);
@@ -165,6 +167,15 @@ describe("music-studio plugin", () => {
     for (const take of going) await me.run("stop", { id, take: take.id });
     await Promise.all(three);
     expect((await me.song(id))!.takes.map((take) => take.why)).toEqual(Array(3).fill("You stopped it. It may still be charged."));
+
+    // Stopped just as the sound comes: it doesn't show up after all.
+    let come!: (answer: Response) => void;
+    answers = () => new Promise((done) => (come = done));
+    const last = me.run("make", { id, model: "elevenlabs/music-v2.5", price: 1 });
+    await vi.waitFor(() => expect(sent).toHaveLength(4), 5_000);
+    await me.run("stop", { id, take: (await me.song(id))!.takes[3]!.id });
+    come(eleven());
+    expect((await last).one!.takes[3]).toMatchObject({ state: "failed", why: "You stopped it. It may still be charged." });
   });
 
   it("gives Producer the plan of the song its conversation is beside, and never lets it write over the user's", async () => {

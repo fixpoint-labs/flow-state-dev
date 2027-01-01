@@ -56,7 +56,8 @@ export interface Held {
   /** Change the plan. Throws why it isn't taken. `by` may run again over a newer plan, when Producer wrote one meanwhile. */
   readonly rewrite: (by: (plan: Plan) => Plan) => Promise<void>;
   readonly undo: () => void;
-  readonly make: (take: { model: ModelId; part: string | null; follows: boolean; price: number }) => void;
+  /** Throws when it was refused, which `problem` says too. */
+  readonly make: (take: { model: ModelId; part: string | null; follows: boolean; price: number }) => Promise<void>;
   readonly stop: (take: string) => void;
   readonly change: (change: Extract<Change, { do: "heard" | "best" | "drop" }>) => void;
   /** Send Producer a message in the song's conversation. Throws what went wrong. Answers the reply as it comes. */
@@ -129,8 +130,10 @@ export function useSong(id: string): { readonly held: Held | undefined; readonly
     undo: () => during(edit({ do: "undo", edition: one.edition })),
     make: (what) => {
       // The answer comes when the take does. Until then the song, read again, shows that it is being made.
-      during(studio("make", { id, ...what }).then(({ one }) => take(one)));
+      const work = studio("make", { id, ...what }).then(({ one }) => take(one));
+      during(work);
       setTimeout(refresh, 250);
+      return work;
     },
     stop: (take) => during(studio("stop", { id, take })),
     change: (change) => {

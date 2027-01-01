@@ -36,6 +36,12 @@ export const settled = (song: Song): Song =>
     ? song
     : { ...song, takes: song.takes.map((take) => (take.state === "making" && !going.has(take.id) ? { ...take, state: "failed" as const, why: "Workstation was closed while it was being made. It may still have been charged." } : take)) };
 
+/** Store what `settled` shows, so a take that was cut off can be deleted and makes no other wait. */
+export async function mend(ctx: BlockContext, song: Song): Promise<void> {
+  const shown = settled(song);
+  for (const [at, take] of song.takes.entries()) if (shown.takes[at] !== take) await change(ctx, song.id, { do: "failed", take: take.id, why: shown.takes[at]!.why });
+}
+
 /** Make a take and wait for it. `price` is what the user saw on the button: a plan that costs more by now is refused. */
 export async function make(ctx: BlockContext, id: string, { model, part, follows, price }: { model: ModelId; part: string | null; follows: boolean; price: number }): Promise<Song> {
   let song = await needOne(ctx, id);
@@ -45,9 +51,8 @@ export async function make(ctx: BlockContext, id: string, { model, part, follows
   if (why !== undefined) throw new Refused(why);
   if (!hasKey(model)) throw new Refused(`${MODELS[model].label} needs ${MODELS[model].env}. Add it in Settings.`);
   const cost = priceOf(model, plan, part);
-  if (cost > price + 0.005) throw new Refused(`The plan changed: this take is ${dollars(cost)} now. Press again if that's fine.`);
-  // Those a closed Workstation left behind make no take wait.
-  for (const take of song.takes) if (take.state === "making" && !going.has(take.id)) await change(ctx, id, { do: "failed", take: take.id, why: settled(song).takes.find((one) => one.id === take.id)!.why });
+  if (cost > price) throw new Refused(`The plan changed: this take is ${dollars(cost)} now. Press again if that's fine.`);
+  await mend(ctx, song);
 
   const take = newId("t");
   const stop = new AbortController();
@@ -63,6 +68,8 @@ export async function make(ctx: BlockContext, id: string, { model, part, follows
       if (model === "sketch") made = await sketch(plan, part, signal);
       else made = await MAKERS[model]({ plan, part, signal, ...(follows && MODELS[model].follows ? { over: await sketch(plan, null, signal) } : {}) });
       await keepSound(ctx, take, made);
+      // Stopped just as it came.
+      stop.signal.throwIfAborted();
       song = await change(ctx, id, { do: "came", take, seconds: lastsOf(made) ?? lengthOf(plan, part), cost: made.cost ?? cost, mediaType: made.mediaType, timed: made.words !== undefined });
     } catch (error) {
       await dropSound(ctx, take).catch(() => undefined);
