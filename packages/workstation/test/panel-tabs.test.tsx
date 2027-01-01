@@ -308,6 +308,28 @@ describe("a teammate's panel tabs", () => {
     expect(screen.queryByRole("tablist", { name: "Panel" })).toBeNull();
   });
 
+  it("has no Routines tab on a teammate that can't save a routine, even one left on it or with routines kept for it", async () => {
+    window.localStorage.setItem("workstation.panelTab", JSON.stringify({ chief: "routines" }));
+    const { client } = stubServer({ board: { s1: TASKS }, recorded: RECORDED, routines: ROUTINES });
+    render(
+      <TestProvider client={client}>
+        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", managesRoutines: false })} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => true} onOpen={() => {}} />
+      </TestProvider>,
+    );
+    await waitFor(() => expect(panelTabs().getAllByRole("tab").map(shown)).toEqual(["Tasks 2", "Pull requests 2"]), POPUP_READ);
+    expect(top("Tasks").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("keeps Tasks, with its empty line, on a teammate with nothing else to show, so a folded panel can be opened", async () => {
+    const { client } = stubServer({ board: { s1: [] } });
+    render(
+      <TestProvider client={client}>
+        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", managesRoutines: false })} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => true} onOpen={() => {}} folded />
+      </TestProvider>,
+    );
+    await waitFor(() => expect(panelTabs().getAllByRole("tab").map(shown)).toEqual(["Tasks 0"]), POPUP_READ);
+  });
+
   it("falls back to the first visible tab when the remembered one is hidden, without forgetting it", async () => {
     window.localStorage.setItem("workstation.panelTab", JSON.stringify({ chief: "pull-requests" }));
     renderPanel({ board: { s1: [TASKS[3]!] }, recorded: {}, routines: ROUTINES });

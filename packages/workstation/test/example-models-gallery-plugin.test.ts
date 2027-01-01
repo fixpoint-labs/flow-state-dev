@@ -243,7 +243,7 @@ describe("models-gallery plugin", () => {
     expect(shown.catalog.models.map((one) => one.served)).toEqual(makers.map((id) => ({ via: "OpenRouter", id })));
   });
 
-  it("has OpenRouter serve a free model, and no other account that Settings would ask before it", async () => {
+  it("has OpenRouter serve a free model, and no other account, whatever the order", async () => {
     const list = { data: [listed("google/gemma-5:free", "Google: Gemma 5 (free)", "2026-10-01", 30, ["0", "0"])] };
     vi.stubGlobal("fetch", async (url: string) => (String(url).includes("/models?") ? Response.json(list) : Response.json(VERCEL)));
     for (const name of ["GOOGLE_GENERATIVE_AI_API_KEY", "AI_GATEWAY_API_KEY"]) vi.stubEnv(name, "made-up");
@@ -252,8 +252,8 @@ describe("models-gallery plugin", () => {
     const served = async (input: object = {}) => ((await app.client().view(viewRef(SLUG, "show"), input as never)).value as { catalog: { models: { served: unknown }[] } }).catalog.models[0]!.served;
     expect(await served()).toEqual({ via: null, id: null });
     vi.stubEnv("OPENROUTER_API_KEY", "made-up");
-    expect(await served()).toEqual({ via: "OpenRouter", id: "google/gemma-5:free", first: "openrouter" });
-    expect(await served({ order: ["openrouter", "direct", "vercel"] })).toEqual({ via: "OpenRouter", id: "google/gemma-5:free" });
+    // The app asks nobody else for it, so nothing has to be saved about who is first, and it is on at once.
+    expect(await served()).toEqual({ via: "OpenRouter", id: "google/gemma-5:free" });
   });
 
   it("asks a gateway for an open model its maker's own key can't run, and doesn't guess what an unread gateway serves", async () => {

@@ -1,0 +1,124 @@
+<svg viewBox="0 0 940 470" role="img" aria-label="The Plugins screen today and after. Today: a list of installed plugins with no word on newer versions, and an Install plugin button that takes a file. After: two tabs. Installed shows each plugin as updated, changed here, or needing your OK. Discover shows a card for each plugin in the folder, with Install."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  .n{fill:var(--surface);stroke:var(--rule);stroke-width:1.2}.pn{fill:var(--surface-2)}.btn{fill:var(--accent-soft)}.ok{fill:var(--code-soft)}.ic{fill:var(--accent-soft);stroke:var(--accent)}
+    .warn{fill:none;stroke:var(--gone);stroke-width:1.2}.c-gone{fill:var(--gone)}.m{text-anchor:middle}
+  </style>
+  <rect class="bg" width="940" height="470"/>
+  <g id="today">
+    <text class="t-lbl" x="16" y="26">TODAY</text>
+    <rect class="n" x="16" y="38" width="286" height="416" rx="8"/>
+    <text class="t-q" x="32" y="66">Plugins</text>
+    <rect class="btn" x="196" y="50" width="92" height="24" rx="5"/>
+    <text class="t-s m c-acc" x="242" y="66">Choose a file</text>
+    <rect class="n" x="32" y="92" width="256" height="48" rx="5"/>
+    <rect class="ic" x="42" y="104" width="24" height="24" rx="4"/>
+    <text class="t-b" x="76" y="113">Budget Keeper</text>
+    <text class="t-s" x="76" y="129">1.5.0</text>
+    <rect class="ok" x="248" y="107" width="30" height="18" rx="9"/>
+    <text class="t-s m c-code" x="263" y="120">On</text>
+    <rect class="n" x="32" y="150" width="256" height="48" rx="5"/>
+    <rect class="ic" x="42" y="162" width="24" height="24" rx="4"/>
+    <text class="t-b" x="76" y="171">Linear</text>
+    <text class="t-s" x="76" y="187">2.0.0</text>
+    <rect class="ok" x="248" y="165" width="30" height="18" rx="9"/>
+    <text class="t-s m c-code" x="263" y="178">On</text>
+    <rect class="n" x="32" y="208" width="256" height="48" rx="5"/>
+    <rect class="ic" x="42" y="220" width="24" height="24" rx="4"/>
+    <text class="t-b" x="76" y="229">Runbooks</text>
+    <text class="t-s" x="76" y="245">2.0.0</text>
+    <rect class="ok" x="248" y="223" width="30" height="18" rx="9"/>
+    <text class="t-s m c-code" x="263" y="236">On</text>
+    <text class="t-s" x="32" y="290">Nothing says a newer one exists,</text>
+    <text class="t-s" x="32" y="307">or which others there are.</text>
+  </g>
+  <g id="after-installed">
+    <text class="t-lbl" x="326" y="26">AFTER · INSTALLED</text>
+    <rect class="n" x="326" y="38" width="290" height="416" rx="8"/>
+    <text class="t-q" x="342" y="66">Installed</text>
+    <text class="t-h c-mute" x="424" y="66">Discover</text>
+    <line class="row" x1="326" y1="78" x2="616" y2="78"/>
+    <rect class="n" x="342" y="92" width="258" height="66" rx="5"/>
+    <rect class="ic" x="352" y="104" width="24" height="24" rx="4"/>
+    <text class="t-b" x="386" y="112">Budget Keeper</text>
+    <text class="t-s" x="386" y="128">1.6.0</text>
+    <text class="t-s c-code" x="386" y="145">Updated on this start</text>
+    <rect class="n" x="342" y="168" width="258" height="66" rx="5"/>
+    <rect class="ic" x="352" y="180" width="24" height="24" rx="4"/>
+    <text class="t-b" x="386" y="188">Linear</text>
+    <text class="t-s" x="386" y="204">2.0.0 · 2.1.0 needs your OK</text>
+    <text class="t-s c-acc" x="386" y="221">Asks for LINEAR_API_KEY</text>
+    <rect class="btn" x="536" y="176" width="56" height="20" rx="4"/>
+    <text class="t-s m c-acc" x="564" y="190">Review</text>
+    <rect class="n" x="342" y="244" width="258" height="66" rx="5"/>
+    <rect class="ic" x="352" y="256" width="24" height="24" rx="4"/>
+    <text class="t-b" x="386" y="264">Runbooks</text>
+    <text class="t-s" x="386" y="280">2.0.0 · 2.1.0 in the folder</text>
+    <text class="t-s c-gone" x="386" y="297">Changed here, not updated</text>
+    <rect class="btn" x="536" y="252" width="56" height="20" rx="4"/>
+    <text class="t-s m c-acc" x="564" y="266">Replace</text>
+    <rect class="pn" x="342" y="328" width="258" height="58" rx="5"/>
+    <text class="t-b" x="354" y="350">Update automatically</text>
+    <rect class="ok" x="556" y="338" width="34" height="18" rx="9"/>
+    <text class="t-s m c-code" x="573" y="351">On</text>
+    <text class="t-s" x="354" y="372">in each plugin&#x27;s own panel</text>
+  </g>
+  <g id="after-discover">
+    <text class="t-lbl" x="634" y="26">AFTER · DISCOVER</text>
+    <rect class="n" x="634" y="38" width="290" height="416" rx="8"/>
+    <text class="t-h c-mute" x="650" y="66">Installed</text>
+    <text class="t-q" x="722" y="66">Discover</text>
+    <line class="row" x1="634" y1="78" x2="924" y2="78"/>
+    <rect class="n" x="650" y="92" width="258" height="82" rx="5"/>
+    <rect class="ic" x="660" y="104" width="24" height="24" rx="4"/>
+    <text class="t-b" x="694" y="114">Models Gallery</text>
+    <text class="t-s" x="694" y="134">New and top-ranked models</text>
+    <text class="t-s" x="694" y="150">you don&#x27;t have yet</text>
+    <rect class="btn" x="848" y="100" width="52" height="20" rx="4"/>
+    <text class="t-s m c-acc" x="874" y="114">Install</text>
+    <rect class="n" x="650" y="184" width="258" height="82" rx="5"/>
+    <rect class="ic" x="660" y="196" width="24" height="24" rx="4"/>
+    <text class="t-b" x="694" y="206">Security Review</text>
+    <text class="t-s" x="694" y="226">Finds security holes</text>
+    <text class="t-s" x="694" y="242">in your project</text>
+    <rect class="btn" x="848" y="192" width="52" height="20" rx="4"/>
+    <text class="t-s m c-acc" x="874" y="206">Install</text>
+    <rect class="n" x="650" y="276" width="258" height="82" rx="5"/>
+    <rect class="ic" x="660" y="288" width="24" height="24" rx="4"/>
+    <text class="t-b" x="694" y="298">Budget Keeper</text>
+    <text class="t-s" x="694" y="318">What each teammate</text>
+    <text class="t-s" x="694" y="334">and task costs</text>
+    <text class="t-s m c-code" x="872" y="298">Installed</text>
+    <text class="t-s" x="650" y="388">Every folder in plugins/ is here.</text>
+    <text class="t-s" x="650" y="405">Nothing to register.</text>
+  </g>
+</svg>
