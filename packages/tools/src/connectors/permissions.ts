@@ -50,7 +50,7 @@ export const choosePermission = (ctx: BlockContext, connector: string, tool: str
 
 /** A tool as `asked` names it. */
 export const askedName = (connector: string, tool: string) => `${connector}/${tool}`;
-export const askAbout = (ctx: BlockContext, call: string, tool: string) => change(ctx, (now) => ({ ...now, asked: { ...now.asked, [call]: tool } }));
+export const waitOnUser = (ctx: BlockContext, call: string, tool: string) => change(ctx, (now) => ({ ...now, asked: { ...now.asked, [call]: tool } }));
 /** The call is over: nothing waits for its answer any more, and it is never sent again. */
 export const endCall = (ctx: BlockContext, call: string) =>
   change(ctx, (now) => {

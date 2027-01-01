@@ -6,7 +6,7 @@
 import { defineMixin, FlowError, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import { createMcpManager, getMcpToolMeta, MCP_TOOL_META, type MCPManager, type MCPTransportConfig } from "../mcp";
-import { askAbout, askedName, chosenPermission, connectorResources, endCall, freshRecordOf, recordOf, type ConnectorRecord, type ToolPermission } from "./permissions";
+import { waitOnUser, askedName, chosenPermission, connectorResources, endCall, freshRecordOf, recordOf, type ConnectorRecord, type ToolPermission } from "./permissions";
 
 type Args = Record<string, unknown>;
 
@@ -171,7 +171,7 @@ export function defineConnector({ name, title, server, tools: picked, resources:
         const asks = asked || permission === "ask";
         if (asks) {
           const words = prompt === undefined ? `Use ${title}: ${label}?\n\n${shownWhole(JSON.stringify(args, null, 2))}` : await prompt(args, ctx);
-          await askAbout(ctx, id, askedName(name, own));
+          await waitOnUser(ctx, id, askedName(name, own));
           const answer = await ctx.suspendForUser({ kind: "approval", title: `${title}: ${label}`, prompt: words });
           if (answer.cancelled || !answer.approved) {
             await endCall(ctx, id);
