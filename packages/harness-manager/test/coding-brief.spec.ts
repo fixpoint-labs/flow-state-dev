@@ -100,17 +100,15 @@ describe("a coding run's brief", () => {
     expect(brief).toMatch(/\[truncated: \d+ more characters\]/);
   });
 
-  // A run left polling CI sends nothing until the silence stop ends it, and its
-  // retry polls again. Where the manager follows the run's pull request, a
-  // failing check wakes the task, so the run is told to end its turn instead.
-  it("tells a run whose pull requests are followed to end its turn with CI pending, and only that run", () => {
-    const followed = codingBrief({ ...run, followsPullRequests: true } as PromptRunContext, {});
-    const where = followed.slice(followed.indexOf("# Where and how to work"));
+  // A run left polling CI is stopped for silence. One a failed check wakes ends its turn instead.
+  it("tells a run a failed check wakes to end its turn with CI pending, and only that run", () => {
+    const woken = codingBrief({ ...run, wakesOnFailedCheck: true } as PromptRunContext, {});
+    const where = woken.slice(woken.indexOf("# Where and how to work"));
     expect(where).toContain("Don't wait on CI.");
     expect(where).toMatch(/report GitHub's checks as pending/);
     expect(where).toMatch(/a check that fails on the pull request comes back to this task as a message/);
     expect(where).toMatch(/Never leave a command polling or watching CI, in the background or not/);
-    // Nothing follows this run's pull request, so nothing would wake it: no promise is made.
+    // Nothing would wake this run, so it is promised nothing.
     expect(codingBrief(run, {})).not.toContain("Don't wait on CI.");
   });
 });

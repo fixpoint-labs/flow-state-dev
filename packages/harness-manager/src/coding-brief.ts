@@ -43,11 +43,7 @@ export interface CodingBriefParts {
 const DEFAULT_CONVENTIONS =
   "Follow the repository's own conventions: read its AGENTS.md or CLAUDE.md first, if it has one.";
 
-/**
- * The line a run whose pull requests are followed gets: it ends its turn with
- * CI pending rather than wait on it. A run left polling CI sends nothing, so
- * the silence stop ends it, and its retry waits the same way.
- */
+/** For a run a failed check wakes (`wakesOnFailedCheck`): end the turn with CI pending, since a run left polling sends nothing and is stopped. */
 const WAIT_ON_NO_CI =
   "Don't wait on CI. When your work is committed (and pushed, if you push it), end your turn and report GitHub's checks as pending: " +
   "a check that fails on the pull request comes back to this task as a message and wakes it. Never leave a command polling or " +
@@ -113,7 +109,7 @@ export function codingBrief(run: PromptRunContext, parts: CodingBriefParts): str
             `latest commit, and your accepted commits are pushed to it. Don't open another pull request. If you push, push to that one, never forced: ` +
             `git push ${run.pullRequest.baseRef.slice(0, -run.pullRequest.branch.length - 1)} HEAD:${run.pullRequest.branch}`,
         ]),
-    ...(run.followsPullRequests === true ? [WAIT_ON_NO_CI] : []),
+    ...(run.wakesOnFailedCheck === true ? [WAIT_ON_NO_CI] : []),
     ...(parts.terms ?? []),
     ...(run.replyFolder === undefined
       ? []

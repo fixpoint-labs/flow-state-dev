@@ -47,8 +47,8 @@ function host(options: {
   harness: (feeds: HarnessFeeds) => HarnessBlock;
   idleTimeoutMs?: number;
   runTimeoutMs?: number;
-  /** Follow the pull requests runs record, with a follower that does nothing. */
-  followPullRequests?: boolean;
+  /** Follow the pull requests runs record, with a follower that does nothing: `woken` says a failed check wakes the task. */
+  follower?: "woken" | "plain";
   /** Handed each attempt's prompt context, as the mode's instructions see it. */
   onPrompt?: (run: PromptRunContext) => void;
 }) {
@@ -71,7 +71,9 @@ function host(options: {
       },
       doneWhen: { check: async () => true },
     },
-    ...(options.followPullRequests === true ? { onPullRequestRecorded: () => undefined } : {}),
+    ...(options.follower === undefined
+      ? {}
+      : { onPullRequestRecorded: Object.assign(() => undefined, options.follower === "woken" ? { wakesOnFailedCheck: true as const } : {}) }),
     workspace: localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }),
     ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
     ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
@@ -247,11 +249,8 @@ describe("a coding run whose harness goes silent", () => {
 
 // FIX-3569.
 describe("a coding run that goes quiet waiting on CI", () => {
-  /**
-   * The harness of task_cd1208edb6c946a4ae41-f1's runs, in small: it pushes,
-   * says it is polling CI in the background, and then sends nothing, as Claude
-   * Code does while its session waits on a background command.
-   */
+  // It says it is polling CI in the background, then sends nothing, as Claude
+  // Code does while its session waits on a background command.
   const pollsCiInTheBackground = (feeds: HarnessFeeds): HarnessBlock =>
     handler({
       name: "background-ci-harness",
@@ -276,8 +275,7 @@ describe("a coding run that goes quiet waiting on CI", () => {
       },
     }) as unknown as HarnessBlock;
 
-  // Told only "No output", the retry of that task polled CI the same way and was stopped again.
-  it("fails in words that name what it last said, so a person and its retry see what it waited on", async () => {
+  it("fails in words that name its last step and what it last said, so a person and its retry see what it waited on", async () => {
     const h = host({ harness: pollsCiInTheBackground, idleTimeoutMs: 1_000 });
     try {
       await h.act("seed");
@@ -285,19 +283,21 @@ describe("a coding run that goes quiet waiting on CI", () => {
       const ended = await h.until(settled, "the run to end");
       expect(ended).toMatchObject({
         status: "failed",
-        error: 'No output from the stub harness for 1 second; stopped. It last said: "Polling CI in the background. I\'ll report once the checks settle."',
+        error:
+          "No output from the stub harness for 1 second; stopped. Its last step: Running until gh pr checks 7229; do sleep 60; done. " +
+          "It last said: Polling CI in the background. I'll report once the checks settle.",
       });
     } finally {
       await h.dispose();
     }
   }, 30_000);
 
-  // The brief's "don't wait on CI" rests on a failing check reaching the task, which only a followed pull request does.
-  it("is told its pull requests are followed only when the manager follows them", async () => {
+  // The brief's "don't wait on CI" rests on a failed check reaching the task, which only the follower knows it does.
+  it("is told a failed check wakes it only when its follower says so", async () => {
     const seen: Array<true | undefined> = [];
-    for (const followPullRequests of [true, false]) {
+    for (const follower of ["woken", "plain", undefined] as const) {
       const stub = harnessStub({ steps: ["done"] });
-      const h = host({ harness: stub.slot, followPullRequests, onPrompt: (run) => seen.push(run.followsPullRequests) });
+      const h = host({ harness: stub.slot, ...(follower === undefined ? {} : { follower }), onPrompt: (run) => seen.push(run.wakesOnFailedCheck) });
       try {
         await h.act("seed");
         void h.act("drain");
@@ -306,7 +306,7 @@ describe("a coding run that goes quiet waiting on CI", () => {
         await h.dispose();
       }
     }
-    expect(seen).toEqual([true, undefined]);
+    expect(seen).toEqual([true, undefined, undefined]);
   }, 30_000);
 });
 

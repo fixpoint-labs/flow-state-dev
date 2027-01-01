@@ -12,7 +12,7 @@
  */
 import { formatRunDuration, type HarnessActivity } from "@flow-state-dev/core/harness";
 import type { StepOutcome } from "@flow-state-dev/core";
-import { progressNoteOf } from "@flow-state-dev/orchestration/internal";
+import { STATUS_NOTE_LIMIT, progressNoteOf } from "@flow-state-dev/orchestration/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { assertPositiveInt } from "./guards";
 
@@ -49,13 +49,23 @@ function idleStopMessage(harness: string, idleTimeoutMs: number): string {
 }
 
 /**
- * The silence stop's words, and what the run last said or did before it went
- * quiet, so a person and the next attempt can see what it sat waiting on (a
- * run that ended its turn on "Polling CI in the background" waited on CI).
+ * The silence stop's words, then the run's last step and the last thing it
+ * said, each when it has one: what a person and the next attempt read to see
+ * what the run sat waiting on (a CI poll it left running, say).
  */
 function idleStopWithLast(idleMessage: string, last: Watch["last"]): string {
-  if (last === undefined) return idleMessage;
-  return last.kind === "message" ? `${idleMessage} It last said: "${last.note}"` : `${idleMessage} Its last step: ${last.note}.`;
+  return [
+    idleMessage,
+    ...(last.step === undefined ? [] : [`Its last step: ${last.step}.`]),
+    ...(last.said === undefined ? [] : [`It last said: ${last.said}`]),
+  ].join(" ");
+}
+
+/** A message as one line, whole but capped, unlike a status note's first line: its point may come last. */
+function saidOf(text: string): string | undefined {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line === "") return undefined;
+  return line.length > STATUS_NOTE_LIMIT ? `${line.slice(0, STATUS_NOTE_LIMIT - 1)}…` : line;
 }
 
 /** What a run stopped at its cap ends with: `Claude Code ran for 1 hr, its cap on run time; stopped.` */
@@ -77,16 +87,15 @@ interface Watch {
   heardAt: number;
   /** Whether the step's harness has sent anything since the step started. */
   heard: boolean;
-  /** The last thing the step's harness said or did, as a status note; thinking is not kept. */
-  last: { kind: "message" | "tool"; note: string } | undefined;
+  /** The step's last tool call, as a status note, and its last message. */
+  last: { step?: string; said?: string };
 }
 
 /**
  * Each running step's stops, by request: `arm` starts them, `heard` restarts
  * the silence window on each event, `clear` lets them go, and `takeFired`
  * says once which stop fired, with its message (only for a step that threw).
- * `did` keeps the step's last message or tool call, which a silence stop's
- * message names.
+ * `did` keeps the step's last tool call and message, which a silence stop names.
  * A silence stop on a step that never sent an event warns once: its harness
  * likely isn't handed `onEvent`. One timer per step; an event only notes the
  * time.
@@ -146,7 +155,7 @@ export function runStops(idleTimeoutMs: number, harness: string = "the harness",
         capTimer: undefined,
         heardAt: Date.now(),
         heard: false,
-        last: undefined,
+        last: {},
       };
       watches.set(requestId, watch);
       schedule(requestId, watch, idleTimeoutMs);
@@ -163,12 +172,12 @@ export function runStops(idleTimeoutMs: number, harness: string = "the harness",
       watch.heardAt = Date.now();
       watch.heard = true;
     },
-    /** The step's harness said or did something: a silence stop names the last such thing. */
+    /** The step's harness called a tool or said something. */
     did(ctx: Pick<BlockContext, "request">, activity: HarnessActivity): void {
       const watch = watches.get(ctx.request.identity.id);
       if (watch === undefined || activity.kind === "thinking") return;
-      const note = progressNoteOf(activity);
-      if (note !== null) watch.last = { kind: activity.kind, note };
+      if (activity.kind === "message") watch.last.said = saidOf(activity.text) ?? watch.last.said;
+      else watch.last.step = progressNoteOf(activity) ?? watch.last.step;
     },
     /** The step settled: its timers go, and its stop too unless the step threw, for the rescue to read. */
     clear(ctx: Pick<BlockContext, "request">, outcome: StepOutcome): void {
