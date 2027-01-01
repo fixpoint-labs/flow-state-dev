@@ -19,7 +19,7 @@ const MOVE_ON = "Move on";
 const STOP = "Stop";
 const LEAVE_IT = "Leave it";
 /** The answer that leaves an unclear criterion as it is. Anything else a user types says what it means. */
-export const AS_WRITTEN = "Judge it as written";
+const AS_WRITTEN = "Judge it as written";
 const USE_NEW = "Use the new ones";
 const KEEP_OLD = "Keep the old ones";
 const PLAN_IT_AGAIN = "Plan it again";
