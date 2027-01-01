@@ -56,6 +56,8 @@ const appContextSchema = z.object({
   delegates: z.record(z.string(), z.union([z.literal("all"), z.array(z.string())])),
   /** The plugin each worker came with, by worker id. A worker from anywhere else is absent. */
   plugins: z.record(z.string(), z.string()),
+  /** The plugins this start turned off, by name, because the app couldn't start with them. Absent: none. */
+  pluginsTurnedOff: z.array(z.string()).optional(),
   /** The settings a `WORKSTATION_*` variable pins where Workstation was started, which the Settings screen can't change, each with the value it pins, as read. */
   pinned: z.array(z.object({ setting: z.string(), variable: z.string(), value: z.unknown() })).optional(),
 });

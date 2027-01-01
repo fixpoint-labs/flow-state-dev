@@ -14,7 +14,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { hostLibrariesFrom, kitSettings, pluginIcons, pluginKits, pluginSettingsKey, pluginTrustedKits, resolveScopes, resolveTrust, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
+import { hostLibrariesFrom, kitSettings, pluginIcons, pluginKits, pluginSettingsKey, pluginTrustedKits, resolveScopes, resolveTrust, startPlugins, startSources, type OpenedFolder, type PluginStart } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
@@ -58,14 +58,15 @@ export interface WorkstationAppOverrides {
 }
 
 /**
- * Build the server for `opened`. A restart that fails is undone by the app kit's restart parent, which
+ * Build the server for `opened`. A plugin it can't start with is turned off, and the rest starts
+ * (`startPlugins`). A restart that fails is undone by the app kit's restart parent, which
  * puts back the enables and settings it copied and records the failure.
  *
  * @throws What building it throws: a `WORKSTATION_*` variable that doesn't read, a folder the app kit
  *   refuses (`codingState`), a workers' tree that doesn't load.
  */
 export async function workstationApp(opened: OpenedFolder<WorkstationConfig>, overrides: WorkstationAppOverrides = {}) {
-  return build(opened, overrides);
+  return startPlugins({ workingRoot: opened.workingRoot, trust: opened.trust }, (start) => build(opened, overrides, start));
 }
 
 /** The store in the folder's data root. One made under the app's old name keeps its file name: renaming a SQLite file another process may have open can corrupt it. */
@@ -74,7 +75,7 @@ function storeFile(dataRoot: string): string {
   return existsSync(former) ? former : join(dataRoot, "workstation.sqlite");
 }
 
-async function build(opened: OpenedFolder<WorkstationConfig>, overrides: WorkstationAppOverrides) {
+async function build(opened: OpenedFolder<WorkstationConfig>, overrides: WorkstationAppOverrides, start: PluginStart) {
   const env = opened.launchEnv;
   const where = { workingRoot: opened.workingRoot, trust: opened.trust };
   const settings = resolveSettings(await keepFolderSandbox(opened.settings, where), env);
@@ -100,13 +101,18 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
   const loaded = await pluginKits(folders);
   // The folder's trust, over each plugin's own settings: a value that runs on this machine applies once `init` confirmed it.
   const pluginsWhere = { ...where, trust: await resolveTrust(opened.workingRoot, pluginTrustedKits(loaded)) };
-  for (const { name, kit } of loaded) {
-    // A plugin kit with no `config` takes none.
-    const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(pluginsWhere);
-    plugins.push(recordingAdds(fillsUnderNewName((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance), name, pluginAdds));
+  for (const plugin of loaded) {
+    const { name, kit } = plugin;
+    const instance = await start.instance(plugin, async () => {
+      // A plugin kit with no `config` takes none.
+      const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(pluginsWhere);
+      return fillsUnderNewName((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance);
+    });
+    plugins.push(recordingAdds(instance, name, pluginAdds));
   }
   return openWorkstation({
     folders,
+    pluginsTurnedOff: start.turnedOff.map((plugin) => plugin.name),
     kits: [...plugins, ...(overrides.moreKits ?? []), ...(settings.devtool ? [devtool()] : [])],
     debugReads: settings.devtool && opened.local,
     flows: [...admin.flows, pluginAddsFlow(pluginAdds, await pluginIcons(folders))],

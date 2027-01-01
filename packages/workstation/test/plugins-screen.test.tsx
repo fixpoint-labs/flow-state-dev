@@ -103,6 +103,14 @@ describe("the Plugins screen", () => {
     expect(drawnPlugin("models-gallery")).not.toBeNull();
   });
 
+  it("marks a plugin a start turned off, with why, and offers to review it and turn it on, though it has no enable", async () => {
+    const broken = listed("notes", "refused", { broken: true, problem: "Turned off, because the app couldn't start with it: no export named moved" });
+    drawn(server({ settings: settings([broken]) }));
+    await screen.findByRole("button", { name: "Review and turn on" }, LOAD);
+    expect(drawnPlugin("notes").textContent).toContain("Needs a look");
+    expect(drawnPlugin("notes").textContent).toContain("no export named moved");
+  });
+
   it("changes nothing on a switch: the change waits in the bar, a switch flipped back takes it out, and Discard drops them all", async () => {
     const stand = server({ settings: settings(FOLDER) });
     drawn(stand);

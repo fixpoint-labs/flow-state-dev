@@ -8,7 +8,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
-import { addPlugin, checkPlugin, enablePlugin, grantTrust, packPlugin, pluginIcons, pluginKits, readEnables, sharePlugin } from "../src/host/index";
+import { listPlugins } from "../src/admin/plugins";
+import { addPlugin, checkPlugin, disablePlugin, enablePlugin, grantTrust, packPlugin, pluginIcons, pluginKits, readEnables, sharePlugin } from "../src/host/index";
 import { pluginFiles } from "../src/host/plugins/pack";
 import { clone } from "../src/host/plugins/fetch-tree";
 import { useSandbox } from "./helpers";
@@ -791,6 +792,30 @@ describe("pluginKits", () => {
     expect(kits.map((kit) => [kit.name, kit.kit.kitName])).toEqual([["release-notes", "release-notes"]]);
     box.plant(join(folder, "plugins/release-notes"), { "kit/bundle.mjs": "throw new Error('tampered code ran');" });
     expect(await pluginKits(sources)).toEqual([]);
+  });
+});
+
+// A person who finds a plugin off must learn that the app did it and why, until they turn it on or remove it.
+describe("a plugin a start turned off", () => {
+  it("is listed with why, which goes once it is enabled again, or turned off by hand", async () => {
+    await grantTrust(box.root, []);
+    const from = { workingRoot: box.root, trust: { trusted: true } };
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
+    const { hash } = (await readEnables(join(box.root, ".flow-state")))["release-notes"]!;
+    await disablePlugin(from, "folder", "release-notes", "no export named moved");
+    const [off] = await listPlugins(from);
+    expect(off).toMatchObject({ state: "refused", broken: true, problem: "Turned off, because the app couldn't start with it: no export named moved" });
+    expect(off!.enabled).toBeUndefined();
+
+    await enablePlugin(from, "folder", "release-notes", hash);
+    expect((await listPlugins(from))[0]).toMatchObject({ state: "ready", problem: null });
+    await disablePlugin(from, "folder", "release-notes");
+    expect((await listPlugins(from))[0]!.broken).toBeUndefined();
+
+    await disablePlugin(from, "folder", "release-notes", "again");
+    await disablePlugin(from, "folder", "release-notes");
+    expect((await listPlugins(from))[0]!.broken).toBeUndefined();
   });
 });
 
