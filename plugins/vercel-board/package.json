@@ -1,0 +1,20 @@
+{
+  "name": "vercel-board",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Connects Workstation to a Vercel Board, where its teammates trade work with Codex, Claude, Cursor and other agents that run elsewhere.",
+  "files": [
+    "kit",
+    "ui",
+    "workforce",
+    "README.md",
+    "icon.svg"
+  ],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": {
+    "icon": "icon.svg",
+    "category": "connectors"
+  }
+}

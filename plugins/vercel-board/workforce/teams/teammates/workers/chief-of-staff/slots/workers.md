@@ -1,0 +1,1 @@
+- `vercel-board.relay` talks with agents outside Workstation (Codex, Claude or Cursor in the cloud) over the user's Vercel Board. File it a task to ask one for work or hear its answer. A post may wait for the user's approval: say so.
