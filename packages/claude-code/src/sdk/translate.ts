@@ -299,6 +299,23 @@ function clipStatus(text: string): string {
 }
 
 /**
+ * Who refused a call Claude Code declined with no one asked, in words a person
+ * reads. Its own refusal text says "the user doesn't want this", which is
+ * never who decided here: a mode or a rule did.
+ */
+export function declinedBy(type: string | undefined, reason: string | undefined): string {
+  const who =
+    type === "rule"
+      ? "a permission rule"
+      : type === "classifier"
+        ? "Claude Code's automatic permission check"
+        : type === "asyncAgent"
+          ? "a background agent, which has no one to ask"
+          : "the run's permission mode, with no one asked";
+  return reason === undefined || reason.trim() === "" ? who : `${who} (${reason.trim()})`;
+}
+
+/**
  * `system` messages that tell the person what a quiet stretch is:
  * - `compact_boundary` → a transient notice.
  * - `api_retry` → the failed call is being retried, with the attempt and wait.
@@ -319,6 +336,10 @@ function translateSystem(msg: Extract<ClaudeCodeSdkMessage, { type: "system" }>,
     const wait = typeof delay === "number" ? `, in ${Math.ceil(delay / 1000)} s` : "";
     state.quietStatus = true;
     return [{ kind: "status", message: `Claude Code is retrying a failed API call (attempt ${attempt} of ${max}${wait})…` }];
+  }
+  if (msg.subtype === "permission_denied") {
+    if (typeof msg.tool_name !== "string" || typeof msg.tool_use_id !== "string") return [];
+    return [{ kind: "declined", callId: msg.tool_use_id, name: msg.tool_name, by: declinedBy(msg.decision_reason_type, msg.decision_reason) }];
   }
   if (msg.subtype === "task_progress") {
     const summary = readString(msg, "summary")?.trim();

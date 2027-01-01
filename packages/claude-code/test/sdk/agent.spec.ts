@@ -3498,3 +3498,55 @@ describe("claudeCodeAgent — onEvent", () => {
     expect(events).toBe(messages.length);
   });
 });
+
+// Claude Code refuses a call it has nobody to ask about with "The user doesn't want to
+// take this action... STOP and wait", and the model obeys. The handle says so, so a host
+// reads a run waiting for a go-ahead instead of one that finished, and never blames the user.
+describe("claudeCodeAgent: a call Claude Code refused with no one asked", () => {
+  const READ_CALL: ClaudeCodeSdkMessage = {
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id: "toolu_read", name: "Read", input: { file_path: "/tmp/tasks/out.output" } }] },
+  };
+  const DENIED: ClaudeCodeSdkMessage = {
+    type: "system",
+    subtype: "permission_denied",
+    tool_name: "Read",
+    tool_use_id: "toolu_read",
+    decision_reason_type: "mode",
+  };
+
+  async function handleOf(messages: ClaudeCodeSdkMessage[]) {
+    const block = claudeCodeAgent({ resolveClaudeAgent: scriptedQuery(messages), includePartialMessages: false });
+    const { output, items } = await testBlock(block, { input: { prompt: "go" } });
+    return { handle: output as ClaudeCodeAgentHandle, items };
+  }
+
+  it("reports the call the run ended on, by what declined it and not by the user", async () => {
+    const { handle } = await handleOf([READ_CALL, DENIED, RESULT_OK]);
+    expect(handle.status).toBe("completed");
+    expect(handle.declined).toEqual([
+      { toolName: "Read", touches: "/tmp/tasks/out.output", by: "the run's permission mode, with no one asked" },
+    ]);
+    expect(harnessRunHandleSchema.parse(handle).declined).toHaveLength(1);
+  });
+
+  it("leaves a durable line naming who declined, so the stream doesn't keep only the CLI's own words", async () => {
+    const { items } = await handleOf([READ_CALL, DENIED, RESULT_OK]);
+    const statuses = items.filter((i) => i.type === "status").map((i) => JSON.stringify(i));
+    expect(statuses.some((s) => s.includes("Declined Read: the run's permission mode"))).toBe(true);
+  });
+
+  it("reports nothing when the run went on to another call: it worked around the refusal", async () => {
+    const next: ClaudeCodeSdkMessage = {
+      type: "assistant",
+      message: { content: [{ type: "tool_use", id: "toolu_2", name: "Bash", input: { command: "ls" } }] },
+    };
+    const { handle } = await handleOf([READ_CALL, DENIED, next, RESULT_OK]);
+    expect(handle.declined).toBeUndefined();
+  });
+
+  it("names a rule as the decider when one did", async () => {
+    const { handle } = await handleOf([READ_CALL, { ...DENIED, decision_reason_type: "rule", decision_reason: "Read(/tmp/**)" } as ClaudeCodeSdkMessage, RESULT_OK]);
+    expect(handle.declined?.[0]?.by).toBe("a permission rule (Read(/tmp/**))");
+  });
+});
