@@ -6,6 +6,7 @@ import {
   resolvePublicAddresses,
   type AddressLookup,
 } from "../src/public-url";
+import { publicHostFetch } from "../src/fetch-validated";
 
 const lookupReturning = (...addresses: string[]): AddressLookup =>
   vi.fn().mockResolvedValue(addresses.map((address) => ({ address })));
@@ -147,4 +148,10 @@ describe("isPublicIp — IPv4 ranges", () => {
       expect(isPublicIp(address)).toBe(true);
     },
   );
+});
+
+describe("publicHostFetch", () => {
+  it("connects to no name that resolves to a private address", async () => {
+    await expect(publicHostFetch("http://localhost:4999/")).rejects.toMatchObject({ cause: { name: "BlockedUrlError" } });
+  });
 });

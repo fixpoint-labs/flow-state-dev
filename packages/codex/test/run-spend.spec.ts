@@ -71,6 +71,13 @@ describe("codexAgent reports its run's spend", () => {
     expect(reported).toEqual([{ harness: "codex", inputTokens: 1000, outputTokens: 200, costUsd: null, billing: "api-key" }]);
   });
 
+  // One run can hold several turns, each with its own tokens: a count of the last alone would report the run as cheaper than it was.
+  it("adds up the tokens of every turn in the run", async () => {
+    const twoTurns = [...COMPLETED, { type: "turn.started" }, { type: "turn.completed", usage: { input_tokens: 30, cached_input_tokens: 0, output_tokens: 4 } }] as CodexThreadEvent[];
+    const { settled } = await runReporting(codexAgent({ ...GATE_OFF, resolveCodexClient: scripted(twoTurns) as never }));
+    expect(settled).toMatchObject([{ inputTokens: 1030, outputTokens: 204 }]);
+  });
+
   it("says nothing about billing when no key was handed to its client", async () => {
     const block = codexAgent({ ...GATE_OFF, resolveCodexClient: scripted(COMPLETED) as never });
 
