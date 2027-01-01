@@ -34,6 +34,7 @@ import { answerIn, type Popup } from "./Popups";
 import { ReplyButtonsProvider } from "./ReplyButtons";
 import { PullRequestStatesProvider } from "./TaskResult";
 import { toldOnce } from "./told-once";
+import { OtherSessionsWaits } from "./OtherSessionsWaits";
 import { WaitingCard } from "./WaitingCard";
 import { WorkingDots } from "./WorkingDots";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -82,6 +83,7 @@ const sentIds = (lines: readonly ItemLine[]) =>
 export function Conversation({
   worker,
   sessionId,
+  main = false,
   nameOf,
   lookOf,
   isCoding,
@@ -105,6 +107,8 @@ export function Conversation({
   harnesses?: HarnessReadinessChipRow[];
   onRecheck?: () => Promise<unknown>;
   sessionId: string;
+  /** It is the worker's main session: what waits on you in its other sessions shows here too. */
+  main?: boolean;
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
   /** The worker is the one coding tasks run on, not a teammate. */
@@ -236,13 +240,14 @@ export function Conversation({
   const laterKey = [...later].map(([id, items]) => `${id}:${items.map((item) => `${item.id} ${(item.value as Partial<SentMessageValue>).wait?.status}`).join("+")}`).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const laterMessages = useMemo(() => later, [laterKey]);
+  const whoOf = (task: CodingBoardTask) => (isCoding(workerOf(task)) ? "The coding task" : nameOf(workerOf(task)));
   const card = (w: Waiting) => (
     <div key={w.key} {...feed.line(w.key)}>
       <WaitingCard
         task={w.task}
         hold={w.hold}
         sessionId={sessionId}
-        who={isCoding(workerOf(w.task)) ? "The coding task" : nameOf(workerOf(w.task))}
+        who={whoOf(w.task)}
         answered={answers[w.key]?.line}
         onAnswered={(line) => setGiven((was) => ({ session: sessionId, all: { ...(was.session === sessionId ? was.all : {}), [w.key]: { line, openedAt: w.openedAt, task: w.task } } }))}
         onOpen={() => onOpen({ kind: "task", sessionId, taskId: w.task.id })}
@@ -421,6 +426,7 @@ export function Conversation({
                 ← {nameOf(m.from)} {m.inReplyTo ? "replied" : "sent a message"} · {displayName(worker)} reads it {running ? "after this turn" : "next"}
               </div>
             ))}
+            {main ? <OtherSessionsWaits workerId={worker.id} sessionId={sessionId} whoOf={whoOf} onOpen={(at, taskId) => onOpen({ kind: "task", sessionId: at, taskId })} /> : null}
           </div>
           <ConversationScrollButton feed={feed} className="size-8" />
         </div>
