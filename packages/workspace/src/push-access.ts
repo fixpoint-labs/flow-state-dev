@@ -13,7 +13,7 @@ import { scratchDir } from "./held-work";
 import { hostGit, remoteCallConfig } from "./host-git";
 import { singleRemote } from "./remote-default";
 import { checkRemoteShape, redactRemote } from "./remotes";
-import { readFetchPins } from "./repository";
+import { readPinnedRemotes } from "./repository";
 
 /** What git and GitHub print when a push is turned away for who is pushing, and not for what is pushed. */
 const DENIED =
@@ -38,12 +38,15 @@ export function pushDeniedRemedy(url: string): string {
 /**
  * Try a push to `repository`'s one remote with the login a landing would use,
  * as a dry run: the remote checks the login and nothing is sent or written.
+ * `root` is the workspace host's: the login only goes to the remote that host
+ * pinned, never to one a run put in its place.
+ *
  * Answers what refuses it and what to do, or `undefined` when it isn't refused
- * or can't be told (no single remote, no commit, a remote that doesn't answer).
+ * or can't be told (no single pinned remote, no commit, one that doesn't answer).
  */
-export async function checkPushAccess(repository: string, options: { timeoutMs?: number } = {}): Promise<{ reason: string; remedy: string } | undefined> {
+export async function checkPushAccess(root: string, repository: string, options: { timeoutMs?: number } = {}): Promise<{ reason: string; remedy: string } | undefined> {
   const timeoutMs = options.timeoutMs ?? 15_000;
-  const pins = readFetchPins(repository);
+  const pins = readPinnedRemotes(root, repository);
   const name = singleRemote(pins);
   const remote = name === undefined ? undefined : checkRemoteShape(pins.remotes.get(name)!);
   if (remote === undefined || "reason" in remote) return undefined;

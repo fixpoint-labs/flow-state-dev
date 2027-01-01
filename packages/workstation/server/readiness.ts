@@ -4,8 +4,10 @@
  * setting names, whether Researcher's web search has a provider key, and whether routines can follow pull requests on GitHub
  * and a coding task's push would be let in there. Each is a readiness row (`harnessReadiness`), checked when `doctor` asks.
  */
+import { join } from "node:path";
 import { harnessReadiness } from "@flow-state-dev/harness-manager";
 import { launchEnv } from "@flow-state-dev/app/host";
+import { flowStateDataPath } from "@flow-state-dev/core/flow-state-dir";
 import { readOperatorGitHubToken } from "@flow-state-dev/github";
 import { resolveProvider } from "@flow-state-dev/tools/search";
 import { checkPushAccess } from "@flow-state-dev/workspace";
@@ -64,7 +66,7 @@ export async function workstationReadiness(workingRoot: string) {
         if (read.token === undefined) return { ready: false, reason: "no GITHUB_TOKEN, so routines that follow pull requests are off", remedy: "Set GITHUB_TOKEN in Settings, or sign in with gh auth login" };
         // That token reads GitHub. A coding task's push signs in with git's own login, unless the agents have an account.
         const repository = "answer" in state && state.answer.on && !process.env.WORKSTATION_AGENT_GITHUB_TOKEN ? state.answer.repository : undefined;
-        const refused = repository === undefined ? undefined : await checkPushAccess(repository);
+        const refused = repository === undefined ? undefined : await checkPushAccess(join(flowStateDataPath(workingRoot, "workstation"), "runs"), repository);
         return refused === undefined ? { ready: true } : { ready: false, ...refused };
       },
     },

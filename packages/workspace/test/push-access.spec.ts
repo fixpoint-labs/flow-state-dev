@@ -4,11 +4,15 @@
  * so this must come from the remote's own answer to a push, and the asking
  * must leave the remote as it was.
  */
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkPushAccess, pushDenied, pushDeniedRemedy } from "../src/push-access";
+import { pinFetchSettings } from "../src/repository";
 import { createRemote, git, tempDir } from "./git-fixtures";
+
+/** A root no host has started on. */
+const root = () => tempDir("push-access-root");
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -26,13 +30,13 @@ function cloneOverSsh(says: string): string {
 
 describe("checkPushAccess", () => {
   it("names the refusal when the remote turns the login away", async () => {
-    const refused = await checkPushAccess(cloneOverSsh("ERROR: Permission to acme/widgets.git denied to someone-else."));
+    const refused = await checkPushAccess(root(), cloneOverSsh("ERROR: Permission to acme/widgets.git denied to someone-else."));
     expect(refused?.reason).toContain("denied to someone-else");
     expect(refused?.remedy).toContain("SSH key");
   });
 
   it("says nothing when the remote can't be reached: that isn't a refusal", async () => {
-    expect(await checkPushAccess(cloneOverSsh("ssh: Could not resolve hostname git.acme.test: Name or service not known"))).toBeUndefined();
+    expect(await checkPushAccess(root(), cloneOverSsh("ssh: Could not resolve hostname git.acme.test: Name or service not known"))).toBeUndefined();
   });
 
   it("is clear when a push is allowed, and leaves the remote with no new branch", async () => {
@@ -40,14 +44,35 @@ describe("checkPushAccess", () => {
     const checkout = join(tempDir("push-access"), "repo");
     git(join(checkout, ".."), "clone", "-q", remote.bare, checkout);
     const before = git(remote.bare, "for-each-ref");
-    expect(await checkPushAccess(checkout)).toBeUndefined();
+    expect(await checkPushAccess(root(), checkout)).toBeUndefined();
     expect(git(remote.bare, "for-each-ref")).toBe(before);
+  });
+
+  it("never reaches a remote put in place of the one the host pinned, with the user's login in hand", async () => {
+    const said = join(tempDir("push-access-said"), "reached");
+    const checkout = cloneOverSsh(`ERROR: Permission denied to x.'; echo "$@" >> '${said}'; echo '`);
+    const started = root();
+    pinFetchSettings(started, checkout);
+    await checkPushAccess(started, checkout);
+    expect(readFileSync(said, "utf8")).toContain("git.acme.test");
+
+    rmSync(said);
+    git(checkout, "remote", "set-url", "origin", "git@elsewhere.test:someone/else.git");
+    expect(await checkPushAccess(started, checkout)).toBeUndefined();
+    expect(existsSync(said)).toBe(false);
+  });
+
+  it("pins nothing itself, so a remote changed on its advice is the one the host starts with", async () => {
+    const checkout = cloneOverSsh("ERROR: Permission to acme/widgets.git denied to someone-else.");
+    const fresh = root();
+    await checkPushAccess(fresh, checkout);
+    expect(readdirSync(fresh)).toEqual([]);
   });
 
   it("is clear for a repository with no remote", async () => {
     const repo = tempDir("push-access-none");
     git(repo, "init", "-q");
-    expect(await checkPushAccess(repo)).toBeUndefined();
+    expect(await checkPushAccess(root(), repo)).toBeUndefined();
   });
 });
 
