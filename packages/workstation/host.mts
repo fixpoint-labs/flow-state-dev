@@ -1,5 +1,5 @@
 /** The lab's server, from package pieces: the README's "The host" says what each piece is for and what each option sets. */
-import type { GitHubAccount, Harness } from "@flow-state-dev/core/harness";
+import { harnessEnv, type GitHubAccount, type Harness } from "@flow-state-dev/core/harness";
 import { dirname, join, resolve } from "node:path";
 import { utility, type KitInstance } from "@flow-state-dev/core";
 import { buildUiFills, serveUiFills } from "@flow-state-dev/app/host";
@@ -134,6 +134,9 @@ export async function openWorkstation(options: WorkstationOptions) {
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const destination = codingPlaceOf(options);
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
+  // Each named key as a run is handed it, read now as `codingAgents` read it: set on this server or not, never its value.
+  const handed = harnessEnv({ pass: options.pass ?? [] });
+  const pass = (options.pass ?? []).map((name) => ({ name, set: name in handed }));
   // The team's own first: Settings can save another and turn this one off, and this server answers on it until it restarts.
   const listed = () => [...new Set([options.model, ...(typeof options.models === "function" ? options.models() : (options.models ?? []))])];
   const models = () => listed().filter(canReply);
@@ -199,7 +202,7 @@ export async function openWorkstation(options: WorkstationOptions) {
     kits: [...kits, ui.kit],
     folders,
     fill,
-    flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models: models(), routeOrder, routeFirst: options.routeFirst, delegates: team.delegates, plugins: team.plugins, pluginsTurnedOff: [...(options.pluginsTurnedOff ?? [])], pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
+    flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], pass, model: options.model, models: models(), routeOrder, routeFirst: options.routeFirst, delegates: team.delegates, plugins: team.plugins, pluginsTurnedOff: [...(options.pluginsTurnedOff ?? [])], pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
     ...(options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot }),

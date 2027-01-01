@@ -4,7 +4,8 @@
  * One section is shown at a time, picked from the list on its left: Team, Models, Accounts, Coding,
  * Conversations, Developer. Every setting changed, in any section, is one draft: each changed row says Changed, and
  * one bar at the foot counts them and saves them together (*Save changes*), writing only what changed:
- * a field emptied goes back to its default. Keys sit under Accounts by the one job each does: *Direct
+ * a field emptied goes back to its default. Coding names the keys each coding run is handed, and shows
+ * the ones this server started with as set or not, never a value. Keys sit under Accounts by the one job each does: *Direct
  * API* (model calls, its rows the order accounts are tried in), *Harnesses* (the coding agents, each on
  * its own key or sign-in), *Web search* (a key for each search provider Researcher can use) and *Other
  * services*. Each key saves on its own, as does how conversations look. A
@@ -78,6 +79,7 @@ const FIELDS = {
   reasonModel: { label: "Hard questions", hint: "Work that needs careful reasoning (intent/reason).", read: (v: Saved) => text(v.reasonModel), write: (input: string) => input.trim() },
   setup: { label: "Setup command", hint: "Run first in each new coding worktree, such as pnpm install --frozen-lockfile.", read: (v: Saved) => text(v.setup), write: (input: string) => input.trim() },
   checks: { label: "Checks", hint: "One command per line. A coding task is done only when each passes.", read: (v: Saved) => listText(v.checks), write: lines },
+  pass: { label: "Keys for coding runs", hint: "Names of variables set where Workstation runs, one per line, such as LINEAR_API_KEY. Each coding run is handed them, beyond its coding agent's own. None unless you name them.", read: (v: Saved) => listText(v.pass), write: lines },
   claudeUserSettings: { label: "Load my own Claude Code settings", hint: "Claude Code runs also load ~/.claude on this machine, as claude does in a terminal: your CLAUDE.md, skills, agents, plugins and MCP servers. Your hooks stay off.", read: (v: Saved) => (typeof v.claudeUserSettings === "boolean" ? String(v.claudeUserSettings) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   codexSandbox: { label: "Sandbox Codex", hint: "Codex runs can change only their own checkout, its git data and temp files. They can still read your files and use the network. Off, they can do whatever your account can, as Claude Code runs do.", read: (v: Saved) => (typeof v.codexSandbox === "boolean" ? String(v.codexSandbox) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   codingWorkIn: { label: "Where a coding task works", hint: "Used when the task doesn't say. In your current branch, one task works at a time, never over uncommitted changes, and its commits land on that branch.", read: (v: Saved) => text(v.codingWorkIn), write: (input: string) => input },
@@ -103,7 +105,7 @@ function lines(text: string): string[] | "" {
 }
 
 const WORK = Object.keys(WORK_MODELS) as WorkModelSetting[];
-const CODING: readonly FieldName[] = ["codingWorkIn", "codingLandOn", "setup", "checks", "claudeUserSettings", "codexSandbox", "runTimeoutMs"];
+const CODING: readonly FieldName[] = ["codingWorkIn", "codingLandOn", "setup", "checks", "pass", "claudeUserSettings", "codexSandbox", "runTimeoutMs"];
 
 /** A part of the screen, picked from its list: the rows it holds, for its count of unsaved changes. */
 type SectionKey = "team" | "models" | "accounts" | "coding" | "conversations" | "developer";
@@ -304,7 +306,7 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
     const ownModel = isModel ? text(inherited[name]) : "";
     const unset = ownModel !== "" ? `${modelName(ownModel)} · from your user settings` : name === "model" ? `${modelName(DEFAULT_MODEL)} · the default` : name === "utilityModel" ? "Automatic: a small model from the first account with a key" : `The team's model · ${modelName(teamModel)}`;
     return (
-      <SettingRow key={name} {...own} wide={name === "checks"}>
+      <SettingRow key={name} {...own} wide={name === "checks" || name === "pass"}>
         {isModel ? (
           <ModelSelect {...models} enabled={enabled} value={shown} unset={unset} onChange={name === "model" ? pickTeamModel : set} />
         ) : isChoice(name) ? (
@@ -318,6 +320,11 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
           </select>
         ) : name === "checks" ? (
           <textarea {...common} rows={3} value={shown} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
+        ) : name === "pass" ? (
+          <>
+            <textarea {...common} rows={2} value={shown} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
+            <PassedKeys keys={context.pass} />
+          </>
         ) : (
           <input
             {...common}
@@ -398,7 +405,7 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
           )}
           {saidDone ? (
             <span role="status" className="mr-auto text-xs text-text-3">
-              {done.needsInit ? "Saved. The setup, checks, where a coding task works, what happens when it finishes, Claude Code settings, turning Codex's sandbox off, and user apply once you confirm them with flow-state init." : "Saved."}
+              {done.needsInit ? "Saved. The setup, checks, keys for coding runs, where a coding task works, what happens when it finishes, Claude Code settings, turning Codex's sandbox off, and user apply once you confirm them with flow-state init." : "Saved."}
             </span>
           ) : null}
           {count === 0 ? null : (
@@ -530,6 +537,29 @@ function SettingRow({ label, hint, changed, wide = false, group = false, end = f
       {words}
       {control}
     </label>
+  );
+}
+
+/** The keys this server hands each coding run, as it started: by name, set on the server or not, never a value. */
+function PassedKeys({ keys }: { keys: Context["pass"] }) {
+  return (
+    <div data-passed-keys className="mt-2 flex flex-col gap-1 text-xs text-text-3">
+      {keys.length === 0 ? (
+        <span>Coding runs are handed no keys now.</span>
+      ) : (
+        <>
+          <span>Handed to coding runs now; a change applies on a restart:</span>
+          <ul className="flex flex-col gap-1">
+            {keys.map(({ name, set }) => (
+              <li key={name} data-key={name} className="flex items-center gap-2">
+                <code className="font-mono text-foreground">{name}</code>
+                <span className={set ? "text-success-text" : "text-warning-text"}>{set ? "set on the server" : "not set on the server"}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
   );
 }
 
