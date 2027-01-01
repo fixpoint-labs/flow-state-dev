@@ -5,8 +5,8 @@
  * for your review, draws a card in the conversation, at the point it asked, with
  * the whole question and a reply box. A review is one line, like a collapsed
  * task card: its title, the pull request with its state and the checks
- * counted, View PR and Open review; the review and its answers are the
- * popup's (FIX-3075). The header carries no banner for it: the rail and the
+ * counted, View PR, Open review and the one button that finishes it (FIX-3574);
+ * the review itself and asking for changes are the popup's (FIX-3075). The header carries no banner for it: the rail and the
  * task panel say it waits on you, and the card is where you act.
  *
  * The card reads the hold the board's task holds (the coding board view's
@@ -112,7 +112,7 @@ describe("a task waiting on you is answered in the conversation", () => {
     await waitFor(() => expect(lead()).toBeTruthy());
     await waitFor(() => expect(panelWaits()).toBe(true));
 
-    // The reply box is the review's note: an empty box offers nothing to send.
+    // An empty box offers nothing to send.
     expect(within(asked).queryByRole("button", { name: "Send reply" })).toBeNull();
     fireEvent.change(within(asked).getByLabelText("Your reply"), { target: { value: "Wait for my OK." } });
     await act(async () => fireEvent.click(within(asked).getByRole("button", { name: "Send reply" })));
@@ -130,7 +130,7 @@ describe("a task waiting on you is answered in the conversation", () => {
   // FIX-3075. A review in the feed was the whole receipt and the popup's foot: a headline, the summary, What changed,
   // a screen, the checks fold, a note with Done and suggestion chips. Two of them filled the chat. It is now one line,
   // like a collapsed task card, and everything else is the popup's, behind Open review.
-  it("draws a review as one line: its title, the pull request with its state and the checks counted, View PR and Open review; nothing to answer on it", async () => {
+  it("draws a review as one line: its title, the pull request with its state and the checks counted, View PR, Open review and Accept; nothing of the review itself", async () => {
     const answer = "SUMMARY-MARK Replaced the duplicated helper.\n\n## What changed\n- CHANGED-MARK one errorText\n\n## Checks\n- passed: typecheck\n- passed: lint\n- passed: unit tests\n- passed: e2e\n- not done: real model run";
     const pr = { number: 6100, url: "https://github.com/fixpoint-labs/flow-state-dev/pull/6100" };
     const data = {
@@ -164,7 +164,9 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(view.getAttribute("target")).toBe("_blank");
     // Open, as the task card's: its accessible name says which review it opens.
     expect(within(shown).getByRole("button", { name: "Open review: Let the lead hire a teammate" }).textContent).toBe("Open");
-    // Nothing of the review itself, and nothing to answer it with: those are the popup's.
+    // The popup's own finishing button, named for its review.
+    expect(within(shown).getByRole("button", { name: "Accept: Let the lead hire a teammate" }).textContent).toBe("Accept");
+    // Nothing of the review itself, and no words to send: those are the popup's.
     for (const gone of ["SUMMARY-MARK", "CHANGED-MARK", "What changed", "GOAL-MARK", "Review the run's changes", "Asked: "]) expect(text).not.toContain(gone);
     expect(within(shown).queryByRole("textbox")).toBeNull();
     expect(shown.querySelector("details, img")).toBeNull();
@@ -222,13 +224,60 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(within(shown).queryByRole("link", { name: /View pull request/ })).toBeNull();
   });
 
-  // Accepting picks where the work lands, which the popup's review lays out: the card leads there.
-  it("opens the task's review from Open review, where Done is", async () => {
+  // The user reads that a task waits on them in the conversation, so the answer is given there and not by finding the task (FIX-3574).
+  it("accepts a review from its card: the verdict goes to the stop the card shows, and the card, the rail and the panel clear", async () => {
+    const stop = { id: "stop", type: "suspension", suspensionId: STOP, kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "workstation/t1--hire", commits: 2, subjects: ["feat: hire"], checks: null, lands: [], answer: "Lets the lead hire." } };
+    const server = leadWith("review", [stop]);
+    const shown = await card();
+    await waitFor(() => expect(panelWaits()).toBe(true));
+    const accept = await within(shown).findByRole("button", { name: "Accept: Let the lead hire a teammate" }, { timeout: 3000 });
+    await act(async () => fireEvent.click(accept));
+    const sent = server.posts.filter((p) => verdictOf(p) !== undefined);
+    expect(sent.map((p) => p.path)).toEqual(["/api/flows/coder/requests/q1/answer"]);
+    expect(verdictOf(sent[0]!)).toMatchObject({ verdict: "accepted" });
+    expect(JSON.stringify(sent[0]!.body)).toContain(STOP);
+    await waitFor(() => expect(within(conversation()).getByRole("region", { name: "Asks you" }).textContent).toContain("You answered: Accept, Let the lead hire a teammate"));
+    await waitFor(() => expect(panelWaits()).toBe(false));
+    await waitFor(() => expect(lead()).toBeUndefined());
+  });
+
+  // Nobody accepts work the card can't say anything of.
+  it("offers no Accept on a review that can't be read, only Open", async () => {
+    leadWith("review");
+    const shown = await card();
+    await waitFor(() => expect(shown.querySelector("[data-review-loading]")).toBeNull(), { timeout: 3000 });
+    expect(within(shown).getAllByRole("button").map((button) => button.textContent)).toEqual(["Open"]);
+  });
+
+  // The popup still accepts a review the card can't say anything of: it is where the work can be looked at whole.
+  it("opens the task's review from Open review, where Accept is", async () => {
     leadWith("review");
     const asked = await card();
     fireEvent.click(within(asked).getByRole("button", { name: "Open review: Let the lead hire a teammate" }));
     const popup = await screen.findByRole("dialog", { name: "Coding task: Let the lead hire a teammate" }, { timeout: 3000 });
-    expect(await within(popup).findByRole("button", { name: "Done" }, { timeout: 3000 })).toBeTruthy();
+    expect(await within(popup).findByRole("button", { name: "Accept" }, { timeout: 3000 })).toBeTruthy();
+  });
+});
+
+describe("a task held until you let it start", () => {
+  it("starts from its card, by a yes to the approval it holds", async () => {
+    const server = stubServer({
+      board: { [BOARD]: [codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Work in the current branch", status: "waiting", run: undefined, asks: [hold("approval", "Let it work in your current branch?")] })] },
+      answer: () => ({ ok: true }),
+    });
+    window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}`);
+    render(
+      <TestProvider server={scriptedServer({ speed: 0.05 })} client={server.client}>
+        <App />
+      </TestProvider>,
+    );
+    const shown = await card();
+    expect(within(shown).getByRole("button", { name: "Open task" })).toBeTruthy();
+    await act(async () => fireEvent.click(within(shown).getByRole("button", { name: "Let it start" })));
+    await waitFor(() => expect(shown.textContent).toContain("You answered: Let it start"));
+    const sent = server.posts.filter((p) => p.path.endsWith("/actions/updateTask_tasks"));
+    expect(sent).toHaveLength(1);
+    expect(JSON.stringify(sent[0]!.body)).toContain('"done":true');
   });
 });
 

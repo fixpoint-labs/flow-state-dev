@@ -141,11 +141,22 @@ function modelProblem(model: unknown, checks: HireChecks): string | undefined {
   const models = typeof checks.models === "function" ? checks.models() : checks.models;
   // One that names its account is sent as written, so only the listed spelling reaches a model there.
   const listed = models.some((each) => each === model || (!each.includes(":") && !model.includes(":") && modelKey(each) === modelKey(model)));
+  const offered = `. Pick one this server runs now (${availableModels(checks)?.join(", ") || "none"}), or leave \`model\` out for the flow's default`;
   if (!listed) {
-    return `runs on "${model}", which isn't a model this app runs workers on (${models.join(", ") || "none"})`;
+    return `runs on "${model}", which isn't a model this app runs workers on${offered}`;
   }
   const route = describeModelRoute(model, { ...process.env }, checks);
-  return route.available ? undefined : `runs on "${model}", which can't run on this server: ${route.reason}`;
+  return route.available ? undefined : `runs on "${model}", which can't run on this server: ${route.reason}${offered}`;
+}
+
+/**
+ * The models a hire or an edit can name in `settings.model` now: those `checks` lists that a key or gateway in
+ * the server's environment reaches. `undefined` when the app lists none, so any model the flow takes.
+ */
+export function availableModels(checks: HireChecks): string[] | undefined {
+  if (checks.models === undefined) return undefined;
+  const models = typeof checks.models === "function" ? checks.models() : checks.models;
+  return models.filter((model) => describeModelRoute(model, { ...process.env }, checks).available);
 }
 
 /** Refuse a write of `fields` and `model` for worker `id`: a credential in any of them, or a model `checks` refuses. */

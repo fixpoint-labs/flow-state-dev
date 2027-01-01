@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEVELOPER_SKIP, readTree, passedPlugins } from "@flow-state-dev/engine/folder";
 import { pluginVerdicts } from "@flow-state-dev/engine/internal";
-import { addPlugin, checkPlugin, linkPlugin, packPlugin, readEnables, type PluginShown } from "../src/host/index";
+import { addPlugin, checkPlugin, linkPlugin, packPlugin, readEnables, type LinkShown, type PluginShown } from "../src/host/index";
 import { listPlugins } from "../src/admin/plugins";
 import { turnOff } from "../src/admin/plugin-changes";
-import { resolveTrust } from "../src/trust";
+import { grantTrust, resolveTrust } from "../src/trust";
 import { useSandbox } from "./helpers";
 
 /** A source folder's hash as developer mode links it: past its repository and the author's install. */
@@ -20,10 +20,10 @@ const user = () => join(box.home, ".flow-state");
 const sources = () => ({ scopes: [{ path: user(), scope: "user" as const }], enables: readEnables, plugin: checkPlugin });
 
 /** An author's source folder for plugin `name`, with the author's own install and repository beside its files. */
-function sourceFolder(name: string, peers: Record<string, string> = {}): string {
+function sourceFolder(name: string, peers: Record<string, string> = {}, flowState: object = {}): string {
   const dir = join(box.root, "src", name);
   box.plant(dir, {
-    "package.json": JSON.stringify({ name, version: "1.0.0", peerDependencies: { ...HOST_RANGE, ...peers }, scripts: { test: "vitest run" }, flowState: {} }),
+    "package.json": JSON.stringify({ name, version: "1.0.0", peerDependencies: { ...HOST_RANGE, ...peers }, scripts: { test: "vitest run" }, flowState }),
     "notes/hello.md": "hello\n",
     "node_modules/vitest/package.json": "{}",
     ".git/HEAD": "ref: refs/heads/main\n",
@@ -65,6 +65,28 @@ describe("link, developer mode", () => {
     const { passed, notEnabled } = await pluginVerdicts(sources());
     expect(passed).toEqual([]);
     expect(notEnabled).toEqual([expect.objectContaining({ name: "notes-extra", reason: expect.stringMatching(/others can write it/) })]);
+  });
+
+  // The start hashes those files with the plugin's own, so a link that leaves them out is refused at every start.
+  it("shows and hashes the files of the folder its package.json names, and a change to one drops it", async () => {
+    const dir = sourceFolder("notes-extra", {}, { workingRoot: { "notes/agents.md": "AGENTS.md" } });
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n", "AGENTS.md": "Be brief.\n" });
+    await grantTrust(box.root, []);
+    const folder = () => ({ scopes: [{ path: join(box.root, ".flow-state"), scope: "folder" as const }], trusted: () => true, enables: readEnables, plugin: checkPlugin });
+    let card: LinkShown | undefined;
+    const linkHere = () => linkPlugin(dir, { workingRoot: box.root, principals: "single", scope: "folder", allow: (shown) => ((card = shown), true) });
+    await linkHere();
+    expect(card!.workingRootFiles).toEqual(["AGENTS.md"]);
+    expect((await passedPlugins(folder())).map((root) => root.name)).toEqual(["notes-extra"]);
+    box.plant(box.root, { "AGENTS.md": "Be long.\n" });
+    expect(await passedPlugins(folder())).toEqual([]);
+    await linkHere();
+    expect((await passedPlugins(folder())).map((root) => root.name)).toEqual(["notes-extra"]);
+  });
+
+  it("refuses such a plugin in the user scope, as the start would", async () => {
+    await expect(link(sourceFolder("notes-extra", {}, { workingRoot: { "notes/agents.md": "AGENTS.md" } }))).rejects.toThrow(/never the user scope/);
+    expect(await readEnables(user())).toEqual({});
   });
 
   it("enables nothing when its card is refused", async () => {

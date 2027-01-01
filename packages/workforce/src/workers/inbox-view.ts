@@ -36,13 +36,13 @@
  */
 import { defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { isOneOffSessionId } from "@flow-state-dev/core/helpers";
-import { requireRequestHost, type PeerSessionView, type RequestSessions } from "@flow-state-dev/core/internal";
+import { entriesAcrossSessions, requireRequestHost, type PeerSessionView, type RequestSessions } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition, JsonObject, PendingUserSuspension } from "@flow-state-dev/core/types";
 import { inboxItems, taskActionName, type InboxItem } from "@flow-state-dev/orchestration/inbox";
 
 import { z } from "zod";
 import { boardTaskOf, boardTaskSchema, isFinished } from "../conversation-board/board-task";
-import { boardEntriesAcrossSessions, CONVERSATION_LEDGER_ID, conversationLedgerResources } from "../conversation-board/ledger";
+import { CONVERSATION_LEDGER_ID, conversationLedgerResources } from "../conversation-board/ledger";
 import { workerInventoryResource } from "../inventory/collections";
 import { INVENTORY_RESOURCE } from "../inventory/inventory-resource";
 import type { WorkerInstallation } from "./installation";
@@ -159,7 +159,7 @@ export function defineInboxView(installation: WorkerInstallation): InboxView {
         const flowKinds = [...new Set([...workerFlows, ...ownWorkers.values()])].sort();
 
         // Every conversation's board, in one read across the user's sessions, heard on the owner's change topic.
-        const [pending, stored] = await Promise.all([everyPendingSuspension(sessions, flowKinds), boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID)]);
+        const [pending, stored] = await Promise.all([everyPendingSuspension(sessions, flowKinds), entriesAcrossSessions(ctx.resources, CONVERSATION_LEDGER_ID)]);
 
         // Each stored task, mapped once; a finished one is dropped here unless asked for, before any session is read for it.
         const filed = stored.flatMap((entry) => {

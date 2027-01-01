@@ -46,6 +46,16 @@ describe("movedLine", () => {
     );
   });
 
+  // A teammate saved with a model that Settings turned off answers on the team's: the line names the model and the two places to change it.
+  it("says where to turn back on a model that was off, and calls the one that answered by its name, not a backup", () => {
+    const off = [{ model: "openai/new", reason: "not allowed in this app" }];
+    expect(movedLine({ actual: TEAM, requested: "openai/new", fellBackFrom: off })).toBe(
+      `Answered by ${TEAM} through your own key. openai/new: not allowed in this app. To use openai/new, turn it on in Settings under Enabled models, or pick another model in Edit teammate.`,
+    );
+    expect(movedLine({ actual: TEAM, requested: "intent/plan", fellBackFrom: off })).toContain("or pick another model under Models by type of work.");
+    expect(movedLine({ actual: "gpt-6.1-sol", fellBackFrom: [{ model: SONNET, reason: "no key" }] })).not.toContain("Enabled models");
+  });
+
   it("does not call the same model a backup when the maker adds its release date", () => {
     const fellBackFrom = [{ model: "anthropic/claude-haiku-5-5", via: "direct", reason: "no reply" }];
     expect(movedLine({ actual: "claude-haiku-5-5-20261001", gateway: "vercel", fellBackFrom })).toBe("Answered through Vercel. Your Anthropic key: no reply.");

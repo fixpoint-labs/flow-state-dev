@@ -26,6 +26,7 @@ import {
   type PullRequestCollection,
   type RecordedPullRequest,
 } from "@flow-state-dev/core/harness";
+import { entriesAcrossSessions } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { readPullRequest } from "@flow-state-dev/workspace";
 import { isIP } from "node:net";
@@ -249,12 +250,6 @@ export interface OpenPullRequestsRefresh {
   readonly unreadable: number;
 }
 
-/** The slice of `ctx.resources` {@link refreshOpenPullRequests} reads every session's record through, and writes one session's. */
-type AcrossRecords = {
-  acrossSessions(): Record<string, { list(query?: { after?: string }): Promise<{ entries: ReadonlyArray<{ session: string; value: Record<string, unknown> }>; next?: string }> } | undefined>;
-  at(target: { session: string }): BlockContext["resources"];
-};
-
 // FIX-3442.
 /**
  * Read again from GitHub every pull request any of the user's run sessions
@@ -272,20 +267,12 @@ export async function refreshOpenPullRequests(
   ctx: Pick<BlockContext, "resources">,
   options: { readonly cwd: string; readonly timeoutMs: number; readonly signal?: AbortSignal },
 ): Promise<OpenPullRequestsRefresh> {
-  const resources = ctx.resources as unknown as AcrossRecords;
-  const records = resources.acrossSessions()[OBSERVED_PULL_REQUESTS];
-  if (records === undefined) return { read: 0, unreadable: 0 };
   const open: Array<{ session: string; pr: TaskPullRequest }> = [];
-  let after: string | undefined;
-  do {
-    const page = await records.list(after === undefined ? {} : { after });
-    for (const entry of page.entries) {
-      if (entry.value.state === "merged" || entry.value.state === "closed") continue;
-      const pr = pullRequestOf(entry.value);
-      if (pr !== undefined) open.push({ session: entry.session, pr });
-    }
-    after = page.next;
-  } while (after !== undefined);
+  for (const entry of await entriesAcrossSessions(ctx.resources, OBSERVED_PULL_REQUESTS)) {
+    if (entry.value.state === "merged" || entry.value.state === "closed") continue;
+    const pr = pullRequestOf(entry.value);
+    if (pr !== undefined) open.push({ session: entry.session, pr });
+  }
   const deadline = Date.now() + options.timeoutMs;
   const bySession = new Map<string, PullRequestRead[]>();
   let read = 0;
@@ -303,7 +290,7 @@ export async function refreshOpenPullRequests(
       unreadable += 1;
     }
   }
-  for (const [session, reads] of bySession) await writeReads({ resources: resources.at({ session }) }, reads);
+  for (const [session, reads] of bySession) await writeReads({ resources: ctx.resources.at({ session }) as BlockContext["resources"] }, reads);
   return { read, unreadable };
 }
 

@@ -364,6 +364,7 @@ const PARENT_IDENTITY = {
   // under — which is what the listing then has to find.
   orgId: DEFAULT_ORG_ID,
   sessionId: "parent",
+  requestId: "req_parent",
   lineageId: "lin_parent"
 };
 

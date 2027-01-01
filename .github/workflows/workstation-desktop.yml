@@ -7,24 +7,37 @@ name: Workstation desktop
 # Every control must fail its signal before the PASS counts.
 #
 # The DMG is ad-hoc signed. Signing with a Developer ID and notarizing are not wired yet.
+#
+# When it runs: only for a change that could work on the web and still break in the desktop app. That
+# is the app itself, the command it starts and talks to over the launcher channel (start, init, trust,
+# the restart parent), the start secret its main process adds to the page's requests, the page's side
+# of the desktop bridge (opened packs), and what gets packaged (the package.json files). Workstation's other pages, flows and settings are the web app's to test.
+# A lockfile-only change doesn't run it: a native dependency's new build shows at the next run.
+#
+# A pull request runs Linux only, which has the same Electron and the same goal. The Mac legs run on
+# main, where nothing waits for them: a hosted Mac can take hours to come. For a change to the Mac
+# app itself, run this workflow by hand on the branch (Actions, "Workstation desktop", Run workflow).
 on:
   pull_request:
-    paths:
+    paths: &desktop_paths
       - "apps/workstation-desktop/**"
       - "goals/workstation-desktop/**"
-      - "packages/app/**"
-      - "packages/workstation/**"
-      - "pnpm-lock.yaml"
+      - "packages/app/package.json"
+      - "packages/app/src/host/cli/**"
+      - "packages/app/src/host/server/restart-parent.ts"
+      - "packages/app/src/host/server/serve-host.ts"
+      - "packages/app/src/admin/contract.ts"
+      - "packages/app/src/admin/start-secret.ts"
+      - "packages/app/src/react/start-secret.ts"
+      - "packages/workstation/bin/**"
+      - "packages/workstation/cli/**"
+      - "packages/workstation/package.json"
+      - "packages/workstation/src/components/DesktopPacks.tsx"
       - ".github/workflows/workstation-desktop.yml"
   push:
     branches: [main]
-    paths:
-      - "apps/workstation-desktop/**"
-      - "goals/workstation-desktop/**"
-      - "packages/app/**"
-      - "packages/workstation/**"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/workstation-desktop.yml"
+    paths: *desktop_paths
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -37,13 +50,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: linux-x64
-            runner: ubuntu-latest
-          - name: macos-arm64
-            runner: macos-latest
-          - name: macos-x64
-            runner: macos-15-intel
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '[{"name":"linux-x64","runner":"ubuntu-latest"}]'
+          || '[{"name":"linux-x64","runner":"ubuntu-latest"},{"name":"macos-arm64","runner":"macos-latest"},{"name":"macos-x64","runner":"macos-15-intel"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:

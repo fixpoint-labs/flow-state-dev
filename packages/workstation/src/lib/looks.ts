@@ -6,10 +6,15 @@
  * color, or one the palette doesn't have, gets a color picked from its id,
  * so the same teammate always looks the same.
  *
+ * A picture goes over the face: the teammate's own (`avatar:`), else the icon
+ * of the plugin it came with. `avatar: bot` keeps the face.
+ *
  * The bot shows a state too ({@link BotStatus}): what the teammate is doing,
  * which wins over its color (a teammate that needs you is drawn on the
  * highlighter, whatever its color).
  */
+
+import { BOT_AVATAR, isAvatarPicture } from "../../server/avatar.ts";
 
 /** The bot faces, each its own head on the 64×64 grid (`components/Avatar.tsx`). */
 export const BOT_FACES = ["pip", "tally", "bolt", "dot", "hex", "sprocket", "visor", "dome", "pod", "telly", "chip"] as const;
@@ -29,10 +34,14 @@ const FORMER_COLORS: Readonly<Record<string, TeammateColor>> = { blue: "iris", g
 /** How a teammate's bot shows what it is doing: answering or coding, waiting on you, waiting on someone else, just finished, or nothing. */
 export type BotStatus = "running" | "needs" | "queued" | "done" | "idle";
 
-/** A teammate's face and color, filled in. */
+/** A teammate's face and color, filled in, and the picture drawn over them, if any. */
 export interface Look {
   face: BotFace;
   color: TeammateColor;
+  /** A `data:` address: the teammate's own picture, or its plugin's icon. */
+  picture?: string;
+  /** The icon of the plugin the teammate came with, drawn or not: what the form offers to go back to. */
+  logo?: string;
 }
 
 const isFace = (value: unknown): value is BotFace => BOT_FACES.includes(value as BotFace);
@@ -52,11 +61,20 @@ function colorNamed(value: string | undefined): TeammateColor | undefined {
   return FORMER_COLORS[name];
 }
 
-/** A teammate's look: what its file sets, else a face and a color of its own. */
-export function lookOf(worker: { id: string; name: string; icon?: string; color?: string }): Look {
+/** What is drawn over the face for `avatar`, a teammate's setting, and `logo`, its plugin's icon. */
+export function pictureOf(avatar: string | null | undefined, logo: string | undefined): string | undefined {
+  if (avatar === BOT_AVATAR) return undefined;
+  return typeof avatar === "string" && isAvatarPicture(avatar) ? avatar : logo;
+}
+
+/** A teammate's look: what its file sets, else a face and a color of its own; `logo` is the icon of the plugin it came with. */
+export function lookOf(worker: { id: string; name: string; icon?: string; color?: string; avatar?: string; logo?: string }): Look {
+  const picture = pictureOf(worker.avatar, worker.logo);
   const face = worker.icon?.trim().toLowerCase();
   return {
     face: isFace(face) ? face : pick(worker.id, BOT_FACES),
     color: colorNamed(worker.color) ?? pick(worker.id, TEAMMATE_COLORS),
+    ...(picture === undefined ? {} : { picture }),
+    ...(worker.logo === undefined ? {} : { logo: worker.logo }),
   };
 }

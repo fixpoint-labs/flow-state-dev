@@ -6,8 +6,8 @@ import { APP_ADMIN_GUARDED_FLOW, APP_ADMIN_RESTART, APP_START_SECRET_HEADER } fr
 import { pluginsAddress, restartRequest } from "../src/menu";
 
 describe("the menu's Plugins", () => {
-  it("opens Settings at its Plugins section, on the page's own origin and place", () => {
-    expect(pluginsAddress("http://127.0.0.1:4100/?worker=workstation.writer")).toBe("http://127.0.0.1:4100/?worker=workstation.writer&screen=settings&plugins=open");
+  it("opens the Plugins screen, on the page's own origin and place", () => {
+    expect(pluginsAddress("http://127.0.0.1:4100/?worker=workstation.writer")).toBe("http://127.0.0.1:4100/?worker=workstation.writer&screen=plugins");
   });
 });
 

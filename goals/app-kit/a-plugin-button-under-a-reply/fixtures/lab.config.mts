@@ -51,7 +51,7 @@ const PLUGINS = {
     name: "reply-notes",
     requires: [workstation],
     contributes: () => ({
-      [workstation.slots.replyButtons]: { note: { title: "Note", entry: ui(process.env.GOAL_FIXED_LABEL === "1" ? "fixed-label-button" : "note-button") } },
+      [workstation.slots.replyButtons]: { note: { title: "Note", icon: "pencil", entry: ui(process.env.GOAL_FIXED_LABEL === "1" ? "fixed-label-button" : "note-button") } },
       [workstation.slots.sheets]: { "reply-notes/note": { title: "Note", entry: ui("note-sheet") } },
     }),
     install: () => ({ flows: [flow] }),

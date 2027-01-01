@@ -143,17 +143,17 @@ export function TaskRowActions({ taskId, actions, schemas, run, requests }: Prop
       {picked !== null && schema !== undefined && (
         <div className="min-w-0 border border-fs-ink/20 bg-fs-inspector p-2.5">
           <SchemaForm
+            key={picked}
             schema={schema}
             values={values}
             onChange={setValues}
             onSubmit={() => void submit()}
             locked={locked}
-          />
-          <div className="mt-2 flex items-center gap-2">
+          >
             <Button size="sm" className="h-7 px-3" onClick={() => void submit()}>
               Run
             </Button>
-          </div>
+          </SchemaForm>
         </div>
       )}
       {submissions.length > 0 && (

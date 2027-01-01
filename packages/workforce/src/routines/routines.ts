@@ -62,7 +62,8 @@ import {
   DECLARED_ROUTINE_KEY_PREFIX,
   EVENT_ROUTINE_PREFIX,
   ROUTINE_CADENCES,
-  ROUTINE_VERBS
+  ROUTINE_VERBS,
+  ROUTINES_MIXIN
 } from "./keys";
 import { listedRoutineSchema, routineMakerSchema, viewedRoutineSchema, type ListedRoutine, type RoutineFollow, type RoutineMaker, type ViewedRoutine } from "./listed-routine";
 import { routineProvidersOf } from "./routines-options";
@@ -280,8 +281,15 @@ const declaredRefusal = (id: string, verb: string) =>
 
 const isDeclared = (key: string, madeBy: RoutineMaker | undefined) => madeBy?.by === "app" || key.startsWith(DECLARED_ROUTINE_KEY_PREFIX);
 
-/** The running user's stored subscriptions: every event routine, live, paused or ended. */
-const storedSubscriptions = async (ctx: BlockContext) => (await subscriptionsOf(ctx).list()).map((ref) => ref.state);
+// FIX-3483.
+/**
+ * Whether a subscription is one of its user's routines. One whose session reads the source itself isn't:
+ * paused or deleted, what that session keeps would go quietly wrong, and its next look would start it again.
+ */
+const isRoutine = (subscription: SubscriptionResourceState) => subscription.readsSource !== true;
+
+/** The running user's stored subscriptions that are routines: every event routine, live, paused or ended. */
+const storedSubscriptions = async (ctx: BlockContext) => (await subscriptionsOf(ctx).list()).map((ref) => ref.state).filter(isRoutine);
 
 /**
  * Every routine of the running user `caller` reaches: clock soonest next run first, then event, each by name.
@@ -410,7 +418,7 @@ function parseRoutineId(id: string): { clock: string } | { event: string } | und
 /** An event routine's saved subscription, live or paused; an ended one is no routine. */
 async function savedSubscription(ctx: BlockContext, id: string): Promise<SubscriptionResourceState | undefined> {
   const subscription = (await subscriptionsOf(ctx).getOptional(id))?.state;
-  return subscription !== undefined && (subscription.enabled || isPaused(subscription)) ? subscription : undefined;
+  return subscription !== undefined && isRoutine(subscription) && (subscription.enabled || isPaused(subscription)) ? subscription : undefined;
 }
 
 /** `subscribe`'s input, from a saved subscription: what a resume checks again. */
@@ -837,11 +845,11 @@ function buildRoutinesMixin(installation: WorkerInstallation) {
   const verbs = workerRoutineVerbs(installation);
   const tools = [verbs.listRoutines, verbs.saveRoutine, verbs.pauseRoutine, verbs.deleteRoutine];
   return defineMixin({
-    name: "routines",
+    name: ROUTINES_MIXIN.name,
     resources: verbs.resources,
     presets: {
-      tools: { tools },
-      default: ["tools"]
+      [ROUTINES_MIXIN.preset]: { tools },
+      default: [ROUTINES_MIXIN.preset]
     }
   });
 }

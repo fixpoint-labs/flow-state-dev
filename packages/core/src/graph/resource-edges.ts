@@ -39,7 +39,10 @@ export type AddEdgeInput = {
 
 /** The `.edges` accessor attached to a ResourceRef/ResourceContext whose config declared edges. */
 export type ResourceEdgeApi = {
-  /** Add an edge. Assigns a crypto-strong id + createdAt. Enforces vocabulary + maxEdges. Returns the stored edge. */
+  /**
+   * Add an edge. Assigns a crypto-strong id + createdAt. Enforces vocabulary + maxEdges. Returns the stored edge.
+   * If an active edge already has the same `from`, `to` and `type`, returns that one unchanged and stores nothing.
+   */
   add(input: AddEdgeInput): Promise<Edge>;
   /** Supersede (do NOT delete) an edge: set validUntil = `at` (default now). No-op if id absent. */
   supersede(edgeId: string, at?: string): Promise<void>;
@@ -159,16 +162,27 @@ export function createResourceEdgeApi(ref: EdgeBackingRef, slot: EdgeSlotConfig)
         source: input.source ?? [],
         createdAt: new Date().toISOString(),
       };
-      await ref.updateState((s) => {
-        let edges: Edge[] = [...((s.edges as Edge[] | undefined) ?? []), edge];
+      // Checked inside the write, so two callers adding the same link at once
+      // both get the one that was stored.
+      const stored = await updateStateWith(ref, (s) => {
+        const current = (s.edges as Edge[] | undefined) ?? [];
+        const existing = current.find(
+          (e) =>
+            e.validUntil === null &&
+            e.from === edge.from &&
+            e.to === edge.to &&
+            e.type === edge.type,
+        );
+        if (existing) return { state: s, result: existing };
+        let edges: Edge[] = [...current, edge];
         if (slot.maxEdges != null && edges.length > slot.maxEdges) {
           // Protect the just-added edge so it is never the one culled — `add`
           // must persist what it returns.
           edges = cullToMax(edges, slot.maxEdges, edge.id);
         }
-        return { ...s, edges };
+        return { state: { ...s, edges }, result: edge };
       });
-      return edge;
+      return stored ?? edge;
     },
 
     async supersede(edgeId: string, at?: string): Promise<void> {

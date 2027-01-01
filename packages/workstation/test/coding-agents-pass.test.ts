@@ -5,6 +5,7 @@
  * is what the harness hands it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { utility } from "@flow-state-dev/core";
 import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
 
 const seen = vi.hoisted(() => ({ claude: undefined as any, codex: undefined as any, cursor: undefined as any }));
@@ -66,6 +67,15 @@ describe("Workstation's coding agents", () => {
     const claude = (await codingAgents(undefined, [])).harnesses().find((harness) => harness.id === "claude-code")!;
     claude.agent(feeds);
     expect(seen.claude.effort).toBe("high");
+  });
+
+  // Their own web tools are out of the check's reach, and their runs are told that much.
+  it("have what they read themselves checked, all three, and Codex and Cursor told what isn't", async () => {
+    const outsideText = utility.outsideTextCheck({ model: "typesafe-ai/jev" });
+    const harnesses = (await codingAgents(undefined, [], { outsideText })).harnesses();
+    for (const harness of harnesses) harness.agent(feeds);
+    expect([seen.claude.outsideText, seen.codex.outsideText, seen.cursor.outsideText]).toEqual([outsideText, outsideText, outsideText]);
+    expect(harnesses.map((harness) => [harness.id, harness.readsUnchecked])).toEqual([["claude-code", undefined], ["codex", ["web search"]], ["cursor", ["web search", "web fetch"]]]);
   });
 
   // Off, a run is the same whoever operates the machine; on, Claude Code reads the operator's own ~/.claude too.

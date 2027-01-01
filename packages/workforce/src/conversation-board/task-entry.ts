@@ -51,7 +51,7 @@
  */
 import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition, TaskDispatchInput } from "@flow-state-dev/core/types";
-import { currentWorkerClaim, taskLedgers, taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
+import { TaskEndsForGoodError, currentWorkerClaim, taskLedgers, taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
 import {
   type Task,
   type TaskClaimTicket,
@@ -63,6 +63,7 @@ import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, ROUTED_FROM_STATE_KEY,
 import { workerSessionStateSchema } from "../workers/session-state";
 import { DISPATCH_ENTRY, FILED_HOP } from "./board-entries";
 import { hopMarkOf, messageTurnStateSchema, startTurnAtHop } from "../messages/hop";
+import { markTurnFrom } from "../messages/outside-text";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt, conversationLedgerResources } from "./ledger";
 import { noteRoutedSession, routedSessionResources } from "./routed-session";
 import { sessionIdOfFiling } from "./filing-session";
@@ -70,7 +71,7 @@ import { conversationEndRules } from "./task-admission";
 import { REPLY_CONCURRENCY } from "./task-settled";
 import { markConversationTaskDoor, markTaskEntryName, markTaskInput } from "../worker-task-entry";
 import { isTaskInputSchema, notObjectMessage, unstableMessage, type TaskInputSchema, type TaskInputRecord } from "../task-input/declaration";
-import { assertClaimAuthority, claimInput } from "../task-input/filing-check";
+import { assertClaimAuthority, claimInput, StoredInputUnfitError } from "../task-input/filing-check";
 import { checkedLedger, flowOfDoor, noteSourceOfDoor } from "../task-input/checked-ledger";
 import { filedProjectOf, filingProjectStampOf } from "./held-task";
 import { namesProject, SET_THE_FILERS_PROJECT } from "../project-work/run-project";
@@ -244,7 +245,10 @@ const startAtFiledHop = handler({
     const claim = currentWorkerClaim(ctx);
     if (claim === undefined) return {};
     const ledger = await conversationLedgers(claim.collectionId, ctx, claim.session, claim.taskId);
-    const mark = hopMarkOf(ledger?.get(claim.taskId)?.metadata?.[FILED_HOP]);
+    const task = ledger?.get(claim.taskId);
+    // A task outside text filed or wrote on runs marked (FIX-2686).
+    await markTurnFrom(ctx, task);
+    const mark = hopMarkOf(task?.metadata?.[FILED_HOP]);
     if (mark !== undefined) await startTurnAtHop(ctx, mark.hop, mark.chain);
     return {};
   }
@@ -335,8 +339,8 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
    * ledger the gate verified (never the dispatch's payload), its
    * server-owned values filled again when its stamp
    * names another flow or declaration, then parsed. The task is handed on
-   * with the parsed input; a row that doesn't fit fails its attempt by name,
-   * and the block never runs. Every entry notes the installation it runs on
+   * with the parsed input; a row that doesn't fit ends its task by name on
+   * this attempt, since every retry reads the same row, and the block never runs. Every entry notes the installation it runs on
    * for the session, so the raw handles this request is handed can check what
    * they file.
    */
@@ -370,11 +374,18 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
     };
     try {
       assertClaimAuthority(facts);
-      // An entry that declares nothing takes its task as filed, once the claim's facts hold.
-      if (declaration === undefined) return task;
+    } catch (error) {
+      if (error instanceof TaskWriteRefusedError) throw new Error(`${error.code}: ${error.message}`);
+      throw error;
+    }
+    // An entry that declares nothing takes its task as filed, once the claim's facts hold.
+    if (declaration === undefined) return task;
+    try {
       const input = await claimInput({ ctx, declaration, ...facts });
       return { ...task, input };
     } catch (error) {
+      // The stored input doesn't fit, and every attempt reads the same row: the task ends on this one.
+      if (error instanceof StoredInputUnfitError) throw new TaskEndsForGoodError(`${error.code}: ${error.message}`, { taskId: claim.taskId });
       if (error instanceof TaskWriteRefusedError) throw new Error(`${error.code}: ${error.message}`);
       throw error;
     }

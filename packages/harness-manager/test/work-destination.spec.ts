@@ -10,14 +10,14 @@
  * stop to ask it again.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { localRepoWorkspaceHost, type WorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import type { Harness } from "@flow-state-dev/core/harness";
+import type { Harness, HarnessAccess } from "@flow-state-dev/core/harness";
 import { harnessStub, type StubRun } from "../src/harness-stub";
 import { harnesses, type WorkDestination } from "../src/kit";
 import { widerPlace, workDestinationOf } from "../src/work-destination";
@@ -55,6 +55,10 @@ async function boot(options: {
   /** The run works for a while first, as long as nothing stops it. */
   works?: boolean;
   review?: boolean;
+  /** What a run that changed files must pass. */
+  checks?: readonly string[];
+  /** The levels the harness holds. */
+  holds?: readonly HarnessAccess[];
   host?: Partial<WorkspaceHost>;
 }) {
   const user = options.user ?? "alice";
@@ -69,14 +73,14 @@ async function boot(options: {
     writeFileSync(join(team, "teams/core/workers", name, "WORKER.md"), `---\nname: ${name}\ndescription: ${name}.\n${extra}---\nYou are ${name}.`);
   }
   let ran = 0;
-  const stub = harnessStub({ finalMessage: "done", ...(options.works === true ? { steps: ["Working"], stepEveryMs: 8_000 } : {}), duringRun: (run) => options.duringRun(run, ran++) });
+  const stub = harnessStub({ finalMessage: "done", ...(options.holds === undefined ? {} : { enforcesAccess: options.holds }), ...(options.works === true ? { steps: ["Working"], stepEveryMs: 8_000 } : {}), duringRun: (run) => options.duringRun(run, ran++) });
   const harness: Harness = { id: "stub", label: "Stub", agent: stub.slot, readiness: async () => ({ ready: true }), pass: [] };
   const workspace: WorkspaceHost = {
     ...localRepoWorkspaceHost({ root: join(root, "runs"), repo, ...(options.live === false ? {} : { live: { userId: "alice" } }) }),
     ...options.host,
   };
   const state = createFlowState({
-    kits: [harnesses({ workspace, pullRequests: false, review: options.review === true, destination: options.destination ?? NOT_ASKED }), workforce()],
+    kits: [harnesses({ workspace, pullRequests: false, review: options.review === true, ...(options.checks === undefined ? {} : { checks: { commands: options.checks } }), destination: options.destination ?? NOT_ASKED }), workforce()],
     folders: workforceFolders(team),
     fill: { [harnesses.slots.harnesses]: [harness] },
     stores: { default: { primary: inMemoryStores() } },
@@ -115,8 +119,87 @@ async function boot(options: {
     const read = await post(["harnesses", "views", "codingBoard"], { userId: user, input: { sessionId: conversation } });
     return (read.body.output as Array<Record<string, unknown>>).find((entry) => entry.id === id)!;
   };
-  return { repo, stub, file, settled, task, board };
+  /** A line typed in the finished run's own session. */
+  const talk = async (id: string, message: string) => {
+    const { sessionId } = (await task(id)).run as { sessionId: string };
+    const sent = await post([(await stores.session.get(sessionId))!.flowKind, sessionId, "actions", "respond"], { userId: user, input: { message } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+    await until("the answer", async () => (await stores.request.get(sent.body.request.id))?.status !== "in_progress");
+    expect((await stores.request.get(sent.body.request.id))!.status).toBe("completed");
+  };
+  return { repo, stub, file, settled, task, board, talk };
 }
+
+describe("a coding task in a temp folder", () => {
+  const folder = { workIn: "temp-folder" };
+  const report = (run: StubRun) => writeFileSync(join(run.cwd, "report.md"), "found it\n");
+
+  it("works in an empty folder over the user's uncommitted changes, cuts no branch or worktree, and hands back where its files are", async () => {
+    let found: string[] = [];
+    const app = await boot({
+      // A review and checks are for code: this run has none, so neither may hold it up.
+      review: true,
+      checks: ["false"],
+      duringRun: (run) => {
+        found = readdirSync(run.cwd);
+        report(run);
+      },
+    });
+    writeFileSync(join(app.repo, "tracked.txt"), "half an idea\n");
+    const before = [git(app.repo, "status", "--porcelain"), git(app.repo, "branch", "--list"), git(app.repo, "worktree", "list")];
+
+    const done = await app.settled((await app.file(folder)).id);
+    expect(done.status, JSON.stringify(done)).toBe("done");
+    expect(found).toEqual([]);
+    expect(done.output).toMatchObject({ branch: null, commits: 0, landed: null, review: null, path: app.stub.runs[0]!.cwd });
+    expect(readFileSync(join(done.output.path, "report.md"), "utf8")).toBe("found it\n");
+    expect([git(app.repo, "status", "--porcelain"), git(app.repo, "branch", "--list"), git(app.repo, "worktree", "list")]).toEqual(before);
+    expect((await app.board(done.id)).destination).toEqual({ workIn: "temp-folder", landOn: null, pullRequest: null });
+
+    // It is told where the project is, and nothing of branches, commits or checks.
+    const { prompt } = app.stub.runs[0]!;
+    expect(prompt).toContain(app.repo);
+    expect(prompt).not.toMatch(/on branch|commit what you change|must pass/i);
+
+    // A follow-up goes on in the same folder, with what is there.
+    const next = await app.settled((await app.file({}, { followUpOf: done.id, assignee: undefined })).id);
+    expect(next.status, JSON.stringify(next)).toBe("done");
+    expect(next.output.path).toBe(done.output.path);
+    expect(found).toEqual(["report.md"]);
+
+    // Removed since, it is made again.
+    rmSync(done.output.path, { recursive: true, force: true });
+    expect((await app.settled((await app.file({}, { followUpOf: done.id, assignee: undefined })).id)).status).toBe("done");
+    expect(found).toEqual([]);
+  }, 60_000);
+
+  it("holds the run to its folder where the harness can be held, and still runs one that can't", async () => {
+    const held = await boot({ duringRun: report, holds: ["contained", "full"] });
+    const { id } = await held.file(folder);
+    expect((await held.settled(id)).status).toBe("done");
+    expect(held.stub.runs[0]!.access).toBe("contained");
+    // Its session knows where the project is, so going on with it after the end is held as well.
+    await held.talk(id, "Now change the project");
+    expect(held.stub.runs[1]!).toMatchObject({ cwd: held.stub.runs[0]!.cwd, access: "contained" });
+    // The lead for a contained checkout asks for commits, and there are none here.
+    expect(held.stub.runs[0]!.prompt).not.toContain("the host commits");
+
+    const loose = await boot({ duringRun: report, holds: ["full"] });
+    expect((await loose.settled((await loose.file(folder)).id)).status).toBe("done");
+    expect(loose.stub.runs[0]!.access).not.toBe("contained");
+  }, 60_000);
+
+  it("asks nobody first, takes no place for commits, and is refused where the source refuses the run", async () => {
+    expect(widerPlace({ workIn: "temp-folder" }, NOT_ASKED)).toBeUndefined();
+    const app = await boot({ duringRun: report, host: { source: () => ({ kind: "refused", reason: "not-a-member", message: "alice is not on this project" }) } });
+    expect((await app.file({ ...folder, landOn: "local-branch" })).refused).toContain("destination_conflict");
+    expect((await app.file({ ...folder, pullRequest: 7 })).refused).toContain("destination_conflict");
+    const refused = await app.settled((await app.file(folder)).id);
+    expect(refused.status).toBe("failed");
+    expect(refused.error).toContain("alice is not on this project");
+    expect(app.stub.runs).toEqual([]);
+  }, 60_000);
+});
 
 describe("a coding task in the current branch", () => {
   const current = { workIn: "current-branch" };
@@ -227,7 +310,8 @@ describe("where a worktree task's commits go", () => {
     const done = await app.settled((await app.file({})).id);
     expect(done.status, JSON.stringify(done)).toBe("done");
     expect(asked).toHaveLength(1);
-    // Nobody reviewed it, so it isn't recorded as reviewed.
+    // Nobody reviewed it, so it isn't recorded as reviewed, and the pull request doesn't say it was. FIX-3565
+    expect((asked[0] as { body: string }).body).toMatch(/Opened from a coding run\. Nobody reviewed it first\.$/);
     expect(done.output).toMatchObject({ review: null, landed: { kind: "pull-request", number: 12 } });
     expect(app.stub.runs[0]!.prompt).toContain("one is opened from your commits");
     expect(app.stub.runs[0]!.cwd).not.toBe(app.repo);

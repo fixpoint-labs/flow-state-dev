@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 440" role="img" aria-label="Today one panel stacks Team, Experts and From plugins, and there is no rail until something is pinned. After, the rail always shows with Chief of Staff pinned, then Direct Reports and Sessions. Each opens its own list: Chief of Staff and an ongoing plugin teammate under Direct Reports; Researcher, Writer and Plugin Manager under Sessions."
+<svg viewBox="0 0 940 440" role="img" aria-label="Today one panel stacks Team, Experts and From plugins, and there is no rail until something is pinned. After, the rail always shows with Chief of Staff pinned, then Direct Reports and Sessions. Each opens its own list: Chief of Staff, Plugin Manager and an ongoing plugin teammate under Direct Reports; Researcher and Writer under Sessions."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -59,9 +59,10 @@
 <rect class="ic" x="309" y="154" width="34" height="34" rx="5"/><text class="t-s mid" x="326" y="175">Se</text>
 <text class="t-tag c-code" x="374" y="68">DIRECT REPORTS</text>
 <text class="t-b" x="374" y="92">Chief of Staff</text>
-<text class="t-lbl" x="374" y="132">FROM PLUGINS</text>
-<text class="t-s" x="374" y="152">Field Crew</text>
-<text class="t-b" x="374" y="174">Surveyor</text>
+<text class="t-b" x="374" y="114">Plugin Manager</text>
+<text class="t-lbl" x="374" y="154">FROM PLUGINS</text>
+<text class="t-s" x="374" y="174">Field Crew</text>
+<text class="t-b" x="374" y="196">Surveyor</text>
 <text class="t-s" x="300" y="396">userSession: ongoing</text>
 <text class="t-s" x="300" y="412">the people you talk to all the time</text>
 </g>
@@ -69,12 +70,11 @@
 <line class="row" x1="638" y1="100" x2="666" y2="100"/><rect class="ic" x="635" y="112" width="34" height="34" rx="5"/><text class="t-s mid" x="652" y="133">DR</text>
 <rect class="on" x="635" y="154" width="34" height="34" rx="5"/><text class="t-s mid" x="652" y="175">Se</text>
 <text class="t-tag c-code" x="700" y="68">SESSIONS</text>
-<text class="t-b" x="700" y="92">Plugin Manager</text>
-<text class="t-b" x="700" y="114">Researcher</text>
-<text class="t-b" x="700" y="136">Writer</text>
-<text class="t-lbl" x="700" y="176">FROM PLUGINS</text>
-<text class="t-s" x="700" y="196">Field Crew</text>
-<text class="t-b" x="700" y="218">Mapper</text>
+<text class="t-b" x="700" y="92">Researcher</text>
+<text class="t-b" x="700" y="114">Writer</text>
+<text class="t-lbl" x="700" y="154">FROM PLUGINS</text>
+<text class="t-s" x="700" y="174">Field Crew</text>
+<text class="t-b" x="700" y="196">Mapper</text>
 <text class="t-s" x="626" y="396">userSession: as-needed</text>
 <text class="t-s" x="626" y="412">the ones you go to now and then</text>
 </g>

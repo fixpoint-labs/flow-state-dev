@@ -3,7 +3,7 @@
  * What each component is drawn with is in `src/components/fill-props.ts`. Workstation draws the frame
  * around every one: a page's title, a section's header and fold, a sheet.
  *
- * Pages, sidebars, sections, content tabs, panel tabs and worker settings go lowest `order` first, the unordered ones last in
+ * Pages, sidebars, sections, content tabs, panel tabs, result sections and worker settings go lowest `order` first, the unordered ones last in
  * install order. The left rail's tabs, for pages and sidebars, stand in one order after the built-in lists, until the user moves one.
  */
 import { slot } from "@flow-state-dev/core";
@@ -13,7 +13,7 @@ import { TAB_ICONS } from "./tab-icons.ts";
 
 const placed = { title: z.string().min(1), order: z.number().optional() };
 
-/** What a tab drawn as an icon alone takes: one of Workstation's own icons, by name; without one, the title's first letter. */
+/** What a tab or a reply's button, drawn as an icon alone, takes: one of Workstation's own icons, by name; without one, the title's first letter. */
 const icon = z.enum(TAB_ICONS).optional();
 
 /** What a page and a sidebar share: each has a tab on the left rail. */
@@ -41,10 +41,12 @@ export const slots = {
    * `worker`, or for every teammate. With `first`, which needs one of the two, the teammate opens on it.
    */
   contentTabs: slot.keyed(uiSlotValueWith({ ...placed, flow: z.string().min(1).optional(), worker: z.string().min(1).optional(), first: z.boolean().optional() })),
-  /** Under each reply, beside Copy. */
-  replyButtons: slot.keyed(uiSlotValue),
+  /** In each reply's toolbar, beside Copy, drawn as its icon with its words in a tip. */
+  replyButtons: slot.keyed(uiSlotValueWith({ icon })),
   /** A tab of the right panel, every teammate's or one `worker`'s. */
   panelTabs: slot.keyed(uiSlotValueWith({ ...placed, icon, worker: z.string().min(1).optional() })),
+  /** A section of a task's sheet, between its result and its steps. */
+  resultSections: slot.keyed(uiSlotValueWith(placed)),
   /** A part of the *Hire a teammate* and *Edit teammate* forms, for a teammate's setting. */
   workerSettings: slot.keyed(uiSlotValueWith({ order: z.number().optional() })),
 };

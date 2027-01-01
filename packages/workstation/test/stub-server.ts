@@ -18,6 +18,7 @@ import { createElement, useEffect, useSyncExternalStore, type ReactNode } from "
 import { createClient, type Client, type ClientFetch, type SessionConnectionStatus, type WireTopic } from "@flow-state-dev/client";
 import { runReport, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { suspensionHoldId, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
+import type { InboxViewValue } from "@flow-state-dev/workforce/browser";
 import { AppProvider, useAppClient } from "../src/app";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { ConversationView, WindowMark } from "../src/lib/conversation";
@@ -34,6 +35,8 @@ export interface StubData {
    * `detail` is served on the read that names it only, as the view does.
    */
   board?: Record<string, CodingBoardTask[]>;
+  /** Whose session each board's is, by session id: the worker the inbox view names. */
+  owners?: Record<string, string>;
   /** Each session's stored items, by session id. */
   items?: Record<string, unknown[]>;
   /** Request start times as replayed in their request-created events. */
@@ -53,6 +56,8 @@ export interface StubData {
   detailFails?: boolean;
   /** The user's routines, as Workforce's routines view answers them (every teammate's). Absent: none. */
   routines?: unknown[];
+  /** Each pull request's shared record, by its key (`github.com/acme/app/7`), as the work item view answers it. Read on every view call. Absent: none. */
+  records?: Record<string, unknown>;
   /** Answers a POST the screen made: a throw fails it as the board's refusal does. Absent: done. */
   answer?: (posted: Posted) => unknown;
   /** Holds the open task's read (the one naming a `taskId`) until it resolves, as a slow host does. */
@@ -117,14 +122,14 @@ export class Refused extends Error {
  * run's suspension item does, so the hold and a stop item with the same two are one stop.
  */
 export const hold = (
-  kind: "question" | "review",
+  kind: "question" | "approval" | "review",
   prompt: string,
   { id = `hold-${kind}`, taskId = "t1", requestId = "q1", unanswerable = null as string | null, openedAt = 1 } = {},
 ): InboxHold =>
   ({
-    id: kind === "question" ? id : suspensionHoldId(requestId, id),
+    id: kind !== "review" ? id : suspensionHoldId(requestId, id),
     source:
-      kind === "question"
+      kind !== "review"
         ? { kind: "task", flowId: "agent", sessionId: "conversation:teammates.chief-of-staff", action: "updateTask_tasks", taskId }
         : { kind: "suspension", flowId: "coder", sessionId: "run-1", requestId, suspensionId: id },
     ask: { kind, prompt },
@@ -132,6 +137,20 @@ export const hold = (
     answerable: unanswerable === null,
     unanswerable,
   }) as InboxHold;
+
+/** What the inbox view answers of the board tasks: each open one, and an item for each that holds something for you, in the session it was filed in. */
+export function inboxOfBoard(board: Record<string, CodingBoardTask[]>, owners: Record<string, string> = {}): Pick<InboxViewValue, "items" | "tasks"> {
+  const open = Object.entries(board).flatMap(([sessionId, tasks]) => tasks.filter((task) => !["done", "completed", "cancelled"].includes(task.status)).map((task) => ({ task, sessionId, boardRef: `${sessionId}.tasks` })));
+  return {
+    items: open
+      .filter(({ task }) => task.asks.length > 0)
+      .map(({ task, boardRef }) => {
+        const holds = task.asks as InboxViewValue["items"][number]["holds"];
+        return { id: `${boardRef}/${task.id}`, task: { board: boardRef, taskId: task.id, title: task.title, assignee: task.assignee ?? null }, holds, since: holds[0]!.openedAt, answerable: true, unanswerable: null };
+      }),
+    tasks: open.map(({ task, sessionId, boardRef }) => ({ boardRef, ownerSessionId: sessionId, id: task.id, title: task.title, status: task.status, owner: owners[sessionId] === undefined ? sessionId : `@${owners[sessionId]}` })) as unknown as InboxViewValue["tasks"],
+  };
+}
 
 /** A client over the stand-in, every POST made, each board read's input, and `push` for a new item a session keeps. */
 export function stubServer(data: StubData = {}) {
@@ -178,8 +197,10 @@ export function stubServer(data: StubData = {}) {
         const steps = data.plan?.[requestId];
         return json({ output: { plan: steps === undefined ? null : { rows: steps.map((r, i) => ({ id: `p${i}`, ...r })), truncated: false }, pullRequests: { rows: [], truncated: false } }, topics: [] });
       }
+      if (path.endsWith("/views/inbox")) return json({ output: inboxOfBoard(board, data.owners), topics: [] });
       if (/\/views\/(sessionTurns|workerMessages|workerSessions)$/.test(path)) return json({ output: [], topics: [] });
       if (path.endsWith("/views/routines")) return json({ output: { routines: data.routines ?? [] }, topics: [] });
+      if (path.endsWith("/flows/work-item/views/item")) return json({ output: data.records?.[(body.input as { key: string }).key] ?? null, topics: [] });
       // Nobody to hand work to: a test that needs delegates reads them off the scripted server.
       if (path.endsWith("/views/delegates")) return json({ output: { delegates: [], fallback: null, max: 25, filingSessionId: "s1" }, topics: [] });
       const posted = { path, body };
@@ -375,8 +396,14 @@ function mergedClient(server: ScriptedServer, stand: Client): Client {
   };
   const merged = {
     ...own,
-    view: (ref: { view: string }, input: unknown, options?: unknown) =>
-      (ref.view === "codingBoard" || ref.view === "recordedWork" ? stand : own).view(ref as never, input as never, options as never),
+    view: async (ref: { view: string }, input: unknown, options?: unknown) => {
+      // What waits on you is on both: the scripted conversations' own, and the stand-in's board tasks.
+      if (ref.view === "inbox") {
+        const [mine, onBoard] = (await Promise.all([own, stand].map((from) => from.view(ref as never, input as never)))) as unknown as { value: InboxViewValue; topics: [] }[];
+        return { ...mine!, value: { items: [...mine!.value.items, ...onBoard!.value.items], tasks: onBoard!.value.tasks } };
+      }
+      return (ref.view === "codingBoard" || ref.view === "recordedWork" ? stand : own).view(ref as never, input as never, options as never);
+    },
     // A session's live follow is its server's. Any other subscription rides both: the scripted server's notices
     // wake a read at once, and the stand-in, a host with no push socket, has each read on its pace too.
     subscribe: (topics: readonly WireTopic[], options: unknown) => {

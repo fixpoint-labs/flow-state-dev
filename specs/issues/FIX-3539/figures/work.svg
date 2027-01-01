@@ -1,0 +1,107 @@
+<svg viewBox="0 0 940 560" role="img" aria-label="Workstation with the new Work tab. On the left a list grouped by type: two issues and a pull request, each with its milestone and who has it, and a dot on the one that waits for you. Observed is folded at the bottom. On the right, the page of the issue that waits: its goal, its question with two answers, its milestones, its criteria, its tasks and what it touches, with Stop and Cancel at the top."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .card { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .sel { fill:var(--surface-2); }
+    .ques { fill:var(--accent-soft); stroke:var(--accent); stroke-width:1.2; }
+    .btn { fill:var(--surface); stroke:var(--ink-3); stroke-width:1; }
+    .dot { fill:var(--accent); }
+    .ok { fill:var(--code); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="560"/>
+  <g id="list">
+    <rect class="card" x="16" y="16" width="300" height="528" rx="5"/>
+    <text class="t-q" x="32" y="46">Work</text>
+    <rect class="btn" x="216" y="28" width="84" height="26" rx="5"/>
+    <text class="t-s" x="228" y="45">New issue</text>
+    <text class="t-lbl" x="32" y="80">ISSUES · 2</text>
+    <rect class="sel" x="24" y="90" width="284" height="62" rx="5"/>
+    <circle class="dot" cx="292" cy="108" r="4.5"/>
+    <text class="t-h c-lost" x="36" y="113">Export reports as PDF</text>
+    <text class="t-s" x="36" y="131">P1 · Built, round 2 of 3</text>
+    <text class="t-s" x="36" y="145">Waits for you</text>
+    <text class="t-h c-lost" x="36" y="181">Faster search on large boards</text>
+    <text class="t-s" x="36" y="199">P2 · Planned</text>
+    <text class="t-s" x="36" y="213">Nobody has it</text>
+    <line class="row" x1="32" y1="230" x2="300" y2="230"/>
+    <text class="t-lbl" x="32" y="256">PULL REQUESTS · 1</text>
+    <text class="t-h c-lost" x="36" y="284">#812 Add the PDF writer</text>
+    <text class="t-s" x="36" y="302">P1 · Reviewed, round 1 of 3</text>
+    <text class="t-s" x="36" y="316">For Export reports as PDF</text>
+    <line class="row" x1="32" y1="334" x2="300" y2="334"/>
+    <text class="t-b" x="32" y="362">▸ Done and cancelled</text>
+    <text class="t-s" x="284" y="362">9</text>
+    <text class="t-b" x="32" y="392">▸ Observed</text>
+    <text class="t-s" x="280" y="392">14</text>
+    <text class="t-s" x="46" y="410">other people’s pull requests</text>
+  </g>
+  <g id="page">
+    <rect class="card" x="332" y="16" width="592" height="528" rx="5"/>
+    <text class="t-q" x="352" y="48">Export reports as PDF</text>
+    <text class="t-s" x="352" y="68">Issue · P1 · in progress · you have it</text>
+    <rect class="btn" x="778" y="30" width="56" height="26" rx="5"/>
+    <text class="t-s" x="794" y="47">Stop</text>
+    <rect class="btn" x="844" y="30" width="62" height="26" rx="5"/>
+    <text class="t-s" x="857" y="47">Cancel</text>
+    <text class="t-lbl" x="352" y="98">GOAL</text>
+    <text class="t-b" x="352" y="118">Anyone can save a report as a PDF that looks like the screen.</text>
+    <rect class="ques" x="352" y="134" width="554" height="86" rx="5"/>
+    <text class="t-tag c-acc" x="368" y="154">WAITS FOR YOU</text>
+    <text class="t-b" x="368" y="175">Charts come out blurry at the set page size. May the PDF be landscape?</text>
+    <rect class="btn" x="368" y="186" width="92" height="24" rx="5"/>
+    <text class="t-s" x="382" y="202">Landscape</text>
+    <rect class="btn" x="470" y="186" width="118" height="24" rx="5"/>
+    <text class="t-s" x="484" y="202">Keep it portrait</text>
+    <text class="t-lbl" x="352" y="248">MILESTONES</text>
+    <text class="t-b" x="352" y="268">Built</text>
+    <text class="t-s" x="404" y="268">round 2 of 3 · not yet: “charts can’t be read”</text>
+    <text class="t-lbl" x="352" y="300">CRITERIA</text>
+    <text class="mark plus" x="352" y="321">+</text>
+    <text class="t-b" x="372" y="320">Text can be selected</text>
+    <text class="mark minus" x="352" y="343">−</text>
+    <text class="t-b" x="372" y="342">Charts are as sharp as on the screen</text>
+    <text class="t-lbl" x="352" y="376">TASKS</text>
+    <rect class="card" x="352" y="386" width="554" height="30" rx="4"/>
+    <text class="t-b" x="366" y="405">Write the PDF writer</text>
+    <text class="t-s" x="760" y="405">opened #812 · done</text>
+    <rect class="card" x="352" y="422" width="554" height="30" rx="4"/>
+    <text class="t-b" x="366" y="441">Draw charts at print size</text>
+    <text class="t-s" x="796" y="441">coding now</text>
+    <text class="t-lbl" x="352" y="480">TOUCHES</text>
+    <text class="t-b" x="352" y="500">#812 Add the PDF writer</text>
+    <text class="t-s" x="520" y="500">under this</text>
+    <text class="t-b" x="630" y="500">Print styles</text>
+    <text class="t-s" x="716" y="500">waits on this</text>
+    <text class="t-b" x="352" y="528">▸ History</text>
+    <text class="t-b" x="446" y="528">▸ Conversation</text>
+  </g>
+</svg>

@@ -108,6 +108,11 @@ export type ClaudeCodeSdkMessage =
       attempt?: number;
       max_retries?: number;
       retry_delay_ms?: number;
+      /** On `permission_denied`: the call Claude Code refused with no one to ask, and what decided it. */
+      tool_name?: string;
+      tool_use_id?: string;
+      decision_reason_type?: string;
+      decision_reason?: string;
       /** On `task_progress`: what a sub-agent is on. */
       description?: string;
       last_tool_name?: string;
@@ -226,6 +231,11 @@ export type TranslatedEvent =
       isError: boolean;
       parentCallId?: string;
     }
+  /**
+   * Claude Code refused a call itself, with no person asked (its permission
+   * mode or a rule). `by` says what decided, never "the user".
+   */
+  | { kind: "declined"; callId: string; name: string; by: string }
   /** A sub-agent (`Agent`/`Task`) spawned. `callId` is its tool_use id. */
   | { kind: "subagent_open"; callId: string; name: string }
   /** A sub-agent finished. `callId` matches its `subagent_open`. */

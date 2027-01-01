@@ -9,6 +9,7 @@
  * hooks still off. `plan: true` gives `claude-code-plan`, in `plan` mode, whose own
  * level is `read-only`.
  */
+import type { utility } from "@flow-state-dev/core";
 import { harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess, type HarnessModel } from "@flow-state-dev/core/harness";
 import { checkClaudeCodeReadiness } from "./account-probe";
 import { claudeCodeAgent } from "./agent";
@@ -70,6 +71,9 @@ export interface ClaudeCodeHarnessOptions {
    * stay off. Default false: a run is the same whoever operates the machine.
    */
   userSettings?: boolean;
+  // FIX-3452.
+  /** The check on what a run's own tools read from outside: {@link claudeCodeAgent}'s `outsideText`. */
+  outsideText?: utility.OutsideTextCheck;
 }
 
 /** The effort a fed selection names in its params, if any. */
@@ -111,6 +115,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
           : { effort: async (ctx) => effortOf(await model(ctx)) ?? options.effort }),
         // Its own level narrows what the runner fed; with none, the feed goes as it came.
         ...ownLevelAccess(feeds.access, own),
+        ...(options.outsideText === undefined ? {} : { outsideText: options.outsideText }),
         env: env(),
         detached: true,
         recordWork: true,

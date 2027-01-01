@@ -1,0 +1,97 @@
+<svg viewBox="0 0 940 400" role="img" aria-label="Today, two tasks on the same work each keep a status in their own session and copy it to an entry of their own, so there are two answers. After, both tasks open one record in the org, and a small session of its own listens and looks, so the record outlives both tasks and closes when the source says so."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .card { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; }
+    .copy { fill:var(--surface); stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .ln { stroke:var(--ink-3); stroke-width:1.4; fill:none; }
+    .hd { fill:var(--ink-3); }
+    .mid { stroke:var(--rule); stroke-width:1; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="400"/>
+  <text class="t-lbl" x="16" y="28">TODAY</text>
+  <text class="t-lbl" x="490" y="28">AFTER</text>
+  <line class="mid" x1="470" y1="16" x2="470" y2="384"/>
+  <rect class="card" x="16" y="42" width="208" height="96" rx="5"/>
+  <text class="t-h c-lost" x="30" y="64">Task one’s session</text>
+  <text class="t-s" x="30" y="83">holds the status</text>
+  <text class="t-s" x="30" y="100">ends if the task is cancelled</text>
+  <rect class="card" x="240" y="42" width="208" height="96" rx="5"/>
+  <text class="t-h c-lost" x="254" y="64">Task two’s session</text>
+  <text class="t-s" x="254" y="83">holds a status of its own</text>
+  <text class="t-s" x="254" y="100">ends if the task is cancelled</text>
+  <path class="ln" d="M120,138 V214"/>
+  <polygon class="hd" points="116,209 124,209 120,216"/>
+  <path class="ln" d="M344,138 V214"/>
+  <polygon class="hd" points="340,209 348,209 344,216"/>
+  <text class="t-s" x="130" y="180">copies it</text>
+  <text class="t-s" x="354" y="180">copies it</text>
+  <rect class="copy" x="16" y="218" width="208" height="100" rx="5"/>
+  <text class="t-tag c-mute" x="30" y="237">A COPY</text>
+  <text class="t-h c-lost" x="30" y="257">Entry one</text>
+  <text class="t-s" x="30" y="276">Reviewed. Ended: task cancelled</text>
+  <text class="t-s" x="30" y="293">only this session writes it</text>
+  <rect class="copy" x="240" y="218" width="208" height="100" rx="5"/>
+  <text class="t-tag c-mute" x="254" y="237">A COPY</text>
+  <text class="t-h c-lost" x="254" y="257">Entry two</text>
+  <text class="t-s" x="254" y="276">Waiting for a review</text>
+  <text class="t-s" x="254" y="293">only this session writes it</text>
+  <text class="t-b" x="16" y="350">Same work, two answers.</text>
+  <text class="t-b" x="16" y="368">Cancel a task, and its answer stops there.</text>
+  <rect class="card" x="490" y="42" width="134" height="96" rx="5"/>
+  <text class="t-h c-lost" x="504" y="64">Task one</text>
+  <text class="t-s" x="504" y="83">opens the item</text>
+  <text class="t-s" x="504" y="100">can end any time</text>
+  <rect class="card" x="640" y="42" width="134" height="96" rx="5"/>
+  <text class="t-h c-lost" x="654" y="64">Task two</text>
+  <text class="t-s" x="654" y="83">finds the same item</text>
+  <text class="t-s" x="654" y="100">can end any time</text>
+  <rect class="chosen" x="790" y="42" width="134" height="96" rx="5"/>
+  <text class="t-h c-code" x="804" y="64">Its own session</text>
+  <text class="t-s" x="804" y="83">only listens</text>
+  <text class="t-s" x="804" y="100">stays open</text>
+  <path class="ln" d="M557,138 V214"/>
+  <polygon class="hd" points="553,209 561,209 557,216"/>
+  <path class="ln" d="M707,138 V214"/>
+  <polygon class="hd" points="703,209 711,209 707,216"/>
+  <path class="ln" d="M857,138 V214"/>
+  <polygon class="hd" points="853,209 861,209 857,216"/>
+  <text class="t-s" x="567" y="180">opens</text>
+  <text class="t-s" x="717" y="180">opens</text>
+  <text class="t-s" x="867" y="180">looks</text>
+  <rect class="chosen" x="490" y="218" width="434" height="100" rx="5"/>
+  <text class="t-tag c-code" x="504" y="237">ONE RECORD IN THE ORG</text>
+  <text class="t-h c-code" x="504" y="257">pull-request · #7031</text>
+  <text class="t-s" x="504" y="276">open · checks passed · 1 approval</text>
+  <text class="t-s" x="504" y="293">looked 2 min ago · for the person whose task made it</text>
+  <text class="t-b" x="490" y="350">One answer, for everyone in the org.</text>
+  <text class="t-b" x="490" y="368">It closes when the source says so.</text>
+</svg>

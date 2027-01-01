@@ -12,9 +12,9 @@
  * The reader is tolerant of what a run writes around the report: prose
  * before it is the report's `lead`, and any other section (a "Next steps")
  * is kept in order as `extra`, so a card drawing the report drops nothing.
- * {@link keepReport} cuts a long message so that its report survives; the
- * cut and the reader find the report through one scanner, so they agree on
- * which report counts.
+ * {@link keepReport} cuts a long message so that its report survives, for a
+ * card that can't draw it whole; the cut and the reader find the report
+ * through one scanner, so they agree on which report counts.
  *
  * A report is still Markdown a person can read whole: an app that draws the
  * answer as it is loses nothing. Browser-safe: it imports nothing.
