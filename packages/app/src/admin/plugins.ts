@@ -27,7 +27,7 @@ import { pluginKeysSchema, pluginNeeds } from "../host/plugins/manifest";
 import { startSources } from "../host/plugins/sources";
 import { startWhere } from "../scopes";
 import { getAt, readSettingsFile } from "../settings";
-import { readEnables } from "../trust";
+import { readBroken, readEnables } from "../trust";
 import type { ReadFrom } from "../where";
 import type { ListedKey, ListedPlugin, PluginKey } from "./contract";
 import { removalOffer } from "./plugin-changes";
@@ -94,6 +94,7 @@ export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
     const refused = verdict.notEnabled.filter((root) => root.scope === scope);
     const unreadable = verdict.unreadable.filter((root) => root.scope === scope);
     if (passed.length === 0 && refused.length === 0 && unreadable.length === 0) continue;
+    const broken = await readBroken(scopePath);
     let file: Record<string, unknown> = {};
     let fileProblem: string | null = null;
     try {
@@ -102,7 +103,11 @@ export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
       fileProblem = errorText(error);
     }
     const scoped: ListedPlugin[] = [
-      ...refused.map(({ name, reason }): ListedPlugin => ({ ...entry(name), state: "refused", problem: reason })),
+      ...refused.map(({ name, reason }): ListedPlugin =>
+        Object.hasOwn(broken, name) && !Object.hasOwn(linked, name)
+          ? { ...entry(name), state: "refused", problem: `Turned off, because the app couldn't start with it: ${broken[name]}`, broken: true }
+          : { ...entry(name), state: "refused", problem: reason },
+      ),
       // Enabled, but its files don't read: the start fails on it, with this problem.
       ...unreadable.map(({ name, reason }): ListedPlugin => ({ ...entry(name), state: "unreadable", problem: reason })),
     ];

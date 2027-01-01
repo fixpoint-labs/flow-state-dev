@@ -42,14 +42,15 @@ type Standing = "on" | "off" | "look" | "untrusted";
 
 /**
  * A plugin's standing: `on` when the start passes it; `off` when it has no enable; `look` when it
- * is enabled and doesn't load (its files changed, or don't read), or its settings file doesn't read;
+ * is enabled and doesn't load (its files changed, or don't read), its settings file doesn't read, or a
+ * start turned it off because Workstation couldn't start with it;
  * `untrusted` when its folder isn't trusted, so nothing in it is read.
  */
 export function standingOf(listed: Listed): Standing {
   if (listed.state === "untrusted") return "untrusted";
   if (listed.state === "ready") return listed.problem === null ? "on" : "look";
   if (listed.state === "unreadable") return "look";
-  return listed.enabled === undefined ? "off" : "look";
+  return listed.enabled === undefined && listed.broken !== true ? "off" : "look";
 }
 
 /** A plugin's id in the list: a name can be in both scopes. */
@@ -405,7 +406,7 @@ interface RowActions {
 }
 
 /**
- * The switch, or what stands in its place: a refused plugin that was on gets *Review and turn on*,
+ * The switch, or what stands in its place: a refused plugin that was on, or that a start turned off, gets *Review and turn on*,
  * one whose folder isn't trusted gets nothing, and a linked one can only be unlinked.
  */
 function OnOff({ listed, waiting, busy, onFlip, onTurnOn }: Pick<RowActions, "listed" | "waiting" | "busy" | "onFlip" | "onTurnOn">) {

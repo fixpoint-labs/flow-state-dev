@@ -169,6 +169,8 @@ const listedPlugin = z.object({
    * that folder's hash. Turning it off unlinks it; it is never removed or exported from here. Absent: installed.
    */
   developer: z.literal(true).optional(),
+  /** A start turned it off, because the app couldn't start with it (`problem` says why), and it wasn't turned on since. Absent: no. */
+  broken: z.literal(true).optional(),
   /** Its `package.json` version. Absent: it is `untrusted`, or its manifest doesn't read. */
   version: z.string().optional(),
   /** Its `package.json` description, once `ready`. Absent: none. */
