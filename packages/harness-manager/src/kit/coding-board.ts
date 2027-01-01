@@ -16,8 +16,8 @@
  */
 import { defineView, handler } from "@flow-state-dev/core";
 import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection } from "@flow-state-dev/core/harness";
-import { requireRequestHost } from "@flow-state-dev/core/internal";
-import type { AcrossSessionsCollection, BlockContext } from "@flow-state-dev/core/types";
+import { entriesAcrossSessions, requireRequestHost } from "@flow-state-dev/core/internal";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { inboxItems, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { listedTaskSchema, READ_OUTPUT_LIMIT, TASK_PHASE_INDEX, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus, leaseLapsed, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
@@ -178,8 +178,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         const reads = await Promise.all(runSessions.map((id) => sessions.read(id)));
         runSessions.forEach((id, at) => flows.set(id, reads[at] === undefined ? null : (reads[at]!.flowId ?? reads[at]!.flowKind)));
         // Each run session's pull-request record, read once however many tasks ran in it.
-        const records = (ctx.resources.acrossSessions() as Record<string, AcrossSessionsCollection | undefined>)[OBSERVED_PULL_REQUESTS];
-        const recorded = new Map(await Promise.all(recordSessions.map(async (id) => [id, records === undefined ? [] : await recordedIn(records, id)] as const)));
+        const recorded = new Map(await Promise.all(recordSessions.map(async (id) => [id, await recordedIn(ctx, id)] as const)));
         const asks = new Map(
           inboxItems({
             rows: [...full.values()].map((task) => ({
@@ -288,16 +287,7 @@ function chainPullRequest(task: Task, lookup: (id: string) => Task | undefined):
  * and every ancestor that waits on one: a task with open filed work can't end.
  */
 async function openTasks(ctx: BlockContext): Promise<Task[]> {
-  const across = (ctx.resources.acrossSessions() as Record<string, AcrossSessionsCollection | undefined>)[BOARD];
-  if (across === undefined) return [];
-  const found: Task[] = [];
-  let after: string | undefined;
-  do {
-    const page = await across.list({ where: { index: TASK_PHASE_INDEX, value: "open" }, ...(after !== undefined ? { after } : {}) });
-    for (const entry of page.entries) found.push(entry.value as unknown as Task);
-    after = page.next;
-  } while (after !== undefined);
-  return found;
+  return (await entriesAcrossSessions(ctx.resources, BOARD, { index: TASK_PHASE_INDEX, value: "open" })).map((entry) => entry.value as unknown as Task);
 }
 
 /** A filed run under a task: when its lease runs to, when it started, and its note. */
@@ -334,18 +324,9 @@ function workingUnder(open: readonly Task[], now: number): Map<string, { leaseUn
  * {@link SESSION_PULL_REQUESTS_PAGE}: narrowed to that session in the store's
  * query. A session the caller can't reach answers none.
  */
-async function recordedIn(records: AcrossSessionsCollection, session: string): Promise<SessionPullRequest[]> {
-  const found: SessionPullRequest[] = [];
-  let after: string | undefined;
-  do {
-    const page = await records.list({ where: { session }, ...(after !== undefined ? { after } : {}) });
-    for (const entry of page.entries) {
-      const pullRequest = sessionPullRequestOf(entry.value);
-      if (pullRequest !== undefined) found.push(pullRequest);
-    }
-    after = page.next;
-  } while (after !== undefined && found.length < SESSION_PULL_REQUESTS_PAGE);
-  return found.slice(0, SESSION_PULL_REQUESTS_PAGE);
+async function recordedIn(ctx: BlockContext, session: string): Promise<SessionPullRequest[]> {
+  const entries = await entriesAcrossSessions(ctx.resources, OBSERVED_PULL_REQUESTS, { session });
+  return entries.flatMap((entry) => sessionPullRequestOf(entry.value) ?? []).slice(0, SESSION_PULL_REQUESTS_PAGE);
 }
 
 /** The requests `task`'s runs were admitted under: its spend's, deduped, then its current run's when the spend has none of it yet. */

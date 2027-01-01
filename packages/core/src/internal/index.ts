@@ -21,6 +21,9 @@ export type { InternalBlockContext } from "../types/block";
 /** The running session's identity, or `undefined` in a context that runs with none. */
 export { runningSessionOf } from "../helpers/running-session";
 
+/** Every page of a collection read across the running owner's sessions. */
+export { entriesAcrossSessions } from "../helpers/entries-across-sessions";
+
 // FIX-999.
 /**
  * The request host: how a framework package reaches facilities only
