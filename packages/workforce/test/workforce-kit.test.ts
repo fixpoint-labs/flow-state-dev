@@ -282,6 +282,13 @@ describe("workforce as a kit", () => {
     );
     await expect(state.ready()).rejects.toThrow(/session field "workProjectId" is one workforce keeps/);
   });
+  // The app would start and never hear GitHub, with nothing said.
+  it("refuses the `github` config it once took, naming the package to install and what to list", () => {
+    expect(() => workforce({ github: { provider: {} } } as never)).toThrow(
+      "`github` is gone: install `@flow-state-dev/github` and list `github({ … })` beside `workforce()`.",
+    );
+  });
+
   it("takes session fields only through its `sessionFields` slot: the config key it replaced is refused, and so is an entry with a key it doesn't take", async () => {
     const directory = tree({ "teams/core/workers/lead/WORKER.md": LEAD });
     expect(() => workforce({ sessionFields: { region: z.string() } } as never)).toThrow(/sessionFields/);

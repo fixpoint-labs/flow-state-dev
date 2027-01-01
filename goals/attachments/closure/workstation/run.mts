@@ -59,7 +59,7 @@ await goal("attachments › closure › it walks the Workstation lab", { model: 
       replyScope: (p: Page) => p.getByRole("main", { name: "Conversation" }),
       // The task's card in the conversation opens its popup; only its Result box, never the title the filer wrote, counts.
       async openCodingTask(p, timeout) {
-        const card = p.getByRole("main", { name: "Conversation" }).locator("button:has([data-task-status])").last();
+        const card = p.getByRole("main", { name: "Conversation" }).locator("[data-entry=task] button[aria-label]:not([aria-expanded])").last();
         if (!(await card.waitFor({ timeout }).then(() => true, () => false))) return null;
         await card.click();
         const popup = p.getByRole("dialog").last();

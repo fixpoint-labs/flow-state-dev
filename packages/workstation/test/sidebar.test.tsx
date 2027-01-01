@@ -94,11 +94,11 @@ describe("the sidebar", () => {
     expect(teammate("Writer").querySelector("[data-role]")).toBeNull();
   });
 
-  it("shows the rail with nothing pinned and no plugin: the lead, the two lists, Settings and the fold", async () => {
+  it("shows the rail with nothing pinned and no plugin: the lead, the two lists, Plugins, Settings and the fold", async () => {
     fakeWindow(false);
     renderApp();
     await waitFor(() => expect(teammates().length).toBeGreaterThan(1));
-    expect(within(rail()).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Lead", "Direct Reports", "Sessions", "Settings", "Collapse sidebar"]);
+    expect(within(rail()).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Lead", "Direct Reports", "Sessions", "Plugins", "Settings", "Collapse sidebar"]);
   });
 
   it("folds the list panel to a rail that opens it again, and a wide window remembers it", async () => {

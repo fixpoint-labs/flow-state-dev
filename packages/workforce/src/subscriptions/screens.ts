@@ -118,7 +118,7 @@ export function screenRefusal(kind: ScreenKind, event: SubscriptionEvent, entry:
   switch (kind) {
     case "sender": {
       // FIX-3315: a follow that reads the thread itself hears whoever sent it.
-      if (entry.anySender === true) return undefined;
+      if (entry.readsSource === true) return undefined;
       const role = event.sender.role;
       if (role === "member" || role === "collaborator") return undefined;
       if (role === "bot") {
@@ -131,7 +131,7 @@ export function screenRefusal(kind: ScreenKind, event: SubscriptionEvent, entry:
       return outsidersPass ? undefined : `"${event.sender.id}" is outside the project (${role}), and this subscription takes no outsiders`;
     }
     case "own":
-      return entry.anySender !== true && entry.self !== undefined && event.sender.id === entry.self ? "the subscriber's own action" : undefined;
+      return entry.readsSource !== true && entry.self !== undefined && event.sender.id === entry.self ? "the subscriber's own action" : undefined;
     case "labels":
       for (const listed of entry.screens) {
         if (listed.screen === "labels" && !listed.any.some((label) => event.labels.includes(label))) return `none of the labels ${listed.any.join(", ")}`;

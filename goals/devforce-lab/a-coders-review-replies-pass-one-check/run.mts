@@ -54,7 +54,7 @@ const SECRET = "gho_GOAL_STANDIN_TOKEN_7f3a";
 
 // ---- control: a scratch patch, applied by the goal DSL in a child that loads it ----------
 
-const POSTER = "packages/workforce/src/service-flows/github/review-replies.ts";
+const POSTER = "packages/github/src/review-replies.ts";
 /** `unchecked`: the poster checks nothing and posts every draft as given. */
 const UNCHECKED: ModulePatch[] = [
   { module: POSTER, from: "const why = await refusal\\(draft, link\\);", to: "const why = undefined;" },

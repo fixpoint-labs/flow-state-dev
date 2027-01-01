@@ -12,12 +12,12 @@ import { useSandbox } from "./helpers";
 
 vi.mock("@flow-state-dev/engine/folder", async (importOriginal) => {
   const real = await importOriginal<typeof import("@flow-state-dev/engine/folder")>();
-  return { ...real, listFiles: vi.fn(real.listFiles), treeHash: vi.fn(real.treeHash), hashFiles: vi.fn(real.hashFiles) };
+  return { ...real, listFiles: vi.fn(real.listFiles), treeHash: vi.fn(real.treeHash), readPluginTree: vi.fn(real.readPluginTree) };
 });
 
 const listed = vi.mocked(folder.listFiles);
 const hashed = vi.mocked(folder.treeHash);
-const passed = vi.mocked(folder.hashFiles);
+const passed = vi.mocked(folder.readPluginTree);
 const box = useSandbox();
 const APP = resolve(import.meta.dirname, "..");
 const allow = () => true;
@@ -50,7 +50,7 @@ describe("add, in one pass over the tree", () => {
     passed.mockClear();
     await addPlugin(file, { workingRoot: box.root, scope: "user", principals: "single", allow });
     expect(passed).toHaveBeenCalledTimes(1);
-    const options = passed.mock.calls[0]![2];
+    const options = passed.mock.calls[0]![1]?.cap;
     expect(options?.maxBytes).toBe(20 * 1024 * 1024);
     expect(options?.tooLarge().message).toBe(`${file} holds more than 20 MB; a plugin holds at most that.`);
   });

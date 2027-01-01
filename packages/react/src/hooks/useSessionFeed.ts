@@ -29,7 +29,7 @@ import { useClient } from "../internal/useClient";
 
 /** Options for {@link useSessionFeed}. */
 export type UseSessionFeedOptions = {
-  /** Keep only these item types. Default: every type. */
+  /** Keep only these item types, `data:<dataType>` for the `data` items of one `dataType`. Default: every type. */
   itemTypes?: readonly string[];
   /** Keep transient items too. Default `false`. */
   includeTransient?: boolean;

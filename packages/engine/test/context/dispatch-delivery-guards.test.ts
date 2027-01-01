@@ -29,7 +29,7 @@ import { createFlowState, inMemoryStores, runAction } from "../../src";
 import type { FlowStateRuntime } from "../../src/flowstate/types";
 import type { FlowRunner } from "../../src/transports/runner";
 import { dispatchTypeOf } from "../../src/execution/transport-sources";
-import { readDispatchStamp } from "../../src/execution/dispatch-metadata";
+import { hasUnreadableDispatchStamp, readDispatchStamp } from "../../src/execution/dispatch-metadata";
 
 const USER_ID = "u_guard";
 
@@ -355,6 +355,17 @@ describe("the stamp is trusted only under a seam-stamped source", () => {
     // A sender stamped with no incarnation.
     const noLineage = { type: "internal", action: "work", from: { block: "x", sessionId: "s" } };
     expect(readDispatchStamp("internal", { dispatch: noLineage })).toBeUndefined();
+  });
+
+  it("still reads a stamp stored before the sending request was recorded, and refuses a malformed one", () => {
+    // Every dispatched request already in a store lacks `from.requestId`. Were
+    // absence unreadable, an upgrade would refuse all of them by name.
+    const from = { block: "x", sessionId: "s", lineageId: "lin_s" };
+    const stamp = { type: "internal", action: "work", from };
+    expect(readDispatchStamp("internal", { dispatch: stamp })?.from).toEqual(from);
+    expect(hasUnreadableDispatchStamp("internal", { dispatch: stamp })).toBe(false);
+    const malformed = { ...stamp, from: { ...from, requestId: 7 } };
+    expect(readDispatchStamp("internal", { dispatch: malformed })).toBeUndefined();
   });
 
   it("types a dispatch by the door it came through, and a caller-facing door as public", () => {

@@ -15,6 +15,8 @@ export interface BesideProps {
   readonly drawn: RefObject<HTMLElement | null>;
   /** Write a request in the box of the conversation with Maker, for the user to send. */
   readonly ask: (text: string) => void;
+  /** Bring this panel's tab up, when the user presses something of it in the document. */
+  readonly show: () => void;
 }
 
 /** The panels there are for an artifact of `kind`. Each has a tab of its own beside it. */
@@ -24,10 +26,10 @@ export function useBeside(kind: string | undefined): readonly Fill[] {
 }
 
 /** Draws each panel in its tab's place. */
-export function Beside({ places, ...props }: BesideProps & { places: Readonly<Record<string, HTMLElement | null>> }) {
+export function Beside({ places, onShow, ...props }: Omit<BesideProps, "show"> & { places: Readonly<Record<string, HTMLElement | null>>; onShow: (key: string) => void }) {
   return useBeside(props.artifact.kind).map((fill) => {
     const place = places[fill.key];
-    return place ? createPortal(<Panel fill={fill} {...props} />, place, fill.key) : null;
+    return place ? createPortal(<Panel fill={fill} {...props} show={() => onShow(fill.key)} />, place, fill.key) : null;
   });
 }
 

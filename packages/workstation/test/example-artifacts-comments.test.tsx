@@ -122,7 +122,7 @@ describe("Maker's answers", () => {
     const steps: ReturnType<typeof say>[] = [];
     const { resolver, calls } = scriptedModel(steps);
     const app = await openPlugin(SLUG, { model: resolver });
-    const { act, add, one, talk, text } = using(app);
+    const { act, add, one, text } = using(app);
     const { id } = await add(DOC);
     const { key } = (await one(id!)).versions[0]!;
     await act("comment", { artifact: id, comment: { id: "a", on: key, quote: "14 April", text: "A week later" } });

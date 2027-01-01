@@ -54,7 +54,7 @@ The component gets `{ content, title, version, onProblem }`. Name `artifacts` in
 
 ## Add a panel beside an artifact
 
-Fill the slot `artifacts.beside` with `{ title, kind?, entry }`, where `kind` is the kind it is for. Its component gets a tab beside the artifact, next to *Maker* and *Versions*, and gets `{ artifact, version, content, drawn, ask }`: the artifact with its versions, the version on screen and its content, a ref to where it is drawn, and a way to write a request to Maker for the user to send.
+Fill the slot `artifacts.beside` with `{ title, kind?, entry }`, where `kind` is the kind it is for. Its component gets a tab beside the artifact, next to *Maker* and *Versions*, and gets `{ artifact, version, content, drawn, ask, show }`: the artifact with its versions, the version on screen and its content, a ref to where it is drawn, `ask` to write a request to Maker for the user to send, and `show` to bring its own tab up, such as when the user presses a mark it made in the document.
 
 ## Save from another plugin
 

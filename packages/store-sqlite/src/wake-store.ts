@@ -4,8 +4,8 @@
  * in its session clears it.
  *
  * One row per (tenant, session, entry, resolver identity). `owe` coalesces in
- * one statement (`ON CONFLICT ... DO UPDATE`), keeping the earlier due time
- * and the later `land_by` and bumping the version, so two writers racing on
+ * one statement (`ON CONFLICT ... DO UPDATE`), keeping the earlier due time,
+ * the later `land_by` and the first `origin`, and bumping the version, so two writers racing on
  * one key leave one wake at the earliest due time. `move` and `clear` are
  * conditional on the version a pass read. `due_at` is indexed for the
  * sweeper's due read.
@@ -23,6 +23,7 @@ type WakeRow = {
   due_at: number;
   land_by: number;
   resolved_by: string;
+  origin: string;
   version: number;
   created_at: number;
   updated_at: number;
@@ -49,6 +50,7 @@ function toRecord(row: WakeRow): WakeRecord {
     dueAt: row.due_at,
     landBy: row.land_by,
     ...(row.resolved_by !== "" ? { resolvedBy: row.resolved_by } : {}),
+    ...(row.origin !== "" ? { origin: row.origin as WakeRecord["origin"] } : {}),
     version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -57,11 +59,12 @@ function toRecord(row: WakeRow): WakeRecord {
 
 export function createSQLiteWakeStore(db: Database.Database): WakeStore {
   const upsertStmt = db.prepare(
-    `INSERT INTO wakes (tenant_key, session_id, entry, flow_kind, user_id, org_id, due_at, land_by, resolved_by, version, created_at, updated_at)
-     VALUES (@tenant_key, @session_id, @entry, @flow_kind, @user_id, @org_id, @due_at, @land_by, @resolved_by, 1, @now, @now)
+    `INSERT INTO wakes (tenant_key, session_id, entry, flow_kind, user_id, org_id, due_at, land_by, resolved_by, origin, version, created_at, updated_at)
+     VALUES (@tenant_key, @session_id, @entry, @flow_kind, @user_id, @org_id, @due_at, @land_by, @resolved_by, @origin, 1, @now, @now)
      ON CONFLICT(tenant_key, session_id, entry, resolved_by) DO UPDATE SET
        due_at = MIN(wakes.due_at, excluded.due_at),
        land_by = MAX(wakes.land_by, excluded.land_by),
+       origin = CASE WHEN wakes.origin = '' THEN excluded.origin ELSE wakes.origin END,
        version = wakes.version + 1,
        updated_at = excluded.updated_at
      RETURNING *`
@@ -86,6 +89,7 @@ export function createSQLiteWakeStore(db: Database.Database): WakeStore {
         due_at: input.dueAt,
         land_by: input.landBy,
         resolved_by: resolverKey(input),
+        origin: input.origin ?? "",
         now: Date.now()
       }) as WakeRow;
       return toRecord(row);
