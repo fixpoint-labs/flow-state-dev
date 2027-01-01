@@ -522,6 +522,25 @@ describe("the Settings screen", () => {
     }
   });
 
+  // Coding off builds no coding agent, yet the operator setting keys up before turning it on still needs each name's state, and must not read the list as handed.
+  it("shows each saved key as set on the server or not with coding off, saying no run is handed them", async () => {
+    const secret = `value-${Math.random().toString(36).slice(2)}`;
+    vi.stubEnv("FSD_SETTINGS_PASSED_SET", secret);
+    vi.stubEnv("FSD_SETTINGS_PASSED_UNSET", undefined);
+    try {
+      await drawn(<SettingsScreen />, { settings: { coding: false, pass: ["FSD_SETTINGS_PASSED_SET", "FSD_SETTINGS_PASSED_UNSET"] } });
+      await openSection("Coding");
+      await screen.findByLabelText("Keys for coding runs", undefined, LOAD);
+      await waitFor(() => expect(passedKeys()).toEqual({ FSD_SETTINGS_PASSED_SET: "set on the server", FSD_SETTINGS_PASSED_UNSET: "not set on the server" }), LOAD);
+      const list = document.querySelector("[data-passed-keys]")!.textContent!;
+      expect(list).toContain("Coding is off, so no coding run is handed these now.");
+      expect(list).not.toContain("Handed to coding runs now");
+      expect(document.body.textContent).not.toContain(secret);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   // Nothing is handed unless named; a direct model key never is, whoever names it.
   it("hands no keys by default, and refuses a key for direct model calls by name", async () => {
     const { root } = await drawn(<SettingsScreen />);
