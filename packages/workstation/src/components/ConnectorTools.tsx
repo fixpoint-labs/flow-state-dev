@@ -61,10 +61,10 @@ export function ConnectorTools({ connector, title }: { connector: string; title:
   const idle = shown?.status === "connecting" && shown.signsIn;
   useEffect(() => {
     if (!idle) return;
-    const ask = () => void run(reconnect, { connector });
-    ask();
-    // An ask that never got there leaves it down. Ones that did share one try.
-    const timer = setInterval(ask, 5_000);
+    const connect = () => void run(reconnect, { connector });
+    connect();
+    // A call that never got there leaves it down. Calls that overlap share one try.
+    const timer = setInterval(connect, 5_000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once each time it is found down.
   }, [idle, connector]);
