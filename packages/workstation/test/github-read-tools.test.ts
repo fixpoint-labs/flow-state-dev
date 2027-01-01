@@ -75,6 +75,23 @@ describe("readGitHub", () => {
   });
 
   it.each([
+    ["an escape in the query", "/repos/o/r/pulls/12?per_page=%32"],
+    ["a fragment in the query", "/repos/o/r/pulls/12?x=1#/../../user"],
+    ["a second question mark", "/repos/o/r/pulls/12?a=1?b=2"],
+    ["a space in the query", "/repos/o/r/pulls/12?a=b c"],
+  ])("refuses %s, and sends no request", async (_what, path) => {
+    const { fetch, read } = setup();
+    await expect(read(path)).rejects.toThrow(/readGitHub reads/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("reads with the paging and filter a run asks for", async () => {
+    const { fetch, read } = setup();
+    await read("/repos/o/r/pulls/12/reviews?per_page=100&page=2&since=2026-01-01T00:00:00Z");
+    expect(fetch.mock.calls[0]![0]).toBe("https://api.github.com/repos/o/r/pulls/12/reviews?per_page=100&page=2&since=2026-01-01T00:00:00Z");
+  });
+
+  it.each([
     ["the operator's account", "/user"],
     ["their notifications", "/notifications"],
     ["another host, by a double slash", "//evil.example/repos/o/r"],

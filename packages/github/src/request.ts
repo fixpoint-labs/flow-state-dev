@@ -17,7 +17,7 @@ export interface GitHubRequest {
   readonly url: string;
   /** The token to send as a bearer. */
   readonly token: string;
-  /** Headers beside the standard ones; they win over them. */
+  /** Headers beside the standard ones; they win over them, but for `authorization`, which is always the token. */
   readonly headers?: Readonly<Record<string, string>>;
   /** A JSON body; sent as a `POST`. Absent: a `GET`. */
   readonly body?: unknown;
@@ -40,10 +40,11 @@ export async function githubRequest(request: GitHubRequest): Promise<Response> {
   try {
     return await (request.fetch ?? fetch)(request.url, {
       headers: {
-        authorization: `Bearer ${request.token}`,
         accept: "application/vnd.github+json",
         "x-github-api-version": "2022-11-28",
-        ...request.headers
+        ...request.headers,
+        // Last: what is sent is always the token the error is redacted of.
+        authorization: `Bearer ${request.token}`
       },
       signal: request.signal === undefined ? timeout : AbortSignal.any([request.signal, timeout]),
       ...(request.redirect === undefined ? {} : { redirect: request.redirect }),

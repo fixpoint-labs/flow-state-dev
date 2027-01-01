@@ -19,6 +19,12 @@ describe("githubRequest", () => {
     expect(post).toMatchObject({ method: "POST", body: '{"query":"q"}', headers: { "content-type": "application/json" } });
   });
 
+  it("always sends the token it redacts, whatever headers the caller names", async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response("{}"));
+    await githubRequest({ url: "https://api.github.com/a", token: TOKEN, headers: { authorization: "Bearer someone-else", accept: "text/plain" }, fetch: fetch as never });
+    expect(fetch.mock.calls[0]![1].headers).toMatchObject({ authorization: `Bearer ${TOKEN}`, accept: "text/plain" });
+  });
+
   it("asks for a redirect to be handed back only when told to", async () => {
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response("{}"));
     await githubRequest({ url: "https://api.github.com/a", token: TOKEN, fetch: fetch as never });

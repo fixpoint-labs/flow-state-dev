@@ -11,7 +11,7 @@
  * - the path must match a short list of those reads. Nothing else under `/repos/` is read, so a run can't
  *   ask for a secret-scanning alert or an Actions variable, which GitHub answers with the value;
  * - a path with a percent escape, a backslash or a dot segment is refused, so it can't be rewritten on the
- *   way to GitHub into one outside the list;
+ *   way to GitHub into one outside the list, and a query is held to a short charset (`per_page=50&page=2`);
  * - a redirect is refused rather than followed, so the token reaches GitHub's API alone;
  * - the answer is streamed under a size cap.
  *
@@ -73,10 +73,12 @@ export function githubReadTools(options: {
   const call = async (args: Record<string, unknown>, { signal }: { signal?: AbortSignal }): Promise<unknown> => {
     const path = args.path;
     const [route = "", ...query] = typeof path === "string" ? path.split("?") : [];
-    if (typeof path !== "string" || !allowed(route)) {
+    const queryString = query.join("?");
+    // A query only pages or filters these reads: a short charset, with no escape, fragment or second `?`.
+    if (typeof path !== "string" || !allowed(route) || !/^[A-Za-z0-9_=&.,:+-]*$/.test(queryString)) {
       throw new Error(`readGitHub reads a pull request, issue, check run or Actions run of a repository, and its reviews, comments, files or jobs: not ${JSON.stringify(path)}.`);
     }
-    const url = new URL(`.${route}${query.length === 0 ? "" : `?${query.join("?")}`}`, api);
+    const url = new URL(`.${route}${queryString === "" ? "" : `?${queryString}`}`, api);
     // Checked after resolving too: the origin and the root are where the token goes.
     if (url.origin !== api.origin || !url.pathname.startsWith(`${api.pathname}repos/`)) {
       throw new Error(`readGitHub reads a path on GitHub's API, not ${JSON.stringify(path)}.`);
