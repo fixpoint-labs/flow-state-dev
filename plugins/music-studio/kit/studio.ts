@@ -58,7 +58,7 @@ export async function make(ctx: BlockContext, id: string, { model, part, follows
   const stop = new AbortController();
   going.set(take, stop);
   try {
-    song = await change(ctx, id, {
+    await change(ctx, id, {
       do: "make",
       take: { id: take, at: Date.now(), model, part, follows: follows && MODELS[model].follows, state: "making", why: "", seconds: lengthOf(plan, part), cost, mediaType: "", timed: false, heard: false, plan },
     });

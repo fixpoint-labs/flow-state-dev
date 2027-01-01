@@ -611,7 +611,7 @@ async function make(ctx, id2, { model, part, follows, price }) {
   const stop2 = new AbortController();
   going.set(take, stop2);
   try {
-    song = await change(ctx, id2, {
+    await change(ctx, id2, {
       do: "make",
       take: { id: take, at: Date.now(), model, part, follows: follows && MODELS[model].follows, state: "making", why: "", seconds: lengthOf(plan, part), cost, mediaType: "", timed: false, heard: false, plan }
     });
