@@ -6,7 +6,7 @@
  * files now. Built here with real Vite over a two-file app, so the record is
  * the one a build actually writes.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "vite";
@@ -20,8 +20,7 @@ afterEach(() => rmSync(repo, { recursive: true, force: true }));
 async function builtApp(
   options: { editDuringBuild?: boolean } = {},
 ): Promise<{ dist: string; keys: string; config: string; theme: string }> {
-  // The real path: Vite names each file by its real path, so a root reached through a link (`tmpdir()` on macOS) reads as outside itself.
-  repo = realpathSync(mkdtempSync(join(tmpdir(), "build-inputs-")));
+  repo = mkdtempSync(join(tmpdir(), "build-inputs-"));
   const app = join(repo, "app");
   mkdirSync(join(app, "src"), { recursive: true });
   // The key lives in a second module, as the inventory pattern lives in reads.ts.

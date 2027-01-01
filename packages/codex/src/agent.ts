@@ -53,7 +53,7 @@ import {
   type HarnessRunOutcome,
   type HarnessSessionHook,
 } from "@flow-state-dev/core/harness";
-import type { UsesSlot } from "@flow-state-dev/core";
+import type { UsesSlot, utility } from "@flow-state-dev/core";
 import {
   clientAppliesConfig,
   createDefaultResolveCodexClient,
@@ -63,6 +63,7 @@ import { createEmitState, emitTranslatedEvent, finalizeOpenItems } from "./emit"
 import { readableFailure, translateCodexEvent } from "./translate";
 import { estimateCodexCost } from "./cost";
 import { CODEX_ACCESS, CODEX_CLIENT_IGNORED_ACCESS, CODEX_CLIENT_IGNORED_RUN_CONFIG, codexAccessOptions } from "./access";
+import { checkCodexReads, type CheckedCodexRun } from "./outside-text";
 import { CODEX_ACCEPTS, removeTurnImages, writeTurnImages, type TurnImages } from "./turn-images";
 import {
   CodexAgentAbortedError,
@@ -212,6 +213,20 @@ export interface CodexAgentOptions {
    * {@link thread}.
    */
   client?: CodexClientOptions;
+  // FIX-3453.
+  /**
+   * Check what the run's commands and MCP tools bring from outside
+   * (`utility.outsideTextCheck`): a flagged text reaches Codex with a warning
+   * beside it, and the conversation gets an `outside-text` line. Codex's own
+   * web search runs at OpenAI and is not checked.
+   *
+   * It works through a hook Codex starts after each tool. The run vouches for
+   * that hook alone, so a repository's hooks stay off and the user's own keep
+   * their trust. It takes the place of a `PostToolUse` hook set in
+   * {@link client}. When Codex won't start it, the run goes on, and Codex and
+   * the user are both told nothing is checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
   /** Host hook resolving the Codex client. Default: lazy SDK import. */
   resolveCodexClient?: ResolveCodexClient;
   /**
@@ -305,6 +320,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
     effort,
     thread: threadOptions,
     client: clientOptions,
+    outsideText,
     resolveCodexClient = createDefaultResolveCodexClient(clientOptions ?? {}),
     recordPullRequests = true,
     recordPlan = false,
@@ -413,11 +429,16 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           ? undefined
           : await resolveRunConfig({ workingDirectory, writableDirectories: runDirectories }, ctx);
       const asked = access.client ?? (runOverrides === undefined ? undefined : { configOverrides: [...runOverrides] });
-      const client = asked === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, asked);
+      let client = asked === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, asked);
       // FIX-2997: a run that asks its client for config runs only on a client that took it.
       if (asked !== undefined && !clientAppliesConfig(client, asked)) {
         throw new CodexAgentConfigError(access.client === undefined ? CODEX_CLIENT_IGNORED_RUN_CONFIG : CODEX_CLIENT_IGNORED_ACCESS);
       }
+      // FIX-3453: last, so the hook goes in beside everything else the run asked for.
+      const checked: CheckedCodexRun | undefined =
+        outsideText === undefined ? undefined : await checkCodexReads({ outsideText, ctx, client, asked, workingDirectory, resolveCodexClient });
+      if (checked !== undefined) client = checked.client;
+      const text = checked?.told === undefined ? turnPrompt : `${turnPrompt}\n\n${checked.told}`;
       const dispatchedAt = Date.now();
       const threadArgs = {
         ...access.thread,
@@ -475,8 +496,8 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           const stream = await runStreamed(
             thread,
             images === undefined
-              ? turnPrompt
-              : [{ type: "text", text: turnPrompt }, ...images.paths.map((path) => ({ type: "local_image" as const, path }))],
+              ? text
+              : [{ type: "text", text }, ...images.paths.map((path) => ({ type: "local_image" as const, path }))],
             ctx.signal,
           );
           const iterator = stream[Symbol.asyncIterator]();
@@ -609,6 +630,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
 
         return handle;
       } finally {
+        checked?.close();
         reportSpend();
         if (images !== undefined) await removeTurnImages(images.folder);
       }

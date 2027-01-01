@@ -2155,7 +2155,8 @@ async function runActionAttempt<
       // What THIS request is running under, which is not always what the host
       // was built with — a caller may derive a config (`fsdev run` does, for
       // `--model`). A detached child inherits it. See `effectiveRuntimeConfig`.
-      effectiveRuntimeConfig: options.runtimeConfig
+      effectiveRuntimeConfig: options.runtimeConfig,
+      onProviderToolStart: options.onProviderToolStart
     });
 
     // The controller was tagged from admission's read, but the context reads

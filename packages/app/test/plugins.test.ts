@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
@@ -214,6 +214,18 @@ describe("pack", () => {
     const config = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).flowState.config;
     expect(config.properties.setup["x-fsd-trustedOnly"]).toBe(true);
     expect(config.properties.model["x-fsd-trustedOnly"]).toBeUndefined();
+  });
+
+  // esbuild names a kit's default export from the path it was given, so a folder under a linked parent (macOS's /var) packed to other bytes than the same folder by its real path.
+  it("packs a folder under a linked parent to the same bundle as by its real path", async () => {
+    hostLibraries();
+    const dir = plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "bundled";` });
+    await packPlugin(dir, join(box.root, "out"));
+    const byRealPath = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
+    const parent = join(box.root, "linked-parent");
+    symlinkSync(dirname(dir), parent);
+    await packPlugin(join(parent, basename(dir)), join(box.root, "out"));
+    expect(readFileSync(join(dir, "kit/bundle.mjs"), "utf8")).toBe(byRealPath);
   });
 
   // FIX-3337 "One module instance": a plugin dependency is the installed plugin's kit, so pack never bundles a copy of it.

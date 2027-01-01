@@ -146,6 +146,7 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
     codexSandbox: settings.codexSandbox,
     codingWorkIn: settings.codingWorkIn,
     codingLandOn: settings.codingLandOn,
+    codingModels: settings.codingModels,
     routeOrder: settings.routeOrder,
     backupModels: settings.backupModels,
     // Unless Settings choose otherwise, helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.

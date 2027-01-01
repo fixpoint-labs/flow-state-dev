@@ -14,7 +14,7 @@
  * - All three custom UI fills built by `buildUiFills` and served over HTTP with valid JS + CSS
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -38,8 +38,7 @@ afterEach(async () => {
 });
 
 function makeSandbox(): { root: string; repo: string; folderScope: string; pluginCopy: string } {
-  // The real path: where `tmpdir()` is a link (macOS), a bundler reading a file through it spells it another way than the committed build does.
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "workstation-decision-log-")));
+  const root = mkdtempSync(join(tmpdir(), "workstation-decision-log-"));
   const prevHome = process.env.HOME;
   process.env.HOME = join(root, "home");
   cleanups.push(() => {

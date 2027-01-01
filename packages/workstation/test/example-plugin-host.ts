@@ -3,7 +3,7 @@
  * Workstation host with a scripted model, and its screens built as the page builds them.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ComponentType } from "react";
@@ -25,8 +25,7 @@ export async function closePlugins(): Promise<void> {
 }
 
 function sandbox(slug: string) {
-  // The real path: where `tmpdir()` is a link (macOS), a bundler reading a file through it spells it another way than the committed build does.
-  const root = realpathSync(mkdtempSync(join(tmpdir(), `workstation-${slug}-`)));
+  const root = mkdtempSync(join(tmpdir(), `workstation-${slug}-`));
   const home = process.env.HOME;
   process.env.HOME = join(root, "home");
   cleanups.push(() => {

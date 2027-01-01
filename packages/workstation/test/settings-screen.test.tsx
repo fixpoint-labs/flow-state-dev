@@ -70,19 +70,20 @@ function filesHolding(dir: string, text: string): string[] {
 const savedSettings = (root: string) => (JSON.parse(readFileSync(join(root, ".flow-state", "settings.json"), "utf8")) as { workstation?: Record<string, unknown> }).workstation ?? {};
 
 /** A trusted repository opened in process as `flow-state start` opens it, and `ui` drawn over its server. */
-async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, used }: { launch?: Record<string, string>; secret?: string; settings?: Record<string, unknown>; /** What the usage view answers for the accounts, in place of the empty folder's none. */ used?: object[] } = {}) {
-  // The real path: the server sends the folder's paths as it was given them, and a `tmpdir()` that is a link (macOS) would spell them another way than the test.
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "workstation-screens-")));
+async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, used, scripted = false }: { /** Coding agents that run no model and list two each, in place of the machine's. */ scripted?: boolean; launch?: Record<string, string>; secret?: string; settings?: Record<string, unknown>; /** What the usage view answers for the accounts, in place of the empty folder's none. */ used?: object[] } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "workstation-screens-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".flow-state"));
   writeFileSync(join(root, ".flow-state", "settings.json"), `${JSON.stringify(settings === undefined ? {} : { workstation: settings })}\n`);
   await grantTrust(root, [workstation]);
   const opened = await openAppFolder({ app: "workstation", kit: workstation, workingRoot: root, principals: "single", write: () => {}, ...(secret === undefined ? {} : { startSecret: secret }) });
-  const state = await workstationApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never });
+  const state = await workstationApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never, ...(scripted ? { scriptedHarnessStepMs: 1 } : {}) });
   cleanups.push(() => state.dispose().catch(() => {}));
   const loopback = createInProcessFetch(state as never) as unknown as typeof fetch;
+  const asked: string[] = [];
   const served = (async (input, init) => {
+    asked.push(input instanceof Request ? input.url : String(input));
     const answer = await loopback(input, init);
     if (used === undefined || !answer.headers.get("content-type")?.includes("json")) return answer;
     return new Response((await answer.text()).replace('"accounts":[]', `"accounts":${JSON.stringify(used)}`), { status: answer.status, headers: answer.headers });
@@ -95,7 +96,7 @@ async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, us
     </AppProvider>
   );
   const view = render(within(ui));
-  return { root, rerender: (next: React.ReactElement) => view.rerender(within(next)) };
+  return { root, /** Every address the page has read, in order. */ asked, rerender: (next: React.ReactElement) => view.rerender(within(next)) };
 }
 
 
@@ -590,6 +591,43 @@ describe("the Settings screen", () => {
     expect(savedSettings(root).codingLandOn).toBeUndefined();
   });
 
+  // FIX-3520.
+  it("chooses each coding agent's models from the ones it lists, saves only those chosen, and takes one back", async () => {
+    const { root } = await drawn(<SettingsScreen />, { scripted: true });
+    await openSection("Coding");
+    const choice = (label: string) => screen.getByLabelText(label) as HTMLSelectElement;
+    await waitFor(() => expect([...choice("Codex: Default").options].map((option) => option.textContent)).toEqual(["codex m1 · default", "codex m1", "codex m2"]), LOAD);
+    fireEvent.change(choice("Codex: Default"), { target: { value: "codex-m2" } });
+    fireEvent.change(choice("Codex: Simple tasks"), { target: { value: "codex-m1" } });
+    fireEvent.change(choice("Cursor: Complex tasks"), { target: { value: "cursor-m2" } });
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    saveAll();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ codingModels: { codex: { default: "codex-m2", simple: "codex-m1" }, cursor: { complex: "cursor-m2" } } }), LOAD);
+    await screen.findByText(/Settings changed since this server started/, undefined, LOAD);
+    await waitFor(() => expect(choice("Cursor: Complex tasks").disabled).toBe(false), LOAD);
+    fireEvent.change(choice("Cursor: Complex tasks"), { target: { value: "" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }, LOAD));
+    await waitFor(() => expect(savedSettings(root)).toEqual({ codingModels: { codex: { default: "codex-m2", simple: "codex-m1" } } }), LOAD);
+  });
+
+  // Each read of the lists starts every coding agent, so a screen left open must not ask again on a timer.
+  it("reads the coding agents' models once while the section stays open", async () => {
+    const { asked } = await drawn(<SettingsScreen />, { scripted: true });
+    await openSection("Coding");
+    const codex = (await screen.findByLabelText("Codex: Default", undefined, LOAD)) as HTMLSelectElement;
+    await waitFor(() => expect(codex.options.length).toBe(3), LOAD);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 4_000)));
+    expect(asked.filter((url) => url.includes("harnesses") && url.includes("models"))).toHaveLength(1);
+  });
+
+  it("keeps a saved model its agent no longer lists, and says so", async () => {
+    await drawn(<SettingsScreen />, { scripted: true, settings: { codingModels: { codex: { complex: "codex-m0" } } } });
+    await openSection("Coding");
+    const complex = (await screen.findByLabelText("Codex: Complex tasks", undefined, LOAD)) as HTMLSelectElement;
+    await waitFor(() => expect(complex.selectedOptions[0]!.textContent).toMatch(/no longer listed/), LOAD);
+    expect(complex.value).toBe("codex-m0");
+  });
+
   it("turns Codex's sandbox on, off until then", async () => {
     const { root } = await drawn(<SettingsScreen />);
     await openSection("Coding");
@@ -691,9 +729,9 @@ describe("the Settings screen", () => {
 
   it("names the settings file and key file the server sends, not paths it builds itself", async () => {
     const { root } = await drawn(<SettingsScreen />);
-    await screen.findByText(join(root, ".flow-state", "settings.json"), undefined, LOAD);
+    await screen.findByText(join(realpathSync(root), ".flow-state", "settings.json"), undefined, LOAD);
     await openSection("Accounts");
-    await screen.findByText(keyFile(root), undefined, LOAD);
+    await screen.findByText(keyFile(realpathSync(root)), undefined, LOAD);
   });
 
   it("saves a key to the folder's key file, not ~/.flow-state/.env, and shows it as set, never its value", async () => {

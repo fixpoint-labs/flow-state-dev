@@ -9,7 +9,8 @@
  *   `issue`, the tracker issue the task works on; `pullRequest`, an open pull
  *   request to work on instead of a new branch; `workIn` and `landOn`, where
  *   it works and where its commits go, in an app that lets a task choose
- *   (its `destination`); and `model`, one of the
+ *   (its `destination`); `complexity`, for an app that runs simple and complex
+ *   work on different models (its `models`); and `model`, one of the
  *   coder's own harness's models to run on instead of its default. With no
  *   `mode`, the app's `defaultMode` is written in at filing, then the mode is
  *   checked against the registered set (its own keys only, so `constructor`
@@ -42,6 +43,7 @@ import { isTrackerIssue, TRACKER_ISSUE_REFUSED } from "../issue-spec";
 import { CODER_FLOW } from "../coder-flow-name";
 import type { ResolvedModes } from "./coder-modes";
 import { quotedList as listed } from "./quoted-list";
+import { taskComplexitySchema } from "./coder-models";
 import { unlistedModel, variantParams } from "./model-check";
 import { landOnSchema, widerPlace, workDestinationProblem, workInSchema, type WorkDestination } from "../work-destination";
 
@@ -90,6 +92,12 @@ export const codingTaskInputSchema = z
       .describe(
         'Where a worktree\'s commits go when the work is done: "pull-request", a new one opened for the user, or "local-branch", which stays on this ' +
           "machine. For an open pull request, name it in pullRequest instead. Leave it out for the repository's default. A follow-up lands where its task did.",
+      ),
+    complexity: taskComplexitySchema
+      .optional()
+      .describe(
+        'How much the work takes, "simple" or "complex", where your instructions say this app runs the two on different models. ' +
+          "Leave it out when neither clearly fits, and for a follow-up, which keeps its session's model. A model named in model wins over it.",
       ),
     model: harnessModelSchema
       .optional()
