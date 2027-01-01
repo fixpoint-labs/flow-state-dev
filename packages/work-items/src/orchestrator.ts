@@ -98,12 +98,12 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
     const task = await running(ctx);
     if (task === undefined) return { messages: [], ids: [], news: false };
     await takeRunningSteers(task, `turn:${ctx.request.identity.id}`, ctx.request.identity.id, ctx);
-    const row = task.ledger.get(task.row.id) ?? task.row;
+    const entry = task.ledger.get(task.row.id) ?? task.row;
     const kept = sessionStateSchema.parse(ctx.session.state).read;
-    const seen = new Set(kept?.task === row.id ? kept.ids : []);
-    const input = runInputSchema.parse(row.input);
+    const seen = new Set(kept?.task === entry.id ? kept.ids : []);
+    const input = runInputSchema.parse(entry.input);
     const first = input.messages.map((message, n) => ({ id: `input:${n}`, message })).filter(({ id }) => !seen.has(id));
-    const steers = (row.steers ?? []).filter(({ id }) => !seen.has(id));
+    const steers = (entry.steers ?? []).filter(({ id }) => !seen.has(id));
     const quiet = steers.filter(({ by, from }) => from === "service" && by === NEWS).map(({ id }) => id);
     if (quiet.length > 0) await markRead(ctx, quiet);
     const loud = steers.filter(({ id }) => !quiet.includes(id));
