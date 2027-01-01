@@ -1452,6 +1452,20 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
     }
   }, 60_000);
 
+  it("asks the review again when the run answers Ask for changes with no new commit, even with its work on the base", async () => {
+    const h = host({ script: ["commits-lands", "no-commit"], upstream: true });
+    try {
+      await h.start();
+      await h.until(h.waiting, "the review");
+      expect((await h.answer({ verdict: "revise", words: "rename it" })).status).toBe(202);
+      await h.until((t) => h.seen.length === 2 && (h.waiting(t) || t.status === "done"), "the second review");
+      const task = await h.until((t) => h.waiting(t) || t.status === "done", "the second review");
+      expect(task.status, JSON.stringify(task)).toBe("waiting");
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
   it("ends as cancelled, never landed, when the task is cancelled while the run's commits are on the base", async () => {
     const h = host({ script: ["commits"], upstream: true });
     try {

@@ -343,19 +343,21 @@ describe("where a worktree task's commits go", () => {
   describe("a follow-up on a branch that already landed", () => {
     const PATH = process.env.PATH;
     let pr12: string;
+    const merges: string[] = [];
     /** What GitHub says of #12, which the first task's landing opened. */
-    const now = (state: "open" | "merged" | "closed", head: string) =>
-      writeFileSync(pr12, JSON.stringify({ number: 12, html_url: opened.url, state: state === "open" ? "open" : "closed", merged: state === "merged", merged_at: state === "merged" ? "2027-01-01T00:00:00Z" : null, head: { ref: "b", sha: head }, base: { ref: "main" } }));
+    const now = (state: "open" | "merged" | "closed", head: string, mergedAt = new Date().toISOString()) =>
+      writeFileSync(pr12, JSON.stringify({ number: 12, html_url: opened.url, state: state === "open" ? "open" : "closed", merged: state === "merged", merged_at: state === "merged" ? mergedAt : null, head: { ref: "b", sha: head }, base: { ref: "main" } }));
     beforeEach(() => {
       const bin = mkdtempSync(join(tmpdir(), "fsd-destination-gh-"));
       dirs.push(bin);
       pr12 = join(bin, "pr-12.json");
-      // `gh` on PATH: reads back #12 as `now` left it, and fails before that.
-      writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$*" in *pulls/12) cat '${pr12}';; *) exit 1;; esac\n`, { mode: 0o755 });
+      // `gh` on PATH: reads back #12 as `now` left it, and says its head holds every commit asked about.
+      writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$*" in *pulls/12) cat '${pr12}';; *compare/*) echo '{"status":"behind"}';; *) exit 1;; esac\n`, { mode: 0o755 });
       process.env.PATH = `${bin}:${PATH ?? ""}`;
     });
     afterEach(() => {
-      process.env.PATH = PATH;
+      if (PATH === undefined) delete process.env.PATH;
+      else process.env.PATH = PATH;
     });
 
     /** A first task that landed on #12, then a follow-up that does `second`. */
@@ -393,6 +395,36 @@ describe("where a worktree task's commits go", () => {
       expect(landed).toHaveLength(1);
     }, 60_000);
 
+    it("lands nothing when the pull request moved past the work before it merged, as GitHub's Update branch does", async () => {
+      const { ended, landed } = await followUp(() => undefined, () => now("merged", "e".repeat(40), "2020-01-01T00:00:00Z"));
+      expect(ended.status, JSON.stringify(ended)).toBe("done");
+      expect(landed).toHaveLength(1);
+    }, 60_000);
+
+    // The run can push: commits it put on the pull request and then took off its branch are nothing anybody accepted.
+    it.each(["open", "merged"] as const)("doesn't take the work as landed when the pull request gained commits during the round and is %s", async (state) => {
+      let base: string | undefined;
+      const { landed } = await followUp(
+        () => now(state, "e".repeat(40), new Date(Date.now() + 60_000).toISOString()),
+        (head) => (now("open", head), (base = head)),
+        // Merged, the base holds the earlier work too.
+        { baseTip: async () => (state === "merged" ? base : undefined) },
+      );
+      expect(landed).toHaveLength(2);
+    }, 60_000);
+
+    it("lands nothing when it commits nothing after the work was merged into the user's checkout", async () => {
+      const { ended, landed } = await followUp(() => undefined, () => undefined, {
+        land: async (target) => {
+          merges.push(git(target.cwd, "rev-parse", "HEAD"));
+          return { kind: "merge", branch: "main", commit: "d".repeat(40), checkout: target.cwd, from: target.branch };
+        },
+      });
+      expect(ended.status, JSON.stringify(ended)).toBe("done");
+      expect(landed).toEqual([]);
+      expect(merges.splice(0)).toHaveLength(1);
+    }, 60_000);
+
     it("lands what it commits after the pull request merged", async () => {
       const { ended, landed } = await followUp((run) => commit(run, "more.txt"), (head) => now("merged", head));
       expect(ended.status, JSON.stringify(ended)).toBe("done");
@@ -407,7 +439,7 @@ describe("where a worktree task's commits go", () => {
     }, 60_000);
   });
 
-  it("asks a person, naming no failure, when the run put its own commits on the base", async () => {
+  it("asks the user, naming no failure, when the run put its own commits on the base", async () => {
     const app = await boot({
       destination: { workIn: "worktree", landOn: "pull-request" },
       duringRun: (run) => commit(run, "made.txt"),
