@@ -37,9 +37,9 @@ export async function newerInstalledProgram(name: string, bundled: string | null
     const found = await stat(path).then(async (at) => (at.isFile() && (await access(path, constants.X_OK).then(() => true)) ? at : null)).catch(() => null);
     if (found === null) continue;
     const key = `${path}\0${found.ino}\0${found.mtimeMs}\0${found.size}`;
-    let asked = versions.get(key);
-    if (asked === undefined) versions.set(key, (asked = askVersion(path, env)));
-    const said = await asked;
+    let reading = versions.get(key);
+    if (reading === undefined) versions.set(key, (reading = readVersion(path, env)));
+    const said = await reading;
     // No answer may be a busy machine, so it isn't kept.
     if (said === null) versions.delete(key);
     const own = versionIn(said ?? "");
@@ -49,7 +49,7 @@ export async function newerInstalledProgram(name: string, bundled: string | null
 }
 
 /** What `path --version` prints, or `null`. */
-function askVersion(path: string, env: Readonly<Record<string, string>>): Promise<string | null> {
+function readVersion(path: string, env: Readonly<Record<string, string>>): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(path, ["--version"], { env, timeout: VERSION_TIMEOUT_MS, killSignal: "SIGKILL", windowsHide: true }, (error, stdout) => resolve(error ? null : stdout)).stdin?.end();
   });
