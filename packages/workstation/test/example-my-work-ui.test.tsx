@@ -89,6 +89,36 @@ const request = async (text: string) => {
   fireEvent.click(screen.getByRole("button", { name: "Hand it over" }));
 };
 
+/** The browser's own storage, as much of it as the page uses, kept over a reload. */
+const browserKeeps = () => {
+  const kept = new Map<string, { key: string; user: string; at: number; text: string }>();
+  const answer = (result: unknown) => {
+    const request = { result } as { result: unknown; onsuccess?: () => void };
+    setTimeout(() => request.onsuccess?.());
+    return request;
+  };
+  const store = { getAll: () => answer([...kept.values()]), put: (entry: { key: string; user: string; at: number; text: string }) => kept.set(entry.key, entry), clear: () => kept.clear() };
+  vi.stubGlobal("indexedDB", { open: () => answer({ transaction: () => ({ objectStore: () => store }) }) });
+  return kept;
+};
+/** What is still waiting to be kept is, as on a reload. */
+const close = async (page: { unmount: () => void }) => {
+  window.dispatchEvent(new Event("pagehide"));
+  await act(() => new Promise<void>((done) => setTimeout(done, 50)));
+  page.unmount();
+};
+/** Lets nothing through that `held` names until it is let go. */
+const holding = (fetcher: typeof fetch, held: (path: string) => boolean) => {
+  const wait = gate();
+  const through: typeof fetch = async (input, init) => {
+    if (held(new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://x").pathname)) await wait.passed;
+    return fetcher(input, init);
+  };
+  return { through, letGo: wait.open };
+};
+const sketch = () => screen.queryByRole("status", { name: "Loading your work" });
+const aMoment = () => act(() => new Promise<void>((done) => setTimeout(done, 300)));
+
 describe("my-work screens", () => {
   it("comes alive desk by desk from one big request, goes quiet, and opens the answer", async () => {
     const facts = gate();
@@ -820,36 +850,6 @@ describe("my-work screens", () => {
       expect(screen.queryByText("Look at the settings page")).toBeNull();
       expect(screen.getByRole("status", { name: "Loading your work" })).toBeTruthy();
     }, 60_000);
-
-    /** The browser's own storage, as much of it as the page uses, kept over a reload. */
-    const browserKeeps = () => {
-      const kept = new Map<string, { key: string; user: string; at: number; text: string }>();
-      const answer = (result: unknown) => {
-        const request = { result } as { result: unknown; onsuccess?: () => void };
-        setTimeout(() => request.onsuccess?.());
-        return request;
-      };
-      const store = { getAll: () => answer([...kept.values()]), put: (entry: { key: string; user: string; at: number; text: string }) => kept.set(entry.key, entry), clear: () => kept.clear() };
-      vi.stubGlobal("indexedDB", { open: () => answer({ transaction: () => ({ objectStore: () => store }) }) });
-      return kept;
-    };
-    /** What is still waiting to be kept is, as on a reload. */
-    const close = async (page: { unmount: () => void }) => {
-      window.dispatchEvent(new Event("pagehide"));
-      await act(() => new Promise<void>((done) => setTimeout(done, 50)));
-      page.unmount();
-    };
-    /** Lets nothing through that `held` names until it is let go. */
-    const holding = (fetcher: typeof fetch, held: (path: string) => boolean) => {
-      const wait = gate();
-      const through: typeof fetch = async (input, init) => {
-        if (held(new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://x").pathname)) await wait.passed;
-        return fetcher(input, init);
-      };
-      return { through, letGo: wait.open };
-    };
-    const sketch = () => screen.queryByRole("status", { name: "Loading your work" });
-    const aMoment = () => act(() => new Promise<void>((done) => setTimeout(done, 300)));
 
     it("opens after a reload on the last list, before Workstation has said a word, and then brings it up to date", async () => {
       browserKeeps();
