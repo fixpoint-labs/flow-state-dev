@@ -384,8 +384,8 @@ var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("stop"), why: z.string() })
 ]);
 var resources = {
-  runbooks: defineResource({ scope: "user", flowIsolation: false, stateSchema: shelfSchema, default: { runbooks: [] } }),
-  runbookRuns: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "runbook-runs/*", stateSchema: runSchema })
+  runbooks: defineResource({ ref: "runbooks/shelf", scope: "user", flowIsolation: false, stateSchema: shelfSchema, default: { runbooks: [] } }),
+  runbookRuns: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "runbooks/runs/*", stateSchema: runSchema })
 };
 var held = (ctx) => ctx.resources;
 var update = (ref, next) => retryOnConflict(() => updateStateWith(ref, next));

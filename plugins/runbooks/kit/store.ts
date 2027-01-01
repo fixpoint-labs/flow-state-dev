@@ -68,8 +68,8 @@ export const editSchema = z.discriminatedUnion("do", [
 ]);
 
 export const resources = {
-  runbooks: defineResource({ scope: "user", flowIsolation: false, stateSchema: shelfSchema, default: { runbooks: [] } }),
-  runbookRuns: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "runbook-runs/*", stateSchema: runSchema }),
+  runbooks: defineResource({ ref: "runbooks/shelf", scope: "user", flowIsolation: false, stateSchema: shelfSchema, default: { runbooks: [] } }),
+  runbookRuns: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "runbooks/runs/*", stateSchema: runSchema }),
 } as const;
 
 interface Ref<T> {
