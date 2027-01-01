@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { providerTool, generator } from "../src";
 import type { ProviderTool, GeneratorSearchConfig } from "../src/types/model";
 import { createMockContext, runForTest } from "./helpers";
@@ -17,6 +17,46 @@ describe("providerTool factory", () => {
     const pt = providerTool("complex", complexTool);
 
     expect(pt.tool).toBe(complexTool);
+  });
+});
+
+describe("a provider tool whose start is reported", () => {
+  it("reaches the model with all its members, those of its class and the frozen ones too", async () => {
+    class Shell {
+      description = "Run a command.";
+      execute(input: string) {
+        return `${this.description} ${input}`;
+      }
+      needsApproval() {
+        return true;
+      }
+    }
+    const onProviderToolStart = vi.fn();
+    let received: ProviderTool[] = [];
+    const block = generator({
+      name: "shell-gen",
+      model: "test-model",
+      prompt: "Run it",
+      providerTools: [providerTool("shell", Object.freeze(new Shell()))]
+    });
+    const ctx = createMockContext({
+      _runtimeHooks: { onProviderToolStart },
+      resolveModel: () => ({
+        modelId: "test-model",
+        async generate(options) {
+          received = options.providerTools ?? [];
+          return { text: "result" };
+        }
+      })
+    });
+
+    await runForTest(block, {}, ctx);
+    const shell = received[0]!.tool as Shell;
+    // An approval that went missing here would let the command run unasked.
+    expect(shell.needsApproval()).toBe(true);
+    expect(onProviderToolStart).not.toHaveBeenCalled();
+    expect(shell.execute("ls")).toBe("Run a command. ls");
+    expect(onProviderToolStart).toHaveBeenCalledOnce();
   });
 });
 

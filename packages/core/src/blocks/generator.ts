@@ -450,15 +450,17 @@ function reportingStart(entry: ProviderTool, ctx: BlockContext): ProviderTool {
   const tool = entry.tool as { execute?: unknown } | null | undefined;
   const execute = tool?.execute;
   if (onStart === undefined || typeof execute !== "function") return entry;
+  const reporting = (...args: unknown[]) => {
+    onStart();
+    return execute.apply(tool, args);
+  };
   return {
     ...entry,
-    tool: {
-      ...tool,
-      execute: (...args: unknown[]) => {
-        onStart();
-        return execute.apply(tool, args);
-      }
-    }
+    // Not a spread: that drops a class's methods, `needsApproval` among them.
+    tool: Object.create(Object.getPrototypeOf(tool), {
+      ...Object.getOwnPropertyDescriptors(tool),
+      execute: { value: reporting, enumerable: true }
+    })
   };
 }
 
