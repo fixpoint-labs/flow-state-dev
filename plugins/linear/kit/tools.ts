@@ -2,7 +2,7 @@
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { defineConnector, type Connector, type ConnectorToolOptions } from "@flow-state-dev/tools/connectors";
 import type { MCPManager } from "@flow-state-dev/tools/mcp";
-import { cardOf, linesAfter, sentFor, type Args } from "./card";
+import { cardOf, type Args } from "./card";
 import { entriesOf, GROUPS, isHolder, issueOf, listCardSchema, listOf, MOST_LISTED, progressOf, querySchema, wordsOfList } from "./cards";
 import { keyOf, outsideText } from "./connection";
 import { CHANGES, MOST_CHANGES, type Change } from "./schema";
@@ -85,23 +85,23 @@ const shown = (linear: () => MCPManager, name: string): ConnectorToolOptions => 
 
 /** A tool that changes Linear: each approval says it in words, and each change is recorded. */
 const changes = (linear: () => MCPManager, name: Change["tool"]): ConnectorToolOptions => {
-  const cardFor = async (args: Args, ctx: BlockContext) => {
+  const cardFor = (args: Args, ctx: BlockContext) => {
     // Linear also takes a comment on a document, a project or a pull request, which the card couldn't name.
     if (args.target !== undefined && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
-    const sent = await sentFor(linear(), name, args, ctx.signal);
-    return { ...(await cardOf(linear(), name, sent, ctx.signal)), sent: sent.args };
+    return cardOf(linear(), name, args, ctx.signal);
   };
   return {
     prompt: async (args: Args, ctx) => (await cardFor(args, ctx)).prompt,
     run: async (args: Args, { ctx, id, approved, send }) => {
-      const { prompt: _prompt, sent, ...card } = await cardFor(args, ctx);
+      const { prompt: _prompt, linesAfter, ...card } = await cardFor(args, ctx);
       const by = (ctx.session?.state as { workerId?: unknown } | undefined)?.workerId;
       const entry: Change = { id, tool: name, ...card, by: typeof by === "string" ? by : null, at: Date.now(), approved, outcome: "unsure" };
       await change(ctx, (now) => ({ state: { ...now, changes: [entry, ...now.changes.filter((one) => one.id !== id)].slice(0, MOST_CHANGES) }, result: undefined }));
-      const result = (await send(sent)) as Args;
+      const result = (await send(args)) as Args;
       // Linear's answer numbers a new issue, and says what the change came to.
       const made = (result.structuredContent?.issue ?? {}) as Args;
-      const settled: Change = { ...entry, outcome: result.isError === true ? "refused" : "done", issue: entry.issue ?? made.identifier ?? null, url: entry.url ?? made.url ?? null, lines: linesAfter(entry.lines, made) };
+      const refused = result.isError === true;
+      const settled: Change = { ...entry, outcome: refused ? "refused" : "done", issue: entry.issue ?? made.identifier ?? null, url: entry.url ?? made.url ?? null, lines: refused ? entry.lines : linesAfter(made) };
       await change(ctx, (now) => ({ state: { ...now, changes: now.changes.map((one) => (one.id === id ? settled : one)) }, result: undefined }));
       ctx.emit.data("linear:change", settled);
       return result;

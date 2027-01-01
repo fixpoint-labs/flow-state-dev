@@ -213,26 +213,17 @@ describe("linear plugin", () => {
     expect(writes()).toEqual([]);
   });
 
-  it("asks about an issue named by its number once, and sends Linear its id", async () => {
+  it("gives the assistant the id for an issue's number before the user is asked, and records the status Linear answered", async () => {
     const [first, second] = linear.issues;
-    const host = await open([
-      call("PostComment", { body: "Hello", target: { type: "Issue", id: "ENG-2" } }),
-      call("UpdateIssue", { issue: { id: "ENG-1" }, state: { type: "started" }, issueRelations: [{ isBlockedBy: "ENG-2" }] }),
-      say("Both done."),
-    ]);
-    const turn = await host.turn("Start ENG-1 and tell ENG-2");
-    const comment = await turn.asked();
-    await turn.answer(comment.suspensionId, "approve");
-    const update = await turn.asked(comment.suspensionId);
-    expect(update.message).toContain('Issue relations: [{"isBlockedBy":"ENG-2"}]');
-    await turn.answer(update.suspensionId, "approve");
+    const start = (one: string, two: string) => call("UpdateIssue", { issue: { id: one }, state: { type: "started" }, issueRelations: [{ isBlockedBy: two }] });
+    const host = await open([start("ENG-1", "ENG-2"), start(first!.id, second!.id), say("Started.")]);
+    const turn = await host.turn("Start ENG-1");
+    const asked = await turn.asked();
+    expect(host.calls[1]!.prompt).toContain(`the id of ENG-1 is ${first!.id}; the id of ENG-2 is ${second!.id}`);
+    await turn.answer(asked.suspensionId, "approve");
     await turn.done();
-    expect(writes().map((one) => one.args)).toEqual([
-      { body: "Hello", target: { type: "Issue", id: second!.id } },
-      { issue: { id: first!.id }, state: { type: "started" }, issueRelations: [{ isBlockedBy: second!.id }] },
-    ]);
-    // What Linear answered, not the words of the request.
-    expect((await host.shown()).changes).toMatchObject([{ outcome: "done", lines: expect.arrayContaining(["State: Todo → In Progress"]) }, { outcome: "done" }]);
+    expect(writes()).toHaveLength(1);
+    expect((await host.shown()).changes).toMatchObject([{ outcome: "done", lines: expect.arrayContaining(["State: Todo → In Progress"]) }]);
   });
 
   it("never asks about a change Linear would refuse for a team, an id or an issue that isn't there, and says what to put right", async () => {
@@ -240,7 +231,7 @@ describe("linear plugin", () => {
     const tries: [string, Record<string, unknown>, string][] = [
       ["CreateIssue", { title: "No team" }, "name the team"],
       ["UpdateIssue", { issue: { id }, assignee: { id: "Kim" } }, "isn't an id"],
-      ["PostComment", { body: "Hi", target: { type: "Issue", id: "ENG-99" } }, "has no issue ENG-99"],
+      ["PostComment", { body: "Hi", target: { type: "Issue", id: "ENG-99" } }, "Linear has no issue ENG-99"],
       ["UpdateIssue", { issue: { id: `${id.slice(0, -1)}9` }, title: "x" }, "has no issue with that id"],
     ];
     const host = await open([...tries.map(([tool, args]) => call(tool, args)), say("I need the team.")]);

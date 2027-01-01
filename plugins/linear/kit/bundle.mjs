@@ -264,38 +264,27 @@ var ISSUE = { identifier: true, title: true, url: true, status: true, priority: 
 var heading = (name) => name[0].toUpperCase() + name.slice(1).replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
 var nameOf2 = (entity) => [entity.identifier, entity.title ?? entity.name].filter(Boolean).join(" ") || String(entity.id);
 var UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-var HOLDS_ID = /^(ids?|is[A-Z]\w*|unrelatedTo)$/;
-function withIds(value, change2, holds = false) {
-  if (typeof value === "string") return holds ? change2(value) : value;
-  if (Array.isArray(value)) return value.map((one) => withIds(one, change2, holds));
-  if (typeof value !== "object" || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, name === "formFieldValues" ? one : withIds(one, change2, HOLDS_ID.test(name))]));
-}
-async function sentFor(linear, tool, args, signal) {
+var idsIn = (value, name = "") => {
+  if (typeof value === "string") return /^(ids?|is[A-Z]\w*|unrelatedTo)$/.test(name) ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap((one) => idsIn(one, name));
+  return typeof value === "object" && value !== null ? Object.entries(value).flatMap(([key, one]) => key === "formFieldValues" ? [] : idsIn(one, key)) : [];
+};
+async function check(linear, tool, args, signal) {
   if (tool === "CreateIssue" && !args.team && !args.template) throw new Error(`Nothing was sent: name the team, such as { key: "ENG" }. If you can't tell which, ask the user.`);
-  const named = /* @__PURE__ */ new Set();
-  withIds(args, (id) => (named.add(id), id));
-  const numbers = [...named].filter((id) => /^[a-z]\w*-\d+$/i.test(id));
-  const wrong = [...named].find((id) => !UUID.test(id) && !numbers.includes(id));
-  if (wrong !== void 0) throw new Error(`Nothing was sent: "${wrong}" isn't an id. Look up the id first.`);
-  const ids = new Map(
-    await Promise.all(
-      numbers.map(async (number) => {
-        const answer = await linear.callTool("mcp__linear__RetrieveEntities", { entities: [{ type: "Issue", id: number }], selectByType: { Issue: { identifier: true } } }, { signal });
-        const id = answer.structuredContent?.entities?.[0]?.id;
-        if (typeof id !== "string") throw new Error(`Nothing was sent: Linear has no issue ${number}.`);
-        return [number, id];
-      })
-    )
+  const wrong = [...new Set(idsIn(args))].filter((id) => !UUID.test(id));
+  if (wrong.length === 0) return;
+  const said = await Promise.all(
+    wrong.map(async (one) => {
+      if (!/^[a-z]\w*-\d+$/i.test(one)) return `"${one}" isn't an id, so look it up first`;
+      const answer = await linear.callTool("mcp__linear__RetrieveEntities", { entities: [{ type: "Issue", id: one }], selectByType: { Issue: { identifier: true } } }, { signal });
+      const id = answer.structuredContent?.entities?.[0]?.id;
+      return typeof id === "string" ? `the id of ${one} is ${id}` : `Linear has no issue ${one}`;
+    })
   );
-  return { args: withIds(args, (id) => ids.get(id) ?? id), numbers: new Map([...ids].map(([number, id]) => [id, number])) };
+  throw new Error(`Nothing was sent, and the user wasn't asked: this takes ids. ${said.join("; ")}. Call it again with the right ones.`);
 }
-var linesAfter = (lines, issue) => Object.entries(BEFORE).reduce((all, [name, field]) => {
-  const value = issue[field]?.name ?? issue[field];
-  if (name === "title" || typeof value !== "string") return all;
-  return all.map((line) => line.startsWith(`${heading(name)}: `) ? `${line.slice(0, line.includes(" \u2192 ") ? line.lastIndexOf(" \u2192 ") + 3 : heading(name).length + 2)}${oneLine(value)}` : line);
-}, lines);
-async function cardOf(linear, tool, { args, numbers }, signal) {
+async function cardOf(linear, tool, args, signal) {
+  await check(linear, tool, args, signal);
   const about = args.issue?.id ?? args.target?.id;
   const ids = Object.entries(TYPES).flatMap(([name, type]) => typeof args[name]?.id === "string" ? [{ type, id: args[name].id }] : []);
   const entities = [...about === void 0 ? [] : [{ type: "Issue", id: about }], ...ids];
@@ -310,20 +299,22 @@ async function cardOf(linear, tool, { args, numbers }, signal) {
     const entity = found.get(id);
     if (entity !== void 0) return oneLine(nameOf2(entity));
     const [only, ...more] = Object.values(value);
-    return !Array.isArray(value) && more.length === 0 && typeof only !== "object" ? oneLine(String(only)) : oneLine([...numbers].reduce((text, [one, number]) => text.replaceAll(one, number), JSON.stringify(value)));
+    return !Array.isArray(value) && more.length === 0 && typeof only !== "object" ? oneLine(String(only)) : oneLine(JSON.stringify(value));
   };
-  const was = (name) => {
-    const before = now?.[BEFORE[name] ?? ""];
-    return tool === "UpdateIssue" && BEFORE[name] !== void 0 && now !== void 0 ? `${words(before?.name ?? before)} \u2192 ` : "";
-  };
+  const held = (issue, name) => issue[BEFORE[name] ?? ""]?.name ?? issue[BEFORE[name] ?? ""];
+  const was = (name) => tool === "UpdateIssue" && BEFORE[name] !== void 0 && now !== void 0 ? `${words(held(now, name))} \u2192 ` : "";
   const title = now === void 0 ? String(args.title ?? about ?? "") : now.title;
   const rest = Object.entries(args).filter(([name]) => name !== "issue" && name !== "target" && !(name === "title" && tool === "CreateIssue"));
-  const lines = rest.filter(([name]) => name !== "body" && !(name === "description" && typeof args.description === "string")).map(([name, value]) => `${heading(name)}: ${was(name)}${words(value)}`);
-  if (args.target?.anchor !== void 0) lines.push(`Beside: ${words(args.target.anchor)}`);
+  const linesAfter = (issue) => [
+    ...rest.filter(([name]) => name !== "body" && !(name === "description" && typeof args.description === "string")).map(([name, value]) => `${heading(name)}: ${was(name)}${words(held(issue, name) ?? value)}`),
+    // A comment is on its issue as a whole, unless it names a place in it.
+    ...args.target?.anchor === void 0 ? [] : [`Beside: ${words(args.target.anchor)}`]
+  ];
+  const lines = linesAfter({});
   const long = args.body ?? (typeof args.description === "string" ? args.description : void 0);
   const body = [oneLine(now === void 0 ? title : nameOf2(now)), ...lines, ...long === void 0 ? [] : ["", visible(long)]].join("\n");
   const fence = "`".repeat(Math.max(2, ...[...body.matchAll(/`+/g)].map((run) => run[0].length)) + 1);
-  return { issue: now?.identifier ?? null, title: oneLine(title), url: now?.url ?? null, lines, prompt: `${ASKS[tool]}
+  return { issue: now?.identifier ?? null, title: oneLine(title), url: now?.url ?? null, lines, linesAfter, prompt: `${ASKS[tool]}
 
 ${fence}text
 ${body}
@@ -408,21 +399,21 @@ var shown = (linear, name) => ({
   }
 });
 var changes = (linear, name) => {
-  const cardFor = async (args, ctx) => {
+  const cardFor = (args, ctx) => {
     if (args.target !== void 0 && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
-    const sent = await sentFor(linear(), name, args, ctx.signal);
-    return { ...await cardOf(linear(), name, sent, ctx.signal), sent: sent.args };
+    return cardOf(linear(), name, args, ctx.signal);
   };
   return {
     prompt: async (args, ctx) => (await cardFor(args, ctx)).prompt,
     run: async (args, { ctx, id, approved, send }) => {
-      const { prompt: _prompt, sent, ...card } = await cardFor(args, ctx);
+      const { prompt: _prompt, linesAfter, ...card } = await cardFor(args, ctx);
       const by = ctx.session?.state?.workerId;
       const entry = { id, tool: name, ...card, by: typeof by === "string" ? by : null, at: Date.now(), approved, outcome: "unsure" };
       await change(ctx, (now) => ({ state: { ...now, changes: [entry, ...now.changes.filter((one) => one.id !== id)].slice(0, MOST_CHANGES) }, result: void 0 }));
-      const result = await send(sent);
+      const result = await send(args);
       const made2 = result.structuredContent?.issue ?? {};
-      const settled = { ...entry, outcome: result.isError === true ? "refused" : "done", issue: entry.issue ?? made2.identifier ?? null, url: entry.url ?? made2.url ?? null, lines: linesAfter(entry.lines, made2) };
+      const refused = result.isError === true;
+      const settled = { ...entry, outcome: refused ? "refused" : "done", issue: entry.issue ?? made2.identifier ?? null, url: entry.url ?? made2.url ?? null, lines: refused ? entry.lines : linesAfter(made2) };
       await change(ctx, (now) => ({ state: { ...now, changes: now.changes.map((one) => one.id === id ? settled : one) }, result: void 0 }));
       ctx.emit.data("linear:change", settled);
       return result;
