@@ -127,7 +127,7 @@ export function talker({ type, types, installation, model, judgeModel, contact }
             description: "Change this item's criteria, all of them at once, when one can't be met or doesn't serve the goal. Keep every other one word for word. It's checked first: an easier version is refused, and the user may be asked.",
             inputSchema: z.object({ criteria: z.array(text).min(1).max(20), why: text }).strict(),
           })
-            .map((wanted: { criteria: string[]; why: string }, ctx: unknown) => ({ ...here(ctx as BlockContext).item, ...wanted }))
+            .map((wanted, ctx) => ({ ...here(ctx).item, ...wanted }))
             .step(criteriaChange(types, judgeModel, type.escalate, installation, `${type.name}-criteria-in-chat`) as never),
         ];
 
