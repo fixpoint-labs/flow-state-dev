@@ -762,8 +762,8 @@ var textSchema = z.object({
   headings: lines.default([])
 });
 var resources = {
-  rivalWatch: defineResource({ scope: "user", flowIsolation: false, stateSchema: watchSchema, default: NOTHING }),
-  rivalWatchText: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "rival-watch-text/*", stateSchema: textSchema })
+  rivalWatch: defineResource({ ref: "rival-watch/pages", scope: "user", flowIsolation: false, stateSchema: watchSchema, default: NOTHING }),
+  rivalWatchText: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "rival-watch/texts/*", stateSchema: textSchema })
 };
 var held = (ctx) => ctx.resources;
 var update = (ref, next) => retryOnConflict(() => updateStateWith(ref, next));
