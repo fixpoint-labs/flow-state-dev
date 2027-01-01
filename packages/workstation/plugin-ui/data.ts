@@ -4,6 +4,7 @@ import { viewRef, type Client } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useClient, useView } from "@flow-state-dev/react";
 import { createWorkforceClient, rosterView } from "@flow-state-dev/workforce/browser";
+import { answersOf, type Kept } from "./kept";
 
 /** What Chrome, Firefox and Safari say when a request can't reach its server. */
 const UNREACHABLE = /^(Failed to fetch|NetworkError when attempting|Load failed)/;
@@ -20,19 +21,6 @@ export function newId(prefix: string): string {
   return `${prefix}-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** How many answers a page keeps: enough for every tab the user goes between. */
-const MOST_KEPT = 200;
-/** The last answers read through each client, the one used longest ago first, so a screen that is opened again starts from them. */
-const answers = new WeakMap<Client, Map<string, unknown>>();
-
-function keep(client: Client, key: string, value: unknown): void {
-  const kept = answers.get(client) ?? new Map<string, unknown>();
-  answers.set(client, kept);
-  kept.delete(key);
-  kept.set(key, value);
-  if (kept.size > MOST_KEPT) kept.delete(kept.keys().next().value!);
-}
-
 /**
  * The view `name` of flow `flow`, kept current. `value` keeps the last answer, also while the screen
  * is closed: opened again, it starts from that one and reads anew behind it. `failed` says why the
@@ -43,11 +31,12 @@ function keep(client: Client, key: string, value: unknown): void {
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}, { enabled = true, every = 2_000 }: { enabled?: boolean; every?: number } = {}) {
   const client = useClient();
   const { value: read, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: every, enabled });
-  const key = JSON.stringify([flow, name, input]);
+  const answers = answersOf(client);
+  const key = JSON.stringify(["view", flow, name, input]);
   useEffect(() => {
-    if (read !== undefined) keep(client, key, read);
-  }, [client, key, read]);
-  const value = (read !== undefined || !enabled ? read : answers.get(client)?.get(key)) as T | undefined;
+    if (read !== undefined) answers.set(key, { value: read });
+  }, [answers, key, read]);
+  const value = (read !== undefined || !enabled ? read : answers.get(key).value) as T | undefined;
   return { value, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: read !== undefined || failure !== undefined, refresh };
 }
 
@@ -63,6 +52,48 @@ export function useRun(flow: string) {
     },
     [client, flow],
   );
+}
+
+/** How often an open screen looks whether its answer has gone stale. */
+const LOOK_MS = 5_000;
+
+/**
+ * What action `action` of flow `flow` answers to `input`, for data that no view has, such as what
+ * another service holds. The last answer shows at once, also when the screen is opened again, and is
+ * read anew behind it once it is `staleAfter` milliseconds old (a minute), or when `when` changes.
+ * Screens that ask the same share one read. `failed` says why the last
+ * read failed, `at` is when `value` was read, and `again` reads it now. The action runs without a
+ * press, so it must only read.
+ */
+export function useAnswer<T>(flow: string, action: string, input: Record<string, unknown> = {}, { staleAfter = 60_000, when = "" }: { staleAfter?: number; when?: string } = {}) {
+  const answers = answersOf(useClient());
+  const run = useRun(flow);
+  const body = JSON.stringify(input);
+  const key = JSON.stringify(["action", flow, action, body]);
+  const kept = useSyncExternalStore(answers.watch, () => answers.get(key));
+  const again = useCallback(() => {
+    const asked = { triedAt: Date.now(), when };
+    answers.set(key, { ...asked, busy: true, failed: undefined });
+    // Of two reads on their way, only the later one may answer.
+    const settle = (next: Partial<Kept>) => {
+      const now = answers.get(key);
+      if (now.triedAt === asked.triedAt && now.when === when) answers.set(key, { ...next, busy: false });
+    };
+    run<T>(action, JSON.parse(body) as Record<string, unknown>).then((value) => settle({ value, at: Date.now() }), (error: unknown) => settle({ failed: errorText(error) }));
+  }, [answers, run, key, action, body, when]);
+  useEffect(() => {
+    const look = () => {
+      const now = answers.get(key);
+      if (now.busy !== true && !document.hidden && Date.now() - (now.triedAt ?? 0) >= staleAfter) again();
+    };
+    // `when` is compared once, not at each look: two screens with a different one would take turns reading.
+    const first = answers.get(key);
+    if (first.triedAt === undefined || first.when !== when) again();
+    else look();
+    const timer = setInterval(look, LOOK_MS);
+    return () => clearInterval(timer);
+  }, [answers, key, when, staleAfter, again]);
+  return { value: kept.value as T | undefined, failed: kept.failed, busy: kept.busy === true || kept.triedAt === undefined, at: kept.at, again };
 }
 
 /** Everyone on the team, live; `undefined` until the first read. */
