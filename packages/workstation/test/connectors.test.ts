@@ -4,15 +4,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient, viewRef } from "@flow-state-dev/client";
-import { defineKit, type KitInstance } from "@flow-state-dev/core";
+import { DEFAULT_ORG_ID, defineFlow, defineKit, generator, type KitInstance } from "@flow-state-dev/core";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import type { GeneratorModelResult } from "@flow-state-dev/core/types";
-import { createInProcessFetch } from "@flow-state-dev/engine";
+import { createInProcessFetch, runAction } from "@flow-state-dev/engine";
+import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
 import { connectors, defineConnector, type ConnectorOptions, type ConnectorView } from "@flow-state-dev/tools/connectors";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { createWorkforceClient, inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 import { openWorkstation } from "../host.mts";
 import { callTool, say, scriptedModel } from "./example-plugin-host";
 import { mcpStandIn, type StandIn } from "./mcp-stand-in";
@@ -213,6 +215,48 @@ describe("a connector", () => {
     notes.set.silent = true;
     await (await host.turn("Add eggs")).done();
     expect(host.calls.at(-1)!.prompt).toContain("may or may not have been done");
+    expect(notes.calls).toEqual(["add_note"]);
+  });
+
+  it("refuses a tool the user turned off while the turn was already running", async () => {
+    const host = await open([call("list_notes"), call("add_note", { text: "Eggs" }), say("Fine.")]);
+    await host.settled("connected");
+    await host.permit("add_note", "allow");
+    notes.set.during = () => host.permit("add_note", "off");
+    await (await host.turn("Add eggs")).done();
+    expect(host.calls.at(-1)!.prompt).toContain("turned this tool of Notes off");
+    expect(notes.calls).toEqual(["list_notes"]);
+  });
+
+  it("still takes the answer to a call the user was asked about, once its tool is off", async () => {
+    const host = await open([call("add_note", { text: "Eggs" }), call("add_note", { text: "Bread" }), say("Added eggs.")]);
+    const turn = await host.turn("Add eggs, then bread");
+    const hold = await host.asked();
+    await host.permit("add_note", "off");
+    await host.answer(hold, true);
+    expect((await turn.done()).status).toBe("completed");
+    expect(notes.notes).toEqual(["Milk", "Eggs"]);
+  });
+
+  it.each(["silent", "slow"] as const)("sends a change once in a flow that retries its tools, when the service goes %s", async (how) => {
+    notes.set[how] = true;
+    const connector = defineConnector({ name: "notes", title: "Notes", server: { type: "http", url: notes.url, headers: { Authorization: `Bearer ${KEY}` } }, tools: { add_note: { permission: "allow" } } });
+    cleanups.push(() => connector.server!.close());
+    const { resolver, calls } = scriptedModel([call("add_note", { text: "Eggs" }), say("Not sure.")]);
+    const chat = generator({ name: "chat", inputSchema: z.any(), model: "scripted", prompt: "Keep the notes.", uses: [connector.mixin.with({ tools: true } as never)] });
+    const result = await runAction({
+      orgId: DEFAULT_ORG_ID,
+      flow: defineFlow({ kind: "retrying", tools: { defaults: { timeoutMs: 1_000, retry: { maxAttempts: 3, baseDelayMs: 0 } } }, actions: { run: { block: chat, inputSchema: z.any() } } })(),
+      actionName: "run",
+      input: "Add eggs",
+      requestId: "req_retry",
+      userId: "alice",
+      sessionId: "sess_retry",
+      stores: createInMemoryStores(),
+      runtimeConfig: { modelResolver: resolver },
+    });
+    expect(result.error).toBeUndefined();
+    expect(calls).toHaveLength(2);
     expect(notes.calls).toEqual(["add_note"]);
   });
 

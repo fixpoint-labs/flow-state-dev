@@ -3,10 +3,10 @@
  * user set for it. A tool the server marks as reading runs by itself, any other asks the user first,
  * and the user can change that for each one, or turn it off.
  */
-import { defineMixin, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
+import { defineMixin, FlowError, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import { createMcpManager, getMcpToolMeta, MCP_TOOL_META, type MCPManager, type MCPTransportConfig } from "../mcp";
-import { chosenPermission, connectorResources, listCall, wasListed, type ToolPermission, type WithResources } from "./permissions";
+import { askAbout, askedName, chosenPermission, connectorResources, endCall, freshRecordOf, recordOf, type ConnectorRecord, type ToolPermission } from "./permissions";
 
 type Args = Record<string, unknown>;
 
@@ -101,11 +101,17 @@ const wordsOf = (name: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** `ctx.idempotencyKey` isn't set for a tool a model calls, so a call is known by where it stands in its request. */
+/** A "no" to the model that a flow's retries leave alone: trying again could ask the user, or change something, twice. */
+const refusal = (message: string, cause?: unknown) => new FlowError(message, { retryable: false, ...(cause === undefined ? {} : { cause }) });
+
+/**
+ * `ctx.idempotencyKey` isn't set for a tool a model calls, so a call is known by where it stands in its
+ * request. The last part of that id counts the tries, and every try of a call is the same call.
+ */
 function callIdOf(ctx: BlockContext): string {
   const id = ctx._blockIdentity?.blockInstanceId;
-  if (id === undefined) throw new Error("This call can't be told from another, so nothing was sent.");
-  return id;
+  if (id === undefined) throw refusal("This call can't be told from another, so nothing was sent.");
+  return id.slice(0, id.lastIndexOf(":"));
 }
 
 /**
@@ -122,7 +128,7 @@ export function defineConnector({ name, title, server, tools: picked, resources:
   const offered = (tool: string) => picked === undefined || Object.hasOwn(picked, tool);
   const optionsOf = (tool: string): ConnectorToolOptions => (picked !== undefined && Object.hasOwn(picked, tool) ? picked[tool]! : {});
   const listed = () => (manager?.getCatalog().servers[0]?.tools ?? []).filter((tool) => offered(tool.originalName));
-  const permissionOf = (ctx: WithResources, tool: string, readOnly: boolean): ToolPermission => chosenPermission(ctx, name, tool) ?? optionsOf(tool).permission ?? (readOnly ? "allow" : "ask");
+  const permissionOf = (record: ConnectorRecord, tool: string, readOnly: boolean): ToolPermission => chosenPermission(record, name, tool) ?? optionsOf(tool).permission ?? (readOnly ? "allow" : "ask");
 
   const problemOf = (): string | undefined => {
     const entry = manager?.getCatalog().servers[0];
@@ -154,29 +160,36 @@ export function defineConnector({ name, title, server, tools: picked, resources:
       resources,
       execute: async (args: Args, ctx) => {
         const id = callIdOf(ctx);
-        const permission = permissionOf(ctx, own, readOnly);
+        const record = await freshRecordOf(ctx);
+        const unsure = `${title} didn't confirm this, so it may or may not have been done. Look before asking for it again.`;
+        // Sent before, and the app stopped or the time ran out before the service answered: never sent twice.
+        if (record.over.includes(id)) throw refusal(unsure);
+        const permission = permissionOf(record, own, readOnly);
         // This runs again from the top once the user answers: a call they were asked about still waits for that answer.
-        const asked = wasListed(ctx, "asked", id);
-        if (!asked && permission === "off") throw new Error(`The user turned this tool of ${title} off. Nothing was sent.`);
+        const asked = Object.hasOwn(record.asked, id);
+        if (!asked && permission === "off") throw refusal(`The user turned this tool of ${title} off. Nothing was sent.`);
         const asks = asked || permission === "ask";
         if (asks) {
           const words = prompt === undefined ? `Use ${title}: ${label}?\n\n${shownWhole(JSON.stringify(args, null, 2))}` : await prompt(args, ctx);
-          await listCall(ctx, "asked", id);
+          await askAbout(ctx, id, askedName(name, own));
           const answer = await ctx.suspendForUser({ kind: "approval", title: `${title}: ${label}`, prompt: words });
-          if (answer.cancelled || !answer.approved) throw new Error("The user said no. Nothing was sent. Don't ask again.");
+          if (answer.cancelled || !answer.approved) {
+            await endCall(ctx, id);
+            throw refusal("The user said no. Nothing was sent. Don't ask again.");
+          }
         }
         const send = async (sending: Args) => {
           if (readOnly) return manager!.callTool(tool.name, sending, { signal: ctx.signal, ctx });
-          const unsure = `${title} didn't confirm this, so it may or may not have been done. Look before asking for it again.`;
-          // Sent before, and the app stopped before the service answered: never sent twice.
-          if (wasListed(ctx, "sent", id)) throw new Error(unsure);
-          await listCall(ctx, "sent", id);
+          if (recordOf(ctx).over.includes(id)) throw refusal(unsure);
+          await endCall(ctx, id);
           return manager!.callTool(tool.name, sending, { signal: ctx.signal, ctx }).catch((error: unknown) => {
             if (ctx.signal?.aborted) throw error;
-            throw new Error(unsure, { cause: error });
+            throw refusal(unsure, error);
           });
         };
-        return run === undefined ? send(args) : run(args, { ctx, id, approved: asks, send });
+        const answer = await (run === undefined ? send(args) : run(args, { ctx, id, approved: asks, send }));
+        if (asks && readOnly) await endCall(ctx, id);
+        return answer;
       },
     });
     const given = tool.inputSchema as unknown as { jsonSchema?: Args };
@@ -192,10 +205,14 @@ export function defineConnector({ name, title, server, tools: picked, resources:
         tools: async (ctx) => {
           if (manager === undefined || (await connect()) !== undefined) return [];
           const all = await manager.getTools();
+          const record = recordOf(ctx);
+          const waiting = new Set(Object.values(record.asked));
           return listed().flatMap(({ name: full, originalName, readOnly }) => {
             const tool = all.find((one) => one.name === full);
-            // One that is off isn't given at all, and is refused if it is called anyway.
-            return tool === undefined || permissionOf(ctx, originalName, readOnly) === "off" ? [] : [held(tool, originalName, readOnly)];
+            // One that is off isn't given at all, and is refused if it is called anyway. While a call of it waits for an
+            // answer it is given, so the turn can go on from there; any other call is still refused.
+            const left = permissionOf(record, originalName, readOnly) === "off" && !waiting.has(askedName(name, originalName));
+            return tool === undefined || left ? [] : [held(tool, originalName, readOnly)];
           });
         },
       },
@@ -214,6 +231,7 @@ export function defineConnector({ name, title, server, tools: picked, resources:
       if (manager === undefined) return { status: "no-key", problem: null, tools: [] };
       void manager.getTools();
       const problem = problemOf();
+      const record = recordOf(ctx);
       const connected = manager.getCatalog().servers[0]?.status === "connected";
       return {
         status: problem !== undefined ? "failed" : connected ? "connected" : "connecting",
@@ -223,7 +241,7 @@ export function defineConnector({ name, title, server, tools: picked, resources:
           title: tool.title ?? wordsOf(tool.originalName),
           description: tool.description,
           readOnly: tool.readOnly,
-          permission: permissionOf(ctx, tool.originalName, tool.readOnly),
+          permission: permissionOf(record, tool.originalName, tool.readOnly),
         })),
       };
     },

@@ -14,8 +14,8 @@ export type StandIn = Awaited<ReturnType<typeof mcpStandIn>>;
 export async function mcpStandIn(key: string) {
   const notes = ["Milk"];
   const calls: string[] = [];
-  /** `refuse`: takes no key. `silent`: does what it is asked, and the answer is lost on the way. */
-  const set: { refuse?: boolean; silent?: boolean } = {};
+  /** `refuse`: takes no key. `silent`: does what it is asked, and the answer is lost on the way. `slow`: the same, and it never ends. `during`: what happens elsewhere while it works. */
+  const set: { refuse?: boolean; silent?: boolean; slow?: boolean; during?: () => Promise<unknown> } = {};
   const server = createServer(async (req, res) => {
     const send = (status: number, body?: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(body === undefined ? undefined : JSON.stringify(body));
     if (set.refuse === true || req.headers.authorization !== `Bearer ${key}`) return send(401, { error: `Unauthorized: ${req.headers.authorization}` });
@@ -31,6 +31,8 @@ export async function mcpStandIn(key: string) {
     calls.push(params.name);
     if (params.name === "add_note") notes.push(params.arguments.text);
     if (params.name === "delete_note") notes.splice(notes.indexOf(params.arguments.text), 1);
+    await set.during?.();
+    if (set.slow === true) return;
     if (set.silent === true) return void req.socket.destroy();
     return ok({ content: [{ type: "text", text: `Notes: ${notes.join(", ")}` }], isError: false });
   });
