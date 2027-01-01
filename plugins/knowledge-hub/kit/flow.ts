@@ -2,7 +2,7 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { around, type Capture, findCaptures, findNotes, headOf, HOW_OFTEN, isDrawing, isFiling, isOwn, isYours, looksLeft, lookedMore, LONGEST, MOST, type Note, oneLine, pairOf, Refused, revised, sameTitle, tagsOf } from "../ui/rules";
+import { around, type Capture, findCaptures, findNotes, headOf, HOW_OFTEN, isDrawing, isFiling, isYours, looksLeft, lookedMore, LONGEST, MOST, type Note, oneLine, pairOf, Refused, revised, sameTitle, tagsOf } from "../ui/rules";
 import { sample } from "../ui/sample";
 import { file, fileInput } from "./filing";
 import { draw, drawInput, joinNotes, release } from "./map";
