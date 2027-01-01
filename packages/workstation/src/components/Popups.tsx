@@ -41,6 +41,7 @@ import { RunningChanges } from "./RunningChanges";
 import { useSheetAnchored, useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
 import { appendRequest, CompactReport, Fold, openCheckRequests, type SuggestedRequest } from "./task-parts";
+import { historyRead } from "../lib/task-rounds";
 import { ReviewBody, ReviewSkeleton, RunMeta, shownResult } from "./TaskReview";
 import { useRunChanges } from "./use-run-changes";
 import { ResultSections } from "./ResultSections";
@@ -745,9 +746,12 @@ function MessagePopup({ popup, nameOf, lookOf, onClose }: {
   onClose: () => void;
 }) {
   // The message's row says where it was delivered, a task's session included, and whether it was answered.
-  const talk = useTalk(popup.to, [popup.messageId]) ?? [];
+  const read = useTalk(popup.to, [popup.messageId]);
+  const talk = read ?? [];
   const { client } = useAppClient();
   const feed = useSessionFeed(talk.find((m) => m.id === popup.messageId)?.toSession, { client });
+  // Whether it was read isn't known until both reads are in.
+  const opening = read === undefined || (feed !== undefined && !historyRead(feed));
   const renderers = useLineRenderers();
   const steps = useMemo(() => exchangeOf(conversationLines(feed?.items ?? [], [], { renderers }), popup.messageId), [feed?.items, popup.messageId, renderers]);
   const to = nameOf(popup.to);
@@ -757,7 +761,7 @@ function MessagePopup({ popup, nameOf, lookOf, onClose }: {
       <p className="font-mono text-xs text-muted-foreground">
         {nameOf(popup.from)} → {to}
       </p>
-      <Steps lines={steps} nameOf={nameOf} lookOf={lookOf} empty={`${popup.text}\n\n${to} hasn't read it yet.`} />
+      <Steps lines={steps} nameOf={nameOf} lookOf={lookOf} empty={opening ? popup.text : `${popup.text}\n\n${to} hasn't read it yet.`} />
     </SessionOverlay>
   );
 }

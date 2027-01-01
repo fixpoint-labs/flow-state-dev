@@ -106,7 +106,7 @@ export function topOf(task: CodingBoardTask | undefined, running: boolean): "res
  * (`stopped`), so what was read is all there is. Until then "no review in it" isn't known: a screen draws the
  * review's place, never the hold's prompt.
  */
-function historyRead(feed: { items: readonly unknown[] | undefined; state: string } | undefined): boolean {
+export function historyRead(feed: { items: readonly unknown[] | undefined; state: string } | undefined): boolean {
   return feed?.items !== undefined || feed?.state === "stopped";
 }
 

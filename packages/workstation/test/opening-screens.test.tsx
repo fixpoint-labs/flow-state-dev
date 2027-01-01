@@ -8,6 +8,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
+import { PopupView } from "../src/components/Popups";
+import { workerMessagesViewRef } from "@flow-state-dev/workforce/browser";
+import { lookOf } from "../src/lib/looks";
 import { scriptedServer } from "./scripted-server";
 import { codingTask, hold, stubServer, TestProvider, POPUP_READ } from "./stub-server";
 
@@ -153,4 +156,27 @@ describe("a task's popup", () => {
     expect(within(again).queryByTestId("review-skeleton")).toBeNull();
     expect(again.querySelector("[data-review-body]")).not.toBeNull();
   }, 30_000);
+});
+
+describe("a message's popup", () => {
+  it("doesn't say the message is unread before it has looked", async () => {
+    const scripted = scriptedServer({ speed: 0.05 });
+    const messages = gate();
+    const readView = scripted.client.view as (...args: unknown[]) => Promise<unknown>;
+    scripted.client.view = (async (ref: { view: string }, ...rest: unknown[]) => {
+      if (ref.view === workerMessagesViewRef().view) await messages.wait();
+      return readView(ref, ...rest);
+    }) as typeof scripted.client.view;
+    messages.shut();
+    render(
+      <TestProvider server={scripted}>
+        <PopupView popup={{ kind: "message", from: LEAD, to: "writer", messageId: "m1", text: "Draft the intro." }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} onClose={() => undefined} />
+      </TestProvider>,
+    );
+    const popup = await screen.findByRole("dialog", {}, POPUP_READ);
+    expect(popup.textContent).toContain("Draft the intro.");
+    expect(popup.textContent).not.toContain("hasn't read it yet");
+    messages.open();
+    await waitFor(() => expect(popup.textContent).toContain("writer hasn't read it yet."), POPUP_READ);
+  });
 });
