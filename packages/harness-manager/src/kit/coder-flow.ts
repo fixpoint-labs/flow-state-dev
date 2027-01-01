@@ -77,7 +77,7 @@ import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, run
 import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
 import { chosenModel, requireFilled, type ModelsByHarness } from "./coder-models";
-import { codingTaskInput, harnessOfWorker, isPlanHarness, modeProblem, trustedCodingInput, type CodingTaskInput } from "./coding-task-input";
+import { codingTaskInput, harnessOfWorker, isCheckedCodingTask, isPlanHarness, modeProblem, recheckedCodingInput, trustedCodingInput, type CodingTaskInput } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
 
@@ -402,11 +402,11 @@ async function frozenRunSettingsFor(
 
 /**
  * A stored coding task as a claim reads it: its input trusted as far as its
- * stamp says (`trustedCodingInput`, which refuses an unstamped row), and the run settings its run froze under the mode that input names.
+ * stamp says (`trustedCodingInput`, which refuses a row the coder flow never checked), and the run settings its run froze under the mode that input names.
  * The claim and the coding board both read a task through this, so the board
  * shows the harness the claim will run.
  *
- * @throws TaskWriteRefusedError as `trustedCodingInput` does.
+ * @throws TaskEndsForGoodError as `trustedCodingInput` does.
  */
 export async function claimedCodingTask(
   ctx: CollectionHoldingContext,
@@ -414,9 +414,9 @@ export async function claimedCodingTask(
   board: Parameters<typeof frozenRunSettingsFor>[2],
   task: FrozenForTask,
   raw: Record<string, unknown>,
-  stamped: boolean,
+  checked: boolean,
 ): Promise<{ input: Record<string, unknown>; frozen: FrozenForClaim | undefined }> {
-  const input = trustedCodingInput(raw, stamped);
+  const input = trustedCodingInput(raw, checked, task);
   return { input, frozen: await frozenRunSettingsFor(ctx, resolved, board, task, modeOfTask(input, resolved)) };
 }
 
@@ -481,7 +481,7 @@ export function coderWorkerFlow(
               // The mode a task's run is keyed by is the one its first claim froze, so a talk finds it
               // whatever the app's default says now; a task that froze none is read as the claim reads it.
               runOf: async (task: Task) => {
-                const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
+                const own = runModeOfTask(task.input, resolved, isCheckedCodingTask(task));
                 const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own);
                 const spec = frozen !== undefined && Object.hasOwn(resolved.modes, frozen.settings.mode) ? resolved.modes[frozen.settings.mode]!.spec : undefined;
                 const mode = spec !== undefined ? spec.name : own;
@@ -619,7 +619,7 @@ export function coderWorkerFlow(
         const filed = await board(ctx);
         const task = filed === undefined ? undefined : await sessionTask(filed.tasks, ctx.session.identity.id);
         if (filed !== undefined && task !== undefined) {
-          const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
+          const own = runModeOfTask(task.input, resolved, isCheckedCodingTask(task));
           const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own);
           if (frozen !== undefined) return frozen.settings;
           if (talks && isTerminalStatus(task.status)) throw new SessionDoorRefused("before-run-settings");
@@ -651,7 +651,8 @@ export function coderWorkerFlow(
       /**
        * The task as a work or steer turn runs it. Its input as stored, trusted as far as the row's
        * stamp says (`trustedCodingInput`), the row read from the board the claim names, never from
-       * the input the route was handed. Then its run settings: those its run record froze, or, on
+       * the input the route was handed; one the coder flow stamped under an earlier declaration is
+       * checked again as the current one files it (`recheckedCodingInput`). Then its run settings: those its run record froze, or, on
        * its first claim, resolved now and handed to the manager, which freezes them. A follow-up takes
        * its chain's, with the model it names in place of theirs.
        * The mode the settings name is the one the run takes. The claim then re-checks it.
@@ -664,25 +665,27 @@ export function coderWorkerFlow(
             const stored = ledger?.get(task.taskId);
             // A follow-up's root may have finished: a durable board reads it by id.
             if (stored?.followUpOf !== undefined) await ledger?.load?.([stored.followUpOf]);
-            const stamped = stored !== undefined && stampMatches(stored, CODER_FLOW, declaration);
-            const raw = (task.input ?? {}) as Record<string, unknown>;
+            const checked = stored !== undefined && isCheckedCodingTask(stored);
+            const refused = { id: task.taskId, ...(stored?.followUpOf === undefined ? {} : { followUpOf: stored.followUpOf }) };
+            const worker = await installation.resolveWorker(ctx, CODER_FLOW);
+            let raw = (task.input ?? {}) as Record<string, unknown>;
+            // Filed under an earlier declaration: checked again as this one files it, and run if it still fits.
+            if (checked && !stampMatches(stored, CODER_FLOW, declaration)) {
+              const context = { ctx, assignee: worker.id, worker: { id: worker.id, config: worker.config }, flow: CODER_FLOW };
+              raw = await recheckedCodingInput(declaration, raw, context, refused);
+            }
             const incarnationId = stored?.incarnationId ?? claim?.incarnationId;
             const { input, frozen } =
               claim === undefined
-                ? { input: trustedCodingInput(raw, stamped), frozen: undefined }
+                ? { input: trustedCodingInput(raw, checked, refused), frozen: undefined }
                 : await claimedCodingTask(
                     ctx,
                     resolved,
                     { collectionId: claim.collectionId, session: claim.session, lookup: (id) => ledger?.get(id) },
-                    {
-                      id: task.taskId,
-                      ...(stored?.followUpOf === undefined ? {} : { followUpOf: stored.followUpOf }),
-                      ...(incarnationId === undefined ? {} : { incarnationId }),
-                    },
+                    { ...refused, ...(incarnationId === undefined ? {} : { incarnationId }) },
                     raw,
-                    stamped,
+                    checked,
                   );
-            const worker = await installation.resolveWorker(ctx, CODER_FLOW);
             const model = input.model as FrozenRunSettings["model"] | undefined;
             const runSettings =
               frozen === undefined

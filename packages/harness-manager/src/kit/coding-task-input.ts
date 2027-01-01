@@ -30,11 +30,14 @@
  *   local, or onto a pull request the app's account didn't open, starts once
  *   the user approves it. One the user files starts as filed.
  * - **Only a task this check stamped runs** ({@link trustedCodingInput}): one
- *   stored under an earlier shape is refused at its claim, by name.
+ *   stamped under an earlier declaration is checked again at its claim, and
+ *   runs if it still fits; one never stamped, or no longer fitting, ends at
+ *   that claim, by name, spending no retry.
  */
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
-import { taskInputSchema, type TaskInputRecord, type TaskInputSchema } from "@flow-state-dev/workforce";
-import { stampMatches } from "@flow-state-dev/workforce/internal";
+import { TaskEndsForGoodError } from "@flow-state-dev/orchestration/task-board";
+import { taskInputSchema, type TaskInputCheckContext, type TaskInputRecord, type TaskInputSchema } from "@flow-state-dev/workforce";
+import { filledForOf } from "@flow-state-dev/workforce/internal";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { harnessModelLabel, harnessModelSchema, type Harness, type HarnessModel, type HarnessModelInfo } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -131,40 +134,73 @@ const offeredSchema = (choosesDestination: boolean) =>
 
 const nothingFiled = "Nothing was filed.";
 
+/** The task a claim refuses, as its refusal names it: a follow-up goes on its chain's root. */
+export interface RefusedCodingTask {
+  readonly id: string;
+  readonly followUpOf?: string;
+}
+
+/** How to carry on a refused task's work: a follow-up, which runs in its session, or a new filing. */
+const carryOn = (task: RefusedCodingTask) =>
+  `To carry on its work, file a follow-up with createTask({ followUpOf: "${task.followUpOf ?? task.id}" }) saying what it should do, ` +
+  "or file it again to the coder you want. Nothing ran.";
+
 /**
- * The input a coding route reads: `raw`, when the filing check stamped the
- * task for the coder flow's current declaration, so its fields are the
- * checked ones.
+ * The input a coding route reads: `raw`, when the coder flow's filing check
+ * wrote it ({@link isCheckedCodingTask}), so its fields are the checked ones.
+ * One written under an earlier declaration is re-checked first
+ * ({@link recheckedCodingInput}).
  *
- * @throws TaskWriteRefusedError `task_outdated` for any other task: one filed
- *   under an earlier shape, or never checked. What it asked for can't be told,
- *   so it never runs in the default mode.
+ * @throws TaskEndsForGoodError `task_outdated` for any other task, one never
+ *   checked: what it asked for can't be told, so it never runs in the default
+ *   mode, and no retry reads it differently.
  */
-export function trustedCodingInput(raw: TaskInputRecord, stamped: boolean): TaskInputRecord {
-  if (stamped) return raw;
-  throw new TaskWriteRefusedError(
-    "task_outdated",
-    "this task was filed before what a coding task takes last changed, so what it asked for can't be read. File it again, to the coder you want. Nothing ran.",
+export function trustedCodingInput(raw: TaskInputRecord, checked: boolean, task: RefusedCodingTask): TaskInputRecord {
+  if (checked) return raw;
+  throw new TaskEndsForGoodError(
+    `task_outdated: this task was stored before coding tasks were checked as they're filed, so what it asked for can't be read. ${carryOn(task)}`,
+    { taskId: task.id },
   );
 }
 
 /**
- * The coder flow's declaration as the stamp names it, with and without a
- * required project, and a destination to choose: its fingerprint is the schema, the server-owned names and
- * the project rule, never the app's modes or hooks.
+ * A task the coder flow filed under an earlier declaration, checked again as
+ * the current one files it: its refused fields, its mode and what the mode
+ * requires, its issue, where it works and its model. The claim already parsed
+ * it. What the check returns is what runs; `confirm` is not asked again, since
+ * the filing that stamped the task asked it.
+ *
+ * @throws TaskEndsForGoodError `task_outdated`, naming what no longer fits.
  */
-const STAMPED_AS = (["required", "optional"] as const).flatMap((project) =>
-  [true, false].map((choosesDestination) => taskInputSchema(offeredSchema(choosesDestination), { serverOwned: SERVER_OWNED, project })),
-);
+export async function recheckedCodingInput(
+  declaration: TaskInputSchema,
+  raw: TaskInputRecord,
+  context: TaskInputCheckContext,
+  task: RefusedCodingTask,
+): Promise<TaskInputRecord> {
+  try {
+    await declaration.refuse?.(raw, context);
+    return declaration.check === undefined ? raw : await declaration.check(structuredClone(raw), context);
+  } catch (error) {
+    if (!(error instanceof TaskWriteRefusedError)) throw error;
+    const reason = error.message.endsWith(nothingFiled) ? error.message.slice(0, -nothingFiled.length).trimEnd() : error.message;
+    throw new TaskEndsForGoodError(
+      `task_outdated: what a coding task takes changed after this task was filed, and what it asked for no longer fits: ${reason} ${carryOn(task)}`,
+      { taskId: task.id },
+    );
+  }
+}
 
 /**
- * Whether the filing check wrote this stored task's input for the coder
- * flow's current declaration, so its `mode` and `issue` are the checked ones.
- * A reader of a stored coding task outside the flow asks this before it reads
- * either: on any other task they were a model's free fields.
+ * Whether the coder flow's filing check wrote this stored task's input, under
+ * its current declaration or an earlier one, so its `mode` and `issue` are
+ * checked ones. A reader of a stored coding task outside the flow asks this
+ * before it reads either: on any other task they were a model's free fields.
+ * The stamp is server-written, so no filer can claim one. A claim checks a
+ * task stamped under an earlier declaration again before it runs.
  */
 export function isCheckedCodingTask(task: Pick<Task, "metadata">): boolean {
-  return STAMPED_AS.some((declaration) => stampMatches(task, CODER_FLOW, declaration));
+  return filledForOf(task)?.flow === CODER_FLOW;
 }
 
 /** The mode a checked input names: its own, or the default the filing wrote. */

@@ -51,7 +51,7 @@
  */
 import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition, TaskDispatchInput } from "@flow-state-dev/core/types";
-import { currentWorkerClaim, taskLedgers, taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
+import { TaskEndsForGoodError, currentWorkerClaim, taskLedgers, taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
 import {
   type Task,
   type TaskClaimTicket,
@@ -339,8 +339,8 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
    * ledger the gate verified (never the dispatch's payload), its
    * server-owned values filled again when its stamp
    * names another flow or declaration, then parsed. The task is handed on
-   * with the parsed input; a row that doesn't fit fails its attempt by name,
-   * and the block never runs. Every entry notes the installation it runs on
+   * with the parsed input; a row that doesn't fit ends its task by name on
+   * this attempt, since every retry reads the same row, and the block never runs. Every entry notes the installation it runs on
    * for the session, so the raw handles this request is handed can check what
    * they file.
    */
@@ -374,12 +374,18 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
     };
     try {
       assertClaimAuthority(facts);
-      // An entry that declares nothing takes its task as filed, once the claim's facts hold.
-      if (declaration === undefined) return task;
+    } catch (error) {
+      if (error instanceof TaskWriteRefusedError) throw new Error(`${error.code}: ${error.message}`);
+      throw error;
+    }
+    // An entry that declares nothing takes its task as filed, once the claim's facts hold.
+    if (declaration === undefined) return task;
+    try {
       const input = await claimInput({ ctx, declaration, ...facts });
       return { ...task, input };
     } catch (error) {
-      if (error instanceof TaskWriteRefusedError) throw new Error(`${error.code}: ${error.message}`);
+      // The stored input doesn't fit, and every attempt reads the same row: the task ends on this one.
+      if (error instanceof TaskWriteRefusedError) throw new TaskEndsForGoodError(`${error.code}: ${error.message}`, { taskId: claim.taskId });
       throw error;
     }
   };

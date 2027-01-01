@@ -97,8 +97,8 @@ async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace
   };
   /** File a held task, so nothing runs: only what the filing stored is graded. Each its own work, so none is refused as already open. */
   let filings = 0;
-  const file = (assignee: string, input?: Record<string, unknown>) =>
-    tool("createTask_tasks", { goal: `Skip archived rows in export ${(filings += 1)}`, assignee, held: true, ...(input === undefined ? {} : { input }) });
+  const file = (assignee: string, input?: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    tool("createTask_tasks", { goal: `Skip archived rows in export ${(filings += 1)}`, assignee, held: true, ...(input === undefined ? {} : { input }), ...extra });
   const userKey = `alice:~org:${DEFAULT_ORG_ID}`;
   // The conversation's board is its own session's.
   const stored = async (taskId: string) => {
@@ -272,29 +272,35 @@ describe("an update before the first claim", () => {
   });
 });
 
-// It may hold an agent its conversation picked, or a mode a model wrote unchecked: running it in the default mode
-// on its coder's agent would do other work than it asked for.
+// A task the coder flow never checked may hold an agent its conversation picked, or a mode a model wrote unchecked:
+// running it in the default mode on its coder's agent would do other work than it asked for. One the coder flow
+// checked under an earlier declaration asked for what it says, so it runs while that still fits: a wording change to
+// what a coding task takes must not strand every task filed before it.
 describe("a task stored under an earlier shape", () => {
-  /** A task filed to core.coder, rewritten as an older build stored it (`input`, and no stamp), released, and run to its end. */
-  async function runUnstamped(input: Record<string, unknown>) {
+  type Stored = { status: string; error?: string; attempts?: number };
+  /**
+   * A task filed to core.coder with two attempts, rewritten as an older build stored it (`input`, and its
+   * stamp: none, or one naming an earlier declaration of the coder flow), released, and run to its end.
+   */
+  async function runStored(input: Record<string, unknown>, stamp: "none" | "earlier") {
     const root = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-old-"));
     dirs.push(root);
     const repo = join(root, "repo");
     mkdirSync(repo);
     seedRepo(repo);
     const app = await boot("answer", localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }));
-    const taskId = filedId(await app.file("core.coder"));
+    const taskId = filedId(await app.file("core.coder", undefined, { maxAttempts: 2 }));
     await app.restore(taskId, (task) => {
-      const { inputFilledFor: _stamp, ...metadata } = task.metadata ?? {};
-      return { ...task, input, metadata };
+      const { inputFilledFor: filledFor, ...metadata } = task.metadata ?? {};
+      return { ...task, input, metadata: stamp === "none" ? metadata : { ...metadata, inputFilledFor: { ...(filledFor as object), declaration: "an-older-declaration" } } };
     });
     expect(await app.tool("updateTask_tasks", { id: taskId, status: "queued" })).toMatchObject({ ok: true });
-    let task = await app.stored(taskId) as { status: string; error?: string };
+    let task = (await app.stored(taskId)) as Stored;
     for (let n = 0; n < 500 && !["done", "failed", "cancelled"].includes(task.status); n++) {
       await new Promise((r) => setTimeout(r, 20));
-      task = await app.stored(taskId) as { status: string; error?: string };
+      task = (await app.stored(taskId)) as Stored;
     }
-    return { task, runs: await app.runModes(taskId) };
+    return { taskId, task, runs: await app.runModes(taskId) };
   }
 
   it.each([
@@ -302,23 +308,48 @@ describe("a task stored under an earlier shape", () => {
     ["a mode and an issue", { mode: "implement", issue: "FIX-123" }],
     ["the old feature marker", { harnessFeature: { issue: "FIX-2165" } }],
     ["nothing", {}],
-  ])("is refused at its claim, by name, holding %s: nothing runs", async (_case, input) => {
-    const { task, runs } = await runUnstamped(input);
+  ])("is refused at its claim when the coder flow never checked it, holding %s: nothing runs, and no retry is spent", async (_case, input) => {
+    const { taskId, task, runs } = await runStored(input, "none");
     expect(task.status).toBe("failed");
-    expect(task.error).toContain("this task was filed before");
-    expect(task.error).toContain("File it again, to the coder you want. Nothing ran.");
+    expect(task.attempts).toBe(1);
+    expect(task.error).toContain("task_outdated: this task was stored before coding tasks were checked as they're filed");
+    expect(task.error).toContain(`To carry on its work, file a follow-up with createTask({ followUpOf: "${taskId}" })`);
+    expect(task.error).toMatch(/Nothing ran\.$/);
+    expect(runs).toEqual([]);
+  });
+
+  it.each([
+    ["only the mode the filing wrote", { mode: "answer" }],
+    ["a mode and an issue", { mode: "implement", issue: "FIX-123" }],
+  ])("runs when the coder flow checked it under an earlier declaration and it still fits, holding %s", async (_case, input) => {
+    const { task, runs } = await runStored(input, "earlier");
+    expect(task.error ?? "").not.toContain("task_outdated");
+    expect(runs.map((run) => run.mode)).toEqual([input.mode]);
+  });
+
+  it.each([
+    ["the agent and plan a server once filled", { mode: "answer", harness: "cursor", plan: false }, "a coding task takes no harness."],
+    ["a mode this app no longer has", { mode: "review" }, 'this app has no mode "review".'],
+  ])("is refused at its claim when it no longer fits what a coding task takes, holding %s: nothing runs, and no retry is spent", async (_case, input, why) => {
+    const { taskId, task, runs } = await runStored(input, "earlier");
+    expect(task.status).toBe("failed");
+    expect(task.attempts).toBe(1);
+    expect(task.error).toContain("task_outdated: what a coding task takes changed after this task was filed, and what it asked for no longer fits:");
+    expect(task.error).toContain(why);
+    expect(task.error).not.toContain("Nothing was filed.");
+    expect(task.error).toContain(`file a follow-up with createTask({ followUpOf: "${taskId}" })`);
     expect(runs).toEqual([]);
   });
 });
 
 describe("whether a stored task's fields were checked", () => {
-  it("is true for a task the coder's filing check filed, and false once its stamp is gone or names another declaration", async () => {
+  it("is true for a task the coder's filing check filed, under this declaration or an earlier one, and false once its stamp is gone or names another flow", async () => {
     const app = await boot();
     const filed = await app.stored(filedId(await app.file("core.coder", { mode: "implement", issue: "FIX-2165" })));
     expect(isCheckedCodingTask(filed)).toBe(true);
     const { inputFilledFor: stamp, ...unstamped } = filed.metadata ?? {};
+    expect(isCheckedCodingTask({ metadata: { ...unstamped, inputFilledFor: { ...(stamp as object), declaration: "an-older-declaration" } } })).toBe(true);
     expect(isCheckedCodingTask({ metadata: unstamped })).toBe(false);
-    expect(isCheckedCodingTask({ metadata: { ...unstamped, inputFilledFor: { ...(stamp as object), declaration: "an-older-declaration" } } })).toBe(false);
     expect(isCheckedCodingTask({ metadata: { ...unstamped, inputFilledFor: { ...(stamp as object), flow: "agent" } } })).toBe(false);
   });
 });

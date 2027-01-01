@@ -258,6 +258,21 @@ describe("a coding task woken by an event about its pull request", () => {
     expect(app.stub.runs[2]!.prompt).toContain(EVENTS[0]);
   }, 60_000);
 
+  // FIX-3543: a task filed before what a coding task takes last changed was refused on its wake, and the refusal
+  // spent every attempt, though its input ({ mode } alone) still fit. What it asked for is still what it says.
+  it("runs when it was filed under an earlier declaration of what a coding task takes, and its input still fits", async () => {
+    const app = await waitingTask();
+    await app.rewrite((task) => {
+      const stamp = task.metadata?.inputFilledFor as Record<string, unknown>;
+      expect(stamp).toMatchObject({ flow: "coder" });
+      return { ...task, metadata: { ...task.metadata, inputFilledFor: { ...stamp, declaration: "an-older-declaration" } } };
+    });
+    await app.deliver(["This branch has conflicts that must be resolved."]);
+    await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
+    expect(app.stub.runs[1]!.prompt).toContain("This branch has conflicts that must be resolved.");
+    await app.until(app.task, (task) => task.status === "waiting", "the task to wait again");
+  }, 60_000);
+
   // GitHub sends a review, then its comments, about a second apart. A turn started on the first acts on
   // half a review: seen in the FIX-3316 rehearsal, where it cost a second turn and an extra push.
   it("reads the events that arrive just after the first in the same turn", async () => {
