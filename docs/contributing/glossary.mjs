@@ -154,6 +154,12 @@ export const ENTRIES = [
     ],
   },
   {
+    term: "User-visible resource",
+    means: "A resource or collection its author marks with `userVisible: true`: users may be offered it in a list or a search an app draws, such as notes or documents. Without the mark it is internal, such as memory or an index. Not a permission: `client`, `llmReadable`, `secret` and a flow's `resourceVisibility` decide who may read.",
+    decision: "Owner, 2027-01-01; FIX-3580 D2",
+    retires: [],
+  },
+  {
     term: "Status",
     means: "A lifecycle enum (`WorktreeStatus`), with no `…Type` suffix.",
     decision: "Owner, 2026-11-06",
