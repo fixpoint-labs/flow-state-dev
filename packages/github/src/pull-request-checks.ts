@@ -67,18 +67,23 @@ async function requiredChecks(call: GitHubCall, ctx: BlockContext, repo: string,
 const ACTIONS_APP = "github-actions";
 
 /**
- * The check suites on `head` whose workflow run a newer one of the same workflow, event, repository and branch replaces (a pull
- * request closed and reopened), and whether one that replaces another is still going. Empty when they can't be read, so a failure stands.
+ * The check suites on `head` whose workflow run a later one of the same workflow, event, repository, branch and pull request replaces
+ * (one closed and reopened), and whether one that replaces another is still going. Empty when they can't be read, so a failure stands.
  */
 async function replacedSuites(call: GitHubCall, ctx: BlockContext, repo: string, head: string): Promise<{ replaced: Set<unknown>; going: boolean }> {
   const replaced = new Set<unknown>();
   const newest = new Map<string, { run: Record<string, unknown>; replaces: boolean }>();
   const runs = (await everyPage(call, ctx, `${repo}/actions/runs?head_sha=${head}&per_page=100`, "workflow_runs")) ?? [];
-  for (const run of runs.sort((a, b) => Number(a.id) - Number(b.id))) {
+  // By when its latest attempt started, not by id: an older run that is re-run keeps its id, and its answer is the later one.
+  const started = (run: Record<string, unknown>) => Date.parse(String(run.run_started_at));
+  for (const run of runs.filter((one) => !Number.isNaN(started(one))).sort((a, b) => started(a) - started(b) || Number(a.id) - Number(b.id))) {
     // Whose branch it is, too: a fork can open a pull request on the same commit from a branch of the same name.
     const from = (run.head_repository as { id?: unknown } | null | undefined)?.id;
     if (typeof run.workflow_id !== "number" || typeof from !== "number" || typeof run.check_suite_id !== "number") continue;
-    const key = JSON.stringify([run.workflow_id, run.event, from, run.head_branch]);
+    // One branch can have two pull requests, to different bases, and GitHub lists both on each run: whose it is can't be told, so it replaces nothing.
+    const pulls = list(run.pull_requests).map((pull) => pull.number);
+    if (pulls.length > 1) continue;
+    const key = JSON.stringify([run.workflow_id, run.event, from, run.head_branch, pulls]);
     const was = newest.get(key);
     if (was !== undefined) replaced.add(was.run.check_suite_id);
     newest.set(key, { run, replaces: was !== undefined });
