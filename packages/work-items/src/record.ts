@@ -192,9 +192,6 @@ export type WorkItem<TFacts = unknown> = Omit<z.infer<typeof workItemSchema>, "f
 
 const WORK_ITEMS = "workItems";
 
-/** The title in the shape two titles are compared in. */
-const plainTitle = (title: string): string => title.toLowerCase().replace(/\s+/g, " ").trim();
-
 /** An edge that still counts. */
 const active = (edge: Edge): boolean => edge.validUntil === null;
 
@@ -212,8 +209,7 @@ export const workItemResources: DeclaredResources = {
     // An item saved before a field existed reaches these without it.
     indexes: {
       linksTo: (_key: string, state: Partial<WorkItemRecord>) => (state.edges ?? []).filter(active).map((edge) => edge.to),
-      open: (_key: string, state: Partial<WorkItemRecord>) => (state.outcome === null && state.cancelled === null ? true : null),
-      spokenTitle: (_key: string, state: Partial<WorkItemRecord>) => (state.spokenTitle == null ? null : plainTitle(state.spokenTitle)),
+      open: (_key: string, state: Partial<WorkItemRecord>) => state.outcome === null && state.cancelled === null,
     } as never,
   }),
 };
@@ -278,8 +274,8 @@ const foundBy = async (ctx: BlockContext, index: string, value: string | boolean
 /** Every item that's neither done nor cancelled. */
 export const openRecords = (ctx: BlockContext): Promise<WorkItemRecord[]> => foundBy(ctx, "open", true);
 
-/** Every item, open or not, that a user would call `title`. */
-export const recordsCalled = (ctx: BlockContext, title: string): Promise<WorkItemRecord[]> => foundBy(ctx, "spokenTitle", plainTitle(title));
+/** Every item that's done or cancelled. */
+export const closedRecords = (ctx: BlockContext): Promise<WorkItemRecord[]> => foundBy(ctx, "open", false);
 
 /** A change inside a write: the next record and a line for its history, null for nothing to change, or why it's refused. */
 export type Change = { readonly next: WorkItemRecord; readonly what: string } | { readonly refused: string } | null;

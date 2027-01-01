@@ -16,12 +16,11 @@ import { MAX_JUDGED_MESSAGE, ownWordQuestions, quotedMessage, typedMessageOf, wh
 import { z } from "zod";
 import { namesItem } from "./named";
 import {
-  isOpen,
+  closedRecords,
   itemOf,
   linkSchema,
   openRecords,
   prioritySchema,
-  recordsCalled,
   savedRecord,
   statusOf,
   workItemRefSchema,
@@ -106,7 +105,7 @@ async function theirWord(ctx: BlockContext, said: string | undefined, record: Wo
   if (said.length > MAX_JUDGED_MESSAGE) return no("Their message is too long to check. Ask for a short one that names the item, or point them to the button.");
   if (!namesItem(said, record)) return no("Their message doesn't name this item, by its number or its title. Ask which one they mean, or point them to the button.");
   // Only what this press could also be meant for: a closed item can't be cancelled, nor an open one opened again.
-  const others = press === "reopen" ? (record.spokenTitle === null ? [] : (await recordsCalled(ctx, record.spokenTitle)).filter((other) => !isOpen(other))) : await openRecords(ctx);
+  const others = await (press === "reopen" ? closedRecords(ctx) : openRecords(ctx));
   const fit = others.filter((other) => namesItem(said, other) && !(other.type === record.type && other.key === record.key));
   return fit.length === 0 ? { said } : no("More than one item fits what they said. Ask which one they mean, or point them to the buttons.", [record, ...fit]);
 }
