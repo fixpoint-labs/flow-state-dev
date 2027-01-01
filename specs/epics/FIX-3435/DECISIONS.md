@@ -128,11 +128,13 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 
 **Jake:** starting work creates a task assigned to the orchestrator, with the item attached. So each pull request puts a second task beside its coding task. Teammates should group tasks by item so this doesn’t read as clutter.
 
+**Amended:** the group is the item, and the orchestrator’s own task gets no card in it ([FIX-3539, D2](../../issues/FIX-3539/DECISIONS.md#d2)).
+
 **Decided, how an orchestrator gets that task.** This is settled here so that piece 3 doesn’t have to invent it:
 
 * **The roster isn’t in the way.** Only a conversation’s task board checks it. The task board underneath, in `packages/orchestration`, has no roster and can already hand a task to a session on any flow.
 * **Work items get one small board of their own,** kept per person, with the orchestrator as its only assignee. Starting an item files a task there. Nobody is hired, and there’s no second kind of worker.
-* **One session per item for each person,** so starting again returns to the same conversation.
+* **One session per item for each person,** so starting again returns to the same conversation. **Amended:** it’s opened by the small listening session, which files every task for the item. A long item goes through several tasks, one after the other, because a task takes at most 20 messages ([FIX-3536, D2](../../issues/FIX-3536/DECISIONS.md#d2)).
 * **It isn’t the small session that listens (Jake).** That one, from phase 1, stays the only one that follows the pull request, and it passes each event on. The orchestrator never makes a follow of its own, so nothing is heard twice. Reusing the small session would mean building the orchestrator’s flow in phase 1, because a session can’t move to another flow. The cost is a second session for each item that an orchestrator holds, and one more step for each event.
 * **It has no parent task.** Only the model’s own task tool adds one by default. This task is filed by code, which leaves it out. With a parent, the coding task would wait for the orchestrator to finish.
 * **Work for hired workers still goes through the roster.** An orchestrator files a coding task the way a schedule does today, on the board of a worker you hired, as you.
@@ -166,7 +168,7 @@ Your routing idea stays: when someone changes an item through the flow, the flow
 
 ## 5. MCP: the work item flow is the server
 
-**Jake:** a work item flow that isn’t an orchestrator. It fits what we have. We serve one MCP server per flow, and every public action with a description becomes a tool. So the actions Teammates uses are the tools a remote worker would get.
+**Jake:** a work item flow that isn’t an orchestrator. It fits what we have. We serve one MCP server per flow, and every public action with a description becomes a tool. So the actions Teammates uses are the tools a remote worker would get. **Amended:** an action that only a person may use is switched off there, one by one. Leaving out its description would stop the app from starting ([FIX-3535](../../issues/FIX-3535/DECISIONS.md)).
 
 Two things are missing for remote use, and both are outside this set: a server that remote workers can reach, and tokens for them to sign in with.
 
@@ -207,7 +209,7 @@ A check made of code still comes first wherever there’s a fact to read. Today 
 | Signal | Today | What it does here |
 | -- | -- | -- |
 | A coding task records a pull request it opened, or its harness did | Works | Creates the item, links it to the item its task is for, and starts the orchestrator |
-| GitHub reports a new pull request, by webhook or polling | The event exists, but nothing creates anything from it | Creates the item, and it waits. The orchestrator starts once our task records the pull request, or once a person’s own polling shows that it’s theirs. Otherwise a person starts it |
+| GitHub reports a new pull request, by webhook or polling | The event exists, but nothing creates anything from it | Creates the item, and it waits. The orchestrator starts once our task records the pull request, or once a person’s own follow of the repository shows that it’s theirs. Otherwise a person starts it |
 
 * **Which ones we see:** every pull request in a repository that’s connected. Making an item calls no model, so a busy repository adds records and no model cost. The number of new items per repository per hour has a cap, so a flood of pull requests can’t fill the list. One over the cap gets its item the next time we hear about it, and one of our own always gets one.
 * **Planned pull requests:** an issue that plans three stacked ones keeps the plan as three tasks. Each pull request gets its item when it opens, with the issue as its `parent`. The link comes from the task, so a pull request with no issue behind it gets its item the same way, just without a parent.
@@ -234,7 +236,7 @@ A pull request that names nothing still has an item, so an orchestrator can find
 **Decided, how it tells which are ours:** this only decides whether an orchestrator starts by itself. A pull request is ours when our system made it. Either of these is enough:
 
 1. One of our tasks or coding sessions recorded it. That covers a create call we saw, the check at the end of each turn, and a remote worker reporting it.
-2. Its branch is one our system cut for a task or a coding session, in the same repository. This catches a run that stopped before its pull request was recorded. Only that person’s own polling can check it.
+2. Its branch is one our system cut for a task or a coding session, in the same repository. This catches a run that stopped before its pull request was recorded. Only that person’s own follow can check it.
 
 The orchestrator then runs for the person whose task or session it was. Anything else waits, including when we can’t tell. A wrong wait costs you a tap, while a wrong start pays for a review of someone else’s work.
 
@@ -242,7 +244,8 @@ The orchestrator then runs for the person whose task or session it was. Anything
 * **When GitHub reports it first:** the item is there before our task records it. The task’s record then finds that same item, adds the link, and starts the orchestrator only if the item is open and nobody holds it. So there’s never a second item or a second orchestrator.
 * **When a waiting one turns out to be ours:** it’s the same step, and the orchestrator starts then.
 * **Matching the branch:** we already record every branch we cut, with its repository, in the worktree records. So there’s no new table. The match needs both the repository and the branch name, skips worktrees that were removed or lost, and only counts a pull request opened after the branch was cut. So a reused name doesn’t match old work.
-* **Why a webhook can’t check it:** those records are kept per person, and a webhook from GitHub runs as the service, with no person behind it. So it makes the item and leaves it waiting. It never looks through everyone’s branches, or takes a person’s name from what GitHub sent. A pull request that no task recorded waits until that person’s polling finds it, or someone starts it.
+* **Amended, who checks it:** each person whose coding tasks work in a repository follows the whole of it, and that follow runs as them. So both a webhook and a poll can check their branches, and the follow makes the missing items ([FIX-3538](../../issues/FIX-3538/DECISIONS.md#watch)).
+* **Why the webhook itself can’t check it:** those records are kept per person, and a webhook from GitHub runs as the service, with no person behind it. It never looks through everyone’s branches, or takes a person’s name from what GitHub sent. A pull request that no task recorded waits until that person’s follow finds it, or someone starts it.
 * **What has to change (piece 6):** GitHub’s report to us doesn’t carry the branch, whether it’s a draft, or the moment it’s marked ready or turned back into a draft. All of those need adding.
 
 **Decided, the item is what follows the pull request:** today that follow belongs to the coding task. When the task fails or is cancelled, it hears only the merge or the close, and nothing about checks or reviews. Here the item has its own, and it lasts until the pull request is merged, or the item is cancelled.
@@ -317,7 +320,7 @@ Comparing with the last version a person wrote means several small changes can�
 
 * **What AI can’t change:** a check made of code, like merged on GitHub.
 * **Goals:** only a person changes one. An orchestrator can suggest it with a reason, and the work goes on while you decide. **Jake:** when you ask for a change that alters the goal, the chief of staff writes the new goal, and it waits until you confirm it, each time. **Decided:** if the pull request was using its issue’s goal, it gets a version of its own, and the issue’s goal stays as it is. A changed goal runs the check in [Decision 8](#d8) again, and the orchestrator reviews its criteria against it.
-* **Confirming a goal (decided):** you see the goal as it stands and the new one, and your yes covers exactly that text. The new text waits with the question, not on the item. Until then the old goal counts, and the work and its reviews go on with it. A no leaves it as it is. Our code makes the change, only after your own yes, and refuses it if the goal changed in the meantime. No worker, orchestrator or GitHub event can give that yes, and an orchestrator’s suggestion needs it too. A goal you write yourself needs no second yes. There’s one known gap: a coding run on your machine can call the app as you, so it could press that yes or write the goal. That’s true of every approval in the app. **Jake:** on December 3 he took out the credential that closed it, and left it to [FIX-3096](https://linear.app/fixpoint-labs/issue/FIX-3096/a-coding-runs-sandbox-cant-reach-its-host-apps-own-port). Once you confirm, the count of rounds starts again, and the latest commit is reviewed against the new goal.
+* **Confirming a goal (decided):** you see the goal as it stands and the new one, and your yes covers exactly that text. The new text waits on the item, beside the goal that still counts, because questions wait there too (amended, [FIX-3537, D1](../../issues/FIX-3537/DECISIONS.md#d1)). Until then the old goal counts, and the work and its reviews go on with it. A no leaves it as it is. Our code makes the change, only after your own yes, and refuses it if the goal changed in the meantime. No worker, orchestrator or GitHub event can give that yes, and an orchestrator’s suggestion needs it too. A goal you write yourself needs no second yes. There’s one known gap: a coding run on your machine can call the app as you, so it could press that yes or write the goal. That’s true of every approval in the app. **Jake:** on December 3 he took out the credential that closed it, and left it to [FIX-3096](https://linear.app/fixpoint-labs/issue/FIX-3096/a-coding-runs-sandbox-cant-reach-its-host-apps-own-port). Once you confirm, the count of rounds starts again, and the latest commit is reviewed against the new goal.
 * **History:** the item keeps each version, who wrote it, who confirmed it, when and why.
 
 **What would change my mind:** the check passing changes that you then undo. The type should then wait for you more often.
