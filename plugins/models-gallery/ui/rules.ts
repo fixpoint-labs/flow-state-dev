@@ -61,6 +61,15 @@ export interface Model {
   readonly scores: Readonly<Record<string, number>>;
   /** What Vercel's gateway calls it, or `null` when it doesn't list it. */
   readonly vercel: string | null;
+  /** What is known of a model that costs nothing, or `null` for one with a price. */
+  readonly free: Free | null;
+}
+/** How a free model is doing, as of the list it came with. */
+export interface Free {
+  /** The percent of the half hour before that it was up, or `null` when OpenRouter didn't say. Refusals for being busy aren't counted. */
+  readonly up: number | null;
+  /** OpenRouter lists every provider of it as keeping nothing it is sent. `false` also when its list didn't load. */
+  readonly keepsNothing: boolean;
 }
 export interface Catalog {
   readonly at: number;
@@ -77,19 +86,25 @@ export interface Served {
   /** The account to ask first for it, or one that can't run it would be asked. */
   readonly first?: Account;
 }
-/** Whether its maker's own key can run a model. OpenAI's API doesn't serve the open models OpenAI publishes. */
-export const ownKeyServes = ({ id, open }: Model) => !(open && id.startsWith("openai/"));
+/** Whether its maker's own key can run a model. OpenAI's API doesn't serve the open models OpenAI publishes, and only OpenRouter serves a free one. */
+export const ownKeyServes = ({ id, open, free }: Model) => free === null && !(open && id.startsWith("openai/"));
 
 const DAY = 86_400_000;
 /** A list older than this is read again when the page opens. */
 export const STALE = DAY;
+/** Which free models are up changes by the hour, so the Free tab reads a list older than this again. */
+export const FREE_STALE = DAY / 96;
+/** A free model up for less than this percent isn't one to start on now. */
+export const WORKING = 90;
 const NEW = 14 * DAY;
 /** A new model is worth a look by itself while it is in this many by score. */
 const NEAR_TOP = 20;
 export const isNew = (model: Model, now: number) => model.added !== null && now - model.added < NEW;
 
-/** A model's id without its maker or account, whose names the lists spell differently: `zai/glm-5.3` and `openrouter:z-ai/glm-5-3`. */
-export const bare = (id: string) => id.replace(/^[^:/]+:/, "").replace(/:.*$/, "").replace(/^.*\//, "").toLowerCase().replace(/\./g, "-");
+/** A model's id without its maker or account, whose names the lists spell differently: `zai/glm-5.3` and `openrouter:z-ai/glm-5-3`. A free version is a model of its own. */
+export const bare = (id: string) => id.replace(/^[^:/]+:/, "").replace(/:(?!free$).*$/, "").replace(/^.*\//, "").toLowerCase().replace(/\./g, "-");
+/** The other way to have a model: the free version of one with a price, or the one with a price of a free version. */
+export const otherWay = <M extends Model>(model: Model, models: readonly M[]) => models.find((one) => one.id === (model.free === null ? `${model.id}:free` : model.id.replace(/:free$/, "")));
 export const sameModel = (a: string, b: string) => bare(a) === bare(b);
 
 /** Workstation's saved settings, as far as the gallery reads them: the folder's stand in for the user's own, one setting at a time. */
@@ -115,6 +130,16 @@ export function withModel(saved: Saved | null, id: string, on: boolean, first?: 
   const without = (list: readonly string[]) => list.filter((one) => !sameModel(one, id));
   const routes = first === undefined ? {} : { routeFirst: { ...(saved?.folder?.routeFirst ?? {}), [name]: first } };
   return { ...saved?.folder, ...routes, modelsAdded: on ? [...without(added), name] : without(added), modelsOff: on ? without(off) : [...without(off), name] };
+}
+
+/**
+ * Whether saving `next` as the folder's settings has to wait for a restart: it adds a model whose own account to ask
+ * first is taken up only then, and until then another account would be asked. `running` are the models in use now.
+ */
+export function waits(saved: Saved | null, next: Readonly<Record<string, unknown>>, running: readonly string[]): boolean {
+  const first = Object.keys({ ...(saved?.user?.routeFirst ?? {}), ...(next.routeFirst ?? {}) });
+  const has = (list: readonly string[], id: string) => list.some((one) => sameModel(one, id));
+  return ids(next.modelsAdded).some((id) => has(first, id) && !has(running, id));
 }
 
 /** The line a model belongs to, without its version: `anthropic/claude-opus` for every Claude Opus. */
@@ -211,6 +236,12 @@ export function ranked<M extends Model>(models: readonly M[], order: Order, work
   if (order === "used") return [...models].sort((a, b) => a.used - b.used);
   if (order === "new") return models.filter((one) => one.added !== null).sort((a, b) => b.added! - a.added! || a.used - b.used);
   return models.filter((one) => one.scores[work.id] !== undefined).sort((a, b) => b.scores[work.id]! - a.scores[work.id]! || a.used - b.used);
+}
+/** The free models, the ones that are up first, and the best by overall score first within each. */
+export function freeFirst<M extends Model>(models: readonly M[]): readonly M[] {
+  // One OpenRouter didn't speak of may well work, so only one known to fail goes down.
+  const fails = ({ free }: M) => Number((free?.up ?? 100) < WORKING);
+  return models.filter((one) => one.free !== null).sort((a, b) => fails(a) - fails(b) || (overall(b) ?? -1) - (overall(a) ?? -1) || a.used - b.used);
 }
 /** Whether every word of `text` is in the model's name, maker or id. */
 export const matches = (model: Model, text: string) => {
