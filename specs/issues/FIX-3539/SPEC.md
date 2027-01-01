@@ -70,6 +70,7 @@ tasks · links · history.
 
 - A task's own screen, its badge and the pull request's panel under it.
 - The Inbox's look, and how you answer there.
+- The My Work plugin. It keeps its own list, and shows an item's question too ([D3](DECISIONS.md#d3)).
 - The chief of staff. Everything here can also be asked for in chat.
 
 ## What's already here, and the debt
@@ -80,6 +81,7 @@ tasks · links · history.
 | The `item` view and `lookAtWorkItem` from [FIX-3481](../FIX-3481/SPEC.md) | **Extends** with a list, and the buttons' actions |
 | The Inbox view, which reads hired workers' questions | **Leaves.** The page joins it with the items' own questions ([D1](DECISIONS.md#d1)) |
 | A teammate's *Pull Requests* tab, on copies its runs kept | **Extends.** It reads the shared records, as [FIX-3484](../FIX-3484/DECISIONS.md#d3) said phase 2 would |
+| My Work, a plugin in review ([#6811](https://github.com/fixpoint-labs/flow-state-dev/pull/6811)) | **Leaves.** *Work* gives it what waits on you, through the two views it reads from any tab ([D3](DECISIONS.md#d3)) |
 | The *Tasks* lists | **Extends** with a group for each item |
 | [FIX-3279](https://linear.app/fixpoint-labs/issue/FIX-3279), the Workstreams tab | **Replaces.** It closes as covered by this |
 
@@ -107,6 +109,8 @@ wrong: a tab nobody opens, because chat was enough.
    If wrong: the same question in two places reads as two.
 2. **[D2](DECISIONS.md#d2) · An orchestrator's own task never has a card.** If wrong: you look for the task you
    started, and find its item.
+3. **[D3](DECISIONS.md#d3) · *Work* and the My Work plugin stay two screens, and an item's question shows in
+   both.** If wrong: two tabs with close names, and you open the wrong one.
 
 **Open: none.** The picture is the one to look at.
 

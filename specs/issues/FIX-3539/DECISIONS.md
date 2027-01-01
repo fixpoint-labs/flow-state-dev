@@ -13,6 +13,9 @@ flowchart TD
   D1 -.->|"rejected"| X1["only on the page<br/>you'd have to go and look"]
   I --> D2["D2 · an orchestrator's task has no card"]
   D2 -.->|"rejected"| X2["a card beside the coding task<br/>two cards for one piece of work"]
+  I --> D3["D3 · Work and My Work stay two screens"]
+  D3 -.->|"rejected"| X3["Work replaces My Work<br/>what you asked for in chat has no item"]
+  D3 -.->|"rejected"| X4["the list goes inside My Work<br/>the app would need an optional plugin"]
 ```
 
 Solid edges are what you're signing. Dashed edges lost, and the label says why.
@@ -46,6 +49,25 @@ It comes down to whether you see it without looking for it.
 It comes down to how many things one pull request looks like: one, or three by the end of a long review.
 
 **What would change my mind:** people asking where the task went after they pressed *Start*.
+
+<a name="d3"></a>
+## D3 · Work and My Work stay two screens, and an item's question shows in both
+
+My Work is a plugin, still in review ([#6811](https://github.com/fixpoint-labs/flow-state-dev/pull/6811), with its
+History view in [#7107](https://github.com/fixpoint-labs/flow-state-dev/pull/7107)). It lists what you asked for in
+chat, with the answers that came back. *Work* lists items: an issue or a pull request, whoever has it.
+
+| | |
+|---|---|
+| **Instead of** | *Work* replacing My Work, or the list of items going inside My Work |
+| **Because** | They list different things. Most of what you ask for in chat never becomes an item, so *Work* can't replace My Work. My Work is optional and covers one person's past week, so the only screen that starts, stops and takes over an item can't live in it |
+| **Locks in** | *Work* is built in and doesn't know about My Work. Its tab counts with a view named `needsYouCount`, and the view `needsYou` beside it lists the items that wait on you. My Work already reads that pair from any tab, so each question shows once under its *Needs you*, and *Open* goes to the item's page. Neither pull request changes |
+
+![How Work and My Work fit together: as two screens that share what needs you, chosen, beside one screen for both. Decides it: whether everything you asked for has a place. Price: two tabs with close names](figures/d3-my-work.svg)
+
+It comes down to whether everything you asked for has a place.
+
+**What would change my mind:** My Work becoming part of the app. Then one tab with both lists is better than two.
 
 ## Decided, not asked
 
