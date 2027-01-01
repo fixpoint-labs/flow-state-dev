@@ -10,7 +10,7 @@
  * words that say it.
  */
 
-import { toolBaseName, toolOutcome } from "./tool-naming";
+import { mcpServerOf, toolBaseName, toolOutcome } from "./tool-naming";
 
 /**
  * Verb-phrase entry for a tool. Three forms: a singular phrase used when a
@@ -37,8 +37,8 @@ export const TOOL_GROUP_DISTINCT_CAP = 4;
 
 /**
  * Data-driven verb-phrase lookup. Extend this map with additional tool
- * names to tune the summary labels. Unknown tools fall back to a generic
- * "ran <tool-name>" phrase.
+ * names to tune the summary labels. An MCP tool reads as its server ("used
+ * Linear"); other unknown tools fall back to a generic "ran <tool-name>" phrase.
  */
 export const TOOL_VERB_MAP: Record<string, ToolVerbs> = {
   web_search: { singular: "ran a search", present: "running a search", plural: (n) => `ran ${n} searches` },
@@ -107,15 +107,17 @@ export function knownToolVerbs(toolName: string): ToolVerbs | undefined {
   return TOOL_VERB_MAP[base] ?? TOOL_VERB_MAP[base.toLowerCase()];
 }
 
-/** Look up verbs for a tool name, falling back to a generic phrase that names it. */
+/** Look up verbs for a tool name. An MCP tool is its server's, so a server's calls merge; any other unknown tool gets a generic phrase that names it. */
 function verbsFor(toolName: string): ToolVerbs {
-  return (
-    knownToolVerbs(toolName) ?? {
-      singular: `ran \`${toolName}\``,
-      plural: (n) => `ran \`${toolName}\` ${n} times`,
-      present: `running \`${toolName}\``,
-    }
-  );
+  const known = knownToolVerbs(toolName);
+  if (known !== undefined) return known;
+  const server = mcpServerOf(toolName);
+  if (server !== undefined) return { singular: `used ${server}`, plural: (n) => `used ${server} ${n} times`, present: `using ${server}` };
+  return {
+    singular: `ran \`${toolName}\``,
+    plural: (n) => `ran \`${toolName}\` ${n} times`,
+    present: `running \`${toolName}\``,
+  };
 }
 
 function capitalizeFirst(s: string): string {
