@@ -29,7 +29,7 @@ export default defineKit({
       [WORKSTATION.slots.sheets]: { "task-monitor/report": { title: "Look into this", entry: ui("report-sheet.tsx") }, "task-monitor/case": { title: "What was found out", entry: ui("case-sheet.tsx") } },
       [WORKSTATION.slots.panelTabs]: { "task-monitor": { title: "Found out", icon: "target", worker: ANALYST, entry: ui("panel.tsx") } },
       [CARDS.slots.renderers]: { "data:task-monitor:case": { entry: ui("case-card.tsx") } },
-      [WORKSTATION.slots.replyButtons]: { "task-monitor": { title: "Look into this", entry: ui("reply-button.tsx") } },
+      [WORKSTATION.slots.replyButtons]: { "task-monitor": { title: "Look into this", icon: "target", entry: ui("reply-button.tsx") } },
     };
   },
   install: () => ({ flows: [createFlow()] }),

@@ -325,6 +325,8 @@ describe("task-monitor plugin", () => {
       expect(fill, slot).toBeDefined();
       expect(fill!.error).toBeUndefined();
     }
+    // Reply buttons are drawn as icons: without one it is the letter L.
+    expect((await it.app().fills("replyButtons")).find((one) => one.key === SLUG)).toMatchObject({ fields: { icon: "target" } });
   });
 });
 
