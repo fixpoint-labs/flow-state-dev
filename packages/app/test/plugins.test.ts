@@ -548,8 +548,7 @@ describe("add", () => {
     // Archived by hand, not by pack, which always builds the bundle.
     const dir = plugin({ "kit/index.ts": `export default 1;` });
     const tgz = join(box.root, "hand.fsd-plugin");
-    const { create } = await import("tar");
-    await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["package.json", "notes/hello.md", "kit/index.ts"]);
+    await makeArchive(tgz, dir, ["package.json", "notes/hello.md", "kit/index.ts"]);
     await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/kit\/bundle\.mjs/);
   });
 

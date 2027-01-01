@@ -55,7 +55,6 @@ export async function makeArchive(file: string, cwd: string, entries: readonly s
       cwd,
       portable: true,
       ...(rename && {
-        preservePaths: true,
         onWriteEntry: (entry) => {
           const to = rename[entry.path];
           if (to !== undefined) entry.path = to;
