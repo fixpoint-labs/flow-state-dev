@@ -101,6 +101,7 @@
   },
   "sideEffects": false,
   "dependencies": {
+    "@cfworker/json-schema": "^4.1.1",
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/workspace": "workspace:*",
     "@mozilla/readability": "^0.6.0",
