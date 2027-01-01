@@ -83,7 +83,7 @@ export function useAddNote(onDone?: () => void) {
 ```
 
 - `useLive(flow, view, input?, { enabled, every }?)` reads a view and keeps it current, so a change a
-  teammate's tool makes mid-turn shows. `value` is `undefined` until the first read: draw `<Loading />`.
+  teammate's tool makes mid-turn shows. `value` is `undefined` until the first read: draw one `<Loading />` for the whole screen, never half of it.
   `failed` says why the last read failed, in words, while `value` keeps the last answer. A screen
   opened again starts from the last answer it had and reads anew behind it, so the first `value` can
   be an old one. Show it, but wait for `answered` before the screen starts work by itself on it.

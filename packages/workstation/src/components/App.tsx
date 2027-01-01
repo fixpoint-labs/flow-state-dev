@@ -31,6 +31,7 @@ import { sessionName, useSessionCalls, WorkerSessionsFollower } from "../lib/ses
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
 import { PluginsScreen } from "./PluginsScreen";
+import { Loading } from "../../plugin-ui/parts";
 import { UiFillArea } from "@flow-state-dev/app/react";
 import { useLineRenderers } from "./lines";
 
@@ -453,8 +454,8 @@ export function App() {
   // On a narrow window an opened list panel lies over the conversation, so its column keeps the rail's width.
   const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : SIDEBAR_WIDTH.open;
   const { folded: panelFolded, narrow: panelNarrow, setFolded: setPanelFolded } = usePanelFolded();
-  // On a narrow window an open panel lies over the conversation, so its column keeps the rail's width.
-  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown ? [panelFolded || panelNarrow ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
+  // On a narrow window an open panel lies over the conversation, so its column keeps the rail's width. The first load holds it too, so the conversation doesn't move when it lands.
+  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown || (!ready && screen === undefined) ? [panelFolded || panelNarrow ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
   const panelOver = panelNarrow && !panelFolded;
   // Escape or the backdrop: the panel folds to its rail, and the cursor goes to the rail's open tab.
   const dismissPanel = useCallback(() => {
@@ -650,7 +651,7 @@ export function App() {
               />
               </TeammateScreen>
             ) : (
-              <main aria-label="Conversation" />
+              <FirstLook />
             )}
           </MainArea>
           {panelShown ? (
@@ -768,6 +769,17 @@ function holdTab(event: KeyboardEvent<HTMLElement>) {
     event.preventDefault();
     first.focus();
   }
+}
+
+/** The conversation's place until there is one to draw: its shape, where its first lines will be. */
+function FirstLook() {
+  return (
+    <main aria-label="Conversation" className="px-7 pt-16">
+      <div className="mx-auto max-w-(--thread-width)">
+        <Loading label="Loading the conversation" />
+      </div>
+    </main>
+  );
 }
 
 /** The area between the sidebar and the panel, which a sheet draws over. A plugin's screen in it that throws as it goes away has the area drawn afresh, not the window. */

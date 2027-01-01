@@ -29,15 +29,8 @@ export function newId(prefix: string): string {
  * `enabled: false` reads nothing, and `every` is the milliseconds between reads (2,000).
  */
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}, { enabled = true, every = 2_000 }: { enabled?: boolean; every?: number } = {}) {
-  const client = useClient();
-  const { value: read, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: every, enabled });
-  const answers = answersOf(client);
-  const key = JSON.stringify(["view", flow, name, input]);
-  useEffect(() => {
-    if (read !== undefined) answers.set(key, { value: read });
-  }, [answers, key, read]);
-  const value = (read !== undefined || !enabled ? read : answers.get(key).value) as T | undefined;
-  return { value, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: read !== undefined || failure !== undefined, refresh };
+  const { value, kept, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client: useClient(), pollIntervalMs: every, enabled });
+  return { value: value as T | undefined, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: (value !== undefined && !kept) || failure !== undefined, refresh };
 }
 
 /** Run an action of flow `flow`: resolves with its answer once it finished, and rejects with its reason. */

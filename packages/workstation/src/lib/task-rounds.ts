@@ -15,14 +15,14 @@
  * on top: the review waiting on you, or an ended task's result when the
  * message is that answer (a worker's output can differ from its last message).
  *
- * Beside the rounds: whether a run session's history is read yet (`historyRead`),
+ * Beside the rounds: whether a run session's history is read yet (`historyRead`) and can be drawn (`workRead`),
  * and the call a run is in now (`inFlightOf`).
  */
 import type { MessageItem, OutputItem } from "@flow-state-dev/core/items";
 import { latestReviewStop, reviewRounds, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { conversationLines, type RendererRegistry } from "@flow-state-dev/react";
 import { toolInFlight } from "@flow-state-dev/ui/components/working-status.ts";
-import { plainLine, waitsFor, waitsOnPullRequest } from "./task";
+import { holdOf, plainLine, waitsFor, waitsOnPullRequest } from "./task";
 
 const isReply = (item: OutputItem): item is MessageItem => item.type === "message" && item.role === "assistant";
 const textOf = (item: MessageItem) => item.content.map((part) => ("text" in part ? part.text : "")).join("");
@@ -106,8 +106,27 @@ export function topOf(task: CodingBoardTask | undefined, running: boolean): "res
  * (`stopped`), so what was read is all there is. Until then "no review in it" isn't known: a screen draws the
  * review's place, never the hold's prompt.
  */
-export function historyRead(feed: { items: readonly unknown[] | undefined; state: string } | undefined): boolean {
+function historyRead(feed: { items: readonly unknown[] | undefined; state: string } | undefined): boolean {
   return feed?.items !== undefined || feed?.state === "stopped";
+}
+
+/**
+ * Whether a task's work can be drawn. `loaded` once its run session's history is read ({@link historyRead}), or what this
+ * page showed of it before is enough: it holds steps, and the review the task waits on, when it waits on one. `failing`
+ * while that read fails and is tried again.
+ */
+export function workRead(
+  feed: { items: readonly unknown[] | undefined; state: string; kept: boolean; error: unknown } | undefined,
+  { lines, reviewStop }: { lines: readonly unknown[]; reviewStop: string | undefined },
+  task: CodingBoardTask | undefined,
+): { loaded: boolean; failing: boolean } {
+  const enough = feed?.kept !== true || (lines.length > 0 && (task === undefined || waitsFor(task) !== "review" || reviewStop === holdOf(task)?.id));
+  return { loaded: task?.run?.sessionId == null || (historyRead(feed) && enough), failing: feed?.error != null };
+}
+
+/** A board read's rows for the popup of `taskId`. Rows from before it opened (`kept`) can show the task, never say that it is gone. */
+export function tasksWith({ value, kept }: { value: CodingBoardTask[] | undefined; kept: boolean }, taskId: string): CodingBoardTask[] | undefined {
+  return kept && value?.some((task) => task.id === taskId) !== true ? undefined : value;
 }
 
 /**

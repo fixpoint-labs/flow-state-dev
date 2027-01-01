@@ -17,7 +17,7 @@ import { useTaskPlan } from "../lib/task-plan";
 import type { PlanRowNow } from "@flow-state-dev/ui/components/working-status.ts";
 import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { holdOf, inboxAnswerOf, rerunOverrides, startsOnYes, taskStatus } from "../lib/task";
-import { historyRead, inFlightOf, ownItems, taskFeed, topOf } from "../lib/task-rounds";
+import { inFlightOf, ownItems, tasksWith, taskFeed, topOf, workRead } from "../lib/task-rounds";
 import { useAppClient } from "./provider";
 
 /** The board a conversation files its tasks on: Workforce's `"tasks"`. */
@@ -40,7 +40,7 @@ export function useTasks(sessionId: string | undefined): { value: CodingBoardTas
 export function useTaskDetail(sessionId: string, taskId: string): { value: CodingBoardTask[] | undefined; stale: boolean; failure: string | undefined } {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(codingBoardViewRef(), { sessionId, taskId }, { client, pollIntervalMs });
-  return { value: read.value, stale: read.stale, failure: read.failure?.message };
+  return { value: tasksWith(read, taskId), stale: read.stale, failure: read.failure?.message };
 }
 
 /**
@@ -48,12 +48,11 @@ export function useTaskDetail(sessionId: string, taskId: string): { value: Codin
  * round's report left for its line (`rounds`), its latest review stop (harness-manager's `reviewDetail`, and as `reviewStop` the id the board's hold for it has), and, while it runs, the call
  * in flight (the run request's own stream, which sends a call as it starts,
  * beside the feed, whose finished copy wins) and the plan its harness recorded.
- * `loaded` once the run session's history is read (`historyRead`). `listedRunSession`, the run session the
- * conversation's board read names, starts that read while `task` is still being read; `renderers` decide its lines.
+ * With whether that can be drawn yet (`workRead`); `renderers` decide its lines.
  */
-export function useTaskWork(task: CodingBoardTask | undefined, listedRunSession?: string, renderers: RendererRegistry = workstationRenderers) {
+export function useTaskWork(task: CodingBoardTask | undefined, renderers: RendererRegistry = workstationRenderers) {
   const { client } = useAppClient();
-  const runSession = task?.run?.sessionId ?? listedRunSession ?? null;
+  const runSession = task?.run?.sessionId ?? null;
   const requestId = task?.run?.requestId ?? null;
   const running = task !== undefined && taskStatus(task) === "running" && requestId !== null;
   const feed = useSessionFeed(runSession, { client });
@@ -62,7 +61,7 @@ export function useTaskWork(task: CodingBoardTask | undefined, listedRunSession?
   const stream = useRequestStream({ client, flowKind, source: { requestId: requestId ?? "" }, filter: TOOL_CALLS, reconnect: true, flush: "immediate", enabled: running && flowKind !== undefined });
   const [top, answer] = [topOf(task, running), task?.detail?.answer ?? task?.result?.answer ?? null];
   const requests = (task?.requests ?? (requestId === null ? [] : [requestId])).join(" ");
-  return useMemo(() => {
+  const work = useMemo(() => {
     const fed = (feed?.items ?? []) as readonly OutputItem[];
     const inFlight = running ? inFlightOf(stream.items as unknown as readonly OutputItem[], fed, requestId) : undefined;
     const steps = running ? plan?.rows.map(({ title, status }): PlanRowNow => ({ title, status })) : undefined;
@@ -71,9 +70,9 @@ export function useTaskWork(task: CodingBoardTask | undefined, listedRunSession?
       replyStartedAt: running ? stream.startedAt : undefined,
       working: { ...(inFlight === undefined ? {} : { inFlight }), ...(steps === undefined ? {} : { plan: steps }) },
       plan: flowKind === CODER_FLOW ? plan : undefined,
-      loaded: runSession === null || historyRead(feed),
     };
-  }, [feed?.items, feed?.state, runSession, requests, top, answer, running, requestId, stream.items, stream.startedAt, plan, flowKind, renderers]);
+  }, [feed?.items, requests, top, answer, running, requestId, stream.items, stream.startedAt, plan, flowKind, renderers]);
+  return { ...work, ...workRead(feed, work, task) };
 }
 
 /**

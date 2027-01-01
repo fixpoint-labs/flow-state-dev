@@ -26,12 +26,13 @@ import { isNamedItemType } from "@flow-state-dev/contracts/items/item-type-filte
 import type { OutputItem, SessionRun } from "@flow-state-dev/core/items";
 import type { Client, SessionsApi } from "../client";
 import { backoffDelay } from "../internal/backoff";
+import { KeptByClient } from "../internal/kept";
 import { bindStoreToCallbacks } from "../stream-client/bind-store-to-callbacks";
 import { createRequestStreamStore } from "../stream-client/request-stream-store";
 import { createSSEClientFromResponse } from "../stream-client/streams";
 import { followSession, type SessionConnectionStatus, type SessionFollow } from "./follow-session";
 import { mayReplaceItem } from "./session-history";
-import { readSessionEarlier, readSessionTail, type SessionItemsWindow } from "./session-window";
+import { readSessionEarlier, readSessionTail, SESSION_WINDOW_PAGE, type SessionItemsWindow } from "./session-window";
 
 /** How long the first retry of a failed history read waits, by default; each later one waits twice as long. */
 const DEFAULT_RETRY_MS = 2_000;
@@ -117,6 +118,21 @@ export interface SessionFeed {
 
 /** What a feed's client reads with: its history, the changes read, and its socket. */
 export type SessionFeedClient = Pick<Client, "subscribe"> & { readonly sessions: Pick<SessionsApi, "state" | "changes"> };
+
+/** What a feed last showed of its session, for the next one with the same filter. */
+type LastFeed = Pick<SessionFeedSnapshot, "items" | "hasEarlier">;
+const lastFeeds = new KeptByClient<LastFeed>();
+const lastFeedKey = (sessionId: string, options: SessionFeedOptions): string =>
+  JSON.stringify([sessionId, options.itemTypes ?? [], options.includeTransient === true]);
+
+/**
+ * What a feed of `sessionId` with these options last showed on this client, for a screen to draw
+ * until its own feed's history lands. It may be out of date. `undefined` when there was none, or
+ * the session stopped being readable.
+ */
+export function lastSessionFeed(client: object, sessionId: string, options: SessionFeedOptions = {}): LastFeed | undefined {
+  return lastFeeds.get(client, lastFeedKey(sessionId, options));
+}
 
 /** One feed, as its share sees it. */
 type Member = {
@@ -241,6 +257,12 @@ export function sessionFeed(client: SessionFeedClient, sessionId: string, option
     (options.includeTransient === true || item.transient !== true) && (named === undefined || isNamedItemType(item, named));
 
   const share = shareOf(client, sessionId);
+  const lastKey = lastFeedKey(sessionId, options);
+  /** Keep what the feed shows for the next one: the newest page, which is what that one's own first read brings. */
+  const keepLast = (): void => {
+    const { items, hasEarlier } = snapshot;
+    lastFeeds.set(client, lastKey, { items: items.slice(-SESSION_WINDOW_PAGE), hasEarlier: hasEarlier || items.length > SESSION_WINDOW_PAGE });
+  };
   const byKey = new Map<string, OutputItem>();
   const listeners = new Set<(snapshot: SessionFeedSnapshot) => void>();
   const responses = new Set<() => void>();
@@ -326,6 +348,7 @@ export function sessionFeed(client: SessionFeedClient, sessionId: string, option
     // Joining found another session under the id, and started every feed over, this one too.
     if (closed || at !== generation) return;
     publish({ items: sortedItems(), hasEarlier: history.hasEarlier, historyLoaded: true, error: null, ...fromShare() });
+    keepLast();
   };
   /** Start over: drop what the feed holds, read its newest items, follow the session from there. */
   const restart = (): void => {
@@ -334,6 +357,7 @@ export function sessionFeed(client: SessionFeedClient, sessionId: string, option
     retry = undefined;
     for (const end of [...responses]) end();
     byKey.clear();
+    lastFeeds.delete(client, lastKey);
     historyWindow = undefined;
     failures = 0;
     joined = false;
@@ -411,6 +435,9 @@ export function sessionFeed(client: SessionFeedClient, sessionId: string, option
       closed = true;
       if (retry !== undefined) clearTimeout(retry);
       for (const end of [...responses]) end();
+      // A session that stopped being readable (gone, or refused) is not shown again from memory.
+      if (snapshot.state === "stopped") lastFeeds.delete(client, lastKey);
+      else if (snapshot.historyLoaded) keepLast();
       leave(share, member);
       if (snapshot.state !== "stopped") publish({ state: "stopped" });
       listeners.clear();

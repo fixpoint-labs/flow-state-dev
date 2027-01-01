@@ -9,6 +9,7 @@ import { useAppClient } from "../app/provider";
 import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { PullRequestLink } from "./PullRequestLink";
 import { CompactReport } from "./task-parts";
+import { Loading } from "../../plugin-ui/parts";
 
 /**
  * The conversation's pull requests' states by link, from its tasks' run
@@ -62,7 +63,9 @@ export function TaskReply({ taskId }: { taskId: string | undefined }) {
   const read = useView(codingBoardViewRef(), { sessionId: sessionId ?? "", taskId: taskId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined && taskId !== undefined });
   const task = read.value?.find((t) => t.id === taskId);
   const reply = task?.detail?.answer ?? task?.error ?? undefined;
-  if (reply === undefined) return <p className="text-sm text-text-3">{read.value === undefined ? (read.stale ? "This result couldn't be loaded." : "Loading…") : "No result was written."}</p>;
+  // An answer from before this was opened can hold the result, never say that there is none.
+  const unread = read.value === undefined || read.kept;
+  if (reply === undefined) return unread && !read.stale ? <Loading label="Loading the result" /> : <p className="text-sm text-text-3">{unread ? "This result couldn't be loaded." : "No result was written."}</p>;
   // The answer's report when harness-manager read one (the board's `report` on the task named), else the reply as compact
   // Markdown. Only a coding task's answer is a run's report: a plain worker's task has no harness.
   return <CompactReport report={task?.detail?.answer == null || task.harness == null ? null : task.report} checks={null} answer={reply} />;

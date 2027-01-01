@@ -32,6 +32,8 @@ export type UiSlotFill = { readonly key: string; readonly title?: string; readon
 
 type Loaded = { readonly component: ComponentType<any> } | { readonly error: string };
 const modules = new Map<string, Promise<Loaded>>();
+/** What each of `modules` came to, so a slot drawn again has its fills at once rather than a moment later. */
+const arrived = new Map<string, Loaded>();
 
 /** Import the fill at `url` once, with the stylesheet at `css` when it has one. Never rejects. */
 function load(url: string, css: string | undefined): Promise<Loaded> {
@@ -43,6 +45,9 @@ function load(url: string, css: string | undefined): Promise<Loaded> {
       (error: unknown) => ({ error: errorText(error) }),
     );
     modules.set(url, loading);
+    void loading.then((result) => {
+      if (modules.get(url) === loading) arrived.set(url, result);
+    });
   }
   return loading;
 }
@@ -79,7 +84,10 @@ export function useUiSlot(kit: string, slot: string): { readonly settled: boolea
   useEffect(() => {
     let current = true;
     const now = new Set(urls);
-    for (const url of owned.current) if (!now.has(url)) modules.delete(url);
+    for (const url of owned.current) if (!now.has(url)) {
+      modules.delete(url);
+      arrived.delete(url);
+    }
     owned.current = urls;
     setLoaded((before) => {
       const kept = Object.entries(before).filter(([url]) => now.has(url));
@@ -100,7 +108,8 @@ export function useUiSlot(kit: string, slot: string): { readonly settled: boolea
       (listed ?? []).map((fill) => {
         const named = { key: fill.key, ...(fill.title !== undefined ? { title: fill.title } : {}), ...(fill.fields !== undefined ? { fields: fill.fields } : {}) };
         if ("error" in fill) return { ...named, state: "error", error: fill.error };
-        const result = loaded[addressFor(fill.url, userId)];
+        const address = addressFor(fill.url, userId);
+        const result = loaded[address] ?? arrived.get(address);
         if (result === undefined) return { ...named, state: "loading" };
         return "error" in result ? { ...named, state: "error", error: result.error } : { ...named, state: "ready", component: result.component };
       }),

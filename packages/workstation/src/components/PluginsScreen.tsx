@@ -36,6 +36,7 @@ import { InstallPluginDialog } from "./InstallPluginDialog";
 import { TabIcon } from "./TabIcon";
 import { Toggle } from "./Toggle";
 import { plain, primary } from "./TeammateForms";
+import { Loading } from "../../plugin-ui/parts";
 
 /** One plugin as the settings view lists it. */
 export type Listed = NonNullable<ReturnType<typeof useAppSettings>["plugins"]>[number];
@@ -217,7 +218,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
         )}
       </div>
       {settings.plugins === undefined ? (
-        <p className="mx-auto w-full max-w-4xl px-6 pt-4 text-sm text-text-3">{settings.failure !== undefined ? `The plugins didn't load: ${settings.failure}` : "Loading…"}</p>
+        <div className="mx-auto w-full max-w-4xl px-6 pt-4 text-sm text-text-3">{settings.failure !== undefined ? `The plugins didn't load: ${settings.failure}` : <Loading label="Loading the plugins" />}</div>
       ) : (
         <div className={cn("mx-auto flex min-h-0 w-full flex-1 gap-0 px-6 pt-3", open === undefined ? "max-w-4xl flex-col" : "flex-row")}>
           <div className={cn("flex min-h-0 flex-col gap-3", open === undefined ? "flex-1" : "w-72 shrink-0 border-r border-border pr-4")}>
@@ -728,7 +729,7 @@ function PluginKeys({ names, onSaved }: { names: readonly string[]; onSaved: () 
       <PartHeading note="kept in this folder's key file, never in settings.json">Keys</PartHeading>
       <div data-plugin-keys-panel="" className="rounded-lg border border-border bg-surface p-4">
         {keys === undefined ? (
-          <p className="text-sm text-text-3">{read.stale ? `The keys didn't load: ${read.failure?.message ?? "no answer"}` : "Loading…"}</p>
+          read.stale ? <p className="text-sm text-text-3">The keys didn't load: {read.failure?.message ?? "no answer"}</p> : <Loading label="Loading the keys" />
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {keys.map((key) => (

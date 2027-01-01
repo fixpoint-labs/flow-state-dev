@@ -1,4 +1,4 @@
-/** The answers a page keeps for its plugins' screens, so a screen that is opened again shows the last one at once (`useLive` and `useAnswer` in `data.ts`). */
+/** The answers a page keeps for its plugins' screens, so a screen that is opened again shows the last one at once (`useAnswer` in `data.ts`). What a view answers is kept by `useView` itself. */
 import type { Client } from "@flow-state-dev/client";
 
 /** How many answers a page keeps; past it, the one set longest ago goes. */

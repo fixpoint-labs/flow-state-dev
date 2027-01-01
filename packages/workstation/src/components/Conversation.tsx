@@ -43,6 +43,7 @@ import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { taskStatus, workerOf } from "../lib/task";
 import { WAITING_CARD_DATA_TYPE } from "../lib/waiting-card";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { Loading } from "../../plugin-ui/parts";
 
 /** Nobody to hand work to, as before the first read. */
 const NONE: readonly RosterEntry[] = [];
@@ -134,6 +135,8 @@ export function Conversation({
   const connection = followed?.connection ?? "connecting";
   const stale = isFeedStale(connection);
   const mark = followed?.mark;
+  // Until its history is read nothing is known of it, so nothing is drawn: no first words, and no card on its own.
+  const opening = view === undefined && connection !== "stopped";
   // The flow the conversation runs on: what an approval's answer goes through (react's `useApproval`).
   const { conversations } = useAppClient();
   // A session beside the main one is on the worker's own flow: the view lists no other.
@@ -234,7 +237,7 @@ export function Conversation({
   const answers = given.session === sessionId ? given.all : NONE_ANSWERED;
   // The first drawn line of each day, and its day's label.
   const days = useMemo(() => dayBreaks(drawn), [drawn]);
-  const waiting = useMemo(() => waitingCards(tasks ?? [], answers, lines, markAt), [tasks, answers, lines, markAt]);
+  const waiting = useMemo(() => waitingCards(opening ? [] : (tasks ?? []), answers, lines, markAt), [opening, tasks, answers, lines, markAt]);
   const { folded, later } = useMemo(() => toldOnce(lines, tasks, (line, i) => days.has(line.id) || i === markAt), [lines, tasks, days, markAt]);
   // One map while the exchanges stay as they are, so a message doesn't redraw with every word of a reply. What changes in one is how its wait stands.
   const laterKey = [...later].map(([id, items]) => `${id}:${items.map((item) => `${item.id} ${(item.value as Partial<SentMessageValue>).wait?.status}`).join("+")}`).join();
@@ -364,8 +367,9 @@ export function Conversation({
         <div ref={attach} data-scroller className="relative flex-1 overflow-y-auto px-7 pt-16 pb-10">
           <div data-column className="mx-auto flex max-w-(--thread-width) flex-col gap-3.5">
             <LoadEarlier load={view?.loadEarlier} />
+            {opening ? <Loading label="Loading the conversation" /> : null}
             {/* Its first words name who it hands work to, so they wait for that read. */}
-            {drawn.length === 0 && (listed.list !== undefined || listed.stale) ? (
+            {!opening && drawn.length === 0 && (listed.list !== undefined || listed.stale) ? (
               <div className="mt-24 flex flex-col items-center gap-3 text-center text-sm text-muted-foreground">
                 <p data-testid="conversation-empty">{emptyLine(worker, delegates)}</p>
                 <ul aria-label="Starter lines" className="flex flex-col gap-1.5">
@@ -417,7 +421,7 @@ export function Conversation({
                 {step === undefined ? `${displayName(worker)} is answering…` : `${displayName(worker)} · ${answeringText(step, turnStartedAt(drawn), now)}`}
               </div>
             ) : null}
-            {pending.map((m) => (
+            {(opening ? [] : pending).map((m) => (
               <div
                 key={m.id}
                 data-pending={m.id}
@@ -426,7 +430,7 @@ export function Conversation({
                 ← {nameOf(m.from)} {m.inReplyTo ? "replied" : "sent a message"} · {displayName(worker)} reads it {running ? "after this turn" : "next"}
               </div>
             ))}
-            {main ? <OtherSessionsWaits workerId={worker.id} sessionId={sessionId} whoOf={whoOf} onOpen={(at, taskId) => onOpen({ kind: "task", sessionId: at, taskId })} /> : null}
+            {main && !opening ? <OtherSessionsWaits workerId={worker.id} sessionId={sessionId} whoOf={whoOf} onOpen={(at, taskId) => onOpen({ kind: "task", sessionId: at, taskId })} /> : null}
           </div>
           <ConversationScrollButton feed={feed} className="size-8" />
         </div>

@@ -10,13 +10,16 @@
  * view with the same input shares one read. A keyed view's rows keep their
  * identity across answers while they don't change.
  *
- * `value` is `undefined` until the first answer lands. `stale` is `true`
+ * A view this client read before starts from its last answer, so a screen
+ * opened again shows it at once: `kept` is `true` until this screen's own
+ * first read lands. `value` is `undefined` only until the client's first
+ * answer ever. `stale` is `true`
  * while the last read failed, and `failure` says why; the live read tries
  * again on its own, and `refresh()` reads again now.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ViewCallOptions, ViewInputOf, ViewRef, ViewValueOf } from "@flow-state-dev/client";
-import { viewWatchIdentity, watchView, type ViewWatchClient, type ViewWatchStop } from "@flow-state-dev/client/internal";
+import { lastViewAnswer, viewWatchIdentity, watchView, type ViewWatchClient, type ViewWatchStop } from "@flow-state-dev/client/internal";
 import { useClient } from "../internal/useClient";
 import { failureOf, type ViewReadFailure } from "../internal/readFailure";
 
@@ -35,8 +38,13 @@ export type { ViewReadFailure };
 
 /** What {@link useView} returns. */
 export type UseViewResult<TValue> = {
-  /** The view's answer, or `undefined` before the first lands. */
+  /** The view's answer, or `undefined` before the client's first lands. */
   value: TValue | undefined;
+  /**
+   * `true` while `value` is from before this screen began watching and its own first read has not
+   * landed. Show it; wait for `false` before acting on what it says, above all on something not being in it.
+   */
+  kept: boolean;
   /** `true` while the last read failed. */
   stale: boolean;
   // FIX-2774.
@@ -117,12 +125,12 @@ export function useView<TRef extends ViewRef>(
   }, [client, identity, enabled, pollIntervalMs]);
 
   const refresh = useCallback(() => running.current?.refresh(), []);
+  // Looked up once per watch, so what a render shows never changes without a read.
+  const last = useMemo(() => (enabled ? lastViewAnswer(client, identity) : undefined), [enabled, client, identity]);
 
-  return useMemo(
-    () =>
-      enabled && heard !== undefined && heard.client === client && heard.identity === identity
-        ? { value: heard.value, stale: heard.stale, ...(heard.failure !== undefined ? { failure: heard.failure } : {}), refresh }
-        : { value: undefined, stale: false, refresh },
-    [enabled, heard, client, identity, refresh]
-  );
+  return useMemo(() => {
+    const now = enabled && heard !== undefined && heard.client === client && heard.identity === identity ? heard : undefined;
+    const shown = now?.value !== undefined ? { value: now.value, kept: false } : ((last as { value: ViewValueOf<TRef>; kept: boolean } | undefined) ?? { value: undefined, kept: false });
+    return { ...shown, stale: now?.stale ?? false, ...(now?.failure !== undefined ? { failure: now.failure } : {}), refresh };
+  }, [enabled, heard, last, client, identity, refresh]);
 }
