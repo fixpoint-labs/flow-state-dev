@@ -27,7 +27,7 @@ export function YouPill({ className }: { className?: string }) {
   return <span className={cn("inline-flex shrink-0 items-center rounded-full bg-attention px-1.5 font-mono text-xs leading-4 font-semibold text-attention-foreground", className)}>you</span>;
 }
 
-/** How many lines are new since you last looked; nothing at none. */
+/** How many replies and failed turns you haven't read; nothing at none. */
 export function UnreadCount({ count }: { count: number }) {
   if (count === 0) return null;
   return (

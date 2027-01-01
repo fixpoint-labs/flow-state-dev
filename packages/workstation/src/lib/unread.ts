@@ -12,9 +12,8 @@ const KEY = "workstation.seenUpTo";
  */
 function newsOf(lines: readonly ItemLine[]): number[] {
   return lines.flatMap((line) => {
-    if (line.kind === "failed") return [line.item.ts];
-    if (line.kind !== "assistant" || line.streaming || line.incomplete || line.item.status === "in_progress") return [];
-    return [line.item.ts];
+    const counts = line.kind === "failed" || (line.kind === "assistant" && line.item.status === "completed");
+    return counts ? [line.item.ts] : [];
   });
 }
 
