@@ -212,7 +212,7 @@ export function ConversationBody({
     setScroller(node);
   }, [feedRef]);
   const chapters = useMemo(() => chaptersOf(drawn), [drawn]);
-  const stoppable = running || parked.length > 0 || busy;
+  const stoppable = running || parked.length > 0 || (busy && onStop !== undefined);
   const stopping = view?.stopping ?? false;
   // Why the server refused the last Stop, shown beside the button until the next one.
   const [stopRefused, setStopRefused] = useState<string>();
@@ -317,7 +317,8 @@ export function ConversationBody({
                       {...(line.kind === "user" ? feed.mine(line.id) : {})}
                     >
                       {abouts.has(line.id) ? <p className="mb-1 text-right text-xs text-text-3">{abouts.get(line.id)}</p> : null}
-                      <Line line={line} />
+                      {/* Nothing but what the plugin put there: what it says over the line is all there is. */}
+                      {abouts.has(line.id) && (line as { item: MessageItem }).item.content.length === 0 ? null : <Line line={line} />}
                     </div>
                   )}
                 </Fragment>,

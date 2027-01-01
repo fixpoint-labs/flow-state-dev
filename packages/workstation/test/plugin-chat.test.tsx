@@ -72,7 +72,7 @@ describe("a plugin's chat", () => {
     let begin = () => {};
     const begun = new Promise<void>((done) => (begin = done));
     const onBusy = vi.fn<(busy: boolean) => void>();
-    const readSent = (text: string) => (text.startsWith("[About the title] ") ? { about: "On the title", words: text.slice(18) } : { words: text });
+    const readSent = (text: string) => (text.startsWith("[About the title] ") ? { about: "On the title", words: text.slice(18).replace("(no words)", "") } : { words: text });
     const { calls } = await draw({ empty: "Ask about the note.", toolWords: { listTasks: ["counting the tasks", "counted the tasks"] }, readSent, onBusy }, [callTool("listTasks", {}), say("Two are open.")], begun);
     expect(screen.getByText("Ask about the note.")).toBeTruthy();
     await send("How many are open?");
@@ -89,6 +89,11 @@ describe("a plugin's chat", () => {
     expect(screen.queryByText("Ask about the note.")).toBeNull();
     expect(box().value).toBe("");
     await waitFor(() => expect(onBusy.mock.calls.map(([busy]) => busy)).toEqual([false, true, false]), SLOW);
+
+    // A message that is only the plugin's: what it is about, and no empty line of the user's.
+    await send("(no words)");
+    await waitFor(() => expect(screen.getAllByText("On the title")).toHaveLength(2), SLOW);
+    expect(screen.getAllByText("On the title")[1]!.parentElement!.children).toHaveLength(1);
   }, 60_000);
 
   it("keeps the words in the box when the plugin refuses them, and says why", async () => {
@@ -165,6 +170,10 @@ describe("a plugin's two sides", () => {
     expect(both().side).toBe("closed");
     press("Talk about it");
     expect({ ...both() }).toMatchObject({ side: "open", over: "true" });
+    // That was for this once: their choice is kept.
+    cleanup();
+    render(<Note />);
+    expect(both().side).toBe("closed");
   });
   it("where one fits, begins with the side when told to, and goes back and forth", () => {
     render(<Note startOver />);

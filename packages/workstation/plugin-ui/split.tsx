@@ -8,11 +8,11 @@ export interface SplitState {
   readonly open: boolean;
   /** Whether the side is the one on screen, where only one fits. */
   readonly over: boolean;
-  /** Bring the side on screen, however wide the screen is. */
+  /** Bring the side on screen, however wide the screen is. What the user chose for a wide one stays as they left it. */
   readonly showSide: () => void;
   /** Bring what it stands beside on screen, where only one fits. */
   readonly showMain: () => void;
-  /** Open or close the side, where there is room for both. */
+  /** Open or close the side, where there is room for both. The browser remembers it. */
   readonly toggle: () => void;
 }
 
@@ -21,19 +21,18 @@ export function useSplit(name: string, { startOver = false }: { startOver?: bool
   const key = `workstation.split.${name}`;
   const [open, setOpen] = useState(() => read(key) !== "closed");
   const [picked, setPicked] = useState<boolean>();
-  const keep = (next: boolean) => {
-    setOpen(next);
-    write(key, next ? "open" : "closed");
-  };
   return {
     open,
     over: picked ?? startOver,
     showSide: () => {
-      keep(true);
+      setOpen(true);
       setPicked(true);
     },
     showMain: () => setPicked(false),
-    toggle: () => keep(!open),
+    toggle: () => {
+      setOpen(!open);
+      write(key, open ? "closed" : "open");
+    },
   };
 }
 function read(key: string): string | null {
