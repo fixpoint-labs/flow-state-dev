@@ -1,14 +1,14 @@
-// ../../plugins/rival-watch/kit/index.ts
+// plugins/rival-watch/kit/index.ts
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-// ../../plugins/rival-watch/kit/flow.ts
+// plugins/rival-watch/kit/flow.ts
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import { mapLimit } from "@flow-state-dev/core/helpers";
 import { z as z2 } from "zod";
 
-// ../../plugins/rival-watch/ui/rules.ts
+// plugins/rival-watch/ui/rules.ts
 var KINDS = ["price", "plan", "product", "message", "other"];
 var NOTHING = { pages: [], changes: [], small: [], about: "", timeZone: "UTC", paused: false, checking: 0, version: 0 };
 var MOST = { pages: 10, changes: 120, small: 40, edits: 12, priceEdits: 20, linesInEdit: 10, lines: 2e3 };
@@ -399,7 +399,7 @@ function apply(watch, act2, now) {
   }
 }
 
-// ../../plugins/rival-watch/kit/page.ts
+// plugins/rival-watch/kit/page.ts
 import { lookup } from "node:dns/promises";
 import { request as overHttp } from "node:http";
 import { request as overHttps } from "node:https";
@@ -656,7 +656,7 @@ function tidy(raw) {
   return lines2;
 }
 
-// ../../plugins/rival-watch/kit/reader.ts
+// plugins/rival-watch/kit/reader.ts
 var TASK = `You read what changed on a competitor's web page, for someone who sells against them.
 
 Say what happened, whether it matters, and what to do about it.
@@ -704,7 +704,7 @@ var fitted = (said, change2) => ({
   response: fit(said.response, LONGEST.response).replace(new RegExp("\\p{C}", "gu"), "")
 });
 
-// ../../plugins/rival-watch/kit/store.ts
+// plugins/rival-watch/kit/store.ts
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
@@ -820,7 +820,7 @@ async function leftBehind(ctx, page) {
   return last == null || change2 == null || readWatch(ctx).changes.some((one2) => one2.id === change2.id) ? void 0 : last;
 }
 
-// ../../plugins/rival-watch/kit/flow.ts
+// plugins/rival-watch/kit/flow.ts
 var id = z2.string().min(1).max(80);
 var one = z2.object({ id });
 var read = generator({
@@ -994,7 +994,7 @@ var createFlow = () => defineFlow({
   schedules: { static: { morning: { cron: "0 * * * *", input: { which: "due" }, block: check, description: "Reads the watched pages once a morning, and catches up a morning that was missed." } } }
 })({ id: "rival-watch" });
 
-// ../../plugins/rival-watch/kit/index.ts
+// plugins/rival-watch/kit/index.ts
 var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({

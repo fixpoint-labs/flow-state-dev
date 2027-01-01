@@ -9,7 +9,7 @@ Use it for the Monday meeting (filter to the last 7 days, **Copy as Markdown**),
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/rival-watch --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/rival-watch-1.2.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/rival-watch-1.0.0.fsd-plugin`, approve it and restart.
 3. Open **Rival Watch**: its tab is on the left rail. A sample log of three made-up competitors is open. Open another change, filter by competitor, then press **Ask Writer for a draft**. Nothing in the sample is sent.
 4. Paste the address of a real competitor's pricing page and press **Add page**. It shows what the page says now, and logs when that changes.
 
