@@ -1,5 +1,5 @@
 // ../../plugins/ux-studio/kit/index.ts
-import { dirname as dirname3, join as join5 } from "node:path";
+import { dirname as dirname3, join as join6 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
@@ -1284,8 +1284,64 @@ var hearEnding = handler2({
 });
 
 // ../../plugins/ux-studio/kit/mixin.ts
+import { homedir as homedir2 } from "node:os";
 import { defineMixin, handler as handler3 } from "@flow-state-dev/core";
 import { z as z5 } from "zod";
+
+// ../../plugins/ux-studio/kit/older.ts
+import { readdir as readdir2 } from "node:fs/promises";
+import { join as join5 } from "node:path";
+var SET = /^([A-Za-z0-9-]+)_[0-9a-f]{24}$/;
+var DEEPEST = 8;
+var NOT_RUNS = /* @__PURE__ */ new Set(["node_modules", ".git", ".pnpm-store"]);
+async function findSets(folder2) {
+  const sets = /* @__PURE__ */ new Map();
+  const look = async (run, depth) => {
+    const held = await readdir2(join5(run, outFolder("")), { withFileTypes: true }).catch(() => void 0);
+    if (held !== void 0) {
+      for (const one2 of held.sort((a, b) => a.name.localeCompare(b.name))) if (one2.isDirectory() && SET.test(one2.name) && !sets.has(one2.name)) sets.set(one2.name, run);
+      return;
+    }
+    if (depth === DEEPEST) return;
+    const inside = await readdir2(run, { withFileTypes: true }).catch(() => []);
+    for (const one2 of inside.sort((a, b) => a.name.localeCompare(b.name))) if (one2.isDirectory() && !NOT_RUNS.has(one2.name)) await look(join5(run, one2.name), depth + 1);
+  };
+  await look(folder2, 0);
+  return sets;
+}
+async function bare(ctx, set, ideas) {
+  const pictures2 = await Promise.all(ideas.map((one2) => pictureIn(ctx, set, one2.id)));
+  return pictures2.filter((picture2) => picture2 === null).length;
+}
+async function importOlder(ctx, folder2) {
+  const imported = [];
+  const skipped = [];
+  for (const [set, run] of await findSets(folder2)) {
+    const at2 = join5(run, outFolder(set));
+    const one2 = await readOne(ctx, SET.exec(set)[1]);
+    const round2 = one2?.rounds.find((each) => each.key === set);
+    if (one2 === void 0) skipped.push({ folder: at2, why: "There is no brainstorm of this id here." });
+    else if (one2.sample) skipped.push({ folder: at2, why: "That brainstorm is the sample." });
+    else if (round2 === void 0) skipped.push({ folder: at2, why: `"${one2.title}" has no such set.` });
+    else {
+      const ideas = await takeIdeas(ctx, one2.id, run, round2, one2.screens);
+      imported.push({ brainstorm: one2.id, set, ideas: ideas.length, withoutPicture: await bare(ctx, `${one2.id}/${set}`, ideas) });
+    }
+  }
+  return { imported, skipped };
+}
+function tell(outcome) {
+  const { imported, skipped } = outcome;
+  if (imported.length === 0 && skipped.length === 0) return "No run folders with UX Studio sets were found there.";
+  const ideas = imported.reduce((total, one2) => total + one2.ideas, 0);
+  const bare2 = imported.reduce((total, one2) => total + one2.withoutPicture, 0);
+  return [
+    `Took in ${ideas} ideas from ${imported.length} sets.${bare2 === 0 ? "" : ` ${bare2} have no picture yet: a picture needs Chrome, Edge or Chromium on this computer.`}`,
+    ...skipped.length === 0 ? [] : [`Left ${skipped.length} alone:`, ...skipped.map((one2) => `- ${one2.folder}: ${one2.why}`)]
+  ].join("\n");
+}
+
+// ../../plugins/ux-studio/kit/mixin.ts
 var startUxBrainstorm = handler3({
   name: "startUxBrainstorm",
   description: "Start a UX Studio brainstorm: photograph the app running on this computer, and write the brief for a set of UI ideas. Answers the task to file for a coder, who draws them.",
@@ -1334,6 +1390,14 @@ var readUxBuild = handler3({
       return { said: `Nothing to file. ${error.message}` };
     }
   }
+});
+var importOlderUxIdeas = handler3({
+  name: "importOlderUxIdeas",
+  description: "Bring in the ideas that earlier versions of UX Studio drew in run folders, so the user can look at them here. Only when the user names a folder to look in. It changes nothing in that folder.",
+  inputSchema: z5.object({ folder: z5.string().min(1).max(1e3).describe("The folder the user named, such as ~/flow-state-dev-backups/ui-ideas-mockups. Every run folder under it is looked at.") }),
+  outputSchema: z5.object({ said: z5.string() }),
+  resources,
+  execute: async ({ folder: folder2 }, ctx) => ({ said: tell(await importOlder(ctx, folder2.replace(/^~(?=\/|$)/, homedir2()))) })
 });
 var sessionOf = (ctx) => String(ctx.session?.identity.id);
 async function hereIn(ctx) {
@@ -1409,7 +1473,7 @@ var mixin = defineMixin({
   name: "uxStudio",
   resources,
   presets: {
-    tools: { tools: [startUxBrainstorm, readUxBuild, drawUxIdeas, chooseUxIdeas] },
+    tools: { tools: [startUxBrainstorm, readUxBuild, drawUxIdeas, chooseUxIdeas, importOlderUxIdeas] },
     here: {
       context: async (_input, ctx) => {
         const id2 = aboutIn(sessionOf(ctx));
@@ -1425,7 +1489,7 @@ var mixin = defineMixin({
 // ../../plugins/ux-studio/kit/index.ts
 var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", taskSettled: "workforce.hooks.taskSettled" } };
-var ui = (file) => join5(dirname3(fileURLToPath2(import.meta.url)), "..", "ui", file);
+var ui = (file) => join6(dirname3(fileURLToPath2(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "ux-studio",
   requires: [WORKSTATION, WORKFORCE],
