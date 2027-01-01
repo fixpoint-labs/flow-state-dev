@@ -139,6 +139,7 @@ const writeRecommendation = handler({
     const talk = await readTalk(ctx, input.session.trim());
     if (talk === undefined) return { said: "Not written: there is no such conversation. Use the session id findSessions gave." };
     const evidence = talk.lines.map((one): Evidence => ({ ref: `E${one.n}`, at: one.at, who: one.who, text: one.text }));
+    const strange = input.files.filter((path) => inProject(path) === undefined);
     const files = [...new Set(input.files.flatMap((path) => inProject(path) ?? []))].slice(0, 8);
     const finding = checked(input, evidence, files);
     if (finding === null) return { said: "Not written: none of those line numbers is in that conversation. Read it with readSession and cite its lines." };
@@ -148,11 +149,9 @@ const writeRecommendation = handler({
     const known = new Set(evidence.map((one) => one.ref));
     const cited = input.steps.filter((step) => !known.has(refOf(step.line))).length;
     const key = await change(ctx, (now) => {
-      const held = now.sample ? undefined : now.cases.find((one) => one.id === input.id.trim());
-      const id = held?.id ?? `look-${randomUUID().slice(0, 8)}`;
-      const about = held ?? { id, area: input.area, note: "", sessionId: talk.sessionId, worker: talk.worker, turn: "", taskId: "", title: talk.title, handed: [] };
-      // The id it was given is another conversation's: that one stays as it is.
-      const one = held !== undefined && held.sessionId !== talk.sessionId ? { ...about, id: `look-${randomUUID().slice(0, 8)}`, sessionId: talk.sessionId, worker: talk.worker, note: "", turn: "", taskId: "", title: talk.title, handed: [] } : about;
+      // The id of another conversation's is left alone, and this becomes a new one.
+      const held = now.sample ? undefined : now.cases.find((one) => one.id === input.id.trim() && one.sessionId === talk.sessionId);
+      const one = held ?? { id: `look-${randomUUID().slice(0, 8)}`, area: input.area, note: "", sessionId: talk.sessionId, worker: talk.worker, turn: "", taskId: "", title: talk.title, handed: [] };
       return { state: putCase(now, { ...one, at: Date.now(), since: Date.now(), state: "found", problem: "", finding, settled: false, by: "analyst" }), result: one.id };
     });
     ctx.emit.data("task-monitor:case", { id: key }, { key: `task-monitor:${key}` });
@@ -161,7 +160,7 @@ const writeRecommendation = handler({
         `Written down as ${key}. The user sees it as a card, with its buttons.`,
         ...(cited > 0 ? [`${cited} of the lines you cited aren't in that conversation and were left out.`] : []),
         ...(input.rule.trim() !== "" && finding.rule === "" ? ["The rule was too long and was left out."] : []),
-        ...(files.length < input.files.length ? [`Not in the project, so left out: ${input.files.filter((path) => inProject(path) === undefined).join(", ")}.`] : []),
+        ...(strange.length > 0 ? [`Not in the project, so left out: ${strange.join(", ")}.`] : []),
       ].join(" "),
     };
   },

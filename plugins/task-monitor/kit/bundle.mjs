@@ -64,6 +64,7 @@ function unwrapped(item) {
 function timelineOf(items) {
   const events = [];
   const tasks = /* @__PURE__ */ new Map();
+  const copied = /* @__PURE__ */ new Map();
   const filedIn = /* @__PURE__ */ new Map();
   const heardIn = /* @__PURE__ */ new Set();
   const spokeIn = /* @__PURE__ */ new Set();
@@ -122,12 +123,15 @@ function timelineOf(items) {
           turn: null
         };
         const held = tasks.get(taskId);
-        if (held === void 0 || held.endedAt === null && (next.endedAt !== null || (num(task.updatedAt) ?? at) >= held.filedAt)) tasks.set(taskId, next);
-        else if (held.endedAt !== null && next.endedAt !== null) tasks.set(taskId, { ...held, endedAt: Math.min(held.endedAt, next.endedAt) });
+        const written = num(task.updatedAt) ?? at;
+        if (held === void 0 || held.endedAt === null && (next.endedAt !== null || written >= (copied.get(taskId) ?? 0))) {
+          tasks.set(taskId, next);
+          copied.set(taskId, written);
+        } else if (held.endedAt !== null && next.endedAt !== null) tasks.set(taskId, { ...held, endedAt: Math.min(held.endedAt, next.endedAt) });
       }
     }
   }
-  const ending = { completed: "done", errored: "failed", cancelled: "cancelled" };
+  const ending = { completed: "done", errored: "failed", cancelled: "cancelled", done: "done", failed: "failed" };
   for (const event of events) {
     const task = event.kind === "heard" ? tasks.get(event.taskId) : void 0;
     const status = ending[event.what ?? ""];
@@ -173,8 +177,8 @@ function observe(timeline, meta, now) {
   const replies = events.filter((event) => event.kind === "reply");
   const own = tasks.filter((task) => task.turn !== null);
   for (const [at, task] of own.entries()) {
-    const twin = last(own.slice(0, at), (one) => task.filedAt - one.filedAt < 2 * DAY && task.follows === null && one.to === task.to && alike(`${one.title} ${one.goal}`, `${task.title} ${task.goal}`) >= 0.6);
-    if (twin !== void 0 && twin.turn !== task.turn) say("duplicate", "unneeded", task.id, task.filedAt, { taskId: task.id, turn: task.turn, title: task.title, detail: `Very close to "${line(twin.title, 80)}", filed ${lasted(task.filedAt - twin.filedAt)} before.` });
+    const twin = last(own.slice(0, at), (one) => one.turn !== task.turn && task.filedAt - one.filedAt < 2 * DAY && task.follows === null && one.to === task.to && alike(`${one.title} ${one.goal}`, `${task.title} ${task.goal}`) >= 0.6);
+    if (twin !== void 0) say("duplicate", "unneeded", task.id, task.filedAt, { taskId: task.id, turn: task.turn, title: task.title, detail: `Very close to "${line(twin.title, 80)}", filed ${lasted(task.filedAt - twin.filedAt)} before.` });
     if (task.status === "cancelled" && task.endedAt !== null && task.endedAt - task.filedAt <= SOON) say("dropped", "unneeded", task.id, task.endedAt, { taskId: task.id, turn: task.turn, title: task.title, detail: `Cancelled ${lasted(task.endedAt - task.filedAt)} after it was filed.` });
     if (task.status === "failed" && task.endedAt !== null) {
       const followed = tasks.some((one) => one.follows === task.id || one.follows !== null && one.follows === task.follows && one.filedAt > task.filedAt);
@@ -443,7 +447,17 @@ var stateSchema = z2.object({
   sample: z2.boolean().default(false)
 });
 var parseState = (value) => {
-  const read2 = stateSchema.safeParse(value);
+  const whole = stateSchema.safeParse(value);
+  if (whole.success) return whole.data;
+  const { shape } = stateSchema;
+  const kept = Object.entries(value ?? {}).flatMap(([key, held]) => {
+    const part = shape[key];
+    if (part === void 0) return [];
+    const readable = (one, as) => part.safeParse(as).success && one !== void 0;
+    const rest = Array.isArray(held) ? held.filter((one) => readable(one, [one])) : typeof held === "object" && held !== null ? Object.fromEntries(Object.entries(held).filter(([name, one]) => readable(one, { [name]: one }))) : held;
+    return part.safeParse(rest).success ? [[key, rest]] : [];
+  });
+  const read2 = stateSchema.safeParse(Object.fromEntries(kept));
   return read2.success ? read2.data : EMPTY;
 };
 
@@ -769,6 +783,7 @@ var writeRecommendation = handler3({
     const talk = await readTalk(ctx, input.session.trim());
     if (talk === void 0) return { said: "Not written: there is no such conversation. Use the session id findSessions gave." };
     const evidence = talk.lines.map((one) => ({ ref: `E${one.n}`, at: one.at, who: one.who, text: one.text }));
+    const strange = input.files.filter((path) => inProject(path) === void 0);
     const files = [...new Set(input.files.flatMap((path) => inProject(path) ?? []))].slice(0, 8);
     const finding = checked(input, evidence, files);
     if (finding === null) return { said: "Not written: none of those line numbers is in that conversation. Read it with readSession and cite its lines." };
@@ -777,10 +792,8 @@ var writeRecommendation = handler3({
     const known = new Set(evidence.map((one) => one.ref));
     const cited = input.steps.filter((step) => !known.has(refOf2(step.line))).length;
     const key = await change(ctx, (now) => {
-      const held = now.sample ? void 0 : now.cases.find((one2) => one2.id === input.id.trim());
-      const id4 = held?.id ?? `look-${randomUUID().slice(0, 8)}`;
-      const about = held ?? { id: id4, area: input.area, note: "", sessionId: talk.sessionId, worker: talk.worker, turn: "", taskId: "", title: talk.title, handed: [] };
-      const one = held !== void 0 && held.sessionId !== talk.sessionId ? { ...about, id: `look-${randomUUID().slice(0, 8)}`, sessionId: talk.sessionId, worker: talk.worker, note: "", turn: "", taskId: "", title: talk.title, handed: [] } : about;
+      const held = now.sample ? void 0 : now.cases.find((one2) => one2.id === input.id.trim() && one2.sessionId === talk.sessionId);
+      const one = held ?? { id: `look-${randomUUID().slice(0, 8)}`, area: input.area, note: "", sessionId: talk.sessionId, worker: talk.worker, turn: "", taskId: "", title: talk.title, handed: [] };
       return { state: putCase(now, { ...one, at: Date.now(), since: Date.now(), state: "found", problem: "", finding, settled: false, by: "analyst" }), result: one.id };
     });
     ctx.emit.data("task-monitor:case", { id: key }, { key: `task-monitor:${key}` });
@@ -789,7 +802,7 @@ var writeRecommendation = handler3({
         `Written down as ${key}. The user sees it as a card, with its buttons.`,
         ...cited > 0 ? [`${cited} of the lines you cited aren't in that conversation and were left out.`] : [],
         ...input.rule.trim() !== "" && finding.rule === "" ? ["The rule was too long and was left out."] : [],
-        ...files.length < input.files.length ? [`Not in the project, so left out: ${input.files.filter((path) => inProject(path) === void 0).join(", ")}.`] : []
+        ...strange.length > 0 ? [`Not in the project, so left out: ${strange.join(", ")}.`] : []
       ].join(" ")
     };
   }
@@ -979,7 +992,7 @@ var noteFix = handler5({
   resources,
   execute: ({ gone, ...fix }, ctx) => change(ctx, (now) => {
     const rest = now.fixes.filter((one) => one.id !== fix.id);
-    return { state: { ...now, fixes: gone ? rest : [{ ...fix, at: Date.now() }, ...rest].slice(0, KEEP.fixes), cases: now.cases.map((one) => one.id === fix.caseId ? { ...one, settled: !gone } : one) }, result: { ok: true } };
+    return { state: { ...now, fixes: gone ? rest : [{ ...fix, at: Date.now() }, ...rest].slice(0, KEEP.fixes), cases: now.cases.map((one) => one.id === fix.caseId ? { ...one, settled: !gone || one.settled && rest.some((other) => other.caseId === one.id) } : one) }, result: { ok: true } };
   })
 });
 var loadSample = handler5({

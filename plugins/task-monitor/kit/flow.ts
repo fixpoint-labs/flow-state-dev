@@ -70,7 +70,7 @@ const noteFix = handler({
   execute: ({ gone, ...fix }, ctx) =>
     change(ctx, (now) => {
       const rest = now.fixes.filter((one) => one.id !== fix.id);
-      return { state: { ...now, fixes: gone ? rest : [{ ...fix, at: Date.now() }, ...rest].slice(0, KEEP.fixes), cases: now.cases.map((one) => (one.id === fix.caseId ? { ...one, settled: !gone } : one)) }, result: { ok: true } };
+      return { state: { ...now, fixes: gone ? rest : [{ ...fix, at: Date.now() }, ...rest].slice(0, KEEP.fixes), cases: now.cases.map((one) => (one.id === fix.caseId ? { ...one, settled: !gone || (one.settled && rest.some((other) => other.caseId === one.id)) } : one)) }, result: { ok: true } };
     }),
 });
 const loadSample = handler({

@@ -121,6 +121,8 @@ function unwrapped(item: Raw): Raw {
 export function timelineOf(items: readonly unknown[]): Timeline {
   const events: Event[] = [];
   const tasks = new Map<string, Task>();
+  /** When the copy of each task that is held was written. */
+  const copied = new Map<string, number>();
   const filedIn = new Map<string, string>();
   const heardIn = new Set<string>();
   const spokeIn = new Set<string>();
@@ -183,14 +185,18 @@ export function timelineOf(items: readonly unknown[]): Timeline {
           turn: null,
         };
         const held = tasks.get(taskId);
+        const written = num(task.updatedAt) ?? at;
         // The newest copy wins, and an ended one is never undone by a late write; its first ending is when it ended.
-        if (held === undefined || (held.endedAt === null && (next.endedAt !== null || (num(task.updatedAt) ?? at) >= held.filedAt))) tasks.set(taskId, next);
+        if (held === undefined || (held.endedAt === null && (next.endedAt !== null || written >= (copied.get(taskId) ?? 0)))) {
+          tasks.set(taskId, next);
+          copied.set(taskId, written);
+        }
         else if (held.endedAt !== null && next.endedAt !== null) tasks.set(taskId, { ...held, endedAt: Math.min(held.endedAt, next.endedAt) });
       }
     }
   }
   // A result can be on record before the task's own last copy is.
-  const ending: Record<string, string> = { completed: "done", errored: "failed", cancelled: "cancelled" };
+  const ending: Record<string, string> = { completed: "done", errored: "failed", cancelled: "cancelled", done: "done", failed: "failed" };
   for (const event of events) {
     const task = event.kind === "heard" ? tasks.get(event.taskId!) : undefined;
     const status = ending[event.what ?? ""];
@@ -286,9 +292,9 @@ export function observe(timeline: Timeline, meta: { readonly sessionId: string; 
   const own = tasks.filter((task) => task.turn !== null);
 
   for (const [at, task] of own.entries()) {
-    const twin = last(own.slice(0, at), (one) => task.filedAt - one.filedAt < 2 * DAY && task.follows === null && one.to === task.to && alike(`${one.title} ${one.goal}`, `${task.title} ${task.goal}`) >= 0.6);
+    const twin = last(own.slice(0, at), (one) => one.turn !== task.turn && task.filedAt - one.filedAt < 2 * DAY && task.follows === null && one.to === task.to && alike(`${one.title} ${one.goal}`, `${task.title} ${task.goal}`) >= 0.6);
     // Four drafts asked for at once read alike and are four pieces of work.
-    if (twin !== undefined && twin.turn !== task.turn) say("duplicate", "unneeded", task.id, task.filedAt, { taskId: task.id, turn: task.turn!, title: task.title, detail: `Very close to "${line(twin.title, 80)}", filed ${lasted(task.filedAt - twin.filedAt)} before.` });
+    if (twin !== undefined) say("duplicate", "unneeded", task.id, task.filedAt, { taskId: task.id, turn: task.turn!, title: task.title, detail: `Very close to "${line(twin.title, 80)}", filed ${lasted(task.filedAt - twin.filedAt)} before.` });
     if (task.status === "cancelled" && task.endedAt !== null && task.endedAt - task.filedAt <= SOON) say("dropped", "unneeded", task.id, task.endedAt, { taskId: task.id, turn: task.turn!, title: task.title, detail: `Cancelled ${lasted(task.endedAt - task.filedAt)} after it was filed.` });
     if (task.status === "failed" && task.endedAt !== null) {
       const followed = tasks.some((one) => one.follows === task.id || (one.follows !== null && one.follows === task.follows && one.filedAt > task.filedAt));

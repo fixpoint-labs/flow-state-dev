@@ -9,7 +9,8 @@ export default function CaseCard({ item, openSheet }: WorkstationCardProps<{ id:
   const names = useNames();
   const one = state?.cases.find((each) => each.id === item.value.id);
   if (state === undefined) return null;
-  if (one?.finding == null) return <p className="tkm-quiet">What was found out here was deleted.</p>;
+  if (one === undefined) return <p className="tkm-quiet">What was found out here was deleted.</p>;
+  if (one.finding === null) return <p className="tkm-quiet">{one.state === "looking" ? "Still looking into this." : "This look didn’t finish."}</p>;
   const { finding } = one;
   return (
     <Screen accent="coral" className="tkm-root tkm-card">

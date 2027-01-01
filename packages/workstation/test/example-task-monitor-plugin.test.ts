@@ -106,6 +106,33 @@ describe("what counts as a problem", () => {
     expect(four.rules(2 * MINUTE)).toEqual(["duplicate"]);
   });
 
+  it("finds a task filed again although another in the same message reads alike too", () => {
+    const again = talk().user(0, "a", "Draft it").file(1_000, "a", "t1", "Draft the pricing page copy").user(MINUTE, "b", "And?").file(MINUTE + 1, "b", "t2", "Draft the pricing page copy").file(MINUTE + 2, "b", "t3", "Draft the pricing page copy");
+    expect(again.seen(2 * MINUTE).signals.filter((one) => one.rule === "duplicate").map((one) => one.taskId)).toEqual(["t2", "t3"]);
+  });
+
+  it("knows a task ended when only its being read says so", () => {
+    const read = talk().user(0, "a", "Look into it").file(1_000, "a", "t", "Look").reply(2_000, "a", "Started.").tool(MINUTE, "b", "getTask", { id: "t" }, { ok: true, task: { status: "done", output: "All fine" } }).reply(MINUTE + 1, "b", "It is fine.");
+    expect(timelineOf(read.items).tasks).toMatchObject([{ id: "t", status: "done", endedAt: T0 + MINUTE }]);
+    expect(read.rules(5 * DAY)).toEqual([]);
+  });
+
+  it("keeps the newest copy of a task, whichever is read last", () => {
+    const moved = talk().user(0, "a", "Draft it").file(1_000, "a", "t", "Draft");
+    const copy = (at: number, title: string) => ({ id: title, ts: T0 + 9_000, requestId: "b", type: "data", dataType: "task-change", value: { taskId: "t", task: { id: "t", title, assignee: "teammates.writer", createdAt: T0 + 1_000, updatedAt: T0 + at, status: "running" } } });
+    expect(timelineOf([...moved.items, copy(8_000, "New title"), copy(5_000, "Old title")]).tasks[0]!.title).toBe("New title");
+  });
+
+  it("leaves out only the saved record it can't read, so the next write loses nothing else", async () => {
+    // By a path the type check doesn't follow: a plugin's own folder has no packages to check it against.
+    const schema = "../../../plugins/task-monitor/kit/schema.ts";
+    const { parseState } = (await import(schema)) as { parseState: (value: unknown) => State };
+    const fix = { id: "f", at: 1, caseId: "c", area: "late", worker: CHIEF, text: "A rule" };
+    const held = { ...EMPTY, dismissed: ["x"], fixes: [fix, { ...fix, id: "g", area: "an area that is gone" }], reviews: { a: { needed: "yes", why: "" }, b: { needed: "perhaps", why: "" } }, lookedAt: 5 };
+    expect(parseState(held)).toEqual({ ...EMPTY, dismissed: ["x"], fixes: [fix], reviews: { a: { needed: "yes", why: "" } }, lookedAt: 5 });
+    expect(parseState("nothing")).toEqual(EMPTY);
+  });
+
   it("reads complaints in the user's words, and not ordinary talk", () => {
     expect(["I didn't ask for that", "Why did you file a task for this?", "We already talked about this", "You already said that", "Why is that still open?"].map(pushbackOf)).toEqual(["unneeded", "unneeded", "late", "repeats", "closing"]);
     expect(["Is anything still open?", "What do you think?", "Draft a note about the closing date", "I need that by Friday"].map(pushbackOf)).toEqual([undefined, undefined, undefined, undefined]);

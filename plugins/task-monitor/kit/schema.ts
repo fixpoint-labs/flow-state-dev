@@ -38,6 +38,17 @@ export const stateSchema = z.object({
   sample: z.boolean().default(false),
 });
 export const parseState = (value: unknown): State => {
-  const read = stateSchema.safeParse(value);
+  const whole = stateSchema.safeParse(value);
+  if (whole.success) return whole.data as State;
+  // What can't be read is left out by itself: the next write puts this back, so all the rest must be in it.
+  const { shape } = stateSchema;
+  const kept = Object.entries((value ?? {}) as Record<string, unknown>).flatMap(([key, held]): [string, unknown][] => {
+    const part = (shape as Record<string, z.ZodTypeAny>)[key];
+    if (part === undefined) return [];
+    const readable = (one: unknown, as: unknown) => part.safeParse(as).success && one !== undefined;
+    const rest = Array.isArray(held) ? held.filter((one) => readable(one, [one])) : typeof held === "object" && held !== null ? Object.fromEntries(Object.entries(held).filter(([name, one]) => readable(one, { [name]: one }))) : held;
+    return part.safeParse(rest).success ? [[key, rest]] : [];
+  });
+  const read = stateSchema.safeParse(Object.fromEntries(kept));
   return read.success ? (read.data as State) : EMPTY;
 };

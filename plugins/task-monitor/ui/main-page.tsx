@@ -235,9 +235,10 @@ function Report({ shared, onDone }: { shared: Shared; onDone: () => void }) {
     conversationsSince(client, 0).then(
       (found) => {
         if (!live) return;
-        setListed(found.slice(0, 30));
+        const newest = found.slice(0, 30);
+        setListed(newest);
         // Most reports are about a conversation that files tasks.
-        setChosen((found.find((one) => filed.current.has(one.id)) ?? found[0])?.id ?? "");
+        setChosen((newest.find((one) => filed.current.has(one.id)) ?? newest[0])?.id ?? "");
       },
       (error: unknown) => live && setProblem(errorText(error)),
     );
