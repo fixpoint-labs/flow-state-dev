@@ -9,7 +9,7 @@ import { useStable } from "../lib/stable";
 import { displayName, listOf, roleLabel, teammateLists, type TeammateListKey } from "../lib/roster";
 import { sessionName, useInbox, useWorkerSessions } from "../lib/sessions";
 import { freshEndings, PLAIN, statusOf, useActivity, useNeeds, type Status, type StatusInputs } from "../lib/status";
-import { newestOf, unreadIn, useSeen } from "../lib/unread";
+import { newestOf, unreadIn } from "../lib/unread";
 import { useNow, useStale } from "../lib/use-watch";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SIDEBAR_WIDTH } from "../lib/sidebar";
@@ -82,6 +82,8 @@ const NO_NAVIGATION: WorkstationSidebarProps = { openPage: () => undefined, open
 export function WorkersList({
   workers,
   mains,
+  seen,
+  onSeen,
   open: at,
   selected,
   nameOf,
@@ -114,6 +116,9 @@ export function WorkersList({
   workers: RosterEntry[];
   /** Each teammate's main session, by worker id. */
   mains: Readonly<Record<string, string>>;
+  /** How far each teammate's main session has been read, and how to record more (`useSeen`). */
+  seen: Readonly<Record<string, number>>;
+  onSeen: (worker: string, upTo: number) => void;
   /** The session last open with each teammate, by worker id, where that isn't its main one. */
   open?: Readonly<Record<string, string>>;
   selected: string | undefined;
@@ -161,7 +166,6 @@ export function WorkersList({
   /** What a plugin's sidebar, section or item opens in the main area, and the page open there now. */
   navigation?: WorkstationSidebarProps;
 }) {
-  const [seen, markSeen] = useSeen();
   const setHiring = onHiring;
   const notify = useNotifyToggle();
   // What each row reports: whether it has something for you, and what is new. A fired teammate's report leaves with its row.
@@ -240,7 +244,7 @@ export function WorkersList({
             }}
             pinned={pinIds}
             onTogglePin={onTogglePin}
-            onSeen={(upTo) => markSeen(w.id, upTo)}
+            onSeen={(upTo) => onSeen(w.id, upTo)}
             onReport={report}
           />
         </TeammateMenu>

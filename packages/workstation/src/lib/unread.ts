@@ -23,9 +23,6 @@ export const newestOf = (lines: readonly ItemLine[]): number => Math.max(0, ...n
 /** How many replies and failed turns in `lines` came after `seen`. A worker never seen starts with nothing unread. */
 export const unreadIn = (lines: readonly ItemLine[], seen: number | undefined): number => (seen === undefined ? 0 : newsOf(lines).filter((ts) => ts > seen).length);
 
-/** Whether `lines`, `worker`'s main conversation, holds something this viewer hasn't read, by the marks as they are now. */
-export const hasUnread = (worker: string, lines: readonly ItemLine[]): boolean => unreadIn(lines, readRecord<number>(KEY)[worker]) > 0;
-
 /**
  * How far this viewer has read each worker's main conversation, kept in this browser: when the newest
  * thing they saw there was written. A time, so it holds however much of the conversation is loaded.

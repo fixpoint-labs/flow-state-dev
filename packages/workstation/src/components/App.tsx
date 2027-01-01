@@ -28,7 +28,7 @@ import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, isTeammate, LEAD_WORKER, leadFirst, listOf, settingOf, takesTasks, teammateLists, useWorkforce } from "../lib/roster";
 import { sessionName, useSessionCalls, WorkerSessionsFollower } from "../lib/sessions";
-import { hasUnread } from "../lib/unread";
+import { unreadIn, useSeen } from "../lib/unread";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
 import { PluginsScreen } from "./PluginsScreen";
@@ -133,6 +133,10 @@ export function App() {
   const [open, setOpen] = useState<Open>({ beside: {} });
   const openNow = useRef(open);
   openNow.current = open;
+  // Held here, as both the sidebar's unread counts and what a pick opens go by it.
+  const [seen, markSeen] = useSeen();
+  const seenNow = useRef(seen);
+  seenNow.current = seen;
   const selected = open.worker;
   // A screen open in the conversation's place: Settings, or a plugin's page.
   const [screen, setScreen] = useState<Screen>();
@@ -293,7 +297,7 @@ export function App() {
     setScreen(undefined);
     // A teammate's unread count is its main session's: a pick that left another one open would leave the count too.
     const main = conversations.current[id];
-    if (session === undefined && main !== undefined && openNow.current.beside[id] !== undefined && hasUnread(id, followed.read(main)?.view?.lines ?? [])) session = main;
+    if (session === undefined && main !== undefined && openNow.current.beside[id] !== undefined && unreadIn(followed.read(main)?.view?.lines ?? [], seenNow.current[id]) > 0) session = main;
     openAt(id, session);
     const sessionId = session ?? openNow.current.beside[id] ?? conversations.current[id];
     if (sessionId !== undefined) focusComposer(sessionId);
@@ -571,6 +575,8 @@ export function App() {
             workers={teammates}
             mains={mains}
             open={open.beside}
+            seen={seen}
+            onSeen={markSeen}
             selected={screen ? undefined : worker?.id}
             nameOf={nameOf}
             lookOf={lookOf}
