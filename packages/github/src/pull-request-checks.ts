@@ -63,11 +63,33 @@ async function requiredChecks(call: GitHubCall, ctx: BlockContext, repo: string,
   return [...list(classic).map((check) => requiredCheck(check.context, check.app_id)), ...ruled.map((check) => requiredCheck(check.context, check.integration_id))];
 }
 
+/** GitHub Actions' app, whose check runs each belong to a workflow run. */
+const ACTIONS_APP = "github-actions";
+
+/**
+ * The check suites on `head` whose workflow run a newer one of the same workflow, event and branch replaces (a pull
+ * request closed and reopened), and whether one that replaces another is still going. Empty when they can't be read, so a failure stands.
+ */
+async function replacedSuites(call: GitHubCall, ctx: BlockContext, repo: string, head: string): Promise<{ replaced: Set<unknown>; going: boolean }> {
+  const replaced = new Set<unknown>();
+  const newest = new Map<string, { run: Record<string, unknown>; replaces: boolean }>();
+  const runs = (await everyPage(call, ctx, `${repo}/actions/runs?head_sha=${head}&per_page=100`, "workflow_runs")) ?? [];
+  for (const run of runs.sort((a, b) => Number(a.id) - Number(b.id))) {
+    if (run.workflow_id === undefined) continue;
+    const key = JSON.stringify([run.workflow_id, run.event, run.head_branch]);
+    const was = newest.get(key);
+    if (was !== undefined) replaced.add(was.run.check_suite_id);
+    newest.set(key, { run, replaces: was !== undefined });
+  }
+  return { replaced, going: [...newest.values()].some(({ run, replaces }) => replaces && run.status !== "completed") };
+}
+
 /**
  * The head's checks as a whole: the ones {@link requiredChecks} names, or every one on the head
  * when it names none, each by every app's latest check run of its name and its commit status (a
  * check is either, and both must pass when GitHub reports both). A check bound to one app is read
  * from that app's runs, and a passing status is no proof of it: a status doesn't say whose it is.
+ * A failed Actions run that a newer run of its workflow replaces doesn't count: the newer one's answer does.
  * `none` when nothing is required and no check has reported, `unknown` when a list can't be read
  * whole or only a status reports a bound check: never green on a guess.
  */
@@ -75,10 +97,18 @@ export async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string
   const required = base === undefined ? undefined : await requiredChecks(call, ctx, repo, base);
   if (required === undefined) return "unknown";
   // Every page: a re-run past the first hundred is the latest.
-  const runs = await everyPage(call, ctx, `${repo}/commits/${head}/check-runs?per_page=100`, "check_runs");
+  let runs = await everyPage(call, ctx, `${repo}/commits/${head}/check-runs?per_page=100`, "check_runs");
   // The combined status holds each context's latest status.
   const statuses = await everyPage(call, ctx, `${repo}/commits/${head}/status?per_page=100`, "statuses");
   if (runs === undefined || statuses === undefined) return "unknown";
+  let running = false;
+  // Asked only when an Actions run failed: nothing else a replaced run left can turn the answer.
+  if (runs.some((run) => (run.app as { slug?: unknown } | null | undefined)?.slug === ACTIONS_APP && run.status === "completed" && !PASSED.has(String(run.conclusion)))) {
+    const { replaced, going } = await replacedSuites(call, ctx, repo, head);
+    runs = runs.filter((run) => !replaced.has((run.check_suite as { id?: unknown } | null | undefined)?.id ?? null));
+    // The newer one may have reported nothing yet. A required check is missed by its name; with none required, nothing is.
+    running = going && required.length === 0;
+  }
   // Each app's check by its latest run: a re-run replaces the one before it, and never another app's.
   const latest = new Map<string, { name: string; app: unknown; run: Record<string, unknown> }>();
   for (const run of runs) {
@@ -91,8 +121,7 @@ export async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string
   const status = new Map(statuses.map((s) => [String(s.context), String(s.state)]));
   const reported = [...new Set([...[...latest.values()].map(({ name }) => name), ...status.keys()])];
   const checks: RequiredCheck[] = required.length > 0 ? required : reported.map((name) => ({ name }));
-  if (checks.length === 0) return "none";
-  let running = false;
+  if (checks.length === 0) return running ? "running" : "none";
   let unproven = false;
   for (const { name, app } of checks) {
     const its = [...latest.values()].filter((entry) => entry.name === name && (app === undefined || entry.app === app));
