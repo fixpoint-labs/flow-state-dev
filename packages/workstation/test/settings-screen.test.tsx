@@ -71,7 +71,8 @@ const savedSettings = (root: string) => (JSON.parse(readFileSync(join(root, ".fl
 
 /** A trusted repository opened in process as `flow-state start` opens it, and `ui` drawn over its server. */
 async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, used }: { launch?: Record<string, string>; secret?: string; settings?: Record<string, unknown>; /** What the usage view answers for the accounts, in place of the empty folder's none. */ used?: object[] } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "workstation-screens-"));
+  // The real path: the server sends the folder's paths as it was given them, and a `tmpdir()` that is a link (macOS) would spell them another way than the test.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "workstation-screens-")));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".flow-state"));
@@ -690,9 +691,9 @@ describe("the Settings screen", () => {
 
   it("names the settings file and key file the server sends, not paths it builds itself", async () => {
     const { root } = await drawn(<SettingsScreen />);
-    await screen.findByText(join(realpathSync(root), ".flow-state", "settings.json"), undefined, LOAD);
+    await screen.findByText(join(root, ".flow-state", "settings.json"), undefined, LOAD);
     await openSection("Accounts");
-    await screen.findByText(keyFile(realpathSync(root)), undefined, LOAD);
+    await screen.findByText(keyFile(root), undefined, LOAD);
   });
 
   it("saves a key to the folder's key file, not ~/.flow-state/.env, and shows it as set, never its value", async () => {
