@@ -1,0 +1,255 @@
+/* The tabs of Notion Assistant's panel and its sheet. Every class starts with "ntn-"; colours are Workstation's variables. */
+.ntn-panel {
+  gap: var(--s3);
+  padding: var(--s1);
+  background: transparent;
+  font-size: 13px;
+}
+.ntn-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ntn-panel button {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ntn-panel a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 2px;
+}
+.ntn-panel a:hover {
+  text-decoration-color: currentColor;
+}
+.ntn-panel select {
+  align-self: flex-start;
+  field-sizing: content;
+  height: 28px;
+  padding: 0 var(--s1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink3);
+  font: inherit;
+  cursor: pointer;
+}
+.ntn-panel select:hover {
+  background: var(--wash2);
+}
+.ntn-panel option {
+  background: var(--card);
+  color: var(--ink);
+}
+.ntn-panel footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink4);
+  font-size: 12px;
+}
+.ntn-soft {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+.ntn-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.ntn-tool {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border-radius: var(--radius-sm);
+  color: var(--ink4);
+}
+.ntn-tool:hover {
+  background: var(--wash2);
+  color: var(--ink);
+}
+.ntn-pin[aria-pressed="true"] {
+  color: var(--blue);
+}
+.ntn-tool[data-busy="true"] svg {
+  animation: ntn-turn 0.9s linear infinite;
+}
+@keyframes ntn-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ntn-tool[data-busy="true"] svg {
+    animation: none;
+  }
+}
+
+/* Pages: cards of the panel's own, each with its star over the corner, as a button can't be in a button */
+.ntn-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.ntn-items > li {
+  position: relative;
+}
+.ntn-items > li > button:first-child {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding-right: 36px;
+}
+.ntn-items > li > .ntn-pin {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+.ntn-mark {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 20px;
+  color: var(--ink4);
+  font-size: 14px;
+  line-height: 1;
+}
+.ntn-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* What was changed */
+.ntn-changes > li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s2) 0;
+  overflow-wrap: anywhere;
+}
+.ntn-changes > li + li,
+.ntn-rows > li + li {
+  border-top: 1px solid var(--line);
+}
+.ntn-outcome {
+  color: var(--red);
+}
+
+/* A page in the sheet */
+.ntn-panel article {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  font-size: 14px;
+}
+.ntn-panel article header {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+.ntn-panel article header .ntn-mark {
+  width: 24px;
+  height: 26px;
+  font-size: 20px;
+}
+.ntn-panel h3 {
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 26px;
+  overflow-wrap: anywhere;
+}
+.ntn-panel dl {
+  display: grid;
+  gap: var(--s1);
+  margin: 0;
+  padding: var(--s2) 0;
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+}
+.ntn-panel dl > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 30%) 1fr;
+  gap: var(--s2);
+}
+.ntn-panel dt {
+  color: var(--ink4);
+}
+.ntn-panel dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ntn-rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s3);
+  justify-content: space-between;
+  padding: var(--s2) 0;
+}
+.ntn-md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.ntn-md h4 {
+  margin: var(--s2) 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.ntn-point {
+  display: flex;
+  gap: var(--s2);
+}
+.ntn-point > :first-child {
+  flex: none;
+  color: var(--ink4);
+}
+.ntn-md blockquote {
+  margin: 0;
+  padding-left: var(--s3);
+  border-left: 2px solid var(--line2);
+}
+.ntn-md hr {
+  width: 100%;
+  margin: var(--s1) 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.ntn-md code,
+.ntn-md pre {
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.ntn-md code {
+  padding: 1px 4px;
+}
+.ntn-md pre {
+  margin: 0;
+  padding: var(--s3);
+  overflow-x: auto;
+  white-space: pre;
+}
+.ntn-table {
+  overflow-x: auto;
+}
+.ntn-table table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.ntn-table td {
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  vertical-align: top;
+}
+.ntn-table tr:first-child td {
+  font-weight: 600;
+}

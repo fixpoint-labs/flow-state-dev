@@ -13,7 +13,14 @@ const TOOLS = [
 
 export type StandIn = Awaited<ReturnType<typeof mcpStandIn>>;
 export const mcpStandIn = (key: string) => standIn((auth) => auth === `Bearer ${key}`);
-async function standIn(takes: (authorization: string | undefined) => boolean, other?: (url: URL, body: string) => { status?: number; body: unknown } | undefined) {
+/** Another service's own tools, in place of the notes. `answer` throws what it refuses. */
+export interface Served {
+  readonly tools: readonly Json[];
+  readonly answer: (tool: string, args: Json) => Json;
+  /** The address it goes by, where a test sends that address's calls here. */
+  readonly origin: string;
+}
+async function standIn(takes: (authorization: string | undefined) => boolean, other?: (url: URL, body: string) => { status?: number; body: unknown } | undefined, served?: Served) {
   const notes = ["Milk"];
   const calls: string[] = [];
   /** `refuse`: takes no key. `silent`: does what it is asked, and the answer is lost on the way. `slow`: the same, and it never ends. `during`: what happens elsewhere while it works, `refusing`: while it says no. */
@@ -22,7 +29,7 @@ async function standIn(takes: (authorization: string | undefined) => boolean, ot
     const send = (status: number, body?: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(body === undefined ? undefined : JSON.stringify(body));
     let body = "";
     for await (const part of req) body += String(part);
-    const answer = other?.(new URL(req.url!, `http://${req.headers.host}`), body);
+    const answer = other?.(new URL(req.url!, served?.origin ?? `http://${req.headers.host}`), body);
     if (answer !== undefined) return send(answer.status ?? 200, answer.body);
     if (set.refuse === true || !takes(req.headers.authorization)) {
       await set.refusing?.();
@@ -33,22 +40,28 @@ async function standIn(takes: (authorization: string | undefined) => boolean, ot
     const ok = (result: unknown) => send(200, { jsonrpc: "2.0", id, result });
     if (method === "initialize") return ok({ protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "stand-in", version: "1" } });
     if (id === undefined) return send(202);
-    if (method === "tools/list") return ok({ tools: TOOLS });
+    if (method === "tools/list") return ok({ tools: served?.tools ?? TOOLS });
     if (method !== "tools/call") return ok({});
     calls.push(params.name);
+    let said = { text: "", isError: false };
+    try {
+      if (served !== undefined) said.text = JSON.stringify(served.answer(params.name, params.arguments));
+    } catch (error) {
+      said = { text: JSON.stringify({ code: "validation_error", message: (error as Error).message }), isError: true };
+    }
     if (params.name === "add_note") notes.push(params.arguments.text);
     if (params.name === "delete_note") notes.splice(notes.indexOf(params.arguments.text), 1);
     await set.during?.();
     if (set.slow === true) return;
     if (set.silent === true) return void req.socket.destroy();
-    return ok({ content: [{ type: "text", text: `Notes: ${notes.join(", ")}` }], isError: false });
+    return ok({ content: [{ type: "text", text: served === undefined ? `Notes: ${notes.join(", ")}` : said.text }], isError: said.isError });
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, notes, calls, set, close: () => new Promise<void>((done) => (server.closeAllConnections(), server.close(() => done()))) };
 }
 
 /** The same notes for a service that takes an OAuth sign-in, as MCP describes it. Each refresh token works once. */
-export async function mcpSignInStandIn() {
+export async function mcpSignInStandIn(served?: Served) {
   const codes = new Map<string, { challenge: string; redirect: string; client: string }>();
   const clients = new Map<string, string[]>();
   const live = { access: new Set<string>(), refresh: new Set<string>() };
@@ -88,6 +101,7 @@ export async function mcpSignInStandIn() {
       const fits = code !== undefined && code.client === sent.get("client_id") && code.redirect === sent.get("redirect_uri") && code.challenge === createHash("sha256").update(sent.get("code_verifier")!).digest("base64url");
       return fits ? grant() : refused;
     },
+    served,
   );
   return {
     ...service,
