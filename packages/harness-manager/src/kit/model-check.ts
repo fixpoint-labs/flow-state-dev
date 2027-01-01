@@ -8,8 +8,8 @@
  * At its first claim, once ({@link checkTaskModel}): the model the task
  * carries must be one its harness lists, the whole selection (a variant's
  * params included). Anything else (a model it doesn't list, a list that
- * failed, a harness that lists none) runs the harness's `defaultModel`
- * instead, and the refusal, naming the model and why, is frozen beside it, so
+ * failed, a harness that lists none) runs the app's default when the list has
+ * it, else the harness's `defaultModel`, and the refusal, naming the model and why, is frozen beside it, so
  * the run record and the coding board can say it. A run never starts on a
  * model its harness can't run, and never falls to the default untold.
  *
@@ -101,17 +101,20 @@ function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Pro
  * @param harness The harness the task runs on.
  * @param model The task's model; `null` for none, which runs the default unchecked.
  * @param signal Stops the list being waited for: the check rejects at once, freezing nothing.
+ * @param appDefault The model the app chose in place of the harness's default: what a refused model falls to, when the list has it.
  * @returns The model to freeze, and the refusal to freeze beside it.
  */
-export async function checkTaskModel(harness: Harness, model: HarnessModel | null, signal?: AbortSignal): Promise<CheckedModel> {
+export async function checkTaskModel(harness: Harness, model: HarnessModel | null, signal?: AbortSignal, appDefault?: HarnessModel): Promise<CheckedModel> {
   const declared = harness.defaultModel ?? null;
   if (declared !== null && (model === null || deepEqual(model, declared))) return { model: declared, refused: null };
   let asked: Promise<HarnessModelList> | undefined;
   const listed = (): Promise<HarnessModelList> => (asked ??= readModels(harness, signal));
-  /** The default the harness names, else the one its list marks. */
+  /** The app's default if listed, else the one the harness names, else the one its list marks. */
   const fallback = async (): Promise<HarnessModel | null> => {
-    if (declared !== null) return declared;
+    if (declared !== null && appDefault === undefined) return declared;
     const list = await listed();
+    if (appDefault !== undefined && list.status === "models" && listsModel(list.models, appDefault)) return appDefault;
+    if (declared !== null) return declared;
     return list.status === "models" ? (list.models.find((info) => info.isDefault)?.id ?? null) : null;
   };
   if (model === null) return { model: await fallback(), refused: null };

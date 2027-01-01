@@ -306,6 +306,14 @@ describe("a coding task's run settings", () => {
       expect(refused).toMatch(/m-gone.*m-default/);
     });
 
+    // A chosen default the vendor retired would otherwise fail every task, with nothing saying why.
+    it("runs the harness's own default, and says so, when the app's default is gone from the list", async () => {
+      const { model, refused } = await ranOn({ codex: { default: "m-gone" } });
+      expect(model).toBe("m-own");
+      expect(refused).toMatch(/m-gone.*m-own/);
+      expect(await ranOn({ codex: { default: "m-gone", simple: "m-old" } }, { complexity: "simple" })).toMatchObject({ model: "m-own", refused: expect.stringMatching(/m-old.*m-own/) });
+    });
+
     it("refuses to start on a harness the app doesn't have", async () => {
       await expect(boot({}, {}, undefined, { codec: { default: "m-1" } })).rejects.toThrow(/"codec".*codex, cursor/);
     });
