@@ -4,7 +4,7 @@
  * is read) by its address, port included, so the next launch asks for the same port.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 
 /** What a `desktop.json` holds. */
 export interface Memory {
@@ -23,6 +23,16 @@ export function memoryIn(file: string): Memory {
   } catch {
     return { ports: [] };
   }
+}
+
+/**
+ * The team folder opened last, or `undefined` before the first run finished. With none in `userData`
+ * (Electron's per-app folder), it reads the file the app kept beside that folder under its old name,
+ * "Teammates". Found from `userData`, not the account's app-data folder, so an app started with a
+ * `--user-data-dir` of its own never opens the account's real team folder.
+ */
+export function rememberedFolder(userData: string): string | undefined {
+  return memoryIn(join(userData, "desktop.json")).folder ?? memoryIn(join(dirname(userData), "Teammates", "desktop.json")).folder;
 }
 
 /** Keep `folder` in `file`. Another folder's ports go: its page's choices aren't this one's. */

@@ -74,8 +74,12 @@ It comes down to a message that arrives on its own: it needs one known place tha
 
 ## Decided, not asked
 
-- **The name is the first line you write,** cut to fit. No model writes it: that is a paid call after
-  each answer, and core's title block may replace a name you gave. Renaming to nothing keeps the old name.
+- **A small model names a session by its topic,** in a few words ("Trip Planning"), from the first line that says one ("Hi" doesn't). It
+  runs beside the answer, on the model Settings has for small helper jobs, until the session has a name:
+  one call for most sessions. A name you gave stands, also one given meanwhile. Renaming to nothing keeps the old name.
+- **A session can be pinned to the rail,** several of one teammate's beside its own pin. *Pin* over the
+  conversation pins the open session, or the teammate on *Main*; the list pins one without opening it. A pin
+  shows its session's initials and marks what waits on you there. A closed session is off the rail until it is written in.
 - **Picking a teammate opens the session you last had open with it** since the page loaded, else *Main*. Nothing is saved.
 - **An empty new session is reused.** *New session* pressed twice doesn't make two.
 - **The list under a teammate** shows *Main* and the five latest, then *Show all*, then *Closed*.
@@ -144,6 +148,8 @@ From review, for #6803:
 
 ## How it got here
 
+- **Jake, on trying it, 2026-12-30** — the first line made a poor name ("just kind of titling it what I typed"),
+  so a model writes it. A single session can be pinned.
 - **Second review, 2026-12-30** — one source for what waits on you, no `waiting` on the view, no `reopenSession`,
   and nothing saved about the last open session.
 - **Review, 2026-12-30** — the draft let Threads keep its own name and mark and called the gap debt. Now the

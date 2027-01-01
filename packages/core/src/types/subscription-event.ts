@@ -37,6 +37,8 @@
  *   stamped by the host from the publisher's own identity. Routing nominates
  *   only that user's subscriptions in that tenant. Never set by a webhook's
  *   `normalize` or a poll, whose events reach every subscriber.
+ * - `words`: whose words the event carries, for a provider that tells the people a
+ *   user trusts from anyone else. Absent, nobody can be named, so nobody is trusted.
  */
 import { z } from "zod";
 
@@ -84,7 +86,19 @@ export const subscriptionEventSchema = z
     /** The message chain the publish paid its place in. With `hop`, only on a published event. */
     chain: z.string().min(1).optional(),
     /** The one user (in its tenant, when it has one) a published event may reach. Stamped by the host, only on a published event. */
-    owner: z.object({ userId: z.string().min(1), tenantId: z.string().min(1).optional() }).strict().optional()
+    owner: z.object({ userId: z.string().min(1), tenantId: z.string().min(1).optional() }).strict().optional(),
+    /** Whose words the event carries. Absent when the provider can't say: the event is then no one's the user trusts. */
+    words: z
+      .object({
+        /** Everyone whose words or act it is, as `sender.id` names them: the text's author, and whoever edited it or acted on it. */
+        writers: z.array(z.object({ id: z.string().min(1), bot: z.boolean() }).strict()).min(1),
+        /** The title with nothing in it that someone else may have written (a pull request's own title). */
+        heading: z.string(),
+        /** The text's id at the provider, when its last editor isn't known yet and has to be looked up. */
+        node: z.string().min(1).optional()
+      })
+      .strict()
+      .optional()
   })
   .strict();
 

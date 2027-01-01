@@ -118,6 +118,45 @@ export interface DesktopBridge {
 export const APP_ADMIN_KEYS_PATH = "/api/flows/app-admin-keys";
 
 /**
+ * A key a plugin takes, as its `package.json` → `flowState.keys` names it: the variable it is saved
+ * under, what a person calls it, and where the plugin says it sends it. What it says, not a limit the
+ * app holds it to: a plugin's code runs with the operator's rights.
+ */
+const pluginKey = z.object({ name: z.string(), title: z.string().optional(), sentTo: z.string().optional() });
+
+/**
+ * What a plugin is for, as its `package.json` → `flowState.category` says it: each category's id and the
+ * heading a page groups its plugins under, in the order a page lists them. `connectors` is for a plugin
+ * that brings an outside service's own tools (its MCP server) into the app.
+ */
+export const PLUGIN_CATEGORIES = Object.freeze({
+  connectors: "Connectors",
+  productivity: "Productivity",
+  creative: "Creative",
+  development: "Development",
+  diagnostics: "Diagnostics",
+});
+
+/** A plugin category's id. */
+export type PluginCategory = keyof typeof PLUGIN_CATEGORIES;
+
+/** The categories' ids, for a schema. */
+export const pluginCategory = z.enum(Object.keys(PLUGIN_CATEGORIES) as [PluginCategory, ...PluginCategory[]]);
+
+/** A key a plugin takes. */
+export type PluginKey = Readonly<z.infer<typeof pluginKey>>;
+
+/** Where a plugin says it sends a key, as every screen and `add` say it: the plugin's word. */
+export function keySentTo(sentTo: string | undefined): string {
+  return sentTo === undefined ? "It doesn't say where it sends it." : `It says it sends it to ${new URL(sentTo).host}.`;
+}
+
+/** What a plugin asks for, before the yes: the variable first, so its own title can't pass for another service's key. */
+export function keyRequestLine({ name, title, sentTo }: PluginKey): string {
+  return `asks for a key: ${name}${title === undefined ? "" : ` ("${title}")`}. ${keySentTo(sentTo)}`;
+}
+
+/**
  * Where a plugin is in the read, as the app's start answers it: `ready` (the
  * start's gate passes it; `config` is its `package.json` → `flowState.config`, `null`
  * with none), `untrusted` (a folder plugin on a folder the operator hasn't
@@ -149,6 +188,20 @@ const listedPlugin = z.object({
    * that folder's hash. Turning it off unlinks it; it is never removed or exported from here. Absent: installed.
    */
   developer: z.literal(true).optional(),
+  /** A start turned it off, because the app couldn't start with it (`problem` says why), and it wasn't turned on since. Absent: no. */
+  broken: z.literal(true).optional(),
+  /** Its `package.json` version. Absent: it is `untrusted`, or its manifest doesn't read. */
+  version: z.string().optional(),
+  /** Its category. Absent: it names none, is `untrusted`, or its manifest doesn't read. */
+  category: pluginCategory.optional(),
+  /** Its `package.json` description, once `ready`. Absent: none. */
+  description: z.string().optional(),
+  /** The keys it takes, once `ready`: each is set through the keys route, as the app's own are. Absent: none. */
+  keys: z.array(pluginKey).optional(),
+  /** The plugins it needs (its plugin peer dependencies), by name. Absent: none, or its manifest doesn't read. */
+  needs: z.array(z.string()).optional(),
+  /** Its enable: the tree hash it is held to, and where it came from when that was recorded. Absent: it is off. */
+  enabled: z.object({ hash: z.string(), source: z.string().optional() }).optional(),
 });
 
 /** One plugin as the plugins view lists it. */
@@ -225,6 +278,8 @@ export const listedKey = z.object({
   from: z.enum(["environment", "dotenv", "folder"]).nullable(),
   /** The key's last four characters, as a usage record names it; `null` when it isn't set, or is too short to quote. */
   ending: z.string().nullable(),
+  /** The plugins that take it, each with what it calls the key and where it says it sends it. Absent: only the app does. */
+  plugins: z.array(pluginKey.omit({ name: true }).extend({ plugin: z.string() })).optional(),
 });
 
 /** The keys view's answer. */
@@ -305,6 +360,8 @@ const dependencyShown = z.object({
   turnsOn: z.boolean(),
   /** The plugins in this change that need it. */
   pulledInBy: z.array(z.string()),
+  /** The keys it takes. Absent: none. */
+  keys: z.array(pluginKey).optional(),
   /** The libraries its lockfile installs after Apply. Absent: none. */
   libraries: z.array(pluginLibrary).optional(),
   /** Whether its script switch was turned on for this same tree before (its enable stored it). Absent: no. */
@@ -325,7 +382,11 @@ export const previewAnswer = z.discriminatedUnion("ok", [
     version: z.string(),
     /** Its icon, as a `data:` address to draw in an `<img>`. Absent: it has none. */
     icon: z.string().optional(),
+    /** The keys it takes. Absent: none. */
+    keys: z.array(pluginKey).optional(),
     files: z.array(z.string()),
+    /** The working-root files its `package.json` → `flowState.workingRoot` names, hashed with its tree, by path from the folder. */
+    workingRootFiles: z.array(z.string()),
     hash: z.string(),
     source: z.string(),
     /** The hash enabled now under this name, by scope; absent where none is. */
@@ -368,7 +429,7 @@ export const previewAnswer = z.discriminatedUnion("ok", [
 export const appliedAnswer = z.object({ ok: z.literal(true), name: z.string(), hash: z.string(), scope: z.enum(["user", "folder"]) });
 
 /** What turning a plugin on answers: the tree shown (`enabled: false`), or enabled at `hash`. */
-export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), icon: z.string().optional(), files: z.array(z.string()), hash: z.string() });
+export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), icon: z.string().optional(), keys: z.array(pluginKey).optional(), files: z.array(z.string()), workingRootFiles: z.array(z.string()), hash: z.string() });
 
 /** One library a plugin's lockfile installs, as a preview shows it. */
 export type PluginLibraryAnswer = z.infer<typeof pluginLibrary>;

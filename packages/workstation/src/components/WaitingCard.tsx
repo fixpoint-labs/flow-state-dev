@@ -1,13 +1,13 @@
 /**
  * What a task waits on you for, as a card in the conversation. A question is
- * the whole question, Markdown drawn compact, and takes a reply. A run's review
+ * the whole question, Markdown drawn compact, and takes a reply. An approval,
+ * such as for a connector's tool, is all it asks for and takes a yes or a no. A run's review
  * is one line, like a collapsed task card: `Review: <title>`, the needs-you dot,
  * and under it the pull request the work is on with its state and the checks
  * counted, read from the run's review stop by harness-manager's `reviewDetail`,
  * never from the hold's prompt. Its actions are View PR (a new tab) and Open,
  * the task's popup, where the review is read and answered: the summary,
- * What changed, the checks, the screens, the note with Done or Request changes,
- * and Close. The card reads the hold the board's task holds (the coding board
+ * What changed, the checks, the screens, and the one button that finishes it. The card reads the hold the board's task holds (the coding board
  * view's `asks`, the one Inbox reads) and answers through the Inbox client
  * (`useTaskActions`), so an answer from here, the popup or Inbox clears it
  * everywhere. Answered here, it keeps one line saying what you answered.
@@ -17,6 +17,7 @@ import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { useTaskActions } from "../app";
 import { pullRequestLabel, safePullRequestUrl } from "../lib/pull-requests";
+import { startsOnYes } from "../lib/task";
 import { useReviewStop } from "../lib/review-stop";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
@@ -24,7 +25,7 @@ import { reportCheckLines } from "@flow-state-dev/ui/components/run-report.tsx";
 import { AttentionDot, TerminalIcon } from "./marks";
 import { PullRequestLink } from "./PullRequestLink";
 import { TaskRow } from "./TaskCard";
-import { checkCounts, ReviewNote } from "./TaskReview";
+import { checkCounts, NoteBox } from "./task-parts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** A button on the card. */
@@ -81,9 +82,11 @@ export function WaitingCard({
             <p className="text-xs text-muted-foreground">{hold.unanswerable}</p>
           ) : kind === "question" ? (
             <Answer task={task} holdId={hold.id} sessionId={sessionId} onAnswered={onAnswered} />
+          ) : kind === "approval" && !startsOnYes(task) ? (
+            <Decide task={task} holdId={hold.id} sessionId={sessionId} onAnswered={onAnswered} />
           ) : (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="flex-1">Workstation can't answer this kind of wait yet.</span>
+              <span className="flex-1">{startsOnYes(task) ? "It starts once you say so." : "Workstation can't answer this kind of wait yet."}</span>
               <button type="button" onClick={onOpen} className={BUTTON}>
                 Open task
               </button>
@@ -101,7 +104,7 @@ export function WaitingCard({
  * and the checks counted, a failure first in its colour. Its actions are View PR (the pull request, in a new
  * tab) and Open (the review's popup), as the task card's Open; each is named for its review so stacked lines
  * tell apart. The review itself (the summary,
- * What changed, the checks, the screens, the note, Done and Request changes, Close) is the popup's. Until the
+ * What changed, the checks, the screens, and the button that finishes it) is the popup's. Until the
  * run's stops are read the meta line holds a placeholder, never the hold's prompt. The card reads its run's
  * stops once for the hold it draws (`useReviewStop`) and follows nothing: it holds no stream.
  */
@@ -154,7 +157,41 @@ function ReviewLine({ task, holdId, onOpen }: { task: CodingBoardTask; holdId: s
   );
 }
 
-/** A question's reply on the card: the note the popup's foot draws ({@link ReviewNote}); its words go back as the reply. */
+/** An approval's yes and no on the card. */
+function Decide({ task, holdId, sessionId, onAnswered }: { task: CodingBoardTask; holdId: string; sessionId: string; onAnswered: (line: string) => void }) {
+  const actions = useTaskActions(sessionId);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async (approved: boolean) => {
+    setPending(true);
+    setError(null);
+    try {
+      await actions.answer(task, { approved }, holdId);
+      onAnswered(approved ? "Approved" : "Don't");
+    } catch (failed) {
+      setError(errorText(failed));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" disabled={pending} onClick={() => void send(true)} className={PRIMARY}>
+        Approve
+      </button>
+      <button type="button" disabled={pending} onClick={() => void send(false)} className={BUTTON}>
+        Don't
+      </button>
+      {error === null ? null : (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A question's reply on the card: the box the task's sheet has ({@link NoteBox}); its words go back as the reply. */
 function Answer({ task, holdId, sessionId, onAnswered }: { task: CodingBoardTask; holdId: string; sessionId: string; onAnswered: (line: string) => void }) {
   const actions = useTaskActions(sessionId);
   const [words, setWords] = useState("");
@@ -174,16 +211,13 @@ function Answer({ task, holdId, sessionId, onAnswered }: { task: CodingBoardTask
     }
   };
   return (
-    <ReviewNote
-      words={words}
-      setWords={setWords}
-      suggestions={[]}
-      pending={pending}
-      error={error}
-      done={null}
-      send={{ label: "Send reply", words: (text) => void send(text) }}
-      actionClass={PRIMARY}
-      label="Your reply"
-    />
+    <NoteBox words={words} setWords={setWords} label="Your reply" pending={pending} error={error} send={() => void send(words.trim())}>
+      {/* An empty box offers nothing to send. */}
+      {words.trim() === "" ? null : (
+        <button type="button" data-send disabled={pending} onClick={() => void send(words.trim())} className={PRIMARY}>
+          Send reply
+        </button>
+      )}
+    </NoteBox>
   );
 }

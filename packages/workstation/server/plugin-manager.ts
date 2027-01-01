@@ -1,18 +1,19 @@
 /**
  * Plugin Manager and Plugin Builder: the built-in teammates that change Workstation by writing plugins,
- * as a draft the operator reads and applies on a card in the conversation, and turn a plugin off or
- * remove it on another card. Two pieces:
+ * as a draft the operator reads and applies on a card in the conversation, and add, turn on, turn
+ * off or remove a plugin on another card. Two pieces:
  *
  * - the mixin `plugins`, its tools over the drafts (`plugin-drafts.ts`), in two presets:
  *   `manage` for Plugin Manager, which reads drafts and installed plugins and puts a card in the
  *   conversation: a draft's (`offerPluginDraft`, a `data` item holding `{ draft, scope }` and
- *   nothing else) or a change's (`offerPluginChange`, `{ plugin, scope, change }`), and `build` for Plugin Builder, which reads, starts, writes and deletes a draft's files in
+ *   nothing else) a change's (`offerPluginChange`, `{ plugin, scope, change }`), or a
+ *   git plugin's to add (`offerPluginAdd`, `{ change: "add", git }`), and `build` for Plugin Builder, which reads, starts, writes and deletes a draft's files in
  *   the task Plugin Manager filed for it;
  * - the `plugins` worker flow both run on: the agent's turn with this mixin and no memory, so
  *   a builder turn neither records an episode nor recalls one (a worker file can add a mixin to the
  *   `agent` flow, never drop its memory).
  *
- * No tool stages, previews, applies, turns off or removes: each is the operator's press on a card,
+ * No tool fetches, stages, previews, applies, turns on or off, or removes: each is the operator's press on a card,
  * through the guarded admin action, which a model's turn can't reach. No shell, git or network tool;
  * Plugin Manager's task tools are the board's, for Plugin Builder alone (its `delegates:`).
  *
@@ -20,7 +21,7 @@
  * session state, never the input), and only on a trusted folder: on an untrusted one, or a server
  * running from no folder, every tool refuses and says why.
  */
-import { checkDraft, type ListedSlot } from "@flow-state-dev/app/host";
+import { admittedRemote, checkDraft, type ListedSlot } from "@flow-state-dev/app/host";
 import { defineMixin, handler, type MixinRef } from "@flow-state-dev/core";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -30,6 +31,7 @@ import { readFolderSource, WorkspaceRefusedError } from "@flow-state-dev/workspa
 import { dirname } from "node:path";
 import { packageRoot } from "./package-root.ts";
 import { z } from "zod";
+import { BOT_AVATAR, isAvatarPicture, MAX_AVATAR_LENGTH } from "./avatar.ts";
 import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
 import {
   deleteDraftFile,
@@ -172,9 +174,9 @@ export function pluginsMixin(options: PluginsOptions) {
   );
   const listInstalledTool = tool(
     "listInstalledPlugins",
-    "The plugins installed here and for you, each with where its enable says it came from, to read as examples.",
+    "The plugins installed here and for you: whether each is on, and where its enable says it came from.",
     z.object({}),
-    z.object({ plugins: z.array(z.object({ name: z.string(), scope: z.string(), source: z.string().nullable() })), more: z.number() }),
+    z.object({ plugins: z.array(z.object({ name: z.string(), scope: z.string(), on: z.boolean(), source: z.string().nullable() })), more: z.number() }),
     async (_input, folder) => {
       const { list, more } = capped(await installedPlugins(folder.scopes));
       return { plugins: list.map((plugin) => ({ ...plugin })), more };
@@ -239,8 +241,8 @@ export function pluginsMixin(options: PluginsOptions) {
 
   const offerChangeTool = tool(
     "offerPluginChange",
-    "Put a card in this conversation that turns an installed plugin off (its files stay) or removes it (its files go). Nothing changes until the operator presses Approve on it, which also restarts Workstation. It changes nothing itself.",
-    z.object({ plugin: pluginSchema, scope: scopeSchema, change: z.enum(["off", "remove"]).describe('"off" to turn it off and keep its files, "remove" to delete it.') }),
+    "Put a card in this conversation that turns an installed plugin on, turns it off (its files stay) or removes it (its files go). To turn one on, the operator first presses Show the change to see its files. Nothing changes until the operator presses Approve on it, which also restarts Workstation. It changes nothing itself.",
+    z.object({ plugin: pluginSchema, scope: scopeSchema, change: z.enum(["on", "off", "remove"]).describe('"on" to turn it on as installed, "off" to turn it off and keep its files, "remove" to delete it.') }),
     z.object({ plugin: z.string(), scope: z.string(), change: z.string(), offered: z.literal(true) }),
     async ({ plugin, scope, change }, folder, ctx) => {
       if (!(await installedPlugins(folder.scopes)).some((installed) => installed.name === plugin && installed.scope === scope)) {
@@ -252,13 +254,27 @@ export function pluginsMixin(options: PluginsOptions) {
     },
   );
 
+  const offerAddTool = tool(
+    "offerPluginAdd",
+    "Put a card in this conversation that adds a plugin that already exists, from its https or ssh git address, to this folder. The operator presses Show the change on it to fetch the plugin and see its files, then Approve, which also restarts Workstation. It fetches and adds nothing itself. Only an address the user gave you.",
+    z.object({ git: z.string().min(1).max(2048).describe("The plugin's git address, as the user gave it: https://… or git@…, with no password or token in it.") }),
+    z.object({ git: z.string(), offered: z.literal(true) }),
+    async ({ git }, _folder, ctx) => {
+      // The stage judges it again on the operator's press; judged here so an unusable one, or one holding a credential, gets no card.
+      const judged = admittedRemote(git);
+      if ("refused" in judged) throw new Error(judged.refused);
+      ctx.emit?.data(PLUGIN_CHANGE_DATA_TYPE, { change: "add", git }, { key: `plugin-add:${git}`, itemVisibility: { client: true, history: false } });
+      return { git, offered: true as const };
+    },
+  );
+
   const source = frameworkSourceTools();
   const reading = [listDraftsTool, readDraftTool, listInstalledTool, listInstalledFilesTool, readInstalledTool, listSlotsTool, readSlotTool, source.glob, source.read, source.grep];
   return defineMixin({
     name: PLUGINS_MIXIN,
     presets: {
       // Plugin Manager: it reads, plans and offers the cards; the build is a task for Plugin Builder.
-      manage: { tools: [...reading, offerDraftTool, offerChangeTool] },
+      manage: { tools: [...reading, offerDraftTool, offerChangeTool, offerAddTool] },
       // Plugin Builder: it writes the draft in that task's session, and offers no card.
       build: { tools: [...reading, startDraftTool, writeDraftTool, deleteDraftTool, checkDraftTool] },
     },
@@ -301,14 +317,22 @@ export interface PluginsFlowOptions {
   readonly mixin: MixinRef;
 }
 
-/** A worker's look, as on the `agent` flow: its file may set them, and the roster shows them with its model. */
-const LOOK = { icon: z.string().optional(), color: z.string().optional() };
+/** A worker's look, on this flow and the `agent` flow: its file may set them, and the roster shows them with its model. */
+export const LOOK = {
+  icon: z.string().optional(),
+  color: z.string().optional(),
+  avatar: z
+    .string()
+    .refine((value) => value === BOT_AVATAR || isAvatarPicture(value), `Use "${BOT_AVATAR}", or a PNG, JPEG, WebP or SVG picture as a base64 data: address of at most ${MAX_AVATAR_LENGTH / 1024} KB.`)
+    .nullable()
+    .optional(),
+};
 
 /** The `plugins` worker flow: the agent's turn with only Plugin Manager's mixin, and no memory. */
 export function pluginsFlow(options: PluginsFlowOptions) {
   return workerFlow(
     (installation) =>
       defineAgentWorkerFlow({ installation, workerFlow: PLUGINS_FLOW, model: options.model, maxSteps: 100, settings: LOOK, uses: [options.mixin] }),
-    { showSettings: ["icon", "color", "model"] },
+    { showSettings: ["icon", "color", "avatar", "model"] },
   );
 }

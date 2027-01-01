@@ -19,6 +19,7 @@ import type {
 } from "@flow-state-dev/core/items";
 import type { RuntimeItem } from "@flow-state-dev/core/internal";
 import type { Lease, LeaseOptions } from "../durability/types";
+import type { DeliveryOrigin } from "../execution/delivery-origin";
 import type { ChangeBus } from "../bus/types";
 import type { BlobStore } from "../blobs/types";
 
@@ -1963,6 +1964,13 @@ export type WakeInput = WakeKey & {
   /** The session's owner, as the wake's dispatch runs as. */
   readonly userId: string;
   readonly orgId: string;
+  // FIX-2686.
+  /**
+   * The outside delivery that started the writer's run, which the woken run
+   * carries. A wake keeps one from the first writer that had it until it is
+   * cleared: an origin only restricts, so it is never dropped by a write.
+   */
+  readonly origin?: DeliveryOrigin;
   /** When the debt is due (epoch ms). */
   readonly dueAt: number;
   /**
@@ -1994,8 +2002,8 @@ export type WakeRecord = WakeInput & {
  * no wakes logs once and pays debts on its fast paths only.
  *
  * - {@link owe} writes or coalesces: one wake per key (resolver identity
- *   included), keeping the EARLIER due time and the LATER `landBy`, and
- *   bumping the version.
+ *   included), keeping the EARLIER due time, the LATER `landBy` and the
+ *   first `origin`, and bumping the version.
  * - {@link move} and {@link clear} are conditional on the version a pass read,
  *   so a wake written during the pass survives it. Neither bumps the version.
  */

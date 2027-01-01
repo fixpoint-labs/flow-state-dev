@@ -4,8 +4,8 @@
 
 **Outcome:** You ask a Workstation worker something it has to look up in the working folder. While
 it works, its tool steps show in your conversation with it, each saying what it acted on ("Read
-…/next/plan.md"), not only in a popup. A run of steps is one line, open while it runs, and it folds
-once the turn is done.
+…/next/plan.md"), not only in a popup. A run of steps is one line that sums it up, and it reads
+done once the turn is done.
 
 **Input:** `fixtures/input.json`: the worker (`teammates.researcher`), the path of the one file that
 holds the value, that file's text with a `{value}` slot, some decoy files, and two wordings of the
@@ -22,7 +22,8 @@ session turns view, so it is what the conversation draws.
 - `steps-during`: a view from before the answer landed holds a run of steps with a step
   naming one of the working folder's files.
 - `folded-after`: once the answer naming the value lands and the turn ends, the turn shows at least
-  one run of steps, and every one reads done (or failed) and closed.
+  one run of steps, and every one reads done (or failed). The line has no open state of its own: the person opens
+  it (`packages/workstation/test/inline-steps.test.tsx`).
 
 Each signal passes in every one of `GOAL_RUNS` (3) fresh runs. A run whose answer never names the
 value is not graded: it throws.

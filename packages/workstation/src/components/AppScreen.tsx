@@ -12,21 +12,27 @@ import { useAppClient } from "../app/provider";
 import { adminSettingsView } from "../../server/admin-ref.ts";
 import { cn } from "../lib/utils";
 
-/** A screen in the conversation's place: its heading, a line under it, and its body. */
-export function ScreenFrame({ title, description, actions, status, children }: { title: string; description?: ReactNode; actions?: ReactNode; status?: ReactNode; children: ReactNode }) {
+/**
+ * A screen in the conversation's place: its heading, a line under it, and its body; `wide` for a body
+ * with a column of its own beside it. A `footer` stays at the area's foot while the body scrolls.
+ */
+export function ScreenFrame({ title, description, actions, status, footer, wide = false, children }: { title: string; description?: ReactNode; actions?: ReactNode; status?: ReactNode; footer?: ReactNode; wide?: boolean; children: ReactNode }) {
   return (
-    <main aria-label={title} className="h-full min-h-0 overflow-y-auto bg-background">
-      <div className="mx-auto flex max-w-3xl flex-col gap-5 px-6 pt-8 pb-16">
-        <header className="flex items-start gap-4">
-          <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold text-foreground">{title}</h1>
-            {description === undefined ? null : <p className="mt-1 text-sm text-text-2">{description}</p>}
-          </div>
-          {actions}
-        </header>
-        {status}
-        {children}
+    <main aria-label={title} className="flex h-full min-h-0 flex-col bg-background">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className={cn("mx-auto flex flex-col gap-5 px-6 pt-8 pb-16", wide ? "max-w-5xl" : "max-w-3xl")}>
+          <header className="flex items-start gap-4">
+            <div className="min-w-0 flex-1">
+              <h1 className="text-xl font-semibold text-foreground">{title}</h1>
+              {description === undefined ? null : <p className="mt-1 text-sm text-text-2">{description}</p>}
+            </div>
+            {actions}
+          </header>
+          {status}
+          {children}
+        </div>
       </div>
+      {footer}
     </main>
   );
 }

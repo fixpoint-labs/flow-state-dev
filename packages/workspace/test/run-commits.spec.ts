@@ -59,6 +59,14 @@ describe("readRunCommits", () => {
     expect(await readRunCommits(dir, "main")).toEqual({ count: 1, subjects: ["the run's change"], verified: true });
   });
 
+  it("reads a run's branch from its repository, whatever is checked out there, once its worktree is gone", async () => {
+    const dir = repo("local");
+    git(dir, "checkout", "-q", "-b", "run", "main");
+    commit(dir, "the run's change");
+    git(dir, "checkout", "-q", "main");
+    expect(await readRunCommits(dir, "main", null, { head: "refs/heads/run" })).toEqual({ count: 1, subjects: ["the run's change"], verified: true });
+  });
+
   it("counts none of the remote's commits when the branch was cut from origin, ahead of a stale local base", async () => {
     const dir = repo("remote");
     git(dir, "checkout", "-q", "-b", "run", "origin/main");

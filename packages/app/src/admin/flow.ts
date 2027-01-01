@@ -67,7 +67,7 @@ import {
   saveAnswer,
   settingsAnswer,
 } from "./contract";
-import { listPlugins, pluginSettingsKey } from "./plugins";
+import { listPlugins, pluginKeys, pluginSettingsKey } from "./plugins";
 
 /** What the admin flow needs from the host that serves it. */
 export interface AppAdminOptions {
@@ -98,7 +98,7 @@ export interface AppAdminOptions {
    * are per install on every host, saved to the folder scope. Default `"single"`.
    */
   readonly principals?: "single" | "multi";
-  /** Keys the app takes beyond every model provider's and gateway's. */
+  /** Keys the app takes beyond every model provider's and gateway's, and those its enabled plugins name (`flowState.keys`). */
   readonly keys?: readonly string[];
   /** The operator's own env files (`--dotenv`), so the keys view can say a key comes from one. */
   readonly dotenv?: readonly string[];
@@ -270,10 +270,11 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
           };
         },
       ),
-      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set, where from and its last four characters, never the rest of its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
-        keys: await keyStates(from, state.keys, options.dotenv ?? []),
-        keyFile: installKeyFile(from) ?? null,
-      })),
+      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set, where from and its last four characters, never the rest of its value; and the key file a key saved here goes to.", keysAnswer, async (from) => {
+        const taken = await pluginKeys(from);
+        const keys = await keyStates(from, [...new Set([...state.keys, ...taken.keys()])], options.dotenv ?? []);
+        return { keys: keys.map((key) => (taken.has(key.name) ? { ...key, plugins: taken.get(key.name) } : key)), keyFile: installKeyFile(from) ?? null };
+      }),
     },
   })({ id: APP_ADMIN_FLOW });
 }
@@ -499,6 +500,7 @@ function folderOf(from: ReadFrom): string {
 
 /** What the flow and the keys route share. */
 interface AdminState {
+  /** The keys the app itself takes; its plugins' are read per request. */
   readonly keys: readonly string[];
   /** Set once a change saved here waits for a restart. */
   saved: boolean;
@@ -597,7 +599,6 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
   };
   // Each start begins with nothing staged: a slot an earlier start left is never applied.
   sweepStage(options.workingRoot);
-  const input = keysInput(state.keys);
   /**
    * The operator's read for an adapter route, or the `Response` that refuses the caller. Refusals in
    * order: the guard (cross-site, signed out, not JSON; for a guarded route, the guarded flow's
@@ -654,7 +655,8 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
                 const fix = `${options.app === undefined ? "" : `${options.app} `}init --trust`;
                 return Response.json({ error: "untrusted", message: `${options.workingRoot} is not a trusted folder, so a key can't be saved to ${file}. Trust it first: ${fix}.` }, { status: 400 });
               }
-              const parsed = input.safeParse(await req.json().catch(() => undefined));
+              // A plugin's keys are read per request: one enabled since start can have its key before the restart that loads it.
+              const parsed = keysInput([...state.keys, ...(await pluginKeys(from)).keys()]).safeParse(await req.json().catch(() => undefined));
               if (!parsed.success) {
                 return Response.json({ error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });
               }

@@ -4,11 +4,14 @@ name: Workstation installs
 # way a person runs it: the Docker image, and install.sh on a plain Linux machine. Each ends with
 # scripts/check-server.mjs against the running server: signed out it lets nothing through, the
 # password signs in, and the page and the flow API answer.
+#
+# On a pull request it runs only when Workstation itself or this workflow changes. Every other PR
+# already packs and runs Workstation's command from its packed install in CI's "Packed release
+# installs and imports"; a change elsewhere in packages/ that breaks these installs shows on main.
 on:
   pull_request:
     paths:
-      - "packages/**"
-      - "pnpm-lock.yaml"
+      - "packages/workstation/**"
       - ".github/workflows/workstation-install.yml"
   push:
     branches: [main]

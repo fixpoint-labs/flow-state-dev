@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { utility } from "@flow-state-dev/core";
+import { warningField } from "../outside-text";
 
 // --- Provider enum ---
 
@@ -8,6 +10,7 @@ export type FetchProviderName = (typeof fetchProviders)[number];
 // --- Normalized output ---
 
 export const fetchResultSchema = z.object({
+  ...warningField,
   url: z.string(),
   title: z.string(),
   markdown: z.string(),
@@ -58,6 +61,12 @@ export interface FetchConfig {
     firecrawl?: string;
     jina?: string;
   };
+  /**
+   * Checks each page for attempts to misuse the model that reads it
+   * (`utility.outsideTextCheck`). A flagged one comes with a `warning`, and so
+   * does one that couldn't be checked; the user sees a line for each. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
 }
 
 // --- Provider adapter interface ---
