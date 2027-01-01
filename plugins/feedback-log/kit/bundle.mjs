@@ -1047,8 +1047,8 @@ var logSchema = z.object({
 });
 var entrySchema = z.object({ text: z.string(), customer: z.string(), person: z.string(), email: z.string(), date: day });
 var resources = {
-  feedbackLog: defineResource({ scope: "user", flowIsolation: false, stateSchema: logSchema, default: EMPTY }),
-  feedbackTexts: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "feedback-log-texts/*", prefetchMode: "lazy", stateSchema: z.object({ entries: z.array(entrySchema) }) })
+  feedbackLog: defineResource({ ref: "feedback-log/log", scope: "user", flowIsolation: false, stateSchema: logSchema, default: EMPTY }),
+  feedbackTexts: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "feedback-log/texts/*", prefetchMode: "lazy", stateSchema: z.object({ entries: z.array(entrySchema) }) })
 };
 var refs = (ctx) => ctx.resources;
 var newId = () => crypto.randomUUID();

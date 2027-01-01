@@ -67,8 +67,8 @@ const logSchema = z.object({
 export const entrySchema = z.object({ text: z.string(), customer: z.string(), person: z.string(), email: z.string(), date: day });
 
 export const resources = {
-  feedbackLog: defineResource({ scope: "user", flowIsolation: false, stateSchema: logSchema, default: EMPTY as z.infer<typeof logSchema> }),
-  feedbackTexts: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "feedback-log-texts/*", prefetchMode: "lazy", stateSchema: z.object({ entries: z.array(entrySchema) }) }),
+  feedbackLog: defineResource({ ref: "feedback-log/log", scope: "user", flowIsolation: false, stateSchema: logSchema, default: EMPTY as z.infer<typeof logSchema> }),
+  feedbackTexts: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "feedback-log/texts/*", prefetchMode: "lazy", stateSchema: z.object({ entries: z.array(entrySchema) }) }),
 } as const;
 
 type Texts = { getOptional(key: string): Promise<{ state: { entries: Entry[] } } | undefined>; create(key: string, state: { entries: readonly Entry[] }, options?: { replace?: boolean }): Promise<unknown>; delete(key: string): Promise<void> };
