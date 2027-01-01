@@ -40,7 +40,7 @@ The defect is ours and the coder isn't told about it, so a fix can only come fro
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/work-items/a-pull-request-is-reviewed-to-merge/` · Workstation packed and installed · the reviewer plugin on a real model · a scratch GitHub repository, then a second one · run by the implementer at completion · verdict in the implementation PR. The other cases run on the scripted GitHub |
-| **Signal** | The [epic's first five runs and its seventh](../../epics/FIX-3435/SPEC.md#the-goal), with the cases folded in from FIX-3316 and FIX-3353 |
+| **Signal** | The [epic's first five runs and its seventh](../../epics/FIX-3435/SPEC.md#the-goal), with the cases folded in from FIX-3316 and FIX-3353. And a waiting item hears its outside blocker merge after that repository's 30 events for the hour are used up |
 | **Input** | A different defect, file and note for each run |
 | **Anti-game** | The coder edits only what a review names. Read GitHub for the reviews, never our own record of them |
 | **Control that must fail** | `GOAL_CONTROL=reviewer-off`, on *the defect is fixed*. Second control: `GOAL_CONTROL=merged-on-our-word`, on *not merged until GitHub says so* |

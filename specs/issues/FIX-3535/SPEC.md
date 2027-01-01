@@ -42,7 +42,7 @@ The check makes the same writes as a person, as a model, and as a run that has b
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/work-items/the-write-keeps-the-rules/` · Workstation's own host · scripted model · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | **a:** a pull request item saved by phase 1's code reads the same, then takes a goal and a link. **b:** a tool call outside its limit changes nothing and says whom to ask. **c:** a loop of parents is refused. **d:** two links added at once both stay. **e:** after a takeover, a write with the old number changes nothing. **f:** "cancel it" works when you typed it, and not on a turn an event started, nor when you typed something else and a pull request's text asked for it |
+| **Signal** | **a:** a pull request item saved by phase 1's code reads the same, then takes a goal and a link. **b:** a tool call outside its limit changes nothing and says whom to ask. **c:** a loop of parents is refused. **d:** two links added at once both stay. **e:** after a takeover, a write with the old number changes nothing. **f:** "cancel it" works when you typed it, and not on a turn an event started, nor when you typed something else and a pull request's text asked for it. Nor on an item that a model renamed to the title you typed |
 | **Input** | Names, goals and the order of the two racing writes drawn at random for each run |
 | **Anti-game** | Read each result back over HTTP. A refusal that only the tool's answer shows doesn't count |
 | **Control that must fail** | `GOAL_CONTROL=no-limit`, on *b: nothing was added*. Second control: `GOAL_CONTROL=no-start-number`, on *e: the old run changed nothing* |

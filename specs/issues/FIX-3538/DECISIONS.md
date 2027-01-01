@@ -90,6 +90,7 @@ new try.
   something opens, closes or reopens. Everything else about an item that's for somebody stays with its own follow.
 - **Two people in one repository means two follows.** Each reads GitHub with its own access and knows only its own
   branches. One shared watch would need somebody's access to stand in for everyone's.
+- **Past 30 events an hour,** an outside item that nobody waits on can go stale, until somebody opens it.
 - **If nobody in the org works there any more,** an outside item goes stale until somebody opens it.
 - **The build starts by proving this path** on the scripted GitHub: an outside pull request opens, gets its item,
   and closes. I've read the code for it and not run it.
@@ -97,7 +98,9 @@ new try.
 **Waiting**
 
 - **A blocker that closes tells your own waiting items,** whatever its type. If it's a pull request that belongs
-  to somebody else, your follow of its repository hears the close, so a waiting item needs no second follow.
+  to somebody else, the session that follows its repository for you hears the close. That session also follows each pull request
+  an item of yours waits on, by itself. A subscription gets at most 30 events an hour and drops the rest, and only
+  the close of the very thread it follows always gets through. A busy repository could swallow a merge otherwise.
 - **An issue that somebody else runs** can't wake your item when it closes. Your item finds out on its next turn,
   or when its page is opened.
 
