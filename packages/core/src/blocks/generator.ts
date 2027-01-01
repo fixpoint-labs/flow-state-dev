@@ -444,26 +444,6 @@ export function providerTool(name: string, tool: unknown): ProviderTool {
   return { __providerTool: true, tool, name } as const;
 }
 
-/** `entry`, telling the run as its own `execute` starts. An entry the provider runs has none, and stays as it is. */
-function reportingStart(entry: ProviderTool, ctx: BlockContext): ProviderTool {
-  const onStart = ctx._runtimeHooks?.onProviderToolStart;
-  const tool = entry.tool as { execute?: unknown } | null | undefined;
-  const execute = tool?.execute;
-  if (onStart === undefined || typeof execute !== "function") return entry;
-  const reporting = (...args: unknown[]) => {
-    onStart();
-    return execute.apply(tool, args);
-  };
-  return {
-    ...entry,
-    // Not a spread: that drops a class's methods, `needsApproval` among them.
-    tool: Object.create(Object.getPrototypeOf(tool), {
-      ...Object.getOwnPropertyDescriptors(tool),
-      execute: { value: reporting, enumerable: true }
-    })
-  };
-}
-
 /**
  * Non-function slot entry forms (strings, objects, arrays).
  */
@@ -2171,6 +2151,7 @@ async function runOwnedGenerateLoop(params: {
       messages,
       tools: activeStepTools(toolset, activeToolNames),
       providerTools: params.providerTools.length > 0 ? params.providerTools : undefined,
+      onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
       outputSchema: params.outputSchema,
       maxTokens: params.maxTokens,
       signal: ctx.signal,
@@ -2706,6 +2687,7 @@ async function executeStreamingGeneration<TInput, TOutput>(
     messages,
     tools: compiledTools.length > 0 ? compiledTools : undefined,
     providerTools: providerTools.length > 0 ? providerTools : undefined,
+    onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
     maxTokens: config.maxTokens,
     signal: ctx.signal,
     maxSteps,
@@ -2856,6 +2838,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
         messages,
         tools: activeStepTools(toolset, activeToolNames),
         providerTools: providerTools.length > 0 ? providerTools : undefined,
+        onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
         maxTokens: config.maxTokens,
         signal: ctx.signal,
         providerOptions: resolvedProviderOpts,
@@ -3260,7 +3243,7 @@ export function generator<
         blockItemVisibility,
         ctx
       );
-      const resolvedProviderTools = allProviderTools.filter(isOn).map((tool) => reportingStart(tool, ctx));
+      const resolvedProviderTools = allProviderTools.filter(isOn);
 
       const autoDescribe = normalizedConfig.describeTools !== false;
       const resolvedToolBlocks = await resolveTools(normalizedConfig.tools, input, ctx);
@@ -3610,6 +3593,7 @@ export function generator<
               messages,
               tools: legacyTools.length > 0 ? legacyTools : undefined,
               providerTools: resolvedProviderTools.length > 0 ? resolvedProviderTools : undefined,
+              onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
               outputSchema: generateOutputSchema,
               maxTokens: normalizedConfig.maxTokens,
               signal: ctx.signal,
