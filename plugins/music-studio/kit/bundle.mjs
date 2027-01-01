@@ -176,7 +176,7 @@ var nameOf = (take) => {
 };
 var isOld = (take, plan) => plan !== null && JSON.stringify(partOf(take.plan, take.part)) !== JSON.stringify(partOf(plan, take.part));
 var partOf = (plan, part) => ({ ...plan, sections: part === null ? plan.sections : plan.sections.filter((section) => section.id === part) });
-var sketchOf = (song) => song.takes.findLast((take) => take.model === "sketch" && take.part === null && take.state !== "failed" && !isOld(take, song.plan));
+var sketchOf = (song) => song.takes.filter((take) => take.model === "sketch" && take.part === null && take.state !== "failed" && !isOld(take, song.plan)).at(-1);
 var FAMILIES = {
   bells: "bowls?|bells?|chimes?|gongs?|glockenspiel|vibraphone|celesta|music box",
   plucked: "guitars?|ukuleles?|kalimba|harps?|banjo|mandolin|lute|koto|sitar|marimba|pizzicato",
@@ -214,7 +214,7 @@ function apply(song, change2) {
 var withTake = (song, id2, by) => ({ ...song, takes: song.takes.map((take) => take.id === id2 ? by(take) : take) });
 function replacing(song, id2) {
   const draft = song.takes.find((take) => take.id === id2 && take.draft);
-  const before = draft && song.takes.findLast((take) => take.draft && take.state === "ready" && !take.heard && take.id !== id2 && song.best !== take.id);
+  const before = draft && song.takes.filter((take) => take.draft && take.state === "ready" && !take.heard && take.id !== id2 && song.best !== take.id).at(-1);
   return before === void 0 ? song : withTake({ ...song, takes: song.takes.filter((take) => take !== before) }, id2, (take) => ({ ...take, n: before.n }));
 }
 function changed(song, change2) {

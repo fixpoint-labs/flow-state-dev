@@ -316,7 +316,7 @@ export const isOld = (take: Take, plan: Plan | null): boolean => plan !== null &
 const partOf = (plan: Plan, part: string | null) => ({ ...plan, sections: part === null ? plan.sections : plan.sections.filter((section) => section.id === part) });
 
 /** The sketch of the plan as it is now, if one is there or being made. */
-export const sketchOf = (song: Song): Take | undefined => song.takes.findLast((take) => take.model === "sketch" && take.part === null && take.state !== "failed" && !isOld(take, song.plan));
+export const sketchOf = (song: Song): Take | undefined => song.takes.filter((take) => take.model === "sketch" && take.part === null && take.state !== "failed" && !isOld(take, song.plan)).at(-1);
 
 // What a sketch plays
 
@@ -383,7 +383,7 @@ const withTake = (song: Song, id: string, by: (take: Take) => Take): Song => ({ 
 /** Draft `id` takes the place, and the number, of an earlier draft nobody played. */
 function replacing(song: Song, id: string): Song {
   const draft = song.takes.find((take) => take.id === id && take.draft);
-  const before = draft && song.takes.findLast((take) => take.draft && take.state === "ready" && !take.heard && take.id !== id && song.best !== take.id);
+  const before = draft && song.takes.filter((take) => take.draft && take.state === "ready" && !take.heard && take.id !== id && song.best !== take.id).at(-1);
   return before === undefined ? song : withTake({ ...song, takes: song.takes.filter((take) => take !== before) }, id, (take) => ({ ...take, n: before.n }));
 }
 function changed(song: Song, change: Change): Song {
