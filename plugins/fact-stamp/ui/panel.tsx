@@ -23,13 +23,15 @@ export interface PanelProps {
   readonly drawn?: RefObject<HTMLElement | null>;
   /** Write a request to Maker for the user to send. */
   readonly ask?: (text: string) => void;
+  /** Brings this list on screen, when something else may stand in its place. */
+  readonly show?: () => void;
   /** Workstation's card for an item of a tab, which opens a fact beside the tab. Without it, a fact opens in the list. */
   readonly Item?: ComponentType<{ sheet: string; item: string; children: ReactNode }>;
   /** Over the facts, in place of their name. */
   readonly title?: ReactNode;
 }
 
-export function Panel({ document, content, drawn, ask, Item, title }: PanelProps) {
+export function Panel({ document, content, drawn, ask, show, Item, title }: PanelProps) {
   const facts = useFacts(document, content);
   const { sheet, busy, left } = facts;
   const here = useMemo(() => placed(sheet.facts, content).map((one) => one.fact), [sheet.facts, content]);
@@ -55,6 +57,7 @@ export function Panel({ document, content, drawn, ask, Item, title }: PanelProps
   const reveal = useMarks(drawn, content, here, open, (id) => {
     const fact = here.find((one) => one.id === id);
     if (fact !== undefined && !toReview(fact)) setShown((now) => new Set([...now, fact.kind === "backed" ? keyOfSource(fact.passage!.source) : "kept"]));
+    show?.();
     setOpen(id);
     setTimeout(() => {
       root.current?.querySelector(`[data-fact="${id}"]`)?.scrollIntoView({ block: "nearest" });

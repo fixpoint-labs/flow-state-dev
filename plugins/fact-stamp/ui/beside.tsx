@@ -10,9 +10,11 @@ interface BesideProps {
   readonly content: string;
   readonly drawn: RefObject<HTMLElement | null>;
   readonly ask: (text: string) => void;
+  /** Bring this panel up when another tab stands in its place. Artifacts has it since 1.16.5. */
+  readonly show?: () => void;
 }
 
-export default function Beside({ artifact, version, content, drawn, ask }: BesideProps) {
+export default function Beside({ artifact, version, content, drawn, ask, show }: BesideProps) {
   // Facts follow the newest version. An older one is history.
   if (version !== artifact.versions.at(-1)!.n)
     return (
@@ -21,5 +23,5 @@ export default function Beside({ artifact, version, content, drawn, ask }: Besid
         <p className="fs-quiet">They are tracked on the newest version.</p>
       </Screen>
     );
-  return <Panel key={artifact.id} document={artifact} content={content} drawn={drawn} ask={ask} />;
+  return <Panel key={artifact.id} document={artifact} content={content} drawn={drawn} ask={ask} show={show} />;
 }
