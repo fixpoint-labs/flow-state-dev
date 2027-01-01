@@ -992,6 +992,17 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
    */
   const turnConfig = (ctx: { readonly session: object; readonly flow?: { readonly config: unknown } }) =>
     turnConfigOf(ctx) as z.infer<typeof settings>;
+  const flowModel = options.model ?? DEFAULT_MODEL;
+  /**
+   * The model this turn answers on: the worker's own, with the flow's default behind it when the resolver can
+   * pass a model over (it orders routes, which an `allow` list needs). A saved model since turned off, or one
+   * no key reaches, then answers on the default, and the reply names the one passed over and why. The saved
+   * setting stays as it is.
+   */
+  const turnModel = (ctx: BlockContext): string | string[] => {
+    const own = turnConfig(ctx).model;
+    return own === flowModel || ctx.resolveModel?.resolveList === undefined ? own : [own, flowModel];
+  };
   const inputSchema = z.object({ message: z.string() });
 
   const appSkills = options.skills ?? [];
@@ -1144,7 +1155,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     configOf: turnConfig,
     loaderOn: activateToolOn,
     skillsListing: buildLoadCatalogContext({ collectionKey: SKILLS_COLLECTION, initialSkills: workerCatalog }),
-    modelOf: (ctx) => turnConfig(ctx).model,
+    modelOf: turnModel,
     ...(share.readFoldedTurns !== undefined ? { readFoldedTurns: share.readFoldedTurns } : {}),
     hasAppHistorySummary: appSummary
   });
@@ -1254,7 +1265,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
       // skills line joins the library's `skills` tag, and an app's mixin
       // that writes under `date` joins the date block.
       context: defaultLayer.context,
-      model: (_input, ctx) => turnConfig(ctx).model,
+      model: (_input, ctx) => turnModel(ctx),
       // The worker's granted tools. With a written `tools:` line, both halves of
       // it: `tools` holds the names that resolved to the app's CATALOG;
       // `workerTools` holds the blocks that resolved to this worker's own folders,
