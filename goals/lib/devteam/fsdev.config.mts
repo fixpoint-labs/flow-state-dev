@@ -84,7 +84,7 @@ import { parseCheckoutCommand, type WorkspaceSetup } from "@flow-state-dev/works
 import type { AskFeature } from "./ask.mts";
 import { claudeCodeEnv, codexEnv, errorReporterHarness, startHarness } from "./harness.mts";
 import { CHECKOUT } from "./fsd-checkouts.mts";
-import { operatorGitHubToken } from "@flow-state-dev/workforce";
+import { operatorGitHubToken } from "@flow-state-dev/github";
 import { LAB_CROWD, LAB_TREE, LAB_USERS, labCoderWorkerId, openLab, readDevTeamTree } from "./host.mts";
 import { createBareRemote } from "./scratch-repo.mts";
 import { setAsideLegacyOrgStore } from "./legacy-org-store.mts";

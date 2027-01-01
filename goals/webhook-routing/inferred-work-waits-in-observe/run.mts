@@ -104,7 +104,9 @@ const ORACLE = {
 const github: SubscriptionProvider = {
   provider: "github",
   canRead: (thread) => thread.startsWith("github:acme/api"),
-  self: (ctx) => `${(ctx.session.identity as { userId: string }).userId}-gh`
+  self: (ctx) => `${(ctx.session.identity as { userId: string }).userId}-gh`,
+  // Every sender is one the user trusts, so what holds a task here is the desk's mode and not whose words filed it.
+  trusts: () => true
 };
 
 const desk = (mode: "observe" | "auto" | "off"): Pick<WorkerManifest, "id" | "declared" | "body"> => ({

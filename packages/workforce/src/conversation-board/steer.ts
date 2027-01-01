@@ -26,6 +26,7 @@ import { z, type ZodTypeAny } from "zod";
 import { STEER_TURN_ENTRY } from "./board-entries";
 import { startOwedSteerTurn } from "./steer-turn-start";
 import { conversationLedgerResources, ledgerFromBirthState } from "./ledger";
+import { markTurnFrom } from "../messages/outside-text";
 import { admitOwnTask, markAdmittedTask } from "./task-admission";
 import { AFTER_REPLY_CONCURRENCY } from "./task-settled";
 import { sessionTaskOf } from "./birth-state-board";
@@ -169,6 +170,7 @@ export function steerTurnEntry(options: SteerTurnEntryOptions & { readonly concu
       // here (the notice of the work the task filed) reads them only there.
       const steers = await takeRunningSteers(running, `turn:${ctx.request.identity.id}`, ctx.request.identity.id, ctx);
       if (steers.length === 0) return SKIP;
+      await markTurnFrom(ctx, running.row);
       return { steers, taskId: running.row.id };
     }
   });

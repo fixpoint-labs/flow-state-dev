@@ -79,6 +79,14 @@ export const RECEIVED_LANDED_STATE = "workforceReceivedLanded";
  */
 export const RECEIVED_FORWARD_STATE = "workforceReceivedForward";
 
+// FIX-2686.
+/**
+ * The request-state field saying outside text woke this turn, or marked the
+ * task it works on (`./outside-text`): written as the turn starts, from the
+ * message's or the task's own record. Absent on every other turn.
+ */
+export const RECEIVED_OUTSIDE_STATE = "workforceReceivedOutside";
+
 /**
  * The metadata key a task filed on an inferred turn carries: the forward it
  * was inferred from. Written by the board's filing, server-side. A turn its
@@ -110,6 +118,7 @@ export const messageTurnStateSchema = z.object({
   [TURN_PAID_STATE]: z.array(z.string()).optional(),
   [RECEIVED_LANDED_STATE]: z.boolean().optional(),
   [RECEIVED_FORWARD_STATE]: z.object({ as: z.enum(["addressed", "inferred"]), url: z.string() }).optional(),
+  [RECEIVED_OUTSIDE_STATE]: z.boolean().optional(),
   [RECEIVED_TURNLESS_STATE]: z.boolean().optional(),
   [RECEIVED_MESSAGE_ID_STATE]: z.string().optional(),
   [TURN_POSTED_ON_BOARD_STATE]: z.boolean().optional()

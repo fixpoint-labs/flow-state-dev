@@ -41,7 +41,7 @@
  * `llmReadable`, so no resource tool lists or reads it.
  */
 
-import { defineMixin, handler, type GeneratorTool } from "@flow-state-dev/core";
+import { defineMixin, handler, type GeneratorTool, type utility } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { MCP_TOOL_META, type MCPClient, type MCPServerConfig, type MCPToolMeta } from "@flow-state-dev/tools/mcp";
 import { z } from "zod";
@@ -77,6 +77,11 @@ export interface ProjectMcpMixinOptions {
   allow?: (server: string, tool: string) => boolean;
   /** How long a kept connection stays open without a call or a resolve. Default {@link PROJECT_MCP_IDLE_MS}. */
   idleMs?: number;
+  /**
+   * Checks what a server's tools answer for attempts to misuse the worker that
+   * reads it (`utility.outsideTextCheck`). Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
   /** Test-only: how a server's client is made. Default: the tools manager's own. */
   _createClient?: (config: MCPServerConfig) => Promise<MCPClient>;
 }
@@ -151,7 +156,7 @@ export function projectMcpMixin(lookup: RunProjectLookup, servers: ProjectMcpSer
   };
 
   const open = (key: string, plan: ProjectMcpPlan): Kept => {
-    const connection = connectProjectMcp(servers, plan, options._createClient);
+    const connection = connectProjectMcp(servers, plan, options);
     const entry: Kept = {
       connection,
       busy: 0,
@@ -167,7 +172,7 @@ export function projectMcpMixin(lookup: RunProjectLookup, servers: ProjectMcpSer
                 execute: async (input: Record<string, unknown>, ctx) => {
                   entry.busy += 1;
                   try {
-                    return await tool.call(input, { signal: ctx.signal });
+                    return await tool.call(input, { signal: ctx.signal, ctx });
                   } finally {
                     entry.busy -= 1;
                     idle(key, entry);

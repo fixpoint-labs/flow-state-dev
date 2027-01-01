@@ -36,15 +36,15 @@ const HOSTS = ["packages/workstation/host.mts", "goals/lib/devteam/host.mts"];
 /** The controls: each degrades one behaviour in the hosts under test, as they load. */
 const PATCHES: Record<string, ModulePatch[]> = {
   // The hosts don't poll: GitHub's service flow is built without its poll.
-  "no-poll": HOSTS.map((module) => ({ module, from: String.raw`github: \{ provider: github, poll: true \}`, to: "github: { provider: github }" })),
+  "no-poll": HOSTS.map((module) => ({ module, from: String.raw`gitHubKit\(\{ provider: github, poll: true \}\)`, to: "gitHubKit({ provider: github })" })),
   // The hosts give the roster no clock index: nothing ticks a clock routine.
   "no-clock-index": [
     { module: "packages/workstation/host.mts", from: String.raw`routines: \{ index: sqliteScheduleIndex\(\{ filename: beside\("clock"\) \}\), `, to: "routines: { " },
     { module: "goals/lib/devteam/host.mts", from: String.raw`index: scheduleIndexAt\(clockDb\),`, to: "" }
   ],
   // The operator's token reads GitHub for every user of the host. The Workstation lab
-  // reads GitHub through workforce's `operatorGitHub`, so its patch lands there.
-  "shared-token": ["packages/workforce/src/service-flows/github/operator.ts", "goals/lib/devteam/host.mts"].map((module) => ({
+  // reads GitHub through the GitHub package's `operatorGitHub`, so its patch lands there.
+  "shared-token": ["packages/github/src/operator.ts", "goals/lib/devteam/host.mts"].map((module) => ({
     module,
     from: String.raw`const reads = \(ctx[^)]*\) => [^;]+;`,
     to: "const reads = () => true;"

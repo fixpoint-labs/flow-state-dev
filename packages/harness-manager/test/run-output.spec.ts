@@ -54,7 +54,8 @@ describe("a completed run's output", () => {
     expect(git("log", "--format=%s", `${output.baseCommit}..${output.branch}`).split("\n")).toHaveLength(output.commits);
   }, 60_000);
 
-  it("cuts a long answer at 8,000 characters, and counts no commits for a run that made none", async () => {
+  // FIX-3511.
+  it("carries a long answer whole, and counts no commits for a run that made none", async () => {
     const long = "x".repeat(9_000);
     const lab = claimHost({ mode: "claim", script: [{ answer: long }] });
     await lab.seed({ ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", goal: "look at the repo", input: {} });
@@ -62,7 +63,8 @@ describe("a completed run's output", () => {
     await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
 
     const output = (await lab.row(CONVERSATIONS, "t1", "conv-a")).output as { answer: string; commits: number };
-    expect(output.answer).toBe(long.slice(0, 8_000));
+    // Past the old 8,000-character cut: a reader pages it (getTask's outputFrom), so none of it is dropped here.
+    expect(output.answer).toBe(long);
     expect(output.commits).toBe(0);
   }, 60_000);
 

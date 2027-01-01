@@ -34,6 +34,7 @@ const IDENTITY = {
   orgId: DEFAULT_ORG_ID,
   /** The running request's session — the parent of anything it spawns. */
   sessionId: "s_parent",
+  requestId: "req_parent",
   lineageId: "lin_race"
 };
 

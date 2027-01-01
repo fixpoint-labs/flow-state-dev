@@ -1,18 +1,20 @@
 /**
  * What `flow-state doctor` lists beyond the app kit's own lines (folder, trust, settings, keys): whether
  * coding is on, as `start` resolves it, each coding agent's sign-in, checked with the keys the `pass`
- * setting names, and whether routines can follow pull requests on GitHub. Each is a readiness row
+ * setting names, whether Researcher's web search has a provider key, and whether routines can follow pull requests on GitHub. Each is a readiness row
  * (`harnessReadiness`), checked when `doctor` asks.
  */
 import { harnessReadiness } from "@flow-state-dev/harness-manager";
 import { launchEnv } from "@flow-state-dev/app/host";
-import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { readOperatorGitHubToken } from "@flow-state-dev/github";
+import { resolveProvider } from "@flow-state-dev/tools/search";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
+import { SEARCH_KEYS } from "../src/lib/search-keys.ts";
 import { codingState } from "./coding-state.ts";
 import { folderSettings } from "./kit.ts";
 
 /**
- * The rows `doctor` prints for `workingRoot`, in order: coding, each coding agent, GitHub. With coding
+ * The rows `doctor` prints for `workingRoot`, in order: coding, each coding agent, web search, GitHub. With coding
  * off there are no agent rows: their packages aren't loaded and no agent is checked.
  */
 export async function workstationReadiness(workingRoot: string) {
@@ -38,6 +40,22 @@ export async function workstationReadiness(workingRoot: string) {
       },
     },
     ...agents,
+    // The keys are the ones `doctor` applied from the folder's `.flow-state/.env`; a `.env.local` is read only by `fsdev`.
+    webSearch: {
+      label: "Web search",
+      check: async () => {
+        try {
+          resolveProvider({});
+          return { ready: true };
+        } catch {
+          return {
+            ready: false,
+            reason: "no search provider key is set, so Researcher can fetch pages it has an address for but can't search the web",
+            remedy: `Set one search provider's key (${Object.keys(SEARCH_KEYS).join(", ")}) in Settings under Accounts, or in .flow-state/.env, then restart`,
+          };
+        }
+      },
+    },
     github: {
       label: "GitHub",
       check: async () => {

@@ -231,6 +231,13 @@ export type DispatchAddress =
        * that already exists keeps its own.
        */
       readonly state?: Readonly<Record<string, unknown>> | TaskStateTarget;
+      // FIX-2686.
+      /**
+       * Whether a task's text came from outside, read per task off its stored
+       * record as it is handed over ({@link DispatchSpec.outside}). Absent:
+       * its run has only the origin of the request that hands it over.
+       */
+      readonly outside?: (task: TaskTargetQuery, ctx: BlockContext) => boolean | Promise<boolean>;
       // FIX-2082.
       /**
        * Whether the board's drain waits on a row it hands over.
@@ -488,6 +495,15 @@ export type DispatchSpec = {
    * child's wait depth counts its sender before the sender's park is written.
    */
   readonly waits?: boolean;
+  // FIX-2686.
+  /**
+   * What the dispatched request works on came from outside: a message or a
+   * task whose text no one the app trusts wrote. The seam stamps the request
+   * with an outside delivery's origin, as a webhook's own runs are, so it
+   * reaches no session it names but its own. From the record's server-written
+   * mark, never from a caller's input. It only ever restricts.
+   */
+  readonly outside?: boolean;
 };
 
 /**

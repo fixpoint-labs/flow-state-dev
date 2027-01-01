@@ -1,8 +1,8 @@
 /**
  * What Workstation draws a plugin's UI fills with, for the slots that hand a fill props (`kit.mts`,
  * which re-exports these types for plugin authors): a page, a sidebar or a section of one, a
- * tab over a teammate's conversation, a right-panel tab, a button under a reply, a sheet, a card
- * in a conversation, and a part of the *Hire a teammate* and *Edit teammate* forms.
+ * tab over a teammate's conversation, a right-panel tab, a button under a reply, a sheet, a section
+ * under a task's result, a card in a conversation, and a part of the *Hire a teammate* and *Edit teammate* forms.
  */
 import type { ComponentType, ReactNode } from "react";
 
@@ -73,8 +73,8 @@ export interface WorkstationPanelTabProps extends WorkstationLinks {
 }
 
 /**
- * What a `replyButtons` fill is drawn with, once under each finished reply of a conversation: the
- * teammate and its conversation, which reply it is under, and {@link WorkstationLinks}. Every reply draws the fill again, so read
+ * What a `replyButtons` fill is drawn with, once in each finished reply's toolbar in a conversation: the
+ * teammate and its conversation, which reply it is on, and {@link WorkstationLinks}. Every reply draws the fill again, so read
  * one list of the plugin's records (the same `useView` is one read, however many buttons ask) and
  * find the reply's own in it. Draw nothing for a reply it isn't for.
  */
@@ -85,13 +85,23 @@ export interface WorkstationReplyButtonProps extends WorkstationLinks {
   readonly replyId: string;
   /** The reply's Markdown, as Copy copies it. */
   readonly text: string;
-  /** A button with Copy's look, shown when Copy is: the plugin gives its words and its click. */
+  /** A button with Copy's look, shown when Copy is: the fill's `icon`, with the words the plugin gives in a tip. */
   readonly ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }>;
 }
 
 /** What a `sheets` fill is drawn with: {@link WorkstationLinks}, and the item it was opened for, when it was opened for one. */
 export interface WorkstationSheetProps extends WorkstationLinks {
   readonly item?: string;
+}
+
+/**
+ * What a `resultSections` fill is drawn with, under a task's result: the task (`taskId` is its id in
+ * `sessionId`, the conversation that filed it) and {@link WorkstationLinks}. Workstation draws its
+ * title and border. It can't move or hide the goal, the result or the task's button, nor press it.
+ */
+export interface WorkstationResultSectionProps extends WorkstationLinks {
+  readonly sessionId: string;
+  readonly taskId: string;
 }
 
 // FIX-3295 D2.

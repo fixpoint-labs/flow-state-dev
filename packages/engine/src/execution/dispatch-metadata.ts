@@ -44,6 +44,13 @@ export type DispatchStamp = {
   readonly from: {
     readonly block: string;
     readonly sessionId: string;
+    // FIX-3474.
+    /**
+     * The request that sent this dispatch, so a reader of the sending session
+     * can tell which of its requests did. Correlation only: nothing routes on
+     * it. Absent on a record stored before it was stamped, which still reads.
+     */
+    readonly requestId?: string;
     /**
      * The sender incarnation at stamp time. `{ from: true }` compares it
      * against the live session, so a deleted and recreated sender is not
@@ -93,6 +100,9 @@ export function readDispatchStamp(
     typeof candidate.from.sessionId !== "string" ||
     typeof candidate.from.lineageId !== "string"
   ) {
+    return undefined;
+  }
+  if (candidate.from.requestId !== undefined && typeof candidate.from.requestId !== "string") {
     return undefined;
   }
   if (candidate.flowKind !== undefined && typeof candidate.flowKind !== "string") {

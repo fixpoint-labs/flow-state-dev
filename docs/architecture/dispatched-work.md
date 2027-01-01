@@ -63,6 +63,9 @@ What crosses, exactly:
   `readDispatchStamp`, which is gated on `source: "internal"` / `"task"`.
   `{ from: true }` routes on the stamped sender (`from.sessionId`, and
   `from.lineageId` when present). Everything else on the stamp is correlation.
+  `from.requestId` names the request that sent the dispatch, which is how a
+  reader of the sending session tells which of its requests did; a record
+  stored before it was stamped has none and still reads.
   `settleParentTask` does not read it.
 - **The sending request's runtime config**, in-process only. See
   [What cannot cross the queue](#what-cannot-cross-the-queue).

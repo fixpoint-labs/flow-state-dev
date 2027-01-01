@@ -32,6 +32,7 @@ export {
   codexAgentHandleSchema,
   type CodexAgentHandle,
   type CodexClientOptions,
+  type CodexRunClientOptions,
   type CodexEffort,
   type CodexFileUpdateChange,
   type CodexRunUsage,
