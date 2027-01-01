@@ -845,7 +845,7 @@ describe("a decision on stored state reads it as a run reads it, defaults filled
     createRequestHost({
       stores,
       flow: parentFlow,
-      identity: { userId: USER, tenantId: undefined, orgId: ORG, sessionId: "parent", lineageId: "lin_parent" },
+      identity: { userId: USER, tenantId: undefined, orgId: ORG, sessionId: "parent", requestId: "req_parent", lineageId: "lin_parent" },
       dispatchOperation: async () => ({ requestId: "req_child" }),
       liveness: { staleThresholdMs: 60_000, heartbeatIntervalMs: 10_000, staleSweepIntervalMs: 30_000 },
       resolveFlow: (id) => (id === childFlow.id ? childFlow : undefined)

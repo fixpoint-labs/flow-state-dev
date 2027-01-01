@@ -120,6 +120,7 @@ import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
 import { markDispatcher } from "@flow-state-dev/core/types";
 import { requestHostOf, dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { carriedHopState, freshHopMark, heldFromFiling, hopMarkOf, INFERRED_FORWARD_METADATA, sessionUserLinesOf, turnHopMark } from "../messages/hop";
+import { OUTSIDE_TEXT_METADATA, taskFromOutside, turnFromOutside } from "../messages/outside-text";
 import type { BlockContext, BlockDefinition, DispatchAddress } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { WORKER_TASK_ENTRY } from "../worker-task-entry";
@@ -249,6 +250,15 @@ export interface ConversationBoardOptions {
    * the worker itself, which nothing could confirm, is refused on such a turn.
    */
   holdsFiling?: (ctx: BlockContext, init: TaskInit) => { readonly prompt: string; readonly metadata: Record<string, unknown> } | undefined;
+  // FIX-2686.
+  /**
+   * The approval a task filed on the running turn waits on, once its worker is
+   * known, or `undefined` for none. `confirm` is what the worker's flow asks.
+   * On a turn outside text woke, a task for a worker whose tools nothing limits
+   * waits on one that shows the whole task; it takes the place of any other
+   * the board asks. Omitted, `confirm`.
+   */
+  confirmsFiling?: (ctx: BlockContext, init: TaskInit, confirm: string | undefined) => Promise<string | undefined>;
   // FIX-2240.
   /**
    * The messages the session sent that are still owed: the pass's
@@ -300,6 +310,9 @@ function waitingOnYes<T extends TaskInit>(init: T, prompt: string | undefined): 
   return { ...init, askUser: [...others, { kind: "approval" as const, prompt, onReject: "cancel" as const, untimed: true as const }] };
 }
 
+/** The board's own approval on `init` ({@link waitingOnYes}): the one ask with no deadline, which no caller can file. */
+const boardsConfirmOf = (init: TaskInit): string | undefined => init.askUser?.find((ask) => ask.kind === "approval" && ask.untimed === true)?.prompt;
+
 /** Whether this request files a task a worker scheduled, off its turn: the filing is that worker's all the same. */
 const filedByWorker = (ctx: BlockContext): boolean => (ctx.request.state as Record<string, unknown> | undefined)?.[FILED_BY_WORKER_STATE] === true;
 
@@ -308,14 +321,20 @@ function heldMarker(holdsFiling: ConversationBoardOptions["holdsFiling"], ctx: B
   return holdsFiling?.(ctx, init)?.metadata ?? {};
 }
 
+/** The approval the board filed `task` waiting on, by its prompt: outside text's first, which replaces an inferred one's. */
+function confirmOf(task: Task): unknown {
+  const marks = [task.metadata?.[OUTSIDE_TEXT_METADATA], task.metadata?.[INFERRED_FORWARD_METADATA]] as ({ confirm?: unknown } | undefined)[];
+  return marks.find((mark) => mark?.confirm !== undefined)?.confirm;
+}
+
 /**
- * Whether the user answered the board's approval on an inferred task: the hold
+ * Whether the user answered the board's approval on a task filed waiting on one: the hold
  * its marker names by prompt, answered by the user's own steer. The approval
  * cancels on a No before any answer is kept, so an answer kept is the yes. A
  * marker that names no prompt reads as no yes.
  */
 function saidYes(task: Task): boolean {
-  const prompt = (task.metadata?.[INFERRED_FORWARD_METADATA] as { confirm?: unknown } | undefined)?.confirm;
+  const prompt = confirmOf(task);
   if (typeof prompt !== "string") return false;
   const confirm = (task.holds ?? []).find((hold) => hold.source.kind === "task" && hold.ask.kind === "approval" && hold.ask.prompt === prompt);
   return confirm !== undefined && (task.steers ?? []).some((steer) => steer.answers === confirm.id && steer.from === "user");
@@ -1136,6 +1155,8 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
         return { key: taskSessionKey(claim?.followUpOf ?? task.taskId, worker) };
       }
     },
+    // A run for a task outside text marked reaches no session it names (FIX-2686).
+    outside: async (task, ctx) => taskFromOutside((await conversationLedgerAt(ctx))?.get(task.taskId)),
     // Re-run the check at hand-over: a delegate (or, for a task session's
     // pieces, a roster worker) fired, removed or moved to a flow that takes
     // no tasks since the filing is refused here, with the claim held, so the
@@ -1251,6 +1272,13 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     return { id, markAdded: async () => (top === undefined ? undefined : markAddedInChain(ctx, top, [entry])) };
   };
 
+  /** `init`, waiting on what its worker's flow asks (`confirm`) or, on a turn outside text woke, on the approval that replaces it. */
+  const confirmed = async <T extends TaskInit>(ctx: BlockContext, init: T, confirm: string | undefined): Promise<T> => {
+    const prompt = options.confirmsFiling === undefined ? confirm : await options.confirmsFiling(ctx, init, confirm);
+    // Another approval asked for the same task would be a second card for one yes.
+    return prompt === confirm ? waitingOnYes(init, prompt) : waitingOnYes({ ...init, askUser: init.askUser?.filter((ask) => ask.untimed !== true) }, prompt);
+  };
+
   /**
    * What the server writes on a filed row: its metadata, with a caller's
    * cut to what a caller may write, and its input. `init` already waits on
@@ -1266,6 +1294,8 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       metadata: {
         ...callerMetadata(init.metadata),
         ...heldMarker(options.holdsFiling, ctx, init),
+        // Filed by a turn outside text woke: marked for good, with the approval it waits on, if any (FIX-2686).
+        ...(turnFromOutside(ctx) ? { [OUTSIDE_TEXT_METADATA]: { ...(boardsConfirmOf(init) === undefined ? {} : { confirm: boardsConfirmOf(init) }) } } : {}),
         // The filing turn's hop count, which the task's turn starts at
         // (FIX-2106); a task held from its filing starts a fresh chain (FIX-2238).
         [FILED_HOP]: heldFromFiling(init) ? freshHopMark(ctx) : turnHopMark(ctx),
@@ -1355,7 +1385,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       const assignee = followed.assignee ?? (followed.followUpOf === undefined ? await soleDelegate() : undefined);
       const pinned = assignee !== undefined && followed.assignee === undefined ? { ...followed, assignee } : followed;
       const checked = await checkInitInput(ctx, ref, pinned, assignee, routesSelf || filedByWorker(ctx), ownSteps);
-      return { init: waitingOnYes(pinned, checked?.confirm), checked };
+      return { init: await confirmed(ctx, pinned, checked?.confirm), checked };
     };
     // FIX-2894.
     /**
@@ -1506,9 +1536,15 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
         ? {}
         : {
             async retry(id: string) {
-              // A retry of a cancelled inferred task the user never said yes to would start work its
+              // A retry of a cancelled task the user never said yes to would start work its
               // approval never released (a No cancels before any answer is kept). Filed again, it waits on their yes.
               const task = ref.get(id);
+              if (task?.status === "cancelled" && task.metadata?.[INFERRED_FORWARD_METADATA] === undefined && confirmOf(task) !== undefined && !saidYes(task)) {
+                throw new TaskWriteRefusedError(
+                  "outside_text_needs_a_yes",
+                  `task "${id}" came from text outside the team, and was cancelled before the user said yes, so it can't be retried. File it again; it waits on their yes. Nothing was changed.`
+                );
+              }
               if (task?.status === "cancelled" && task.metadata?.[INFERRED_FORWARD_METADATA] !== undefined && !saidYes(task)) {
                 throw new TaskWriteRefusedError(
                   "inferred_needs_a_yes",
@@ -1868,7 +1904,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
     // no board marker in its metadata, and the session's own project in its input.
     // A message is routed on a worker's turn, never by the user's own filing.
     const checked = await checkInitInput(ctx, ref, held, held.assignee, true);
-    const init = waitingOnYes(held, checked?.confirm);
+    const init = await confirmed(ctx, held, checked?.confirm);
     const stamped = await stampedFor(ctx, init, checked);
     await owePass(ctx);
     let added: Task;

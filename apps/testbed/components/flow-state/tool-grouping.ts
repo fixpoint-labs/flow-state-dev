@@ -6,8 +6,8 @@
  * `@flow-state-dev/react`'s ItemsRenderer so framework filters (dedup,
  * sub-agent, container-owner suppression) run before grouping. This file
  * is responsible for the verb-phrase vocabulary and label composition, and
- * for where a run of steps stands: each step's state, the run's, the words
- * that say it, and whether the run is open.
+ * for where a run of steps stands: each step's state, the run's, and the
+ * words that say it.
  */
 
 import { toolBaseName, toolOutcome } from "./tool-naming";
@@ -241,11 +241,6 @@ export function withToolState(label: string, state: ToolStepStatus, count = 1, t
     return total > 1 ? `${label} (${count} ${word})` : `${label} (${word})`;
   }
   return label;
-}
-
-/** A run of steps shows open while it is running and folds once it isn't. */
-export function toolRunOpen(state: ToolStepStatus): boolean {
-  return state === "running";
 }
 
 /**

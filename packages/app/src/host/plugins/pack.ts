@@ -14,7 +14,7 @@
  * into `package.json` first.
  */
 import { readFileSync } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
@@ -59,11 +59,21 @@ export async function pluginFiles(dir: string): Promise<readonly string[]> {
   // FIX-3238: `--out` defaults to the folder packed, so an earlier archive is often in it; it is never part of the tree.
   const files = listed.filter((file) => !file.endsWith(PLUGIN_PACK_EXTENSION));
   // Refused here, the one listing both an archive and a clone pass through, so no such name is ever shown or enabled.
+  refuseControls(files, dir);
+  return files;
+}
+
+/**
+ * Refuse `files` (paths under `dir`) when any holds a terminal control or bidi character, naming
+ * each, escaped: a plugin's own files, and the working-root files `add` shows beside them.
+ *
+ * @throws Error naming each such path.
+ */
+export function refuseControls(files: readonly string[], dir: string): void {
   const controlled = files.filter((file) => TERMINAL_CONTROL.test(file));
   if (controlled.length > 0) {
     throw new Error(`${controlled.map((file) => `"${escapeControls(file)}"`).join(", ")}: a plugin's paths hold no control or bidi characters (${dir})`);
   }
-  return files;
 }
 
 /** `text` with each terminal control character written as `\xHH`, or `\uHHHH` above 0xFF: safe to print. */
@@ -313,7 +323,8 @@ async function buildKit(dir: string, plugin: PluginManifest): Promise<void> {
   const dependencies = pluginNeeds(plugin).map((need) => need.name);
   const outDir = await mkdtemp(join(tmpdir(), "fsd-plugin-pack-"));
   try {
-    const built = await bundleEntry({ entry: join(dir, PLUGIN_KIT_DIR, "index.ts"), platform: "node", outDir, external: [...dependencies, ...Object.keys(plugin.dependencies ?? {})] });
+    // By the real path: esbuild names the kit's default export from the path it is given, so a folder reached through a link would pack to other bytes.
+    const built = await bundleEntry({ entry: join(await realpath(dir), PLUGIN_KIT_DIR, "index.ts"), platform: "node", outDir, external: [...dependencies, ...Object.keys(plugin.dependencies ?? {})] });
     if (!built.ok) throw new Error(`the plugin's kit does not build: ${built.error}`);
     await copyFile(built.files.find((path) => path.endsWith(".js"))!, join(dir, PLUGIN_BUNDLE));
   } finally {

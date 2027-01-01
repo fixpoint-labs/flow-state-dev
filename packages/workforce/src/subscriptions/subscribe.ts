@@ -24,6 +24,7 @@
  * task's failure or cancel ends the subscriptions its session made, and a
  * thread's closing ends the ones on it (ER-7 as amended by #4675).
  */
+import type { utility } from "@flow-state-dev/core";
 import type { BlockContext, SubscriptionEvent } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { currentWorkerClaim } from "@flow-state-dev/orchestration/task-board";
@@ -74,6 +75,19 @@ export interface SubscriptionProvider {
   refuses?(thread: string, kinds: readonly string[] | undefined): string | undefined;
   /** The app's own screens on this provider, declared once: its custom functions, and the model `interest` asks. */
   readonly screens?: SubscriptionScreens;
+  // FIX-3452.
+  /**
+   * The check on what an event says: a delivery likely trying to misuse its reader arrives with a warning,
+   * and one that couldn't be checked says so. Nothing is held. Absent, no delivery is checked.
+   */
+  readonly outsideText?: utility.OutsideTextCheck;
+  // FIX-2686.
+  /**
+   * Whether everyone whose words `event` carries is someone the subscription's user trusts, asked at delivery.
+   * `false`, a throw, or no `trusts` at all: the message is outside text, and a turn it wakes has the few tools
+   * that read and report inside the app. The declared screens' resources are there to read.
+   */
+  trusts?(event: SubscriptionEvent, entry: IndexEntry, ctx: BlockContext): boolean | Promise<boolean>;
   // FIX-2536.
   /**
    * Fetch what happened on `thread` since the cursor, as the running request's
@@ -195,9 +209,9 @@ export interface SubscribeWrite {
    * such field, and a later write that doesn't list the screen drops it.
    */
   readonly botsScreenedBy?: string;
-  // FIX-3315.
-  /** Every sender passes its `sender` and `own` screens (`anySender` on the row): a follow whose session reads the thread itself. */
-  readonly anySender?: true;
+  // FIX-3315; FIX-3483.
+  /** Its session reads the thread itself, so an event only wakes it: what that changes is said on the saved field of this name. */
+  readonly readsSource?: true;
   /**
    * The task it is made for, when the session's own state names none (a coding run in a session
    * that works many tasks): that task's failure or cancel ends it. Wins over the session's.
@@ -315,7 +329,7 @@ export const indexEntryOf = (row: SubscriptionResourceState): IndexEntry => ({
   ...(row.botsScreenedBy === undefined ? {} : { botsScreenedBy: row.botsScreenedBy }),
   ...(row.followRev === undefined ? {} : { followRev: row.followRev }),
   ...(row.self === undefined ? {} : { self: row.self }),
-  ...(row.anySender === true ? { anySender: true as const } : {}),
+  ...(row.readsSource === true ? { readsSource: true as const } : {}),
   ...(row.unmatched === true ? { unmatched: true as const } : {}),
   ...(row.hearsClose === true ? { hearsClose: true as const } : {}),
   userId: row.userId,
@@ -483,7 +497,7 @@ async function writeSubscription(
     screens,
     ...(input.outsiders === true ? { outsiders: true as const } : {}),
     ...(write.botsScreenedBy === undefined ? {} : { botsScreenedBy: write.botsScreenedBy }),
-    ...(write.anySender === true ? { anySender: true as const } : {}),
+    ...(write.readsSource === true ? { readsSource: true as const } : {}),
     ...(self === undefined ? {} : { self }),
     ...(input.unmatched === true ? { unmatched: true as const } : {}),
     ...(input.everyMinutes === undefined ? {} : { everyMinutes: input.everyMinutes }),

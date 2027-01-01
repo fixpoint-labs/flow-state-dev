@@ -16,7 +16,7 @@ import { workstationRenderers } from "../components/lines";
 import { useTaskPlan } from "../lib/task-plan";
 import type { PlanRowNow } from "@flow-state-dev/ui/components/working-status.ts";
 import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
-import { inboxAnswerOf, rerunOverrides, taskStatus } from "../lib/task";
+import { holdOf, inboxAnswerOf, rerunOverrides, startsOnYes, taskStatus } from "../lib/task";
 import { historyRead, inFlightOf, ownItems, taskFeed, topOf } from "../lib/task-rounds";
 import { useAppClient } from "./provider";
 
@@ -60,20 +60,20 @@ export function useTaskWork(task: CodingBoardTask | undefined, listedRunSession?
   const flowKind = task?.runFlow ?? undefined;
   const plan = useTaskPlan(task);
   const stream = useRequestStream({ client, flowKind, source: { requestId: requestId ?? "" }, filter: TOOL_CALLS, reconnect: true, flush: "immediate", enabled: running && flowKind !== undefined });
-  const top = topOf(task, running);
+  const [top, answer] = [topOf(task, running), task?.detail?.answer ?? task?.result?.answer ?? null];
   const requests = (task?.requests ?? (requestId === null ? [] : [requestId])).join(" ");
   return useMemo(() => {
     const fed = (feed?.items ?? []) as readonly OutputItem[];
     const inFlight = running ? inFlightOf(stream.items as unknown as readonly OutputItem[], fed, requestId) : undefined;
     const steps = running ? plan?.rows.map(({ title, status }): PlanRowNow => ({ title, status })) : undefined;
     return {
-      ...taskFeed(ownItems(fed, requests.split(" ")), top, task?.detail?.answer ?? null, renderers),
+      ...taskFeed(ownItems(fed, requests.split(" ")), top, answer, renderers),
       replyStartedAt: running ? stream.startedAt : undefined,
       working: { ...(inFlight === undefined ? {} : { inFlight }), ...(steps === undefined ? {} : { plan: steps }) },
       plan: flowKind === CODER_FLOW ? plan : undefined,
       loaded: runSession === null || historyRead(feed),
     };
-  }, [feed?.items, feed?.state, runSession, requests, top, task?.detail?.answer, running, requestId, stream.items, stream.startedAt, plan, flowKind, renderers]);
+  }, [feed?.items, feed?.state, runSession, requests, top, answer, running, requestId, stream.items, stream.startedAt, plan, flowKind, renderers]);
 }
 
 /**
@@ -103,7 +103,7 @@ export function useRecordedFiles(task: CodingBoardTask): RecordedWork["files"] |
 /**
  * The board's actions on the tasks conversation `sessionId` filed, through the
  * Inbox client's `board(at)` on that conversation's `"tasks"` board: cancel,
- * steer, release, retry; `rerun`, which reads the task's brief whole (`get`)
+ * steer, start (your yes to the approval it holds, else its release), retry; `rerun`, which reads the task's brief whole (`get`)
  * and files the task again for the coder asked for; and `answer`, on the hold
  * the row you hand it holds now. Each rejects with the server's own words on a refusal.
  */
@@ -124,20 +124,20 @@ export function useTaskActions(sessionId: string) {
     return {
       cancel: async (taskId: string) => (await board()).cancel(taskId),
       steer: async (taskId: string, message: string) => (await board()).steer(taskId, message),
-      release: async (taskId: string) => (await board()).release(taskId),
+      start: async (task: CodingBoardTask) => (startsOnYes(task) ? inbox.answerOne(holdOf(task)!, { approved: true }) : (await board()).release(task.id)),
       retry: async (taskId: string) => (await board()).retry(taskId),
-      /** File `task` again as a new task for the worker `coder`, its whole brief kept and a line naming the task it re-runs added. Resolves to the new task's id. */
-      rerun: async (task: CodingBoardTask, coder: string) => {
+      /** File `task` again as a new task for the worker `coder`, its whole brief kept and a line naming the task it re-runs added, then `words`. Resolves to the new task's id. */
+      rerun: async (task: CodingBoardTask, coder: string, words?: string) => {
         const actions = await board();
         const brief = await actions.get(task.id);
-        return actions.refile(brief, rerunOverrides(task, brief.context, coder));
+        return actions.refile(brief, rerunOverrides(task, brief.context, coder, words));
       },
-      /** Answer what `task` waits on you for (the hold `holdId` when given): a question's words, or a review's verdict. */
-      answer: async (task: CodingBoardTask, answer: { text: string } | ReviewAnswer, holdId?: string) => {
-        const kind = "text" in answer ? "question" : "review";
+      /** Answer what `task` waits on you for (the hold `holdId` when given): a question's words, a yes or a no, or a review's verdict. */
+      answer: async (task: CodingBoardTask, answer: { text: string } | { approved: boolean } | ReviewAnswer, holdId?: string) => {
+        const kind = "text" in answer ? "question" : "approved" in answer ? "approval" : "review";
         // No fresh board read: the server refuses a round the run moved past (409, popup-holds.test "refuses, out loud…").
         const hold = task.asks.find((h) => (holdId === undefined ? h.ask.kind === kind : h.id === holdId));
-        if (hold === undefined) throw new Error(`This task isn't waiting on your ${kind === "question" ? "answer" : "review"} any more.`);
+        if (hold === undefined) throw new Error(`This task isn't waiting on your ${kind === "question" ? "answer" : kind} any more.`);
         await inbox.answerOne(hold, inboxAnswerOf(answer));
       },
     };

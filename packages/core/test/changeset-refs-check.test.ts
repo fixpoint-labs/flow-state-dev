@@ -119,6 +119,29 @@ describe("reading this PR's issue ids", () => {
     expect(prIds({ branch: "claude/charming-gates-4duri2" })).toEqual([]);
   });
 
+  // #7160: a run branch's hash suffix after a word read as NPM-49269 and failed
+  // the fragment's correct FIX-3514 until the title was edited to name it.
+  it("reads a branch id only under one of our Linear team keys", () => {
+    const branch = "workstation/let-the-page-reader-read-npm-49269d";
+    expect(prIds({ branch })).toEqual([]);
+    expect(check([fragment("The page reader reads JSON (FIX-3514).")], prIds({ branch }))).toEqual([]);
+    for (const other of [
+      "conductor/clarify-researcher-search-065489",
+      "cursor/delete-with-retired-shapes-6387",
+      "teammates/stop-timers-ticking-on-idle-623048",
+      "workstation/build-4-ideas-the-settings-page-4c5715",
+    ]) {
+      expect(prIds({ branch: other })).toEqual([]);
+    }
+  });
+
+  it("still reads a run branch led by its tracker issue, and fails a wrong id against it", () => {
+    const ids = prIds({ branch: "workstation/fix-3514-let-the-page-reader-read-npm-49269d" });
+    expect(ids).toEqual([{ id: "FIX-3514", from: "branch" }]);
+    expect(prIds({ branch: "lab/tl-12-x" })).toEqual([{ id: "TL-12", from: "branch" }]);
+    expect(check([fragment("The page reader reads JSON (FIX-3513).")], ids)).toHaveLength(1);
+  });
+
   it("reads every id in the title", () => {
     expect(prIds({ title: "fix(core): thing (FIX-1, FIX-2)" })).toEqual([
       { id: "FIX-1", from: "title" },
