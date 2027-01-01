@@ -155,27 +155,27 @@ describe("reading the code", () => {
     };
     return { harness, runs };
   };
-  const ask = async (on: boolean, agents: Harness[]) => {
+  const look = async (on: boolean, agents: Harness[]) => {
     const block = readAppCode(() => on, agents, () => "/project");
-    const flow = defineFlow({ kind: "reads", actions: { ask: { inputSchema: block.inputSchema as never, block: block as never } } })({ id: "reads" });
+    const flow = defineFlow({ kind: "reads", actions: { look: { inputSchema: block.inputSchema as never, block: block as never } } })({ id: "reads" });
     const app = createFlowState({ flows: [flow], stores: { default: { primary: inMemoryStores() } }, resolvePrincipal: () => ({ userId: "alice", orgId: "org" }) });
     const client = createClient({ userId: "alice", baseUrl: "", fetcher: createInProcessFetch(app as never) as unknown as typeof fetch });
-    return (await (await client.flow("reads").send("ask", { question: "Why does it repeat?" }, { sessionId: "s" })).result()) as { output: { said: string } };
+    return (await (await client.flow("reads").send("look", { question: "Why does it repeat?" }, { sessionId: "s" })).result()) as { output: { said: string } };
   };
 
   it("runs the first ready agent that can be held to reading, held to reading, in the project", async () => {
     const [loose, out, good, other] = [stub("loose", { holds: ["full"] }), stub("out", { ready: false }), stub("good"), stub("other")];
-    expect((await ask(true, [loose.harness, out.harness, good.harness, other.harness])).output).toEqual({ said: "good read it." });
+    expect((await look(true, [loose.harness, out.harness, good.harness, other.harness])).output).toEqual({ said: "good read it." });
     expect(good.runs).toMatchObject([{ access: "read-only", cwd: "/project", prompt: expect.stringContaining("Why does it repeat?") }]);
     expect([...loose.runs, ...out.runs, ...other.runs]).toEqual([]);
   });
 
   it("says why there is no answer: coding is off, nobody is signed in, or the run broke", async () => {
     const good = stub("good");
-    expect((await ask(false, [good.harness])).output.said).toMatch(/turned off/);
+    expect((await look(false, [good.harness])).output.said).toMatch(/turned off/);
     expect(good.runs).toEqual([]);
-    expect((await ask(true, [stub("out", { ready: false }).harness])).output.said).toMatch(/Not signed in/);
-    expect((await ask(true, [stub("bad", { throws: true }).harness])).output.said).toMatch(/stopped before it answered/);
+    expect((await look(true, [stub("out", { ready: false }).harness])).output.said).toMatch(/Not signed in/);
+    expect((await look(true, [stub("bad", { throws: true }).harness])).output.said).toMatch(/stopped before it answered/);
   });
 
   it("takes only a path that is in the project", () => {
