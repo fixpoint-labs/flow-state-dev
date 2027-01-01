@@ -128,7 +128,7 @@ describe("codexAgent's outsideText", () => {
   it("runs as it always did without the option", async () => {
     const { run, started } = await reads(COMMENT, { outsideText: undefined });
     expect(started).toHaveLength(1);
-    expect(run).toMatchObject({ overrides: [], prompt: "go", hook: null });
+    expect(run).toMatchObject({ overrides: ['approval_policy="never"'], prompt: "go", hook: null });
   });
 });
 

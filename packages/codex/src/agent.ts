@@ -208,7 +208,9 @@ export interface CodexAgentOptions {
   /**
    * The SDK's thread options, forwarded verbatim (model, sandbox mode, approval
    * policy, reasoning effort, network and web-search settings, the git-repo
-   * check, additional directories).
+   * check, additional directories). `approvalPolicy` is `"never"` unless named
+   * here: a request to leave the sandbox is refused. With `"on-request"`, Codex's
+   * own reviewer may approve one with no person asked.
    *
    * The model the run used (this group's `model`, or the block's own
    * {@link CodexAgentOptions.model}) is also what the cost estimate is priced
@@ -454,6 +456,8 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       const dispatchedAt = Date.now();
       const threadArgs = {
         ...access.thread,
+        // FIX-3570: nobody is there to answer, and left unset Codex may approve leaving the sandbox by itself.
+        approvalPolicy: access.thread?.approvalPolicy ?? "never",
         // Named as writable directories only when nothing else names them: a level, or the host's own profile, does.
         ...(level === undefined && runOverrides === undefined && additionalDirectories.length > 0 ? { additionalDirectories } : {}),
         ...(runModel !== undefined ? { model: runModel } : {}),

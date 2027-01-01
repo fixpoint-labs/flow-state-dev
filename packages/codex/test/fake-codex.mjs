@@ -25,9 +25,9 @@ if (log) appendFileSync(log, `ENV CODEX_API_KEY=${process.env.CODEX_API_KEY ?? "
 
 const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 
-// `resume <id>` → the thread id is the one being resumed, as the real CLI does.
-const resumeAt = argv.indexOf("resume") === -1 ? -1 : argv.lastIndexOf("--");
-const threadId = resumeAt >= 0 ? argv[resumeAt + 1] : (process.env.FAKE_CODEX_THREAD_ID ?? "thr_fake_1");
+// `resume -- <id>` → the thread id is the one being resumed, as the real CLI does.
+const resumeAt = argv.indexOf("resume");
+const threadId = resumeAt >= 0 ? argv[resumeAt + 2] : (process.env.FAKE_CODEX_THREAD_ID ?? "thr_fake_1");
 
 say({ type: "thread.started", thread_id: threadId });
 say({ type: "turn.started" });
