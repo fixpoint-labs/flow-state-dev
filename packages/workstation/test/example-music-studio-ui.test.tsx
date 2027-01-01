@@ -8,7 +8,7 @@ import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say,
 
 const SLUG = "music-studio";
 beforeEach(() => {
-  for (const name of Object.keys(process.env)) if (/^(FSDEV|TEAMMATES)_|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
+  for (const name of Object.keys(process.env)) if (/^(FSDEV|WORKSTATION)_|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
   vi.stubEnv("OPENAI_API_KEY", "made-up");
 });
 afterEach(async () => {

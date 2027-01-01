@@ -25,14 +25,14 @@ const eleven = () =>
   Response.json({ audio: MP3.toString("base64"), providerMetadata: { elevenlabs: { wordTimestamps: [{ word: "Salt", startMs: 500, endMs: 700 }] }, gateway: { cost: "0.2431" } } });
 const lyria = () => {
   const half = MP3.toString("base64");
-  const row = (value: object) => `data: ${JSON.stringify(value)}\n\n`;
+  const event = (value: object) => `data: ${JSON.stringify(value)}\n\n`;
   return new Response(
-    `: OPENROUTER PROCESSING\n\n${row({ choices: [{ delta: { audio: { data: half.slice(0, 1_001) } } }] })}${row({ choices: [{ delta: { audio: { data: half.slice(1_001) } } }] })}${row({ choices: [], usage: { cost: 0.1 } })}data: [DONE]\n\n`,
+    `: OPENROUTER PROCESSING\n\n${event({ choices: [{ delta: { audio: { data: half.slice(0, 1_001) } } }] })}${event({ choices: [{ delta: { audio: { data: half.slice(1_001) } } }] })}${event({ choices: [], usage: { cost: 0.1 } })}data: [DONE]\n\n`,
   );
 };
 
 beforeEach(() => {
-  for (const name of Object.keys(process.env)) if (/^(FSDEV|TEAMMATES)_|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
+  for (const name of Object.keys(process.env)) if (/^(FSDEV|WORKSTATION)_|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
   vi.stubEnv("OPENAI_API_KEY", "made-up");
   vi.stubEnv("AI_GATEWAY_API_KEY", "gateway-made-up");
   vi.stubEnv("OPENROUTER_API_KEY", "router-made-up");
