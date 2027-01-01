@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
-import { localRepoWorkspaceHost, type WorkspaceHost } from "@flow-state-dev/workspace";
+import { localRepoWorkspaceHost, WorkspaceRefusedError, type WorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness, HarnessAccess } from "@flow-state-dev/core/harness";
 import { harnessStub, type StubRun } from "../src/harness-stub";
@@ -420,6 +420,21 @@ describe("where a worktree task's commits go", () => {
     await until("the task to ask", async () => (await app.task(id)).status === "waiting");
     const holds = JSON.stringify((await app.task(id)).holds);
     expect(holds).toContain("GitHub is down");
+  }, 60_000);
+
+  // FIX-3567
+  it("asks the user at once when the push is refused for its login: no change a coding run makes lets it in", async () => {
+    const app = await boot({
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run, n) => commit(run, `made-${n}.txt`),
+      host: lands(async () => {
+        throw new WorkspaceRefusedError("push-denied", "Permission to acme/app.git denied to someone-else");
+      }),
+    });
+    const { id } = await app.file({});
+    await until("the task to ask", async () => (await app.task(id)).status === "waiting");
+    expect(JSON.stringify((await app.task(id)).holds)).toContain("denied to someone-else");
+    expect(app.stub.runs).toHaveLength(1);
   }, 60_000);
 });
 

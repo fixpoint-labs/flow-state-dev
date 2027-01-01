@@ -1,0 +1,65 @@
+/**
+ * `checkPushAccess`: whether the login git sends may push, asked before any
+ * work is done. `gh` can be signed in while git signs in as another account,
+ * so this must come from the remote's own answer to a push, and the asking
+ * must leave the remote as it was.
+ */
+import { chmodSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkPushAccess, pushDenied, pushDeniedRemedy } from "../src/push-access";
+import { createRemote, git, tempDir } from "./git-fixtures";
+
+afterEach(() => vi.unstubAllEnvs());
+
+/** A clone whose remote is an ssh one, where `ssh` prints `says` and fails, as GitHub does when it turns a push away. */
+function cloneOverSsh(says: string): string {
+  const checkout = join(tempDir("push-access"), "repo");
+  git(join(checkout, ".."), "clone", "-q", createRemote().bare, checkout);
+  git(checkout, "remote", "set-url", "origin", "git@git.acme.test:acme/widgets.git");
+  const bin = tempDir("push-access-ssh");
+  writeFileSync(join(bin, "ssh"), `#!/bin/sh\necho '${says}' >&2\nexit 1\n`);
+  chmodSync(join(bin, "ssh"), 0o755);
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  return checkout;
+}
+
+describe("checkPushAccess", () => {
+  it("names the refusal when the remote turns the login away", async () => {
+    const refused = await checkPushAccess(cloneOverSsh("ERROR: Permission to acme/widgets.git denied to someone-else."));
+    expect(refused?.reason).toContain("denied to someone-else");
+    expect(refused?.remedy).toContain("SSH key");
+  });
+
+  it("says nothing when the remote can't be reached: that isn't a refusal", async () => {
+    expect(await checkPushAccess(cloneOverSsh("ssh: Could not resolve hostname git.acme.test: Name or service not known"))).toBeUndefined();
+  });
+
+  it("is clear when a push is allowed, and leaves the remote with no new branch", async () => {
+    const remote = createRemote();
+    const checkout = join(tempDir("push-access"), "repo");
+    git(join(checkout, ".."), "clone", "-q", remote.bare, checkout);
+    const before = git(remote.bare, "for-each-ref");
+    expect(await checkPushAccess(checkout)).toBeUndefined();
+    expect(git(remote.bare, "for-each-ref")).toBe(before);
+  });
+
+  it("is clear for a repository with no remote", async () => {
+    const repo = tempDir("push-access-none");
+    git(repo, "init", "-q");
+    expect(await checkPushAccess(repo)).toBeUndefined();
+  });
+});
+
+describe("a refused push", () => {
+  it("is told from a push refused for what it carries", () => {
+    expect(pushDenied({ stderr: "remote: Permission to acme/widgets.git denied to x.\nfatal: unable to access: The requested URL returned error: 403" })).toContain("denied to x");
+    expect(pushDenied({ stderr: "fatal: could not read Username for 'https://github.com': terminal prompts disabled" })).toContain("could not read Username");
+    expect(pushDenied({ stderr: " ! [remote rejected] main -> main (protected branch hook declined)" })).toBeUndefined();
+    expect(pushDenied({ stderr: " ! [rejected] a -> a (fetch first)" })).toBeUndefined();
+  });
+
+  it("points an https GitHub remote at gh's login", () => {
+    expect(pushDeniedRemedy("https://github.com/acme/widgets.git")).toContain("gh auth setup-git");
+  });
+});

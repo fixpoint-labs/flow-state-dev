@@ -1,13 +1,14 @@
 /**
  * What `flow-state doctor` lists beyond the app kit's own lines (folder, trust, settings, keys): whether
  * coding is on, as `start` resolves it, each coding agent's sign-in, checked with the keys the `pass`
- * setting names, whether Researcher's web search has a provider key, and whether routines can follow pull requests on GitHub. Each is a readiness row
- * (`harnessReadiness`), checked when `doctor` asks.
+ * setting names, whether Researcher's web search has a provider key, and whether routines can follow pull requests on GitHub
+ * and a coding task's push would be let in there. Each is a readiness row (`harnessReadiness`), checked when `doctor` asks.
  */
 import { harnessReadiness } from "@flow-state-dev/harness-manager";
 import { launchEnv } from "@flow-state-dev/app/host";
 import { readOperatorGitHubToken } from "@flow-state-dev/github";
 import { resolveProvider } from "@flow-state-dev/tools/search";
+import { checkPushAccess } from "@flow-state-dev/workspace";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
 import { SEARCH_KEYS } from "../src/lib/search-keys.ts";
 import { codingState } from "./coding-state.ts";
@@ -60,9 +61,11 @@ export async function workstationReadiness(workingRoot: string) {
       label: "GitHub",
       check: async () => {
         const read = readOperatorGitHubToken();
-        return read.token !== undefined
-          ? { ready: true }
-          : { ready: false, reason: "no GITHUB_TOKEN, so routines that follow pull requests are off", remedy: "Set GITHUB_TOKEN in Settings, or sign in with gh auth login" };
+        if (read.token === undefined) return { ready: false, reason: "no GITHUB_TOKEN, so routines that follow pull requests are off", remedy: "Set GITHUB_TOKEN in Settings, or sign in with gh auth login" };
+        // That token reads GitHub. A coding task's push signs in with git's own login, unless the agents have an account.
+        const pushes = "answer" in state && state.answer.on && !process.env.WORKSTATION_AGENT_GITHUB_TOKEN;
+        const refused = pushes ? await checkPushAccess(state.answer.repository!) : undefined;
+        return refused === undefined ? { ready: true } : { ready: false, ...refused };
       },
     },
   }).read();

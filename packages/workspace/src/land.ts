@@ -48,6 +48,7 @@ import { childEnv, HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
 import { scratchDir } from "./held-work";
 import { WorkspaceRefusedError } from "./refused";
+import { pushDenied, pushDeniedRemedy } from "./push-access";
 import { lsRemote, singleRemote } from "./remote-default";
 import { checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { KeptFetchPins } from "./repository";
@@ -344,7 +345,7 @@ export async function existingPullRequest(
  * pushed to, and a merge is refused.
  *
  * @throws WorkspaceRefusedError `pull-request-run`, `branch-gone`, `off-branch`, `branch-checked-out`, `no-commits`, `base-unknown`, `no-push-remote`, `no-pull-request-repo`,
- *   `remote-repointed`, `base-gone`, `foreign-pull-request`, `foreign-branch`, `push-failed`, `pull-request-failed`, `pull-request-gone`, `pull-request-host`,
+ *   `remote-repointed`, `base-gone`, `foreign-pull-request`, `foreign-branch`, `push-failed`, `push-denied`, `pull-request-failed`, `pull-request-gone`, `pull-request-host`,
  *   `moved-branch`, `base-not-checked-out`, `checkout-dirty`, `checkout-busy`, `merge-conflict` or
  *   `merge-failed`, each saying what happened.
  */
@@ -1731,6 +1732,16 @@ async function push(
         `The run's branch "${onlyNew}" no longer exists, and "${target.branch}", the branch its checkout is on, already exists on ` +
           `${redactRemote(remote.url)} with no pull request of this run's open from it. It may be someone else's work, so nothing was pushed to it. ` +
           `Its commits are still on "${target.branch}"; put them on a branch of the run's own to land them.`,
+      );
+    }
+    const denied = pushDenied(error);
+    if (denied !== undefined) {
+      // No change to the work lets it through, so it isn't a failure to hand back to the run.
+      throw new WorkspaceRefusedError(
+        "push-denied",
+        `Pushing "${target.branch}" to ${redactRemote(remote.url)} was refused: ${denied}. ` +
+          (host.pullRequestsAs === undefined ? pushDeniedRemedy(remote.url) : "Give the coding agents' GitHub account write access to it.") +
+          ` Its commits are still on the branch in ${target.cwd}.`,
       );
     }
     throw new WorkspaceRefusedError(
