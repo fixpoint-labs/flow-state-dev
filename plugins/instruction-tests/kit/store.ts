@@ -52,7 +52,7 @@ export const keptSchema = z.object({ saved: z.array(savedInput.extend({ at: z.nu
 const scope = { scope: "user", flowIsolation: false } as const;
 /** What a block that reads or changes the record declares. */
 export const resources = {
-  instructionTests: defineResource({ ...scope, stateSchema: keptSchema, default: EMPTY as z.infer<typeof keptSchema> }),
+  instructionTests: defineResource({ ref: "instruction-tests/tests", ...scope, stateSchema: keptSchema, default: EMPTY as z.infer<typeof keptSchema> }),
   instructionTestRuns: defineResourceCollection({ ...scope, pattern: "instruction-tests/runs/*", prefetchMode: "lazy", stateSchema: runSchema }),
 } as const;
 

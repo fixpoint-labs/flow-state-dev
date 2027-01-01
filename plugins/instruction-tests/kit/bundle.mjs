@@ -361,7 +361,7 @@ var summary = z.object({
 var keptSchema = z.object({ saved: z.array(savedInput.extend({ at: z.number() })), runs: z.array(summary), version: z.number() });
 var scope = { scope: "user", flowIsolation: false };
 var resources = {
-  instructionTests: defineResource({ ...scope, stateSchema: keptSchema, default: EMPTY }),
+  instructionTests: defineResource({ ref: "instruction-tests/tests", ...scope, stateSchema: keptSchema, default: EMPTY }),
   instructionTestRuns: defineResourceCollection({ ...scope, pattern: "instruction-tests/runs/*", prefetchMode: "lazy", stateSchema: runSchema })
 };
 var recordOf = (ctx) => ctx.resources.instructionTests;
