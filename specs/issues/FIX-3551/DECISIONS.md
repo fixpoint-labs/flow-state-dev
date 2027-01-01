@@ -63,7 +63,7 @@ It comes down to a trial build under the same name: matching by name would overw
 
 ## Decided, not asked
 
-- **Changed here** means the enable says the copy came from Plugin Builder, or its files no longer match the hash it was enabled at. Files identical to the folder's version are never changed here: a failed restart leaves new files beside the old hash, and that is not your edit. The update step is the one automatic writer, so the check sits there. Nothing stores a second "modified" mark.
+- **Changed here** means the enable says the copy came from Plugin Builder, or its files no longer match the hash it was enabled at. A mismatch doesn't count when the files are identical to the folder's version: a failed restart leaves new files beside the old hash, and that is not your edit. A Plugin Builder source always counts. The update step is the one automatic writer, so the check sits there. Nothing stores a second "modified" mark.
 - **Replacing a changed copy** is an install like any other: you approve it, the card says it replaces your changes, and automatic updates are on again afterwards.
 - **Your own "off" stays off**, through updates, turning the plugin off and on, replacing it, and a failed restart. So does where a copy came from. Both sit in one record per plugin beside its enable, which also takes in today's `broken` list. Removing the plugin removes its record.
 - **A copy follows the checkout it was installed from**, recorded by its path. Your own plugins are shared by every checkout on the machine, so otherwise a worktree's unmerged version would reach them all.
