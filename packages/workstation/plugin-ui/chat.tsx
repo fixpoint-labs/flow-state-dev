@@ -83,6 +83,7 @@ export interface ChatParts {
   readonly Chat: ComponentType<ChatProps>;
   readonly Speaker: ComponentType<ChatSpeakerProps>;
   readonly Face: ComponentType<{ who: ChatPerson }>;
+  readonly Time: ComponentType;
 }
 /** The page's own. Not for plugins. */
 export const PageChat = createContext<ChatParts | undefined>(undefined);
@@ -98,10 +99,20 @@ export function Chat(props: ChatProps) {
   return <Page {...props} />;
 }
 
-/** What one of several said or is saying, under their face and name. For a plugin's own data, in `cards`, and for `children` of {@link Chat}. */
+/** What one of several said or is saying, under their face and name, with the time it was said. For a plugin's own data, in `cards`, and for `children` of {@link Chat}. */
 export function ChatSpeaker(props: ChatSpeakerProps) {
   const { Speaker } = useParts();
   return <Speaker {...props} />;
+}
+
+/**
+ * When the line it is in was said, for a card in `cards` that draws no {@link ChatSpeaker}, such as a plain
+ * sentence: put it after the words. Like every time in a {@link Chat}, it shows where a minute or more
+ * passed since the line before and on a day's first line, and elsewhere once the line is pointed at.
+ */
+export function ChatTime() {
+  const { Time } = useParts();
+  return <Time />;
 }
 
 /** The face `who` has everywhere in Workstation. Hidden from a screen reader: put the name beside it. */

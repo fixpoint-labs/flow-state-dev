@@ -154,6 +154,9 @@ const split = useSplit("notes");
   text />` in your `cards` draws what each said under their face and name. For one answering now, in a
   conversation of their own, put a `<ChatSpeaker working lines />` in `children`, with `busy` and
   `onStop`. Who answers next is your plugin's to decide.
+- Times show by themselves: where a minute or more passed since the line before, on a day's first line,
+  and elsewhere once a line is pointed at. In a card that is a plain sentence, put `<ChatTime />` after the
+  words. `ChatSpeaker` has its own.
 - `Split` shows both sides from 900px wide, and one at a time below that. `split.showSide()` brings the
   chat up from a button on the page. Put it straight into the `Screen`, which it fills.
   An element of yours around that `Screen` needs `height: 100%`.

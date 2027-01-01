@@ -7,7 +7,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { FlowProvider, useClient, type ItemLine } from "@flow-state-dev/react";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { Chat, ChatSpeaker, type ChatProps, Screen, Split, SplitToggle, useSplit } from "../plugin-ui";
-import { parkedOn, stepsFirst } from "../src/components/ConversationBody";
+import { parkedOn, stepsFirst, timedLines } from "../src/components/ConversationBody";
 import { callTool, closePlugins, onPage, openPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const WRITER = "teammates.writer";
@@ -88,6 +88,12 @@ describe("a plugin's chat", () => {
     expect(screen.getByText("On the title")).toBeTruthy();
     expect(screen.queryByText("Ask about the note.")).toBeNull();
     expect(box().value).toBe("");
+    // The day's first line has its time in view. The reply came right after, so its own waits to be pointed at.
+    const lineOf = (words: string) => screen.getByText(words).closest("[data-in-window]")!;
+    expect(lineOf("How many are open?").hasAttribute("data-timed")).toBe(true);
+    expect(lineOf("How many are open?").querySelectorAll("time")).toHaveLength(1);
+    await waitFor(() => expect(lineOf("Two are open.").querySelectorAll("time")).toHaveLength(1), SLOW);
+    expect(lineOf("Two are open.").hasAttribute("data-timed")).toBe(false);
     await waitFor(() => expect(onBusy.mock.calls.map(([busy]) => busy)).toEqual([false, true, false]), SLOW);
 
     // A message that is only the plugin's: what it is about, and no empty line of the user's.
@@ -140,6 +146,12 @@ describe("a chat's lines", () => {
     expect(ids(stepsFirst(lines))).toBe("u1 s1 d1 s2 a1 u2 a2");
     const settled = [line("user", "a", "u1"), line("steps", "a", "s1"), line("assistant", "a", "a1")];
     expect(stepsFirst(settled)).toBe(settled);
+  });
+  it("have their time in view where a minute passed since the one before, and where a day begins", () => {
+    const at = (id: string, ...when: [number, number, number, number?]) => line("user", "a", id, { item: { ts: new Date(2026, 11, ...when).getTime() } });
+    // Each 50 seconds after the last: counted from the line before, not from the last time in view.
+    const lines = [at("first", 30, 9, 0), at("50s", 30, 9, 0, 50), at("100s", 30, 9, 1, 40), at("minute later", 30, 9, 2, 40), at("late", 30, 23, 59, 50), at("new day", 31, 0, 0, 5)];
+    expect([...timedLines(lines)]).toEqual(["first", "minute later", "late", "new day"]);
   });
   it("name every turn that waits for a teammate, not one that waits for the user or ended", () => {
     const waits = (requestId: string, reason: string, more = {}) => line("suspension", requestId, `w-${requestId}`, { item: { reason }, ...more });

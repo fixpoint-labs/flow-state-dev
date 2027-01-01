@@ -48,7 +48,7 @@ import { ApprovalLine, conversationLineRenderers, useLineContext, type LineConte
 import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { FoldTrigger, SentLine, sentWords, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
-import { clockTime, LineTime } from "./LineTime";
+import { clockTime, LineTime, SaidAt, SaidTime } from "./LineTime";
 import { PluginChangeCard } from "./PluginChangeCard";
 import { PluginDraftCard } from "./PluginDraftCard";
 import { RailTips } from "./RailTip";
@@ -97,20 +97,25 @@ export const filesOf = (item: MessageItem): FileContent[] => item.content.filter
 function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   const { readFile } = useLineContext();
   const compact = useContext(InPopup);
+  // In a plugin's chat the time stands beside your words, in view where the chat says so.
+  const beside = useContext(SaidAt) !== undefined;
   if (line?.kind === "user") {
     const files = filesOf(item);
     const text = textOf(item);
     const at = clockTime(item.ts);
     return (
-      <div className="group/mine relative flex flex-col items-end gap-1.5">
+      <div className={cn("group/mine relative flex", beside ? "items-baseline-last justify-end gap-2" : "flex-col items-end gap-1.5")}>
+        {beside ? <SaidTime /> : null}
+        <div className={beside ? "flex max-w-[min(560px,85%)] min-w-0 flex-col items-end gap-1.5" : "contents"}>
         {files.length > 0 ? <MessageFiles files={files} readFile={readFile} /> : null}
         {/* A line of files alone has no words to box. */}
         {text !== "" || files.length === 0 ? (
-          <div className="max-w-[min(560px,85%)] rounded-xl bg-(--mine) px-4 py-2.5 text-base leading-[1.5] wrap-anywhere whitespace-pre-wrap text-(--on-mine)" data-entry="user">
+          <div className={cn("rounded-xl bg-(--mine) px-4 py-2.5 text-base leading-[1.5] wrap-anywhere whitespace-pre-wrap text-(--on-mine)", beside ? "max-w-full" : "max-w-[min(560px,85%)]")} data-entry="user">
             {text}
           </div>
         ) : null}
-        {at === undefined ? null : (
+        </div>
+        {beside || at === undefined ? null : (
           <time dateTime={new Date(item.ts).toISOString()} className={"absolute top-full right-1 pt-1 font-mono text-xs text-text-3 opacity-0 transition-opacity group-hover/mine:opacity-100 pointer-coarse:static pointer-coarse:pt-0 pointer-coarse:opacity-100"} data-part="time">
             {at}
           </time>
@@ -126,6 +131,8 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
       <MarkdownText compact={compact} text={text} />
       {incomplete ? <span className="mt-1 block text-xs text-text-3">Incomplete</span> : null}
       {moved === undefined ? null : <span className="mt-1 block text-xs text-text-3" data-part="model-moved">{moved}</span>}
+      {/* Under the words, since that is when they ended. One out of view takes no room. */}
+      {incomplete || item.status === "in_progress" ? null : <SaidTime className="pointer-events-none absolute top-full left-0 group-data-timed/line:static group-data-timed/line:mt-1 group-data-timed/line:block" />}
       {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
       {compact || text.trim() === "" ? null : (
         // Runs the reply's height, so the toolbar stays on screen while a reply taller than the screen is read.

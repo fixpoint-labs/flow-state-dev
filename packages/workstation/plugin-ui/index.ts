@@ -10,7 +10,7 @@
  */
 export { Announce, Button, Icon, Loading, Problem, SampleNote, Screen, Welcome } from "./parts";
 export { FullWindow } from "./full-window";
-export { Chat, ChatFace, ChatSpeaker } from "./chat";
+export { Chat, ChatFace, ChatSpeaker, ChatTime } from "./chat";
 export type { ChatPerson, ChatProps, ChatSpeakerProps } from "./chat";
 export { Split, SplitToggle, useSplit } from "./split";
 export type { SplitState } from "./split";

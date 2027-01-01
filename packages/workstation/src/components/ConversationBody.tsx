@@ -26,6 +26,7 @@ import { cn } from "../lib/utils";
 import { Chapters, chaptersOf } from "./Chapters";
 import { Composer } from "./Composer";
 import { Divider } from "./Divider";
+import { SaidAt } from "./LineTime";
 import { drawsLine, LaterMessages, Line, ToolCallsOf, useLinesNames, workstationRenderers } from "./lines";
 import { LoadEarlier } from "./LoadEarlier";
 import { answerIn } from "./Popups";
@@ -259,6 +260,7 @@ export function ConversationBody({
   const answers = given.session === sessionId ? given.all : NONE_ANSWERED;
   // The first drawn line of each day, and its day's label.
   const days = useMemo(() => dayBreaks(drawn), [drawn]);
+  const timed = useMemo(() => (beside ? timedLines(drawn.filter((line) => saysWhen(line, renderers))) : NONE_TIMED), [beside, drawn, renderers]);
   const waiting = useMemo(() => waitingCards(tasks ?? [], answers, lines, markAt), [tasks, answers, lines, markAt]);
   const { folded, later } = useMemo(() => toldOnce(lines, tasks, (line, i) => days.has(line.id) || i === markAt), [lines, tasks, days, markAt]);
   // One map while the exchanges stay as they are, so a message doesn't redraw with every word of a reply. What changes in one is how its wait stands.
@@ -311,14 +313,19 @@ export function ConversationBody({
                   {review || folded.has(line.id) ? null : (
                     <div
                       // Each line of yours starts a turn: the space around it is what separates one from the next.
-                      className={cn("empty:hidden", line.kind === "user" && "mt-7 mb-3 first:mt-0", i < markAt && "opacity-60")}
+                      className={cn("group/line empty:hidden", line.kind === "user" && "mt-7 mb-3 first:mt-0", i < markAt && "opacity-60")}
+                      {...(timed.has(line.id) ? { "data-timed": "" } : {})}
                       data-in-window={markAt < 0 || i >= markAt ? "true" : "false"}
                       {...feed.line(line.id)}
                       {...(line.kind === "user" ? feed.mine(line.id) : {})}
                     >
                       {abouts.has(line.id) ? <p className="mb-1 text-right text-xs text-text-3">{abouts.get(line.id)}</p> : null}
                       {/* Nothing but what the plugin put there: what it says over the line is all there is. */}
-                      {abouts.has(line.id) && (line as { item: MessageItem }).item.content.length === 0 ? null : <Line line={line} />}
+                      {abouts.has(line.id) && (line as { item: MessageItem }).item.content.length === 0 ? null : (
+                        <SaidAt.Provider value={beside && saysWhen(line, renderers) ? lineTime(line) : undefined}>
+                          <Line line={line} />
+                        </SaidAt.Provider>
+                      )}
                     </div>
                   )}
                 </Fragment>,
@@ -400,6 +407,25 @@ function dayBreaks(lines: readonly ItemLine[], now: number = Date.now()): Map<st
     last = day;
   }
   return breaks;
+}
+
+const NONE_TIMED: ReadonlySet<string> = new Set();
+
+/** Whether `line` says when it was: the user's words, an answer, and what a plugin draws itself. The rest say it their own way, or are only on the way to an answer. */
+const saysWhen = (line: ItemLine, { data }: RendererRegistry) =>
+  line.kind === "user" || line.kind === "assistant" || (line.kind === "data" && data?.[line.item.dataType] !== workstationRenderers.data?.[line.item.dataType]);
+
+/** The lines, by id, whose time is in view without pointing at them: a day's first, and each that a minute or more passed before. */
+export function timedLines(lines: readonly ItemLine[]): ReadonlySet<string> {
+  const timed = new Set<string>();
+  let last: number | undefined;
+  for (const line of lines) {
+    const ts = lineTime(line);
+    if (ts === undefined) continue;
+    if (last === undefined || ts - last >= 60_000 || new Date(ts).toDateString() !== new Date(last).toDateString()) timed.add(line.id);
+    last = ts;
+  }
+  return timed;
 }
 
 /** No answers given yet: one object, so the cards' read doesn't change for a new empty one. */

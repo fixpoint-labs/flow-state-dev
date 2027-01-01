@@ -16,6 +16,7 @@ import type { Look } from "../lib/looks";
 import { displayName } from "../lib/roster";
 import { answeringStep } from "../lib/status";
 import { Avatar } from "./Avatar";
+import { SaidAt, SaidTime } from "./LineTime";
 import { useFillLinks } from "./fill-links";
 import { drawsLine, Line, useLineRenderers, useLinesNames } from "./lines";
 import { StepWords } from "./step-words";
@@ -29,7 +30,7 @@ interface Team {
   readonly isCoding: (id: string) => boolean;
 }
 const PageTeam = createContext<Team>({ workers: [], nameOf: (id) => id, lookOf: () => { throw new Error("No team on this page."); }, isCoding: () => false });
-const PARTS = { Chat: PluginChat, Speaker, Face };
+const PARTS = { Chat: PluginChat, Speaker, Face, Time: SaidTime };
 
 /** Hands `team` and Workstation's chat to every plugin's screen under it. */
 export function PluginChatProvider({ workers, nameOf, lookOf, isCoding, children }: Team & { children?: ReactNode }) {
@@ -168,6 +169,7 @@ function Speaker({ who, note, text, lines, working = false, children }: ChatSpea
         <header className="flex items-baseline gap-2 text-sm">
           <strong className="font-semibold">{who.name}</strong>
           {note === undefined ? null : <small className="truncate text-xs text-text-3">{note}</small>}
+          <SaidTime className={note === undefined ? undefined : "before:mr-2 before:content-['·']"} />
         </header>
         {text === undefined || text === "" ? null : (
           <div data-entry="assistant" className="text-base leading-[1.6]">
@@ -176,11 +178,14 @@ function Speaker({ who, note, text, lines, working = false, children }: ChatSpea
         )}
         {drawn.length === 0 ? null : (
           <LineContext.Provider value={screen}>
-            {drawn.map((line) => (
-              <div key={line.id} className="empty:hidden">
-                <Line line={line} />
-              </div>
-            ))}
+            {/* The time beside the name is for all of it. */}
+            <SaidAt.Provider value={undefined}>
+              {drawn.map((line) => (
+                <div key={line.id} className="empty:hidden">
+                  <Line line={line} />
+                </div>
+              ))}
+            </SaidAt.Provider>
           </LineContext.Provider>
         )}
         {children}
