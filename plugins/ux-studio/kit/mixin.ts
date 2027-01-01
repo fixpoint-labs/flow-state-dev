@@ -1,8 +1,10 @@
 /** What the UX Studio teammate can do: start a brainstorm for whoever asked, work on one with the user in its own conversation, and take on a build the user asked for. A coding agent draws and builds. */
+import { homedir } from "node:os";
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { aboutIn, type Brainstorm, DRAWN_IN, drawing, MOST, Refused, STAYS_HERE } from "../ui/rules";
+import { importOlder, tell } from "./older";
 import { running } from "./running";
 import { change, needOne, readOne, resources } from "./store";
 import { ask, begin, buildToFile } from "./studio";
@@ -59,6 +61,15 @@ const readUxBuild = handler({
       return { said: `Nothing to file. ${error.message}` };
     }
   },
+});
+
+const importOlderUxIdeas = handler({
+  name: "importOlderUxIdeas",
+  description: "Bring in the ideas that earlier versions of UX Studio drew in run folders, so the user can look at them here. Only when the user names a folder to look in. It changes nothing in that folder.",
+  inputSchema: z.object({ folder: z.string().min(1).max(1_000).describe("The folder the user named, such as ~/flow-state-dev-backups/ui-ideas-mockups. Every run folder under it is looked at.") }),
+  outputSchema: z.object({ said: z.string() }),
+  resources,
+  execute: async ({ folder }, ctx) => ({ said: tell(await importOlder(ctx, folder.replace(/^~(?=\/|$)/, homedir()))) }),
 });
 
 const sessionOf = (ctx: BlockContext) => String(ctx.session?.identity.id);
@@ -144,7 +155,7 @@ export const mixin = defineMixin({
   name: "uxStudio",
   resources,
   presets: {
-    tools: { tools: [startUxBrainstorm, readUxBuild, drawUxIdeas, chooseUxIdeas] },
+    tools: { tools: [startUxBrainstorm, readUxBuild, drawUxIdeas, chooseUxIdeas, importOlderUxIdeas] },
     here: {
       context: async (_input: unknown, ctx: unknown) => {
         const id = aboutIn(sessionOf(ctx as BlockContext));

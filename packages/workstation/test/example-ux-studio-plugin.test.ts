@@ -1,5 +1,5 @@
 /** The `ux-studio` example plugin in the real Workstation host: what is packed, a brainstorm from pictures to a build, its teammate, its data. Its screens: `example-ux-studio-ui.test.tsx`. */
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import net, { type AddressInfo } from "node:net";
@@ -142,6 +142,51 @@ describe("ux-studio plugin", () => {
     const seen = /Put search on top: It is what people come for\.(?: \((\S+)\))?$/m.exec(readFileSync(join(at, "brief.md"), "utf8"))!;
     expect(seen[1] !== undefined && existsSync(seen[1])).toBe(idea!.noPicture === null);
     expect(existsSync(join(at, drawn.rounds[0]!.key, `${idea!.id}.html`))).toBe(false);
+  });
+
+  it("brings in a set from an earlier run folder when the teammate is asked to, and changes nothing there", { timeout: 90_000 }, async () => {
+    const steps: Parameters<typeof scriptedModel>[0][number][] = [];
+    const { resolver, calls } = scriptedModel(steps);
+    let app = await open(resolver);
+    const { one } = await act(app.client(), "start", { wish: "", source: image });
+    const { file } = await act(app.client(), "ask", { id: one!.id, note: "", coder: CODER });
+    // A brainstorm as an earlier version left it: its set is over, with its idea on the record and its pages nowhere here.
+    const store = new DatabaseSync(join(dirname(process.env.HOME!), "workstation.sqlite"));
+    const key = `ux-studio/${one!.id}`;
+    const { state } = store.prepare("SELECT state FROM resource_state WHERE resource_key = ?").get(key) as { state: string };
+    const record = JSON.parse(state) as Omit<Brainstorm, "rounds"> & { rounds: { ideas: unknown[]; endedAt: number | null }[] };
+    record.rounds[0]!.endedAt = 1;
+    record.rounds[0]!.ideas = [{ id: "i1-1", screen: one!.screens[0]!.id, title: "Put search on top", why: "", changes: [], effort: "small", width: 1440, height: 900, noPicture: "It couldn't be drawn." }];
+    store.prepare("UPDATE resource_state SET state = ? WHERE resource_key = ?").run(JSON.stringify(record), key);
+    store.close();
+    app = await app.restart();
+    const client = app.client();
+    const picture = async () => ((await client.view(viewRef(SLUG, "image"), { id: one!.id, of: "i1-1" } as never)).value as { data: string | null }).data;
+    expect(await picture()).toBeNull();
+
+    // What an earlier version left in a run folder for that set: its page, and a picture of it.
+    const older = mkdtempSync(join(tmpdir(), "ux-studio-older-"));
+    const set = join(older, "ui-ideas-x", ".flow-state/data/harness-manager/ux-studio", file!.key);
+    mkdirSync(set, { recursive: true });
+    writeFileSync(join(set, "idea-1.html"), "<!doctype html><h1>Drawn then</h1>");
+    writeFileSync(join(set, "ideas.json"), JSON.stringify([{ file: "idea-1.html", screen: one!.screens[0]!.id, title: "Put search on top", why: "", changes: [], effort: "small" }]));
+    writeFileSync(join(set, "i1-1.png"), Buffer.from(PIXEL, "base64"));
+
+    const workforce = createWorkforceClient(client);
+    const main = await workforce.ensureWorkerSession({ worker: WORKER });
+    steps.length = calls.length;
+    steps.push(callTool("importOlderUxIdeas", { folder: older }), callTool("importOlderUxIdeas", { folder: join(older, "nowhere") }), say("Done."));
+    const from = calls.length;
+    const { requestId } = await workforce.send(main.id, `Import my older ideas from ${older}`);
+    await client.flow(main.flowId ?? main.flowKind).request(requestId).result();
+    const left = readdirSync(set).sort();
+    rmSync(older, { recursive: true, force: true });
+
+    expect(calls[from + 1]!.prompt).toContain("Took in 1 ideas from 1 sets.");
+    expect(calls[from + 2]!.prompt).toContain("No run folders with UX Studio sets were found there.");
+    expect(left).toEqual(["i1-1.png", "idea-1.html", "ideas.json"]);
+    // The page now shows it, whether the picture came with the set or was photographed.
+    expect(await picture()).toMatch(/^data:image\/(webp|png);base64,/);
   });
 
   it("opens no private address for anybody, and follows no app to one", { timeout: 90_000 }, async () => {

@@ -7,7 +7,7 @@ Takes a picture of your running app and brings back ideas for a better one, draw
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Workstation, open **Plugins** in the left rail, press **Install plugin**, choose `/tmp/ux-studio-1.10.4.fsd-plugin`, and press **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail, press **Install plugin**, choose `/tmp/ux-studio-1.11.0.fsd-plugin`, and press **Approve and restart**.
 3. Press the light bulb on the left rail, then **Show me a sample**. **Try it** in its second set opens an idea that works.
 4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
 
@@ -26,6 +26,15 @@ You need:
 - **Go on** by saying what you want in the conversation, by refining one idea, or with **Ask for a new set**. The agent is told what you have seen and what you chose.
 - **Build** is always your press, on the page or in the conversation. It asks the UX Studio teammate, one of your direct reports, for the chosen ideas in its main conversation. The teammate hands them to a coding agent as one task, shows that task in its conversation, tells you how it went and tries again when it failed. The work waits on a branch on this computer until you review it, and no pull request is opened by itself. Each idea's card shows where its build stands. One that never starts says so, and can be started again.
 - **Chief of Staff** can start a brainstorm: "Try some new ideas for the orders page", or "Prototype a screen for approving expenses".
+
+## Bring in ideas from earlier versions
+
+Earlier versions left each set's pages in the run folder of the coding agent that drew it, at `.flow-state/data/harness-manager/ux-studio/<brainstorm>_<id>/`, with `idea-N.html` and `ideas.json`. To look at them here, open the UX Studio teammate's main conversation and say where they are: "Import my older ideas from ~/flow-state-dev-backups/ui-ideas-mockups". The teammate looks through every run folder under the one you name.
+
+- A set comes in only when one of your brainstorms lists it. The others are named in the answer, with why they were left out.
+- Each idea's page is kept with the brainstorm, and photographed when Chrome, Edge or Chromium is there. A picture that came with the set is kept as it is where that can't be done.
+- The folders are only read. Running it again gives the same result.
+- It brings in the sets, not the screens they were drawn for: going on from an older brainstorm still asks you to start a new one.
 
 ## How the pictures are made
 
