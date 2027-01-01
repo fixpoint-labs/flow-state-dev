@@ -24,7 +24,7 @@ Reading, checking a release and drafting replies need a model, and use the one y
 - **One reply per customer**, about everything of theirs that shipped. You change it, copy it and send it yourself, then mark them as told. A theme that ships keeps showing who asks for it again.
 - **Take it with you.** Download every request as CSV, or copy themes as Markdown.
 
-Under a teammate's reply, **Add to Feedback Log** takes in the feedback it reports.
+In a teammate's reply, the quote icon, **Add to Feedback Log**, takes in the feedback it reports.
 
 ## Ask Chief of Staff
 

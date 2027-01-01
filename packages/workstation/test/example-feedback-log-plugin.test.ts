@@ -290,6 +290,8 @@ describe("feedback-log plugin", () => {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();
+      // A reply button is drawn as its icon alone, so without one it shows only a letter.
+      expect(fill!.fields?.icon).toBe("quote");
     }
   });
 });

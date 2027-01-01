@@ -1631,7 +1631,7 @@ var index_default = defineKit({
   requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKSTATION.slots.pages]: { "feedback-log": { title: "Feedback Log", icon: "quote", waiting: "feedback-log/waiting", entry: ui("main-page.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { "feedback-log": { title: "Add to Feedback Log", entry: ui("reply-button.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "feedback-log": { title: "Add to Feedback Log", icon: "quote", entry: ui("reply-button.tsx") } },
     [WORKFORCE.slots.workerFlows]: { [INBOX]: inbox }
   }),
   install: () => ({ flows: [createFlow()] })
