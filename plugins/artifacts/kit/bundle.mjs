@@ -1848,7 +1848,10 @@ var index_default = defineKit({
     [WORKSTATION.slots.pages]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("main-page.tsx") } },
     [WORKSTATION.slots.sidebars]: { artifacts: { title: "Artifacts", icon: "layers", opens: "artifacts", entry: ui("main-list.tsx") } },
     [WORKSTATION.slots.panelTabs]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("conversation-tab.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { "artifacts/keep": { title: "Save to Artifacts", icon: "layers", entry: ui("keep-button.tsx") } },
+    [WORKSTATION.slots.replyButtons]: {
+      "artifacts/keep": { title: "Save to Artifacts", icon: "layers", entry: ui("keep-button.tsx") },
+      "artifacts/next": { title: "Save as the next version", icon: "history", entry: ui("next-button.tsx") }
+    },
     [CARDS.slots.renderers]: { "data:artifacts:saved": { entry: ui("saved-card.tsx") } }
   }),
   install: ({ slots }) => ({ flows: [createFlow(allKinds(slots.kinds))] })
