@@ -674,8 +674,8 @@ var shelfSchema = z.object({
 });
 var EMPTY = { repository: null, made: [], making: null, trouble: null };
 var resources = {
-  weeklyChangesShelf: defineResource({ scope: "user", flowIsolation: false, stateSchema: shelfSchema, default: EMPTY }),
-  weeklyChanges: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "weekly-changes/*", stateSchema: reportSchema })
+  weeklyChangesShelf: defineResource({ ref: "weekly-report/shelf", scope: "user", flowIsolation: false, stateSchema: shelfSchema, default: EMPTY }),
+  weeklyChanges: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "weekly-report/reports/*", stateSchema: reportSchema })
 };
 var stored = (ctx) => ctx.resources;
 var update = (ref, next) => retryOnConflict(() => updateStateWith(ref, next));

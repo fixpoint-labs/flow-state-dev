@@ -32,8 +32,8 @@ export const shelfSchema = z.object({
 const EMPTY: z.infer<typeof shelfSchema> = { repository: null, made: [], making: null, trouble: null };
 
 export const resources = {
-  weeklyChangesShelf: defineResource({ scope: "user", flowIsolation: false, stateSchema: shelfSchema, default: EMPTY }),
-  weeklyChanges: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "weekly-changes/*", stateSchema: reportSchema }),
+  weeklyChangesShelf: defineResource({ ref: "weekly-report/shelf", scope: "user", flowIsolation: false, stateSchema: shelfSchema, default: EMPTY }),
+  weeklyChanges: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "weekly-report/reports/*", stateSchema: reportSchema }),
 } as const;
 
 interface Ref<T> {
