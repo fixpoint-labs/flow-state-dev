@@ -38,8 +38,8 @@ The check reads what the model was sent, not what the page shows.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/a-plugin-item-goes-to-a-teammate/` · scripted model · headless browser · run by the implementer at completion, verdict in the implementation PR |
-| **Signal** | `teammate-has-it`: typing narrows the list, and the model's request holds the picked item's full text under its title, and no text of an item that wasn't picked. Once for an ordinary teammate, once for a coding agent. `opens-again`: after a reload the chip opens a page showing that item's text. `from-the-item`: `teammate-has-it` through *Use in a conversation*, into another conversation and into a new one. `found-by-switcher`: ⌘K lists the item by name, and picking it shows its text. `internal-stays-out`: a plugin that lists a resource not declared for people is off after the start, with that reason on its row, and the same plugin with the line added is on and offers its items |
-| **Input** | A scratch plugin with titles and text made up per run, and a second of another shape (title in one record, text in another, as Artifacts stores them). Knowledge Hub and Artifacts run the same check on a real note and a real artifact in their own pull requests, and the issue closes only then |
+| **Signal** | `teammate-has-it`: typing narrows the list, and the model's request holds the picked item's full text under its title, and no text of an item that wasn't picked. Once for an ordinary teammate, once for a coding agent. `opens-again`: after a reload the chip opens a page showing that item's text. `from-the-item`: `teammate-has-it` through *Use in a conversation*, into another conversation and into a new one. `found-by-switcher`: ⌘K lists the item by name, and picking it shows its text. `internal-stays-out`: a plugin whose `find` or `read` uses a resource not declared for people is off after the start, with that reason on its row, and the same plugin with the line added is on and offers its items |
+| **Input** | A scratch plugin with titles and text made up per run, one title holding a `/`, and a second of another shape (title in one record, text in another, as Artifacts stores them). Knowledge Hub and Artifacts run the same check on a real note and a real artifact in their own pull requests, and the issue closes only then |
 | **Anti-game** | Don't assert on the chip or the words in the box. Both can be right while the teammate gets nothing. Workstation's code may not name either plugin or its views |
 | **Control that must fail** | `GOAL_CONTROL=name-only` must fail `teammate-has-it` and `from-the-item`. `GOAL_CONTROL=skip-declaration`, which turns the check at start off, must fail `internal-stays-out`. Today's `main` must fail the first four where each looks for the item, not because the plugin doesn't load |
 
@@ -62,7 +62,7 @@ What a plugin author writes:
   contributes: () => ({
     [workstation.slots.pages]: { "knowledge-hub": { title: "Knowledge Hub", icon: "book", entry } },
 +   [workstation.slots.mentions]: {
-+     notes: { title: "Notes", page: "knowledge-hub", find: "knowledge-hub/mentions", read: "knowledge-hub/mentioned", stored: ["knowledge-hub-notes/*"] },
++     notes: { title: "Notes", page: "knowledge-hub", find: "knowledge-hub/mentions", read: "knowledge-hub/mentioned" },
 +   },
   })
 
@@ -70,7 +70,7 @@ What a plugin author writes:
 + <UseInConversation mention="notes" item={note.id} title={note.title} />
 ```
 
-`find` and `read` are ordinary views of the plugin's. `find` takes the typed words and answers a few items, each with an id and a title, most recent first when nothing is typed. `read` takes an id and answers a title and text.
+`find` and `read` are ordinary views of the plugin's. `find` takes the typed words and answers a few items, each with an id and a title, most recent first when nothing is typed. `read` takes an id and answers a title and text. Both may use only resources that are `forPeople`.
 
 **Docs:** extend `apps/docs/docs/catalog/starters/teammates-plugins.md` (the slots a plugin fills) and the resources reference (`forPeople`), at release. `docs/architecture/resources-and-client-data.md` and the glossary change with the code. No new page.
 
@@ -101,9 +101,9 @@ From the upload on, it is the attachment path that exists. In ⌘K, picking open
 
 | Already here | What this does with it |
 |---|---|
-| `attachment` · a file on a message, its upload, limits and text for the model | **Builds on.** The item is one more file. **Extends** `FileContent` with an optional source, which every step that rebuilds a file must keep: the send, a task's copy and the schema for a stored reference |
+| `attachment` · a file on a message, its upload, limits and text for the model | **Builds on.** The item is one more file. **Extends** `FileContent` with an optional source, which every step that rebuilds a file must keep: the send, a task's copy, a task's files on screen and the schema for a stored reference. Each copies the fields by hand today, so they move to one function beside `FileContent` |
 | Workstation's slots, `view` | **Builds on.** One more keyed slot. It names views as a tab's `waiting` does. It draws nothing, so it isn't a UI slot, and Workstation serves the list to its page itself |
-| A plugin that breaks the start is turned off, with the reason on its row (FIX-3515) | **Builds on.** That is what happens to one that lists an internal resource |
+| A plugin that breaks the start is turned off, with the reason on its row (FIX-3515) | **Builds on.** That is what happens to one that offers an internal resource |
 | The @ list in PR 7286 (`useMentions`), people only, and its shared chat | **Extends.** The list gains groups and is offered in every conversation with a teammate. This is built after 7286 merges |
 | ⌘K | **Extends**, with one group per filled `mentions` |
 | `openPage` and `?page=&item=` | **Builds on.** The chip opens that, and nothing else |
@@ -120,7 +120,7 @@ From the upload on, it is the attachment path that exists. In ⌘K, picking open
 
 | The debt | |
 |---|---|
-| **Removes** | Nothing |
+| **Removes** | The hand-written copies of a file's fields, for one function |
 | **Adds** | A fourth thing a resource definition can say about who it is for, beside screens, models and secrets. Permanent by design, and it grants nothing |
 | **Leaves** | Older files drop out of a long conversation (FIX-2681) · a coding task gets only the files on the message that files it · mentions in group chats · two open conversations about one note can hold different copies |
 
