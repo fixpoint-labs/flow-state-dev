@@ -749,6 +749,83 @@ describe("a merge that runs out of the landing's time", () => {
   }, 40_000);
 });
 
+// A run told to build on an open pull request's branch: its pull request into main would carry that one's whole diff.
+describe("a run whose work builds on another open pull request", () => {
+  const DEP_URL = "https://github.com/acme/widgets/pull/6876";
+
+  /** `gh` listing `into` for a `--base` list (the open pull requests into a base) and `from` for a `--head` one. */
+  const ghListing = (into: unknown[], from: unknown[] = []) => {
+    writeFileSync(
+      gh,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\nif [ "$2" = "list" ]; then case "$*" in *"--base "*) echo '${JSON.stringify(into)}';; *) echo '${JSON.stringify(from)}';; esac; else echo '${PR_URL}'; fi\n`,
+    );
+  };
+
+  /** A run whose branch holds the commit open as pull request 6876 (from `feature/dep`), then its own change. */
+  async function runOnDep() {
+    const h = host();
+    const place = await h.provision({ kind: "repo", repo }, { place: ["run-1"], branch: "fsd/run-1" });
+    git(place.cwd, "commit", "-q", "--allow-empty", "-m", "The dependency's change");
+    const depHead = git(place.cwd, "rev-parse", "HEAD");
+    git(place.cwd, "branch", "feature/dep", depHead);
+    writeFileSync(join(place.cwd, "change.txt"), "the run's change\n");
+    git(place.cwd, "add", "change.txt");
+    git(place.cwd, "commit", "-q", "-m", "The run's change");
+    const target = { cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef, baseCommit: place.repo!.baseCommit };
+    return { h, place, depHead, target };
+  }
+
+  it("opens its pull request into that one's branch, and says it merges after it", async () => {
+    const { h, depHead, target } = await runOnDep();
+    ghListing([{ number: 6876, url: DEP_URL, headRefName: "feature/dep", headRefOid: depHead, isCrossRepository: false }]);
+
+    const landed = await h.land!(target, { kind: "pull-request", title: "Build on it", body: "Why.", gh });
+
+    const create = ghCalls().find((call) => call.startsWith("pr create"))!;
+    expect(create).toContain("--base feature/dep");
+    // The body's lines follow the call's in gh's log.
+    expect(readFileSync(ghLog, "utf8")).toContain("Why.\n\nStacked on #6876 (feature/dep): merge it after #6876.");
+    expect(landed).toMatchObject({ kind: "pull-request", number: 42, branch: "fsd/run-1", base: "feature/dep" });
+  });
+
+  it("opens into the base when the pull request's head isn't in the branch, is already in the base, or is a fork's", async () => {
+    const { h, place, depHead, target } = await runOnDep();
+    const cut = place.repo!.baseCommit!;
+    ghListing([
+      // Not under the run's tip.
+      { number: 7001, url: "https://github.com/acme/widgets/pull/7001", headRefName: "other", headRefOid: "0123456789abcdef0123456789abcdef01234567", isCrossRepository: false },
+      // Already in the base the run was cut from.
+      { number: 7002, url: "https://github.com/acme/widgets/pull/7002", headRefName: "old", headRefOid: cut, isCrossRepository: false },
+      // A fork's branch can't be a base here.
+      { number: 7003, url: "https://github.com/acme/widgets/pull/7003", headRefName: "feature/dep", headRefOid: depHead, isCrossRepository: true },
+    ]);
+
+    await h.land!(target, { kind: "pull-request", title: "t", body: "b", gh });
+
+    const create = ghCalls().find((call) => call.startsWith("pr create"))!;
+    expect(create).toContain("--base main");
+    expect(create).not.toContain("Stacked on");
+  });
+
+  it("puts a later landing on the stacked pull request it opened, and opens no second one into the base", async () => {
+    const { h, target } = await runOnDep();
+    const own = pullRequestKey({ host: "github.com", owner: "acme", name: "widgets", number: 7194 });
+    const stacked = { number: 7194, url: "https://github.com/acme/widgets/pull/7194", baseRefName: "feature/dep", isCrossRepository: false };
+    // The dependency has merged and closed since: only the run's own pull request says where its work goes.
+    ghListing([], [stacked]);
+    // The review's look runs `gh` from PATH.
+    vi.stubEnv("PATH", `${join(gh, "..")}:${process.env.PATH ?? ""}`);
+
+    const landed = await h.land!({ ...target, ownPullRequests: [own] }, { kind: "pull-request", title: "t", body: "b", gh });
+    expect(landed).toMatchObject({ number: 7194, base: "feature/dep", existing: true });
+    expect(ghCalls().some((call) => call.startsWith("pr create"))).toBe(false);
+    expect(await h.existingPullRequest!({ ...target, ownPullRequests: [own] })).toMatchObject({ number: 7194 });
+
+    // Not one of the run's own, a pull request into another base is still passed over.
+    expect(await h.existingPullRequest!(target)).toBeNull();
+  });
+});
+
 describe("a run whose base is a remote-tracking ref", () => {
   for (const baseRef of ["origin/main", "refs/remotes/origin/main"]) {
     it(`merges into the local branch that tracks ${baseRef}, and opens a pull request into main on origin`, async () => {
