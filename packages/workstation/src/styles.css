@@ -322,3 +322,25 @@
   [data-plugin-settings-panel] form > button[type="submit"] { @apply self-end rounded-sm bg-brand px-3 py-1.5 font-semibold text-brand-foreground disabled:opacity-40; }
   [data-plugin-settings-panel] [data-needs-init] { @apply mt-2 text-xs text-text-3; }
 }
+
+/*
+ * The app kit's `SettingsStatus`, over Settings and Plugins: a change that waits for a restart, a
+ * restart that failed, and the last start that failed. Bare elements too, so dressed here: each
+ * notice a box of its own, with its button at its right.
+ */
+@layer components {
+  [data-settings-status] { @apply flex flex-col gap-2 text-sm; }
+  /* With nothing to say it is still drawn, and would take a gap of the screen's column. */
+  [data-settings-status]:empty { @apply hidden; }
+  [data-settings-status] button { @apply shrink-0 rounded-sm border border-border-strong bg-card px-3 py-1.5 font-medium text-foreground hover:bg-accent disabled:opacity-40; }
+  [data-settings-status] > [data-changed] { @apply flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-border-strong bg-surface px-4 py-3 text-foreground; }
+  [data-settings-status] > [data-restart-problem] { @apply rounded-lg border border-destructive/40 bg-(--redbg) px-4 py-3 text-destructive; }
+  [data-settings-status] > [data-last-failure] { @apply grid items-start gap-x-4 rounded-lg border border-destructive/40 bg-(--redbg) px-4 py-3 text-text-2 sm:grid-cols-[minmax(0,1fr)_auto]; }
+  [data-last-failure] > p { @apply col-start-1 not-first:mt-1; }
+  /* Level with the button's words, where the button is beside it. */
+  [data-last-failure] > p:first-child { @apply text-destructive sm:mt-1.5; }
+  /* Last in the markup, after every line of what was put back: under them on a phone, else beside them, at the top. */
+  [data-last-failure] > button { @apply mt-2 justify-self-start sm:col-start-2 sm:row-span-20 sm:row-start-1 sm:mt-0; }
+  /* A file path or a module's name has no space to break at. */
+  [data-settings-status] p { overflow-wrap: anywhere; }
+}
