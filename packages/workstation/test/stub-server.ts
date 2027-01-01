@@ -120,14 +120,14 @@ export class Refused extends Error {
  * run's suspension item does, so the hold and a stop item with the same two are one stop.
  */
 export const hold = (
-  kind: "question" | "review",
+  kind: "question" | "approval" | "review",
   prompt: string,
   { id = `hold-${kind}`, taskId = "t1", requestId = "q1", unanswerable = null as string | null, openedAt = 1 } = {},
 ): InboxHold =>
   ({
-    id: kind === "question" ? id : suspensionHoldId(requestId, id),
+    id: kind !== "review" ? id : suspensionHoldId(requestId, id),
     source:
-      kind === "question"
+      kind !== "review"
         ? { kind: "task", flowId: "agent", sessionId: "conversation:teammates.chief-of-staff", action: "updateTask_tasks", taskId }
         : { kind: "suspension", flowId: "coder", sessionId: "run-1", requestId, suspensionId: id },
     ask: { kind, prompt },
