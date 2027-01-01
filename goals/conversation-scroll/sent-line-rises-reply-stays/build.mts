@@ -36,8 +36,8 @@ function patchedHook(): string | undefined {
     const source = execFileSync("git", ["show", `${BEFORE}:packages/react/src/hooks/useJumpToLatest.ts`], { cwd: REPO, encoding: "utf8" });
     const from = "return { ref: setNode, atEnd, jump, sent };";
     if (!source.includes(from)) throw new Error(`main-rule: ${BEFORE}'s hook has no "${from}"`);
-    // The old rule, with the mark the apps now spread: an attribute it never reads.
-    return source.replace(from, 'return { ref: setNode, atEnd, jump, sent, mine: (key: string) => ({ "data-sent-line": key }) };');
+    // The old rule, with the marks the apps now spread: attributes it never reads.
+    return source.replace(from, 'return { ref: setNode, atEnd, jump, sent, mine: (key: string) => ({ "data-sent-line": key }), line: (key: string) => ({ "data-feed-line": key }) };');
   }
   if (control === "no-reserve") {
     const source = readFileSync(HOOK, "utf8");
