@@ -7,7 +7,8 @@
  * then synced back after mutations.
  */
 
-import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
+import type { utility } from "@flow-state-dev/core";
+import type { BlockContext, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import type { ProjectedEntryState } from "@flow-state-dev/workspace";
 
 // ---------------------------------------------------------------------------
@@ -327,6 +328,16 @@ export interface CreateBashToolOptions {
 
   /** Hook called after every bash command. Return a `CommandResult` to override the result. */
   onAfterCommand?: (cmd: string, result: CommandResult) => CommandResult | void;
+
+  /**
+   * Checks what a command printed for attempts to misuse the model that reads
+   * it (`utility.outsideTextCheck`), when the command runs `gh`, `curl` or
+   * `wget`: a guess, which a script or a saved file gets past. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
+
+  /** The calling block's `ctx`: what {@link outsideText} asks its model and tells the user through. Needed with it. */
+  ctx?: BlockContext;
 }
 
 // ---------------------------------------------------------------------------

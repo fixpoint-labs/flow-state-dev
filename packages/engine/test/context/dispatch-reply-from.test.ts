@@ -248,7 +248,7 @@ describe("three-request reverse delivery (FIX-1312 / FIX-1171)", () => {
       expect(stamp).toMatchObject({
         type: "internal",
         action: "receive",
-        from: { block: "reply-to-sender", sessionId: child.sessionId }
+        from: { block: "reply-to-sender", sessionId: child.sessionId, requestId: child.requestId }
       });
       expect(stamp?.recipientLineageId).toEqual(expect.any(String));
     } finally {
@@ -364,6 +364,7 @@ describe("the seam reads only a trusted stamp for { from: true }", () => {
         tenantId: undefined,
         orgId: DEFAULT_ORG_ID,
         sessionId: "s_child",
+        requestId: "req_child",
         lineageId: "lin_child"
       },
       dispatchStamp: readDispatchStamp(args.source, args.metadata),

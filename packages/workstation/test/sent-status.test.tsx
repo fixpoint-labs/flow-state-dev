@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * A sent line's status ("working", "replied") is read from the
+ * A sent line's status ("told", "replied") is read from the
  * worker messages view, which answers for at most the 50 newest lines on
- * screen. A line older than those has no answer read for it, so it shows no
- * status rather than a wrong "working" for a message that was answered long ago.
+ * screen. A line older than those has no answer read for it, so it says only
+ * that the message was sent, never that an answer is still to come.
  */
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -23,7 +23,7 @@ const message = (id: string, fields: Partial<WorkerMessageResourceState> = {}): 
 });
 
 describe("a sent line's status", () => {
-  it("shows today's status for the 50 newest lines, and none for an older one, even one that was answered", async () => {
+  it("shows today's status for the 50 newest lines, and only that it was sent for an older one, even one that was answered", async () => {
     // 51 lines Lead sent; every one was told back.
     const ids = Array.from({ length: 51 }, (_, i) => `m${String(i).padStart(2, "0")}`);
     const log = ids.flatMap((id) => [message(id), message(`r_${id}`, { from: "researcher", to: LEAD, inReplyTo: id })]);
@@ -48,12 +48,11 @@ describe("a sent line's status", () => {
         <Conversation worker={rosterEntry({ id: LEAD, name: "Lead" })} sessionId="s1" nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} onFire={async () => {}} onOpen={() => {}} />
       </TestProvider>,
     );
-    const statusOf = (id: string) => [...view.container.querySelectorAll("[data-sent-status]")].find((s) => s.closest("button")?.getAttribute("aria-label")?.endsWith(`: ${id}`))?.textContent;
+    const statusOf = (id: string) => view.container.querySelector(`[data-message-id="${id}"] [data-task-status]`)?.textContent;
     await waitFor(() => expect(statusOf("m50")).toBe("replied"));
     expect(asked.at(-1)).toHaveLength(50);
     expect(statusOf("m01")).toBe("replied");
-    // The oldest line is outside the 50 asked for: no status, never "working".
-    expect(statusOf("m00")).toBeUndefined();
-    expect(view.container.querySelector('[data-message-id="m00"]')).not.toBeNull();
+    // The oldest line is outside the 50 asked for.
+    expect(statusOf("m00")).toBe("told");
   });
 });

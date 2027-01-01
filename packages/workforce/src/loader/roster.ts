@@ -5,8 +5,9 @@
  * walk from every folder in scope. What is left is putting the fills back
  * together: each worker gets the skills, packages and team instructions its
  * folder reaches, matched by path in the root its `WORKER.md` came from, and
- * the documents and references are checked against each other. This walks
- * nothing.
+ * the documents and references are checked against each other. A plugin that
+ * hires no worker lends its org skills to every worker (library skills), so a
+ * skills-only plugin reaches someone. This walks nothing.
  *
  * Pure: no `node:fs`.
  */
@@ -24,6 +25,7 @@ import { teamKey, type TeamEntry } from "./read-team";
 import type { SkillFileEntry } from "./read-skill";
 import type { WorkerEntry } from "./read-worker";
 import { REFERENCES_FOLDER, RESOURCES_FOLDER, WORKERS_LEVEL, siblingFolderPath } from "./resource-convention";
+import { pluginOfRoot } from "./tree-path";
 
 /** What the workforce kit's convention slots hold once merged. */
 export interface WorkforceFills {
@@ -54,26 +56,38 @@ export interface WorkforceRoster {
  *
  * @throws When the fills do not make one roster, every problem named: a skill
  *   folder that does not parse, one skill name reaching a worker from two
- *   levels, anything under a worker folder that has no `WORKER.md`, and a
+ *   levels (a library skill included), anything under a worker folder that has no `WORKER.md`, and a
  *   `resources/` and a `references/` file at one level claiming one ref.
  */
 export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
   const problems: string[] = [];
 
   // Each skill folder's files, put back together: by root, then level.
-  const folders = new Map<string, { root: string; level: string; skill: string; files: SkillFile[] }>();
+  const folders = new Map<string, { root: string; level: string; skill: string; files: SkillFile[]; fromWorkingRoot: boolean }>();
   for (const file of fills.skills) {
     const key = `${file.root}\0${file.level}\0${file.skill}`;
-    const folder = folders.get(key) ?? { root: file.root, level: file.level, skill: file.skill, files: [] };
+    const folder = folders.get(key) ?? { root: file.root, level: file.level, skill: file.skill, files: [], fromWorkingRoot: false };
     folder.files.push({ path: file.path, content: file.content });
+    folder.fromWorkingRoot ||= file.fromWorkingRoot === true;
     folders.set(key, folder);
   }
-  const skillsAt = new Map<string, { skill: InitialSkill; at: string }[]>();
-  for (const { root, level, skill, files } of folders.values()) {
-    const at = `${level}/skills/${skill}`;
+  // Library skills: the org skills a plugin that hires no worker reads from the working root
+  // (its `workingRoot`), lent to every worker. Only those: their enable hash covers the named
+  // files, so no plugin enabled before lending existed starts lending unasked. A `workingRoot` is
+  // folder scope only, the last scope, so no later scope can override a lending plugin's worker.
+  const hiring = new Set(Object.values(fills.workers).map((entry) => entry.root));
+  const lends = ({ root, level, fromWorkingRoot }: { root: string; level: string; fromWorkingRoot: boolean }) =>
+    fromWorkingRoot && level === "org" && pluginOfRoot(root) !== undefined && !hiring.has(root);
+  const libraryRoots = new Set([...folders.values()].filter(lends).map(({ root }) => root));
+  const skillsAt = new Map<string, { skill: InitialSkill; at: string; plugin?: string }[]>();
+  for (const folder of folders.values()) {
+    const { root, level, skill, files } = folder;
+    const lent = libraryRoots.has(root) && lends(folder);
+    // A library skill is named with its plugin, so a clash with a worker's own names both copies apart.
+    const at = `${lent ? `plugin "${pluginOfRoot(root)}"'s ` : ""}${level}/skills/${skill}`;
     try {
-      const key = `${root}\0${level}`;
-      skillsAt.set(key, [...(skillsAt.get(key) ?? []), { skill: skillFromFiles(skill, files), at }]);
+      const key = lent ? `${root}\0library` : `${root}\0${level}`;
+      skillsAt.set(key, [...(skillsAt.get(key) ?? []), { skill: skillFromFiles(skill, files), at, ...(lent ? { plugin: pluginOfRoot(root) } : {}) }]);
     } catch (err) {
       problems.push(`skill ${at}: ${(err as Error).message}`);
     }
@@ -85,15 +99,16 @@ export function assembleRoster(fills: WorkforceFills): WorkforceRoster {
     const { team, name } = parseDeclaredWorkerId(worker.id)!;
     const own = team === undefined ? `org/${WORKERS_LEVEL}/${name}` : `teams/${team}/${WORKERS_LEVEL}/${name}`;
     const levels = team === undefined ? ["org", own] : ["org", `teams/${team}`, own];
-    // Org first, then its team, then its own folder; a name seen twice is left out, every copy named.
-    const byName = new Map<string, { skill: InitialSkill; at: string }[]>();
-    for (const level of levels) {
-      for (const found of skillsAt.get(`${root}\0${level}`) ?? []) byName.set(found.skill.name, [...(byName.get(found.skill.name) ?? []), found]);
+    // Org first, then its team, then its own folder, then the library; a name seen twice is left out, every copy named.
+    const byName = new Map<string, { skill: InitialSkill; at: string; plugin?: string }[]>();
+    const reached = [...levels.map((level) => `${root}\0${level}`), ...[...libraryRoots].sort().map((library) => `${library}\0library`)];
+    for (const key of reached) {
+      for (const found of skillsAt.get(key) ?? []) byName.set(found.skill.name, [...(byName.get(found.skill.name) ?? []), found]);
     }
     const skills: InitialSkill[] = [];
     for (const [skillName, found] of byName) {
       if (found.length === 1) skills.push(structuredClone(found[0]!.skill));
-      else problems.push(`skill ${found[0]!.at}: ${duplicateSkillNameMessage(skillName, name, found.map((entry) => entry.at))}`);
+      else problems.push(`skill ${found[0]!.at}: ${duplicateSkillNameMessage(skillName, name, found.map((entry) => entry.at), found.map((entry) => entry.plugin))}`);
     }
     // The worker's own root's TEAM.md, never another root's: a team id is not unique across roots.
     const teamRecord = team === undefined ? undefined : fills.teams[teamKey(root, team)];

@@ -121,6 +121,25 @@ export function createWakeStoreConformanceTests(options: CreateWakeStoreConforma
       });
     });
 
+    // The origin only restricts the woken run, so a write that has none (the
+    // user's own, coalescing into an outsider's) must not lift it, and one
+    // that has one must reach a wake kept without. A clear starts over.
+    it("keeps the origin of an outside delivery's run through any later write and move, until it is cleared", async () => {
+      await withStore(async (store) => {
+        const key = { sessionId: "s1", entry: "dispatch" };
+        expect((await store.owe(wake())).origin).toBeUndefined();
+        expect((await store.owe(wake({ origin: "outside" }))).origin).toBe("outside");
+        const kept = await store.owe(wake({ dueAt: 1 }));
+        expect(kept.origin).toBe("outside");
+        expect((await store.owe(wake({ origin: "webhook" }))).origin).toBe("outside");
+        const read = (await store.get(key))!;
+        expect(await store.move(key, read.version, 2)).toBe(true);
+        expect((await store.listDue(10, 1))[0]).toMatchObject({ origin: "outside", dueAt: 2 });
+        expect(await store.clear(key, read.version)).toBe(true);
+        expect((await store.owe(wake())).origin).toBeUndefined();
+      });
+    });
+
     it("tenants, sessions and entries are separate wakes", async () => {
       await withStore(async (store) => {
         await store.owe(wake({ dueAt: 1 }));

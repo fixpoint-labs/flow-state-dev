@@ -15,3 +15,8 @@ export { readRosterEntries, rosterResources } from "./workers/roster-view";
 // FIX-2878: whether a stored task's input was written by the filing check for a flow's current
 // declaration, so a reader trusts a filer-written field only on such a task.
 export { stampMatches } from "./task-input/filing-check";
+// FIX-3482: the links a user typed on a task, and what they typed this turn, for the GitHub package's replies and reviewers' tool.
+export { operatorLinked, parseCommentLink, prKey, type CommentLink } from "./conversation-board/operator-links";
+export { typedMessageOf } from "./standing-rules/user-turn-read";
+// The one digest derived ids use, for a kit that derives a session id of its own.
+export { sha256Hex } from "./sha256-hex";

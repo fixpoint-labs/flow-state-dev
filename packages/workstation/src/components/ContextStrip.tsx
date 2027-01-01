@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from "react";
 import type { AppContext } from "../../flows/lab-context.mts";
 import type { CoderChip } from "../lib/coders";
 import { HARNESS_DOT, harnessState } from "../lib/harness";
+import { titleOf } from "../lib/roster";
 import { cn } from "../lib/utils";
 import { shortModelName as shortModel } from "./TeammateForms";
 
@@ -104,10 +105,11 @@ export function ContextStrip({
 
 /**
  * What would make a coding task fail here, as alerts: a folder whose checkout
- * a coding run would refuse, and GitHub's problem. Nothing when there is none.
+ * a coding run would refuse, and GitHub's problem; and the plugins this start turned off. Nothing when there is none.
  */
 export function ContextProblems({ context }: { context: AppContext | undefined }) {
-  if (context?.folderProblem == null && context?.githubProblem == null) return null;
+  const off = context?.pluginsTurnedOff ?? [];
+  if (context === undefined || (context.folderProblem === null && context.githubProblem === null && off.length === 0)) return null;
   return (
     <div className="flex flex-col gap-0.5 px-3 pb-2">
       {context.folderProblem == null ? null : (
@@ -118,6 +120,12 @@ export function ContextProblems({ context }: { context: AppContext | undefined }
       {context.githubProblem == null ? null : (
         <p role="alert" className="text-xs text-danger" data-testid="context-github-problem">
           {context.githubProblem}
+        </p>
+      )}
+      {off.length === 0 ? null : (
+        <p role="alert" className="text-xs text-danger" data-testid="context-plugins-off">
+          Workstation couldn't start with {off.map(titleOf).join(", ")}, so {off.length === 1 ? "it was" : "they were"} turned off.{" "}
+          <a href="/?screen=plugins" className="underline">See why in Plugins</a>
         </p>
       )}
     </div>

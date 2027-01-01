@@ -1,5 +1,6 @@
 import { defineResource } from '@flow-state-dev/core'
 import type { MixinRef } from '@flow-state-dev/core'
+import { withoutOutsideTurns } from '@flow-state-dev/core/internal'
 import { z } from 'zod'
 import type { ZodTypeAny } from 'zod'
 import type {
@@ -655,7 +656,8 @@ export interface MemorySystem {
  */
 export function buildItemsConnector(maxAssistantChars: number, priorTurns = 3) {
   return (_input: unknown, ctx: any): string => {
-    const items = ctx.session?.items?.all?.() ?? []
+    // A turn that text from outside started is no context either: its words aren't the user's.
+    const items = withoutOutsideTurns<any>(ctx.session?.items?.all?.() ?? [])
     if (items.length === 0) return ''
 
     // Find all user messages in order

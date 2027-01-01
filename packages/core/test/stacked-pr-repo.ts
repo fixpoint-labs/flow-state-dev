@@ -35,7 +35,8 @@ export function checkUpperPr(script: string, pr: { lower: Record<string, string>
   try {
     git("init", "-q", "-b", "main");
     mkdirSync(join(repo, "scripts"));
-    copyFileSync(join(SCRIPTS, script), join(repo, "scripts", script));
+    // With what `validate-changeset-refs.mjs` imports, so it runs as it does in CI.
+    for (const file of [script, "linear-keys.mjs"]) copyFileSync(join(SCRIPTS, file), join(repo, "scripts", file));
     commit({ "start.txt": "start\n" });
     git("switch", "-q", "-c", "lower");
     commit(pr.lower);

@@ -29,7 +29,7 @@ const devToolState = {
   config: { userId: "u1" },
   client: {
     flows: vi.fn().mockResolvedValue([]),
-    sessions: { list: vi.fn().mockResolvedValue([]) },
+    sessions: { list: vi.fn().mockResolvedValue([]), children: vi.fn().mockResolvedValue([]) },
     requests: { interrupted: vi.fn().mockResolvedValue([]) },
     resources: { getResourceManifest: vi.fn().mockResolvedValue({ flowKind: "demo", resources: [] }) },
   },
@@ -193,4 +193,15 @@ describe("DevToolPanel — opening a dispatch run", () => {
     expect(selectWorkspace).toHaveBeenCalledWith("engineer-a", "dsx_legacy");
   });
 
+  it("shows the Coordination tab with its own side column in place of the panel's", async () => {
+    await act(async () => render(<DevToolPanel userId="u1" />));
+    const panels = () => screen.getAllByRole("complementary", { hidden: true }).filter((aside) => aside.style.width !== "");
+    const before = panels().filter((aside) => aside.classList.contains("hidden")).length;
+    await act(async () => {
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "Coordination" }));
+    });
+    expect(screen.getByRole("complementary", { name: "Coordination detail" })).toBeInTheDocument();
+    // Hidden and not unmounted: it holds what it read for the other tabs.
+    expect(panels().filter((aside) => aside.classList.contains("hidden"))).toHaveLength(before + 1);
+  });
 });

@@ -15,6 +15,7 @@
  *   goal.stream()                  the open conversation's worker starts writing,
  *                                  with nothing sent (a surface that never sends)
  *   goal.background()              a line that isn't the person's lands
+ *   goal.whole()                   a worker's reply taller than the view lands all at once
  *   goal.switch()                  show the other conversation
  *   goal.busy()                    a reply is still streaming
  */
@@ -28,6 +29,8 @@ const LONG = Array.from(
   { length: 72 },
   (_, i) => `${i % 4 === 0 && i > 0 ? "\n\n" : " "}Sentence ${i + 1} of a long answer, streamed in slowly so a reader can follow it from its first word.`,
 );
+/** What a reply that lands all at once starts with (`run.mts` finds it by this). */
+const WHOLE = "This reply lands whole.";
 /** How long a sent line takes to come back, and the gap between reply chunks, in ms. */
 const ECHO_MS = 150;
 const FIRST_CHUNK_MS = 400;
@@ -144,6 +147,9 @@ export function exposeGoal(hooks: { send?: (text: string) => void; switched?: (k
           },
         ],
       }));
+    },
+    whole() {
+      touch(open, (c) => ({ ...c, lines: [...c.lines, { id: nextId("reply"), who: "worker", text: `${WHOLE}${LONG.join("")}` }] }));
     },
     switch() {
       open = open === "a" ? "b" : "a";

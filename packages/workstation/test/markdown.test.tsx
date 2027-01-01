@@ -4,7 +4,7 @@
  * unfinished code fence is already a code block, never a literal "```" line,
  * and HTML the model writes stays text.
  */
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { linesOf, LinesOf, message, received } from "./lines";
 
@@ -46,6 +46,7 @@ describe("a worker's text", () => {
 
   it("renders a message from another worker as Markdown too", async () => {
     const { container } = render(<LinesOf lines={linesOf([received("e2", "r1", { id: "m1", from: "researcher", text: "Launch is **18 October**." })])} />);
+    fireEvent.click(screen.getByRole("button", { name: "Show details: From researcher" }));
     await waitFor(() => expect(container.querySelector('[data-streamdown="strong"]')?.textContent).toBe("18 October"));
   });
 });

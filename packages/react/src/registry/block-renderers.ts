@@ -97,12 +97,13 @@ export const MAP_KEYS: ReadonlySet<string> = keysShaped("map");
 
 /**
  * Resolves a renderer for a given item type and optional component key (a
- * `data` item's `dataType`).
+ * `data` item's `dataType`, a `container` item's `component`).
  *
  * Returns:
  * - `BlockComponentType` — custom renderer to use
  * - `false` — explicitly suppressed (caller should return null)
- * - `undefined` — no renderer registered (fall through to fallback)
+ * - `undefined` — no renderer registered (fall through to fallback). Always so
+ *   for a `data` or `container` item that names none
  */
 export function resolveRenderer(
   renderers: RendererRegistry | undefined,
@@ -113,12 +114,9 @@ export function resolveRenderer(
     return undefined;
   }
 
-  if (itemType === "container" && componentKey !== undefined) {
-    return renderers.container?.[componentKey];
-  }
-
-  if (itemType === "data" && componentKey !== undefined) {
-    return renderers.data?.[componentKey];
+  // These hold their renderers by name. Without a name there is nothing to look up, and the map itself is no component.
+  if (itemType === "container" || itemType === "data") {
+    return componentKey === undefined ? undefined : renderers[itemType]?.[componentKey];
   }
 
   return (renderers as Record<string, BlockComponentType | false | undefined>)[itemType];

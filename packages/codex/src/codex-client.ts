@@ -20,6 +20,7 @@ import { deepMerge, errorText } from "@flow-state-dev/core/helpers";
 import { readInstalledSdkVersion, type InstalledSdkVersion } from "@flow-state-dev/core/internal";
 import type {
   CodexClientOptions,
+  CodexRunClientOptions,
   ResolveCodexClient,
   ResolvedCodexClient,
 } from "./types";
@@ -43,7 +44,7 @@ export function readInstalledCodexSdkVersion(): InstalledSdkVersion {
 
 /**
  * Build a resolver that loads the SDK via `importSdk` and constructs its client
- * with `given`, and a run's own `configOverrides` after the client's.
+ * with `given`, and a run's own `configOverrides` and `env` after the client's.
  * Each call constructs a client of its own, so one run's overrides never reach
  * another's. Throws {@link CodexSdkNotInstalledError} when the module
  * cannot be loaded or does not export `Codex`.
@@ -74,7 +75,7 @@ export function createDefaultResolveCodexClient(
     }
     const Ctor = mod.Codex as new (options?: CodexClientOptions) => ResolvedCodexClient;
     // Codex runs on its own sign-in or key: no key for direct model calls gets past here.
-    const clientOptions: CodexClientOptions = { ...given, env: withoutDirectApiKeys(given.env ?? (process.env as Record<string, string>)) };
+    const clientOptions: CodexClientOptions = { ...given, env: withoutDirectApiKeys({ ...(given.env ?? (process.env as Record<string, string>)), ...overrides?.env }) };
     // FIX-2997: a level's config goes over the host's, key by key, so the host's other settings stay.
     if (overrides?.config === undefined && overrides?.configOverrides === undefined) return new Ctor(clientOptions);
     // Raw `configOverrides` are passed after `config` and win, so the level's keys go last there too,
@@ -94,17 +95,25 @@ export function createDefaultResolveCodexClient(
 }
 
 // FIX-2997.
-/** `config` as `key.path=value` overrides, one per leaf. Leaves are booleans, numbers or strings. */
-function dottedOverrides(config: Record<string, unknown>, prefix = ""): string[] {
+/** `config` as `key.path=value` overrides, one per leaf, written as the SDK writes its own `config`. */
+export function dottedOverrides(config: Record<string, unknown>, prefix = ""): string[] {
   return Object.entries(config).flatMap(([key, value]) =>
     value !== null && typeof value === "object" && !Array.isArray(value)
       ? dottedOverrides(value as Record<string, unknown>, `${prefix}${key}.`)
-      : [`${prefix}${key}=${JSON.stringify(value)}`],
+      : [`${prefix}${key}=${tomlValue(value)}`],
   );
 }
 
+/** A setting as TOML. A JSON string, number and boolean already are; a table isn't. */
+function tomlValue(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(tomlValue).join(", ")}]`;
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  const fields = Object.entries(value).filter(([, field]) => field !== undefined);
+  return `{${fields.map(([key, field]) => `${/^[\w-]+$/.test(key) ? key : JSON.stringify(key)} = ${tomlValue(field)}`).join(", ")}}`;
+}
+
 /** Each client this module's resolver built with a run's asks, and those asks. */
-const builtWithConfig = new WeakMap<object, Pick<CodexClientOptions, "config" | "configOverrides">>();
+const builtWithConfig = new WeakMap<object, CodexRunClientOptions>();
 
 /**
  * Whether `client` was built by {@link createDefaultResolveCodexClient} with
@@ -113,7 +122,7 @@ const builtWithConfig = new WeakMap<object, Pick<CodexClientOptions, "config" | 
  * runs only on such a client: a host resolver that builds its own client, or
  * drops the config, gets no run rather than a sandbox wider than its level.
  */
-export function clientAppliesConfig(client: object, asked: Pick<CodexClientOptions, "config" | "configOverrides">): boolean {
+export function clientAppliesConfig(client: object, asked: CodexRunClientOptions): boolean {
   return builtWithConfig.get(client) === asked;
 }
 

@@ -22,6 +22,7 @@
  * {@link SessionFeed.retry} starts it again for every feed that shows it.
  */
 import { collapseToCanonicalLog, compareItemOrder } from "@flow-state-dev/contracts/items";
+import { isNamedItemType } from "@flow-state-dev/contracts/items/item-type-filter";
 import type { OutputItem, SessionRun } from "@flow-state-dev/core/items";
 import type { Client, SessionsApi } from "../client";
 import { backoffDelay } from "../internal/backoff";
@@ -40,7 +41,11 @@ const HISTORY_RETRIES = 4;
 const RESUME_MARKERS = ["suspension", "suspension_resume"];
 
 export type SessionFeedOptions = {
-  /** Keep only these item types. Default: every type. */
+  /**
+   * Keep only these item types, `data:<dataType>` for the `data` items of one
+   * `dataType`. Default: every type. The history's 200 items are counted after
+   * this filter, so a feed that names what it shows reads 200 of those.
+   */
   readonly itemTypes?: string[];
   /** Keep transient items too. Default false, as `useSession`. */
   readonly includeTransient?: boolean;
@@ -227,12 +232,13 @@ function startOver(share: Share): void {
  */
 export function sessionFeed(client: SessionFeedClient, sessionId: string, options: SessionFeedOptions = {}): SessionFeed {
   const retryMs = options.retryMs ?? DEFAULT_RETRY_MS;
-  const shown = options.itemTypes !== undefined && options.itemTypes.length > 0 ? options.itemTypes : undefined;
+  const shown = options.itemTypes !== undefined && options.itemTypes.length > 0 ? new Set(options.itemTypes) : undefined;
   // The resume markers are read too, though not shown: without them a filtered
   // feed can't tell a resumed gate's earlier copies from its current ones.
   const types = shown === undefined ? undefined : [...new Set([...shown, ...RESUME_MARKERS])];
+  const named = types === undefined ? undefined : new Set(types);
   const passes = (item: OutputItem): boolean =>
-    (options.includeTransient === true || item.transient !== true) && (types === undefined || types.includes(item.type));
+    (options.includeTransient === true || item.transient !== true) && (named === undefined || isNamedItemType(item, named));
 
   const share = shareOf(client, sessionId);
   const byKey = new Map<string, OutputItem>();
@@ -272,7 +278,7 @@ export function sessionFeed(client: SessionFeedClient, sessionId: string, option
   // a fresh history read and from `useSession`.
   const sortedItems = (): OutputItem[] => {
     const canonical = collapseToCanonicalLog([...byKey.values()].sort(compareItemOrder));
-    return shown === undefined ? canonical : canonical.filter((item) => shown.includes(item.type));
+    return shown === undefined ? canonical : canonical.filter((item) => isNamedItemType(item, shown));
   };
   /** The runs and state the feed shows: the share's once it follows it. */
   const fromShare = (): Pick<SessionFeedSnapshot, "runs" | "state"> => ({

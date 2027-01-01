@@ -155,7 +155,7 @@ function sessionOf(where: AcrossSessionsListQuery["where"]): string | undefined 
   return where.session;
 }
 
-/** The reads one run makes across its owner's sessions, by accessor. */
+/** The reads one run makes across its owner's sessions, by accessor. A held read (`HELD_SESSION_SEAM`) passes no `origin`. */
 export function createAcrossSessions(inputs: AcrossSessionsInputs): Record<string, AcrossSessionsCollection> {
   const admit = namedRecordAdmission(inputs.admission);
   const handles: Record<string, AcrossSessionsCollection> = Object.create(null);

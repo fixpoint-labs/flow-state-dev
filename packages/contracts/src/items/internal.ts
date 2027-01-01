@@ -22,6 +22,7 @@ export { refBlockValue, resolveBlockValueInternal } from "./resolve-value";
 // drags in non-browser-safe modules. `block-instance-id` is a pure,
 // dependency-free string helper.
 export { parseBlockInstanceId } from "../block-instance-id";
+export { OUTSIDE_TURN, withoutOutsideTurns } from "./outside-turn";
 
 /**
  * Runtime item union. Public `OutputItem` is the 10 client-visible types;

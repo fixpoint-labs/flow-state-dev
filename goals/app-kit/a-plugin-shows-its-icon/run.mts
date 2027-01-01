@@ -20,6 +20,7 @@ import type { Locator } from "playwright";
 import { freePort, intentFreeEnv, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { approvePlugins, openPluginsScreen, pickPack } from "../../lib/workstation-screens.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const PACKAGE = repoPath("packages", "workstation");
@@ -76,17 +77,9 @@ await goal("app-kit › a plugin shows its icon", { model: "n/a", issue: "FIX-33
     await page.goto(address);
     await page.locator("text=Chief of Staff").first().waitFor({ timeout: 60_000 });
     const starts = () => host.log().split("\n").filter((line) => /^\s*API:/.test(line)).length;
-    const openPlugins = async () => {
-      await page.goto(`${new URL(address).origin}/?screen=settings`);
-      await page.locator("[data-plugin-install]").waitFor({ timeout: 60_000 });
-    };
-    /** The install of pack `name`, as the approval draws it. */
-    const upload = async (name: string) => {
-      await page.locator('[data-plugin-install] input[type="file"]').setInputFiles(join(packs, `${name}-1.0.0.fsd-plugin`));
-      const install = page.locator(`[data-plugin-approval] [data-plugin="${name}"]`);
-      await install.waitFor({ timeout: 30_000 });
-      return install;
-    };
+    const openPlugins = () => openPluginsScreen(page, new URL(address).origin);
+    /** The install of pack `name`, as the install dialog previews it. */
+    const upload = async (name: string) => (await pickPack(page, join(packs, `${name}-1.0.0.fsd-plugin`))).install;
     /** The colors the icon in `row` is drawn in, off a screenshot decoded in the page. */
     const colors = async (row: Locator) => {
       const shot = (await row.locator("[data-plugin-icon]").screenshot()).toString("base64");
@@ -108,7 +101,7 @@ await goal("app-kit › a plugin shows its icon", { model: "n/a", issue: "FIX-33
     };
     const shots = process.env.GOAL_SHOTS;
     const shoot = async (name: string) => {
-      if (shots !== undefined) await page.locator("[data-plugin-manager]").screenshot({ path: join(shots, `${name}.png`) });
+      if (shots !== undefined) await page.locator('[role="dialog"], main[aria-label="Plugins"]').first().screenshot({ path: join(shots, `${name}.png`) });
     };
     return { page, host, hits, loud, starts, openPlugins, upload, colors, shoot };
   })
@@ -120,7 +113,7 @@ await goal("app-kit › a plugin shows its icon", { model: "n/a", issue: "FIX-33
     await shoot("icon-approval");
     check("approval", own(approval), `the approval draws ${approval.join(", ")}`);
     const before = starts();
-    await page.getByRole("button", { name: "Approve and restart" }).click();
+    await approvePlugins(page);
     if (!check("list", await until(() => starts() > before, (up) => up, { ms: 120_000, every: 500 }), "no new server after the approved restart")) return;
     await until(() => openPlugins().then(() => true, () => false), (ok) => ok, { ms: 60_000, every: 1_000 });
     const row = page.locator('[data-plugin-row="decision-log"][data-state="ready"]');
