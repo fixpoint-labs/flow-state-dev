@@ -22,7 +22,7 @@ const brainstorm = (id: string, rounds: ReturnType<typeof round>[], sample = fal
 function app(brainstorms: ReturnType<typeof brainstorm>[]) {
   const files = new Map<string, Uint8Array>();
   const held = (key: string) => ({
-    path: `ux-studio-files/${key}`,
+    path: `ux-studio/files/${key}`,
     readFile: async () => ({ bytes: files.get(key)!, mediaType: "", filename: key }),
     writeFile: async (file: { bytes: Uint8Array }) => void files.set(key, file.bytes),
   });
