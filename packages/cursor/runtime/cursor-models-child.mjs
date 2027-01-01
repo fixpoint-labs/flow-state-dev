@@ -32,5 +32,5 @@ if (answer === undefined) {
     answer = { listError: messageOf(err) };
   }
 }
-process.stdout.write(`${JSON.stringify(answer)}\n`);
-process.exit(0);
+// Exits only once the answer is written: a list can be longer than the pipe holds, and exiting at once cuts it short.
+process.stdout.write(`${JSON.stringify(answer)}\n`, () => process.exit(0));
