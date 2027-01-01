@@ -10,8 +10,10 @@
 **Run:** `pnpm tsx goals/artifact-app-data/keeps-what-an-app-saves/run.mts`
 **Controls:**
 - `GOAL_CONTROL=memory-only` the frame's storage as it was before the change: it starts empty, tells no one and is forgotten on reload. Must FAIL every tag: `a:reload`, `a:restart`, `a:fresh`, `a:many`, `a:apart`, `a:version`.
-- `GOAL_CONTROL=browser-only` what an app saves goes to the page's own browser storage in place of the server's record. It survives a reload and a restart on one address, and must FAIL `a:fresh`, `a:many` and `a:version`, where the address or the browser is new.
+- `GOAL_CONTROL=browser-only` what an app saves goes to the page's own browser storage in place of the server's record. It survives a reload and a restart on one address, and must FAIL `a:fresh`, `a:many` and `a:version`, where the address or the browser is new. `a:apart` also goes red: its last clause reads the tracker's entries carried from the fresh browser step, so it has no red state of its own here.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-31 | 25a050a427 | n/a | PASS | all six tags drawn as entered: a reload two frames after the press, a restart on the same folder, a fresh browser at a new address, a second entry + a 150,000-character entry + a removal, two other apps apart, version 2 |
+| 2026-12-31 | 25a050a427 | n/a | CONTROL HELD | `memory-only` red on every tag; `browser-only` red on `a:fresh`, `a:many`, `a:version`, and `a:apart` as documented |

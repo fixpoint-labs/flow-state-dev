@@ -71,7 +71,8 @@ export function useKeeper(artifact: string | undefined, write: boolean, start: D
 
 await goal("artifact-app-data › an app keeps what it saves", { model: "n/a", issue: "FIX-3516" })
   .control("memory-only", { mustFail: ALL })
-  .control("browser-only", { mustFail: ["a:fresh", "a:many", "a:version"] })
+  // `a:apart` ends by reading the tracker, whose entries from the fresh browser are not there either: a co-failure, not a second thing it proves.
+  .control("browser-only", { mustFail: ["a:fresh", "a:many", "a:version"], alsoRed: ["a:apart"] })
   .setup(async ({ scratch: dir, control, defer, say }) => {
     const workdir = join(dir, "workdir");
     mkdirSync(workdir, { recursive: true });
