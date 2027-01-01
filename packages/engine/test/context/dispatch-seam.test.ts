@@ -176,7 +176,7 @@ describe("a dispatcher spawning a child session (the `key` policy)", () => {
           dispatch: {
             type: "internal",
             action: "work",
-            from: { block: "spawn-work", sessionId: "s_parent" },
+            from: { block: "spawn-work", sessionId: "s_parent", requestId: first.requestId },
             key: "doc-1"
           }
         }
@@ -188,6 +188,14 @@ describe("a dispatcher spawning a child session (the `key` policy)", () => {
       expect(second.output).toMatchObject({ sessionId: handle.sessionId, adopted: true });
       await until(() => observed.runs.length === 2, "the second child run");
       expect(observed.runs[1]).toMatchObject({ sessionId: handle.sessionId, input: { note: "second" } });
+
+      // One child, two runs, two senders in the same session. Only the request
+      // id tells them apart: block, session and key are identical on both.
+      const secondRecord = await runtime.stores.request.get((second.output as { requestId: string }).requestId);
+      expect(second.requestId).not.toBe(first.requestId);
+      expect(secondRecord?.metadata).toMatchObject({
+        dispatch: { from: { block: "spawn-work", sessionId: "s_parent", requestId: second.requestId }, key: "doc-1" }
+      });
 
       // A different key from the same parent → a different child.
       const other = await run(runtime, flow, "spawn", { key: "doc-2", note: "other" });
@@ -216,6 +224,9 @@ describe("a dispatcher delivering into an existing session (the `id` policy)", (
       );
       expect(record).toMatchObject({ source: "internal", sessionId: "s_peer", actionName: "work" });
       expect((record?.metadata as { dispatch?: { key?: string } })?.dispatch?.key).toBeUndefined();
+      expect(record?.metadata).toMatchObject({
+        dispatch: { from: { sessionId: "s_parent", requestId: result.requestId } }
+      });
     } finally {
       await state.dispose();
     }

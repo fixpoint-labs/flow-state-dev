@@ -13,7 +13,7 @@
  * row names no path (no goal check applies, or a package test stands in), passes. So does a PR with
  * no closing line, whatever its title says: early slices of an issue rightly land before its goal.
  *
- * It reads the description, so CI runs it on edits too (`.github/workflows/closing-goals.yml`).
+ * It reads the description, so CI runs it on edits too (`.github/workflows/pr-checks.yml`).
  * Tests: `scripts/validate-closing-goals.test.mjs`. No dependencies, so CI runs it without an install.
  */
 

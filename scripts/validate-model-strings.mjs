@@ -130,6 +130,9 @@ const REJECTION_IMPL_FILES = new Set([
   // Pins that Workstation turns the dotted Anthropic id into the one Anthropic
   // serves, so it has to quote the dotted form as its input.
   "packages/workstation/test/app-folder/direct-providers.test.ts",
+  // The Models Gallery reads OpenRouter's and Vercel's public lists, which spell
+  // Anthropic's ids with a dot: this test's input is those lists as they come.
+  "packages/workstation/test/example-models-gallery-plugin.test.ts",
   // Pins that a gateway model, which reports the dotted Anthropic id, still
   // gets the thinking binding, so it has to quote the dotted form as its input.
   "packages/core/test/models/thinking-binding.test.ts",
@@ -326,10 +329,10 @@ const RULES = [
     rule: "dotted-anthropic-id",
     heading: (n) => `${n} direct Anthropic model id(s) spelled with a dot`,
     fix:
-      `  A direct "anthropic/…" id reaches Anthropic as written, and Anthropic` +
-      `\n  spells its ids with hyphens: "anthropic/claude-haiku-4-5", not` +
-      `\n  "anthropic/claude-haiku-4.5". The dotted spelling belongs behind a` +
-      `\n  gateway prefix: "vercel:anthropic/claude-haiku-4.5".`,
+      `  Spell a direct Anthropic id the way Anthropic does, with hyphens:` +
+      `\n  "anthropic/claude-haiku-4-5", not "anthropic/claude-haiku-4.5".` +
+      `\n  A pinned "anthropic:…" id is sent as written. The dotted spelling` +
+      `\n  belongs behind a gateway prefix: "vercel:anthropic/claude-haiku-4.5".`,
   },
   {
     rule: "slash-multi-hop",

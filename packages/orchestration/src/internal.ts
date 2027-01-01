@@ -56,7 +56,7 @@ export {
   type LineSteerRefusal,
 } from "./tasks/steers";
 export { keepsFilerOpen } from "./tasks/helpers/filed-work";
-export { TASK_PARENT_INDEX, TASK_PHASE_INDEX } from "./tasks/collection/define-task-collection";
+export { TASK_FOLLOW_UP_INDEX, TASK_PARENT_INDEX, TASK_PHASE_INDEX, TASK_RUN_SESSION_INDEX } from "./tasks/collection/define-task-collection";
 export { decideTake, hasEnded, type TakeRule } from "./tasks/helpers/request-states";
 export { tasksInSession } from "./tasks/helpers/session-rows";
 export { readEveryTask } from "./tasks/helpers/every-task";
@@ -111,7 +111,7 @@ export { afterTaskCheck, parkedOn, STEER_TURN_DUE_MS } from "./task-board/task-r
 export { TASK_SESSION_TASK_KEY } from "./task-board/task-turn";
 
 // The task tools' and skills' pieces a worker flow composes itself.
-export { taskToolsForTurn, readTaskView, readable } from "./skills/task-tools-mixin";
+export { taskToolsForTurn, readTaskView, readable, READ_OUTPUT_LIMIT } from "./skills/task-tools-mixin";
 export { PROGRESS_NOTE_MS, STATUS_NOTE_LIMIT, progressNoteOf, throttledNotes, toolCallDetail, type ProgressNotes } from "./skills/progress-note";
 export { taskToolViews } from "./skills/views/task-list-view";
 export { taskToolSuffix } from "./skills/task-tool-suffix";

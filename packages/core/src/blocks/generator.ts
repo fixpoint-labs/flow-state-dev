@@ -69,6 +69,7 @@ import type {
   InferMixinSessionState,
   MergeTargetSchemas,
   Prettify,
+  DisabledTools,
   PresetDef,
   UsesEntry,
 } from "../mixin/types";
@@ -128,6 +129,8 @@ interface DynamicMixinSurface {
   // FIX-1613.
   /** History query entries — see `PresetDef.history`. */
   historyEntries: Array<NonNullable<PresetDef["history"]>>;
+  /** Tools turned off — see `PresetDef.disabledTools`. */
+  disabledToolEntries: Array<NonNullable<PresetDef["disabledTools"]>>;
   tools: GeneratorTool[];
   // FIX-1393.
   /** Fence-exempt controls — see `PresetDef.controlTools`. */
@@ -157,7 +160,7 @@ async function resolveDynamicMixinSurface(
   ctx: BlockContext,
   collect: DynamicMixinCollect,
 ): Promise<DynamicMixinSurface> {
-  const surface: DynamicMixinSurface = { contextEntries: [], historyEntries: [], tools: [], controlTools: [] };
+  const surface: DynamicMixinSurface = { contextEntries: [], historyEntries: [], disabledToolEntries: [], tools: [], controlTools: [] };
   const nested = mixin.uses
     ? flattenMixins(mixin.uses.filter((e): e is MixinRef => typeof e !== "function"))
     : [];
@@ -208,6 +211,9 @@ async function collectOwnPresets(
     if (preset.history !== undefined) {
       historyEntries.push(preset.history);
     }
+    if (preset.disabledTools !== undefined) {
+      surface.disabledToolEntries.push(preset.disabledTools);
+    }
     if (collect.tools && preset.tools) {
       if (Array.isArray(preset.tools)) {
         tools.push(...preset.tools);
@@ -254,6 +260,38 @@ async function resolveMixinHistoryQuery(
     query = { ...query, ...(typeof entry === "function" ? await entry(ctx) : entry) };
   }
   return query;
+}
+
+// FIX-2686.
+/**
+ * Whether a tool is on for this run: when the block's own `disabledTools` and
+ * every mixin's, static then dynamic, each leave it on. `named` is what they
+ * name to turn off, for the warning about a name no tool has; a name under
+ * `except` that no tool has keeps nothing on, and needs none.
+ */
+async function resolveDisabledTools(
+  own: DisabledTools | undefined,
+  staticEntries: ReadonlyArray<NonNullable<PresetDef["disabledTools"]>>,
+  dynamicUses: ReadonlyArray<(ctx: BlockContext) => readonly MixinRef[]>,
+  blockItemVisibility: ItemVisibility | undefined,
+  ctx: BlockContext,
+): Promise<{ isOn: (tool: { name: string }) => boolean; named: ReadonlySet<string> }> {
+  const entries = [...staticEntries];
+  for (const resolver of dynamicUses) {
+    for (const mixin of resolver(ctx)) {
+      if (!mixinMatchesAgent(mixin, blockItemVisibility)) continue;
+      const surface = await resolveDynamicMixinSurface(mixin, ctx, { tools: false, controlTools: false });
+      entries.push(...surface.disabledToolEntries);
+    }
+  }
+  const named = new Set<string>();
+  const kept: ReadonlySet<string>[] = [];
+  const all = [...(own === undefined ? [] : [own]), ...(await Promise.all(entries.map((entry) => entry(ctx))))];
+  for (const each of all) {
+    if ("except" in each) kept.push(new Set(each.except));
+    else for (const name of each) named.add(name);
+  }
+  return { isOn: ({ name }) => !named.has(name) && kept.every((names) => names.has(name)), named };
 }
 
 /**
@@ -548,17 +586,22 @@ export interface GeneratorConfig<
   user?: TypedUserSlotFn<TInput, TCtx> | GeneratorSlotStatic | Array<GeneratorSlotStatic>;
   tools?: GeneratorTool[] | ((input: NoInfer<TInput>, ctx: TCtx) => MaybePromise<GeneratorTool[]>);
   /**
-   * Names of tools to turn off for this run. Applied last, over everything the
+   * Tools to turn off for this run: their names, or `{ except: names }` to
+   * turn off every tool but those, one a mixin starts bringing later included.
+   * Applied last, over everything the
    * model would be offered: `tools`, what mixins bring (their `controlTools`
    * included), `providerTools` and `search` (named `web_search`, or
    * `google_search` on Google). It can only take tools away.
    *
-   * Read once, when the run starts. A name that matches no tool turns nothing
-   * off and logs a warning. To let whoever opens a session choose, declare the
+   * A mixin can carry one too (its preset's `disabledTools`): a tool stays on
+   * only when every one leaves it on.
+   *
+   * Read once, when the run starts. A name to turn off that matches no tool
+   * turns nothing off and logs a warning. To let whoever opens a session choose, declare the
    * list as session state and read it here:
    * `disabledTools: (_input, ctx) => ctx.session.state.disabledTools ?? []`.
    */
-  disabledTools?: (input: NoInfer<TInput>, ctx: TCtx) => readonly string[];
+  disabledTools?: (input: NoInfer<TInput>, ctx: TCtx) => DisabledTools;
   /**
    * Enable provider-native web search. When `true`, uses defaults.
    * When an object, maps normalized config to the provider's native search tool.
@@ -2108,6 +2151,7 @@ async function runOwnedGenerateLoop(params: {
       messages,
       tools: activeStepTools(toolset, activeToolNames),
       providerTools: params.providerTools.length > 0 ? params.providerTools : undefined,
+      onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
       outputSchema: params.outputSchema,
       maxTokens: params.maxTokens,
       signal: ctx.signal,
@@ -2643,6 +2687,7 @@ async function executeStreamingGeneration<TInput, TOutput>(
     messages,
     tools: compiledTools.length > 0 ? compiledTools : undefined,
     providerTools: providerTools.length > 0 ? providerTools : undefined,
+    onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
     maxTokens: config.maxTokens,
     signal: ctx.signal,
     maxSteps,
@@ -2793,6 +2838,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
         messages,
         tools: activeStepTools(toolset, activeToolNames),
         providerTools: providerTools.length > 0 ? providerTools : undefined,
+        onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
         maxTokens: config.maxTokens,
         signal: ctx.signal,
         providerOptions: resolvedProviderOpts,
@@ -3190,10 +3236,13 @@ export function generator<
           allProviderTools.push({ __providerTool: true, ...searchTool });
         }
       }
-      const disabledTools = new Set(
-        await resolveValueOrFn<readonly string[], TInput, BlockContext>(normalizedConfig.disabledTools, input, ctx)
+      const { isOn, named: disabledTools } = await resolveDisabledTools(
+        await resolveValueOrFn<DisabledTools, TInput, BlockContext>(normalizedConfig.disabledTools, input, ctx),
+        mergedSurface?.disabledToolEntries ?? [],
+        dynamicUses,
+        blockItemVisibility,
+        ctx
       );
-      const isOn = (tool: { name: string }): boolean => !disabledTools.has(tool.name);
       const resolvedProviderTools = allProviderTools.filter(isOn);
 
       const autoDescribe = normalizedConfig.describeTools !== false;
@@ -3544,6 +3593,7 @@ export function generator<
               messages,
               tools: legacyTools.length > 0 ? legacyTools : undefined,
               providerTools: resolvedProviderTools.length > 0 ? resolvedProviderTools : undefined,
+              onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
               outputSchema: generateOutputSchema,
               maxTokens: normalizedConfig.maxTokens,
               signal: ctx.signal,

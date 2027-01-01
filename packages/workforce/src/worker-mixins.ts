@@ -121,10 +121,10 @@ const BUILD_TIME_ONLY_KEYS = [
  * the worker's fence"* and *"lets a selected preset's CONTROL tool through the
  * same empty tools list"*, one key apart on the same worker.
  *
- * `history` is dynamic for the same reason: core collects a
- * dynamic entry's `history` query with its context.
+ * `history` and `disabledTools` are dynamic for the same reason: core collects
+ * a dynamic entry's with its context.
  */
-const DYNAMIC_KEYS = ["context", "tools", "controlTools", "history"] as const satisfies readonly (keyof PresetDef)[];
+const DYNAMIC_KEYS = ["context", "tools", "controlTools", "history", "disabledTools"] as const satisfies readonly (keyof PresetDef)[];
 
 /**
  * The surface keys that fill a point. A fill resolves when the flow is built,

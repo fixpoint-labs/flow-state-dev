@@ -434,6 +434,7 @@ function buildAiSdkRequest(
     messages: unknown[];
     tools?: GeneratorModelTool[];
     providerTools?: ProviderTool[];
+    onProviderToolStart?: () => void;
     outputSchema?: unknown;
     maxTokens?: number;
     signal?: AbortSignal;
@@ -570,6 +571,10 @@ function buildAiSdkRequest(
 
       return result;
     };
+  }
+
+  if (options.onProviderToolStart !== undefined) {
+    request.onToolExecutionStart = options.onProviderToolStart;
   }
 
   if (options.outputSchema !== undefined) {

@@ -245,6 +245,18 @@ describe("the changes read answers what the snapshot shows (V2)", () => {
     expect(await answeredPairs(router, "&item_types=message,status")).toEqual(snapshot);
   });
 
+  // FIX-3517.
+  it("takes one dataType of data items", async () => {
+    const built = buildRouter();
+    router = built.router;
+    await seedSession(built.stores);
+
+    for (const [types, shown] of [["data:widget", [`${REQ_A}/data`]], ["data:other", []], ["data", [`${REQ_A}/data`]]] as const) {
+      expect(await snapshotPairs(router, `&item_types=${types}`)).toEqual(shown);
+      expect(await answeredPairs(router, `&item_types=${types}`)).toEqual(shown);
+    }
+  });
+
   // `item_types` is the caller's to write, so naming a type must not open what
   // the client view hides unless trace observability is on (off in production
   // unless `FSDEV_TRACE_OBSERVABILITY=true`).

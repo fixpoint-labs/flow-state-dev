@@ -65,7 +65,6 @@ import {
   harnessRunChangesView,
   HarnessRunChangesRefused,
   harnessTaskInputSchema,
-  MAX_ANSWER_CHARS,
   runOwnerClaimOrder,
 } from "../src";
 import { harnessTaskId } from "../src/workspace";
@@ -510,21 +509,21 @@ describe("a coding run that made changes waits for a person's review", () => {
     }
   }, 60_000);
 
-  // FIX-3019.
-  it("keeps a long final message's report on the review and the output, so a card can still read it", async () => {
-    // The report sits at the end of a message past the answer's cap: a cut that kept the head would lose it.
+  // FIX-3019, FIX-3511.
+  it("keeps a long final message whole on the review and the output, report and middle both", async () => {
+    // A report past 8,000 characters, the old cap, with a list in its middle a cut used to lose.
     const report = "## What changed\nThe flag is renamed.\n\n## Checks\n- passed: pnpm test — 12 passing\n- not done: browser check — no browser here\n\n## Worth knowing\n- The old flag still reads.";
-    const finalMessage = `I renamed the flag.\n\n${"Working through the call sites one by one.\n".repeat(300)}\n${report}`;
-    expect(finalMessage.length).toBeGreaterThan(MAX_ANSWER_CHARS);
+    const sites = Array.from({ length: 400 }, (_, i) => `- call site ${i + 1}: renamed`).join("\n");
+    const finalMessage = `I renamed the flag.\n\n${sites}\n\n${report}`;
+    expect(finalMessage.length).toBeGreaterThan(8_000);
     const h = host({ script: ["commits"], finalMessage });
     try {
       await h.start();
       const held = await h.until(h.waiting, "the review");
       const data = await h.reviewData(held);
-      expect((data!.answer as string).length).toBeLessThanOrEqual(MAX_ANSWER_CHARS);
-      expect(data!.answer).toMatch(/^I renamed the flag\./);
+      expect(data!.answer).toBe(finalMessage);
       expect(reviewDetail(data)!.report).toEqual({
-        lead: expect.stringMatching(/^I renamed the flag\.[\s\S]*left out to fit/),
+        lead: expect.stringMatching(/^I renamed the flag\.[\s\S]*- call site 200: renamed[\s\S]*- call site 400: renamed$/),
         changed: "The flag is renamed.",
         checks: [
           { status: "passed", text: "pnpm test — 12 passing" },
@@ -533,10 +532,10 @@ describe("a coding run that made changes waits for a person's review", () => {
         notes: ["The old flag still reads."],
         extra: [],
       });
-      // The output keeps the same cut answer, the one the Inbox reads.
+      // The output carries the same whole answer, the one a teammate's getTask and the Inbox read.
       await h.answer({ verdict: "accepted" });
       const done = await h.until((t) => t.status === "done", "the accept to complete it");
-      expect((done.output as { answer: string }).answer).toBe(data!.answer);
+      expect((done.output as { answer: string }).answer).toBe(finalMessage);
     } finally {
       await h.dispose();
     }

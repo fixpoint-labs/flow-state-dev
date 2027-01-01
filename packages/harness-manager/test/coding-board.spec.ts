@@ -317,6 +317,23 @@ describe("the coding board view, for one open task", () => {
     expect((await read({ taskId: coding!.entry.id })).find((entry) => entry.id === coding!.entry.id)).toMatchObject({ report: null });
   });
 
+  // FIX-3511.
+  it("keeps a long answer's report on the card when the answer is past getTask's cut", async () => {
+    const { entries, write, read } = await filed(["Review the pull requests"]);
+    const [{ key, entry }] = entries as [(typeof entries)[number]];
+    // The output now carries a run's whole answer, so one can be past the card's cut.
+    const list = Array.from({ length: 1_200 }, (_, i) => `- PR #${i + 1}: reviewed`).join("\n");
+    const answer = `Reviewed them all.\n\n${list}\n\n## What changed\nNothing: a review.\n\n## Checks\n- passed: gh pr list`;
+    expect(answer.length).toBeGreaterThan(20_000);
+    await write(key, { ...entry, status: "done", output: { answer } });
+    const opened = (await read({ taskId: entry.id }))[0]! as unknown as { detail: { answer: string; answerCut: boolean }; report: unknown };
+    expect(opened.detail.answerCut).toBe(true);
+    expect(opened.detail.answer.length).toBeLessThanOrEqual(20_000);
+    expect(opened.detail.answer).toMatch(/^Reviewed them all\./);
+    // A head cut would have no report to read: the card's keeps it.
+    expect(opened.report).toMatchObject({ changed: "Nothing: a review.", checks: [{ status: "passed", text: "gh pr list" }] });
+  });
+
   // FIX-3019.
   it("names the open task's requests, every attempt's once, so a screen shows only that task's items of a shared run session", async () => {
     const { entries, write, read } = await filed(["Fix the build", "Follow up"]);

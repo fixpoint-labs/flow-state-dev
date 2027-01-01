@@ -14,6 +14,7 @@ import { z } from "zod";
 import { bundleEntry } from "@flow-state-dev/app/kit";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
+import { isOneOffSessionId } from "@flow-state-dev/core/helpers";
 import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
 import { FlowProvider } from "@flow-state-dev/react";
 import * as pluginUi from "../plugin-ui";
@@ -73,12 +74,32 @@ describe("reads and actions", () => {
     expect(await screen.findByText(/Write something first\./)).toBeTruthy();
   });
 
+  // The navigator folds one-off sessions, so a screen's presses don't bury the user's conversations.
+  it("runs each action in a one-off session of its own", async () => {
+    const real = notes();
+    const ran: string[] = [];
+    const fetcher: typeof fetch = (input, init) => {
+      if (typeof init?.body === "string") ran.push((JSON.parse(init.body) as { sessionId?: string }).sessionId ?? "");
+      return real(input, init);
+    };
+    render(<FlowProvider userId="alice" baseUrl="" fetcher={fetcher}><Notes /></FlowProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Kept 1")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Kept 2")).toBeTruthy();
+    const sessions = ran.filter((id) => id !== "");
+    expect(new Set(sessions).size).toBe(2);
+    expect(sessions.every(isOneOffSessionId)).toBe(true);
+  });
+
   it("keeps the last answer on screen, and says so, while Workstation can't be reached", async () => {
     const real = notes();
     let down = false;
     const fetcher: typeof fetch = (input, init) => (down ? Promise.reject(new TypeError("Failed to fetch")) : real(input, init));
     render(<FlowProvider userId="alice" baseUrl="" fetcher={fetcher}><Notes /></FlowProvider>);
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    // The action's own answer too, or it fails as well and the message is there twice.
+    expect(await screen.findByText("Kept 1")).toBeTruthy();
     expect(await screen.findByText("Notes: milk")).toBeTruthy();
     down = true;
     const unreachable = "Workstation isn't answering. Try again in a moment.";
