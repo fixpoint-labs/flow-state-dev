@@ -183,11 +183,11 @@ var artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.strin
 var makingSchema = z.object({ session: z.string(), at: z.number(), text: z.string(), kind: z.string(), template: z.string(), own: z.boolean() });
 var librarySchema = z.object({ artifacts: z.array(artifactSchema), making: z.array(makingSchema).optional() });
 var resources = {
-  artifacts: defineResource({ scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY })
+  artifacts: defineResource({ ref: "artifacts/library", scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY })
 };
 var contentResources = {
   ...resources,
-  artifactContent: defineResourceCollection({ pattern: "artifact-content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) })
+  artifactContent: defineResourceCollection({ pattern: "artifacts/content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) })
 };
 var refOf = (ctx) => ctx.resources.artifacts;
 var contentsOf = (ctx) => ctx.resources.artifactContent;
@@ -249,7 +249,7 @@ var templateSchema = z2.object({ id: z2.string(), name: z2.string(), use: z2.str
 var templatesSchema = z2.object({ templates: z2.array(templateSchema) });
 var templateResources = {
   ...contentResources,
-  artifactTemplates: defineResource2({ scope: "user", flowIsolation: false, stateSchema: templatesSchema, default: { templates: [] } })
+  artifactTemplates: defineResource2({ ref: "artifacts/templates", scope: "user", flowIsolation: false, stateSchema: templatesSchema, default: { templates: [] } })
 };
 var refOf2 = (ctx) => ctx.resources.artifactTemplates;
 var readTemplates = (ctx) => refOf2(ctx).state.templates;
@@ -456,7 +456,7 @@ var ordersSchema = z3.object({ orders: z3.array(orderSchema) });
 var KEPT = 30;
 var coderResources = {
   ...templateResources,
-  artifactOrders: defineResource3({ scope: "user", flowIsolation: false, stateSchema: ordersSchema, default: { orders: [] } })
+  artifactOrders: defineResource3({ ref: "artifacts/orders", scope: "user", flowIsolation: false, stateSchema: ordersSchema, default: { orders: [] } })
 };
 var refOf3 = (ctx) => ctx.resources.artifactOrders;
 var changeOrders = (ctx, next) => retryOnConflict3(

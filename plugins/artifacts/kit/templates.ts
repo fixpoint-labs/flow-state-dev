@@ -14,7 +14,7 @@ type Kept = { readonly templates: readonly Template[] };
 
 export const templateResources = {
   ...contentResources,
-  artifactTemplates: defineResource({ scope: "user", flowIsolation: false, stateSchema: templatesSchema, default: { templates: [] } as z.infer<typeof templatesSchema> }),
+  artifactTemplates: defineResource({ ref: "artifacts/templates", scope: "user", flowIsolation: false, stateSchema: templatesSchema, default: { templates: [] } as z.infer<typeof templatesSchema> }),
 } as const;
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifactTemplates: { readonly state: Kept } }).artifactTemplates;
 export const readTemplates = (ctx: BlockContext): readonly Template[] => refOf(ctx).state.templates;
