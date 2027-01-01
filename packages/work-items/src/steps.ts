@@ -11,7 +11,7 @@ import { typeNamed, withoutRefusals, withQuestion, type WorkItemTypes } from "./
 /** How many times a plan may be judged not good enough before the user is asked. */
 const PLAN_ROUNDS = 3;
 /** How many times finished work goes back to the plan before the user is asked. */
-export const RETURNS = 3;
+const RETURNS = 3;
 
 /** What a user can answer when the flow asks: each does one thing to the item. */
 const AGAIN = "Try again";

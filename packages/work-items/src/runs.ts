@@ -39,7 +39,7 @@ export const runInputSchema = workItemRefSchema.extend({
   messages: z.array(messageSchema).default([]),
 });
 /** {@link runInputSchema}'s type. */
-export type RunInput = z.infer<typeof runInputSchema>;
+type RunInput = z.infer<typeof runInputSchema>;
 
 /** The running user's board. */
 export const runsOf = async (ctx: BlockContext): Promise<TaskCollectionRef> =>
