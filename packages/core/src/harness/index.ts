@@ -131,6 +131,7 @@ export {
   observedPullRequestStateSchema,
   observedPullRequestsCollection,
   pullRequestKey,
+  pullRequestNumberOfKey,
   pullRequestRefFromUrl,
   writePullRequests,
 } from "../types/pull-requests";

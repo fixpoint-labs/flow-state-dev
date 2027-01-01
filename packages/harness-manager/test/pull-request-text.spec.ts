@@ -27,8 +27,12 @@ describe("a pull request's title", () => {
     );
   });
 
-  it("with no title, is the goal's first sentence when that fits", () => {
-    expect(pullRequestText({ goal: LONG_GOAL, title: null, branch: "b" }, manyCommits).title).toBe("The FIX-3516 spec PR #7178 is merged");
+  // A period ends an abbreviation as often as a sentence: a title stopped there reads as whole, and wrong.
+  it("with no title, is the goal cut at a word and marked as cut, never stopped at an abbreviation's period", () => {
+    const goal = "Fix the coder flow's handling of stacked work, e.g. a task that names another pull request's branch to build on";
+    const { title } = pullRequestText({ goal, title: null, branch: "b" }, manyCommits);
+    expect(title).toBe("Fix the coder flow's handling of stacked work, e.g. a task that names…");
+    expect(pullRequestText({ goal: LONG_GOAL, title: null, branch: "b" }, manyCommits).title.endsWith("…")).toBe(true);
   });
 
   it("with no title and no short sentence, is cut at a word, never mid-word", () => {

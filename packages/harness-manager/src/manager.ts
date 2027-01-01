@@ -50,6 +50,7 @@ import {
   harnessModelSchema,
   harnessRunInputSchema,
   narrowestAccess,
+  pullRequestNumberOfKey,
   refuseUnacceptedAttachments,
 } from "@flow-state-dev/core/harness";
 import { withTimeout, errorText } from "@flow-state-dev/core/helpers";
@@ -2049,7 +2050,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const kept = recorded.pullRequest ?? null;
       if (asked === undefined || asked === kept?.number) return kept;
       const own = [
-        ...(recorded.landedPullRequests ?? []).map((key) => Number(key.slice(key.lastIndexOf("/") + 1))),
+        ...(recorded.landedPullRequests ?? []).flatMap((key) => pullRequestNumberOfKey(key) ?? []),
         ...(await taskPullRequests(ctx, recorded.requestIds ?? [])).map((pr) => pr.number),
       ];
       if (own.includes(asked)) return kept;
@@ -2300,7 +2301,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const briefPrompt = news.length === 0 ? withSteers : `${withSteers}\n\n${renderSteers(news, state.wakeNews ?? PULL_REQUEST_NEWS)}`;
       return {
         // What a contained run can do, and where its work goes, before anything else.
-        prompt: [...(level === "contained" && state.folder === null ? [CONTAINED_LEAD] : []), ...destinationLead(state, await landedNumbers(ctx, state)), briefPrompt].join("\n\n"),
+        prompt: [...(level === "contained" && state.folder === null ? [CONTAINED_LEAD] : []), ...destinationLead(state, await lastLanded(ctx, state)), briefPrompt].join("\n\n"),
         ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
       };
     },
@@ -4691,23 +4692,29 @@ const CONTAINED_LEAD =
 /** The coding tools' own folders at a checkout's root, whose hooks a tool rewrites as a run starts. */
 const TOOL_FOLDERS = /^\.(claude|codex|cursor)\//;
 
-/** The numbers of the pull requests an accept on this task landed on (`landedPullRequests`); none when its record can't be read. */
-async function landedNumbers(ctx: CollectionHoldingContext, state: Pick<ManagerState, "topic">): Promise<number[]> {
-  if (state.topic == null) return [];
+/**
+ * The number of the pull request an accept on this task last landed on
+ * (`landedPullRequests`), or `null` when none did or the record can't be read:
+ * {@link destinationLead} words what it says so that it is true either way.
+ */
+async function lastLanded(ctx: CollectionHoldingContext, state: Pick<ManagerState, "topic">): Promise<number | null> {
+  if (state.topic == null) return null;
   const keys = (await readRunRecord(ctx, state.topic).catch(() => undefined))?.landedPullRequests ?? [];
-  return keys.map((key) => Number(key.slice(key.lastIndexOf("/") + 1))).filter(Number.isInteger);
+  const last = keys[keys.length - 1];
+  return last === undefined ? null : pullRequestNumberOfKey(last);
 }
 
 /**
  * What a run is told, before its brief, of where it works and where its
- * commits go; nothing for a task that chose neither. `landed` is the pull
- * requests an accept on this task opened or pushed to (`landedPullRequests`):
- * a later turn's commits are pushed to them, so the run is told that, not that
- * one is yet to be opened.
+ * commits go; nothing for a task that chose neither. A worktree run's commits
+ * are pushed for it: onto the task's pull request while it is open, else into
+ * a new one. `landed` names the one an accept last landed on
+ * ({@link lastLanded}); it may have merged or closed since, so the run is told
+ * both ways, never one that can turn out false.
  */
 export function destinationLead(
   state: Pick<ManagerState, "folder" | "workspacePath" | "live" | "branch" | "landOn" | "pullRequest">,
-  landed: readonly number[] = [],
+  landed: number | null = null,
 ): string[] {
   if (state.folder !== null) {
     return [
@@ -4726,15 +4733,14 @@ export function destinationLead(
     ];
   }
   if (state.landOn === null) return [];
-  const onto = landed.map((number) => `#${number}`).join(", ");
   const goes =
     state.landOn === "local-branch"
       ? " Your commits stay on your branch: don't push them or open a pull request."
       : state.pullRequest !== null
         ? ""
-        : landed.length > 0
-          ? ` Don't push or open a pull request yourself: when you finish, your commits are pushed for you to this task's pull request ${onto}. Say so when you report, never that nothing is pushed.`
-          : " Don't push or open a pull request yourself: one is opened from your commits when you finish.";
+        : " Don't push or open a pull request yourself: when you finish, your commits are pushed for you to " +
+          (landed === null ? "this task's pull request if one is open" : `this task's pull request #${landed} if it is still open`) +
+          ", and otherwise one is opened from your commits. Say that when you report, never that nothing is pushed.";
   return [`Commit only the files you changed, by name: a tool may have rewritten its own files here as you started.${goes}`];
 }
 

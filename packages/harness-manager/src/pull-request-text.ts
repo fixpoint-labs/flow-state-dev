@@ -1,17 +1,19 @@
 /**
  * The title and body an accepted run's pull request opens with. The title
- * names the work, never a goal cut off mid-sentence.
+ * names the work, and a shortened one never cuts a word in half.
  */
 import { commandChecksSummary, type CommandCheckResult } from "./command-check";
 
 /** The most characters a pull request's title keeps. */
 const PULL_REQUEST_TITLE_CHARS = 72;
 
-/** A title cut to fit: its first sentence when that fits, else cut at a word with `…`, never mid-word. */
+/**
+ * A title cut to fit, at a word with `…`, never mid-word, so a shortened
+ * title always shows it was. Not at a sentence's end: a period can be an
+ * abbreviation's (`e.g.`, `vs.`).
+ */
 function titleOf(text: string): string {
   if (text.length <= PULL_REQUEST_TITLE_CHARS) return text;
-  const sentence = /^(.+?[.!?])(?:\s|$)/.exec(text)?.[1];
-  if (sentence !== undefined && sentence.length <= PULL_REQUEST_TITLE_CHARS) return sentence.replace(/\.$/, "");
   const cut = text.slice(0, PULL_REQUEST_TITLE_CHARS - 1);
   const word = cut.lastIndexOf(" ");
   return `${(word > 0 ? cut.slice(0, word) : cut).replace(/[\s,;:.-]+$/, "")}…`;
