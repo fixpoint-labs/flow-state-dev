@@ -341,6 +341,11 @@
   flex: none;
   color: var(--ink4);
 }
+.lin-md blockquote {
+  margin: 0;
+  padding-left: var(--s2);
+  border-left: 2px solid var(--line2);
+}
 .lin-md code,
 .lin-md pre {
   border-radius: var(--radius-sm);

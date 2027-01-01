@@ -47,7 +47,7 @@ async function open(steps: GeneratorModelResult[], worker = WORKER, wrap = (base
     },
     run: (action: string, input: Record<string, unknown>) => app.client().flow("linear").send(action, input, { sessionId: `run-${action}` }).then((sent) => sent.result({ pollMs: 50 })),
     permit: (tool: string, permission: string) => app.client().flow("connectors").send("setPermission", { connector: "linear", tool, permission }, { sessionId: "run-permit" }).then((sent) => sent.result({ pollMs: 50 })),
-    items: async () => JSON.stringify(await app.client().sessions.state(session.id, { items: true } as never)),
+    items: async () => JSON.stringify(await app.client().sessions.state(session.id, { includeItems: true } as never)),
     /** Send a message. `asked` waits for the approval it stops at, `answer` gives it, and `done` waits for its end. */
     turn: async (message: string) => {
       const { requestId } = await workforce.send(session.id, message);

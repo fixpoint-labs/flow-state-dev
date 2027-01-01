@@ -9,7 +9,7 @@ export default function ChangeCard({ item }: WorkstationCardProps<Change>) {
   return (
     <Screen accent="iris" className="lin-changed" data-outcome={change.outcome}>
       <p>
-        {problem === undefined ? DID[change.tool] : "Not confirmed:"} {change.issue === null ? null : <InLinear url={change.url}>{change.issue}</InLinear>} {change.title}
+        {problem === undefined ? DID[change.tool] : change.outcome === "refused" ? "Refused:" : "Not confirmed:"} {change.issue === null ? null : <InLinear url={change.url}>{change.issue}</InLinear>} {change.title}
         {change.lines.length === 0 ? null : <span className="lin-soft"> · {change.lines.join(" · ")}</span>}
         {change.approved ? null : <span className="lin-soft"> · without asking</span>}
       </p>

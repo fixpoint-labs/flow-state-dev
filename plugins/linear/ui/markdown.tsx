@@ -36,6 +36,7 @@ export function Markdown({ text }: { text: string }) {
             .map((line, j) => {
               const [, space, mark, box, words] = /^(\s*)(?:([-*+]|\d+[.)]|#{1,6}|>)\s+)?(?:\[([ xX])\]\s+)?(.*)$/.exec(line)!;
               if (mark?.startsWith("#")) return <h4 key={`${i}.${j}`}>{inline(words!)}</h4>;
+              if (mark === ">") return <blockquote key={`${i}.${j}`}>{inline(words!)}</blockquote>;
               if (mark === undefined) return <p key={`${i}.${j}`}>{inline(words!)}</p>;
               return (
                 <p key={`${i}.${j}`} className="lin-md-item" style={{ paddingLeft: Math.min(space!.length, 8) * 8 }}>

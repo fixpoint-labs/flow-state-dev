@@ -171,8 +171,9 @@ describe("linear cards", () => {
   });
 
   it("links to nothing but https, and draws outside text as text", async () => {
-    await draw("issue", { ...entry({ url: "javascript:alert(1)" }), description: "<img src=x> ![shot](https://uploads.example/a.png) [bad](javascript:alert(1))", cut: false, estimate: null, parent: null, created: null, subs: [], moreSubs: false, relations: [], pulls: [{ number: 1, title: "Fix", url: "javascript:alert(1)", status: "open" }], history: [], at: Date.now() });
+    await draw("issue", { ...entry({ url: "javascript:alert(1)" }), description: "> Said by a customer\n\n<img src=x> ![shot](https://uploads.example/a.png) [bad](javascript:alert(1))", cut: false, estimate: null, parent: null, created: null, subs: [], moreSubs: false, relations: [], pulls: [{ number: 1, title: "Fix", url: "javascript:alert(1)", status: "open" }], history: [], at: Date.now() });
     expect(document.querySelector("img")).toBeNull();
+    expect(document.querySelector("blockquote")!.textContent).toBe("Said by a customer");
     expect(screen.getAllByRole("link").map((one) => one.getAttribute("href"))).toEqual(["https://uploads.example/a.png"]);
   });
 
@@ -180,5 +181,9 @@ describe("linear cards", () => {
     await draw("change", { id: "1", tool: "UpdateIssue", issue: "ENG-1", title: "Checkout fails", url: null, lines: ["State: Todo → Done"], by: null, at: 1, approved: true, outcome: "unsure" });
     expect(document.body.textContent).toContain("Linear didn't confirm this");
     expect(document.body.textContent).not.toContain("Changed");
+    cleanup();
+    await draw("change", { id: "1", tool: "UpdateIssue", issue: "ENG-1", title: "Checkout fails", url: null, lines: [], by: null, at: 1, approved: true, outcome: "refused" });
+    expect(document.body.textContent).toMatch(/Refused: .*Nothing was changed/);
+    expect(document.body.textContent).not.toContain("Not confirmed");
   });
 });
