@@ -2,7 +2,7 @@
 /**
  * The plugins a folder offers: the `plugins/` beside an app that runs from its own checkout. What is
  * there ({@link offeredPlugins}), the files of one that ship ({@link copyOffered}), how each installed
- * plugin stands against it ({@link pluginStanding}), and the update step ({@link updatePlugins}).
+ * plugin stands against it ({@link pluginStandings}), and the update step ({@link updatePlugins}).
  *
  * A start calls `updatePlugins` once, before it loads any plugin. An installed copy is replaced there
  * without asking when it came from this folder, nobody changed it, it is on with its automatic updates
@@ -211,7 +211,7 @@ async function copyState(from: ReadFrom, plugin: OfferedPlugin, installed: Insta
  * whether someone changed it, and the folder's version when it has one to offer, with why it isn't in.
  * `undefined` for one linked in developer mode, which runs from its source folder.
  */
-export async function pluginStanding(from: ReadFrom, principals: "single" | "multi", folder: string, plugin: OfferedPlugin, installed: InstalledPlugin, record: PluginRecord | undefined): Promise<PluginStanding | undefined> {
+async function pluginStanding(from: ReadFrom, principals: "single" | "multi", folder: string, plugin: OfferedPlugin, installed: InstalledPlugin, record: PluginRecord | undefined): Promise<PluginStanding | undefined> {
   const version = plugin.manifest?.version;
   const has = installed.manifest?.version;
   if (installed.developer === true || has === undefined) return undefined;
@@ -277,7 +277,7 @@ export async function pluginStandings(from: ReadFrom, principals: "single" | "mu
 
 /**
  * Put in each new version `folder` has of an installed plugin that follows it, once, before the start
- * loads any: those whose {@link pluginStanding} is `next-start`. One that can't be installed is named
+ * loads any: those whose {@link pluginStandings} is `next-start`. One that can't be installed is named
  * with why and keeps the version it has; nothing here stops the start. `recovering`, the start after a
  * failed restart was put back, installs none: that start must be the last good one.
  */
