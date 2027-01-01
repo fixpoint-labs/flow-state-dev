@@ -16,10 +16,11 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Conversation } from "../src/components/Conversation";
 import { waitingCards } from "../src/components/ConversationBody";
+import { drawsLine } from "../src/components/lines";
 import type { Popup } from "../src/components/Popups";
 import type { ConversationView } from "../src/lib/conversation";
 import { lookOf } from "../src/lib/looks";
-import { boardPass, filed, linesOf, message, thought } from "./lines";
+import { boardPass, filed, linesOf, message, thought, waitingCard } from "./lines";
 import { rosterEntry, scriptedServer } from "./scripted-server";
 import { codingTask, hold, POPUP_READ, standInFollower, stubServer, TestProvider } from "./stub-server";
 
@@ -132,6 +133,35 @@ describe("where each card goes", () => {
   it("takes the line when the other card was opened after it", () => {
     const tasks = [task("t1", [hold("review", "Review t1", { openedAt: 200 })]), task("t2", [hold("question", "Which branch?", { id: "h2", taskId: "t2", openedAt: 250 })])];
     expect(slots(tasks, [filedFor("t1", 100), later])).toEqual({ before: { 1: ["t2"] }, instead: { 0: "t1" } });
+  });
+
+  // FIX-3574. A card stands where its wait began, which can be a day above the reply that says it needs you.
+  describe("once a later reply shows it", () => {
+    const review = [task("t1", [hold("review", "Review t1", { openedAt: 200 })])];
+    const reply = (ts: number) => [at(ts, waitingCard(`w${ts}`, `q${ts}`, "t1")), at(ts + 1, message(`r${ts}`, `q${ts}`, "assistant", "It needs your review."))];
+
+    it("moves there, and is drawn once", () => {
+      expect(slots(review, [filedFor("t1", 100), later, ...reply(400)])).toEqual({ before: { 2: ["t1"] }, instead: {} });
+    });
+
+    it("goes to the newest reply that showed it", () => {
+      expect(slots(review, [filedFor("t1", 100), later, ...reply(400), ...reply(500)])).toEqual({ before: { 4: ["t1"] }, instead: {} });
+    });
+
+    it("leaves a wait that began after it where that wait began", () => {
+      const again = [task("t1", [hold("review", "Review t1", { openedAt: 450 })])];
+      expect(slots(again, [filedFor("t1", 100), ...reply(400), at(500, message("m10", "q2", "user", "And now?"))])).toEqual({ before: { 3: ["t1"] }, instead: {} });
+    });
+
+    it("moves no other task's card", () => {
+      const both = [...review, task("t2", [hold("question", "Which branch?", { id: "h2", taskId: "t2", openedAt: 250 })])];
+      expect(slots(both, [filedFor("t1", 100), later, ...reply(400)])).toEqual({ before: { 1: ["t2"], 2: ["t1"] }, instead: {} });
+    });
+
+    it("draws nothing of its own there once the task no longer waits", () => {
+      expect(linesOf([...reply(400)]).filter(drawsLine).map((line) => line.kind)).toEqual(["assistant"]);
+      expect(slots([task("t1", [])], [filedFor("t1", 100), ...reply(400)])).toEqual({ before: {}, instead: {} });
+    });
   });
 
   it("keeps both when the window's divider is drawn between", () => {

@@ -23,6 +23,8 @@ export const SETTINGS_FILE = "settings.json";
 export const ENV_FILE = ".env";
 /** The folder each app keeps its data under, one folder per app; never committed. */
 export const DATA_DIR = "data";
+/** The folder under `data/` where a run's own files sit in its checkout (`harness-manager`): what the host reads from it, and what a sweep of finished worktrees lets go with one. */
+export const HARNESS_MANAGER_DIR = "harness-manager";
 /** The host OS user's record of trusted folders and enabled plugins, in `~/.flow-state/` only. */
 export const TRUST_FILE = "trust.json";
 

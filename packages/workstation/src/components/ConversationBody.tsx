@@ -21,6 +21,7 @@ import { displayName } from "../lib/roster";
 import { answeringStep, answeringText, turnStartedAt } from "../lib/status";
 import { ANSWERED_LINES_MAX, pendingFor, useTalk } from "../lib/talk";
 import { taskStatus, workerOf } from "../lib/task";
+import { WAITING_CARD_DATA_TYPE } from "../lib/waiting-card";
 import { useNow } from "../lib/use-watch";
 import { cn } from "../lib/utils";
 import { Chapters, chaptersOf } from "./Chapters";
@@ -445,7 +446,9 @@ export type WaitingSlots = { before: ReadonlyMap<number, readonly Waiting[]>; in
 /**
  * The cards the conversation draws for what its tasks wait on you for: each
  * open hold of each running task, and each hold answered here, drawn before the
- * first line written after it was asked (at the end when none was). An open
+ * first line written after it was asked (at the end when none was), or, when a
+ * later reply showed the task's card (`WAITING_CARD_DATA_TYPE`), in the newest
+ * reply that did: the card moves there, so one wait is never two cards. An open
  * review with nothing on screen between it and its task's own line (no drawn
  * line, no other card, not the divider drawn before line `markAt`) takes that
  * line's place: the task's start and end with nothing between are one thing.
@@ -464,10 +467,17 @@ export function waitingCards(
   const done = Object.entries(answers)
     .filter(([key]) => !open.some((w) => w.key === key))
     .map(([key, a]) => ({ key, task: a.task, hold: undefined, openedAt: a.openedAt }));
+  // Where a reply last showed each task's card.
+  const shown = new Map<string, number>();
+  lines.forEach((line, i) => {
+    if (line.kind !== "data" || line.item.dataType !== WAITING_CARD_DATA_TYPE) return;
+    const { taskId } = line.item.value as { taskId?: string };
+    if (taskId !== undefined) shown.set(taskId, i);
+  });
   const placed = [...open, ...done]
     .map((w) => {
-      const at = lines.findIndex((line) => (lineTime(line) ?? 0) > w.openedAt);
-      return { ...w, at: at < 0 ? lines.length : at };
+      const after = lines.findIndex((line) => (lineTime(line) ?? 0) > w.openedAt);
+      return { ...w, at: Math.max(after < 0 ? lines.length : after, shown.get(w.task.id) ?? 0) };
     })
     .sort((a, b) => a.openedAt - b.openedAt);
   const before = new Map<number, Waiting[]>();

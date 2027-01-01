@@ -13,9 +13,11 @@ import { EditTeammateDialog } from "./EditTeammateDialog";
 import { namesGateway } from "../../server/model-list.ts";
 import { ConnectionBanner, isFeedStale } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
+import { OtherSessionsWaits } from "./OtherSessionsWaits";
 import type { Popup } from "./Popups";
 import { ConversationBody } from "./ConversationBody";
 import { useDelegates } from "../lib/coders";
+import { workerOf } from "../lib/task";
 
 /** Nobody to hand work to, as before the first read. */
 const NONE: readonly RosterEntry[] = [];
@@ -37,6 +39,7 @@ const HEADER_BUTTON =
 export function Conversation({
   worker,
   sessionId,
+  main = false,
   nameOf,
   lookOf,
   isCoding,
@@ -60,6 +63,8 @@ export function Conversation({
   harnesses?: HarnessReadinessChipRow[];
   onRecheck?: () => Promise<unknown>;
   sessionId: string;
+  /** It is the worker's main session: what waits on you in its other sessions shows here too. */
+  main?: boolean;
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
   /** The worker is the one coding tasks run on, not a teammate. */
@@ -237,7 +242,16 @@ export function Conversation({
           </div>
         )}
         composer={{ seed, prefill, onPrefilled, sessionMenu, codingOff: context?.coding.on === false ? context.coding : undefined }}
-      />
+      >
+        {main ? (
+          <OtherSessionsWaits
+            workerId={worker.id}
+            sessionId={sessionId}
+            whoOf={(task) => (isCoding(workerOf(task)) ? "The coding task" : nameOf(workerOf(task)))}
+            onOpen={(at, taskId) => onOpen({ kind: "task", sessionId: at, taskId })}
+          />
+        ) : null}
+      </ConversationBody>
     </main>
   );
 }
