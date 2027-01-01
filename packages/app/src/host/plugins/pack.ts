@@ -121,7 +121,7 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
  * @throws Error naming a negated entry, the kit's bundle when it is left out (the kit would not
  *   load), or each `flowState.required` file it leaves out (the plugin would not fill).
  */
-function shippedFiles(files: readonly string[], manifest: PluginManifest): readonly string[] {
+export function shippedFiles(files: readonly string[], manifest: PluginManifest): readonly string[] {
   if (manifest.files === undefined) return files;
   // A subset of npm's field: no negated entries (npm applies them in order), and README or LICENSE ship only when named.
   const negated = manifest.files.filter((entry) => normalEntry(entry).startsWith("!"));
