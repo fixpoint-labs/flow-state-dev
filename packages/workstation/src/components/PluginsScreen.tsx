@@ -633,7 +633,7 @@ function PluginPanel({
           ) : (
             <div className="flex flex-col gap-2">
               {adds.map((add) => (
-                <Card key={`${add.kind}:${add.key}`} mark={<span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card"><TabIcon icon={add.icon} title={add.title} /></span>} title={ADD_WORDS[add.kind]} line={add.title} />
+                <Card key={`${add.kind}:${add.key}`} mark={<span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card"><TabIcon icon={add.icon ?? (add.kind === "connector" ? "globe" : undefined)} title={add.title} /></span>} title={ADD_WORDS[add.kind]} line={add.title} />
               ))}
               {teammates.map((id) => (
                 <Card key={id} mark={<Avatar look={lookOf(id)} />} title="Teammate" line={nameOf(id)} />

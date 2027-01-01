@@ -3,7 +3,7 @@
  * its tools whether a teammate may use it, must ask you first, or doesn't have it. A choice is the
  * connectors kit's own record, so it holds for the next call, with no restart.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useView } from "@flow-state-dev/react";
 import type { ConnectorTool, ToolPermission } from "@flow-state-dev/tools/connectors";
 import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
@@ -25,7 +25,15 @@ export function ConnectorTools({ connector, title }: { connector: string; title:
   /** What was just picked, shown until the next read has it. */
   const [picked, setPicked] = useState<{ tool: string; permission: ToolPermission }>();
   const shown = read.value;
+  const { refresh } = read;
+  // A connection that comes up changes no record, so nothing tells the page to read again.
+  useEffect(() => {
+    if (shown?.status !== "connecting") return;
+    const timer = setInterval(refresh, 1_000);
+    return () => clearInterval(timer);
+  }, [shown?.status, refresh]);
 
+  useEffect(() => setPicked(undefined), [shown]);
   const permit = useAction({ flowKind: CONNECTORS_FLOW, action: "setPermission", result: true });
   const reconnect = useAction({ flowKind: CONNECTORS_FLOW, action: "connect", result: true });
   const run = async ({ execute }: typeof permit, input: Record<string, unknown>) => {
@@ -34,11 +42,11 @@ export function ConnectorTools({ connector, title }: { connector: string; title:
     try {
       const ended = await execute(input, oneOffSessionId());
       if (ended.status !== "completed") throw new Error(ended.error?.message ?? "It wasn't saved.");
-      await read.refresh();
+      refresh();
     } catch (error) {
+      setPicked(undefined);
       setProblem(errorText(error));
     } finally {
-      setPicked(undefined);
       setBusy(false);
     }
   };

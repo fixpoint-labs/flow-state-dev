@@ -144,8 +144,9 @@ describe("the Plugins screen", () => {
     const stand = server({
       settings: settings([listed("notes-service", "ready", { category: "connectors" })]),
       adds: { "notes-service": [{ kind: "connector", key: "notes", title: "Notes" }] },
-      show: () => ({ title: "Notes", status, problem: status === "failed" ? "Notes can't be reached." : null, tools: status === "failed" ? [] : tools }),
-      connect: () => ((status = "connected"), { problem: null }),
+      show: () => ({ title: "Notes", status, problem: status === "failed" ? "Notes can't be reached." : null, tools: status === "connected" ? tools : [] }),
+      // Reports the new try as under way, as a slow service does; the page has to look again by itself.
+      connect: () => ((status = "connecting"), setTimeout(() => (status = "connected"), 300), { problem: null }),
       setPermission: (posted: Posted) => {
         const { tool, permission } = posted.body.input as { tool: string; permission: string };
         tools.find(({ name }) => name === tool)!.permission = permission;

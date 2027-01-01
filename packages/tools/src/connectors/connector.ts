@@ -4,7 +4,7 @@
  * and the user can change that for each one, or turn it off.
  */
 import { defineMixin, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
-import type { BlockContext } from "@flow-state-dev/core/types";
+import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import { createMcpManager, getMcpToolMeta, MCP_TOOL_META, type MCPManager, type MCPTransportConfig } from "../mcp";
 import { chosenPermission, connectorResources, listCall, wasListed, type ToolPermission } from "./permissions";
 
@@ -42,6 +42,8 @@ export interface ConnectorOptions {
   readonly server: MCPTransportConfig | undefined;
   /** The tools it offers, by the service's own names. Default: all of them. */
   readonly tools?: Readonly<Record<string, ConnectorToolOptions>>;
+  /** What the tools' own `run` and `prompt` read and write. */
+  readonly resources?: Readonly<Record<string, DeclaredResourceEntry>>;
 }
 
 /** One tool, as a settings page shows it. */
@@ -113,9 +115,10 @@ function callIdOf(ctx: BlockContext): string {
  * @returns What a kit gives `workforce.slots.uses` (its `mixin`) and `connectors.slots.connectors` (itself).
  * @throws When the name can't be part of a tool's name.
  */
-export function defineConnector({ name, title, server, tools: picked }: ConnectorOptions): Connector {
+export function defineConnector({ name, title, server, tools: picked, resources: own = {} }: ConnectorOptions): Connector {
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/i.test(name)) throw new Error(`connector: "${name}" isn't a name of letters, digits and dashes.`);
   const manager = server === undefined ? undefined : createMcpManager({ servers: [{ name, transport: server }], outsideText });
+  const resources = { ...own, ...connectorResources };
   const offered = (tool: string) => picked === undefined || Object.hasOwn(picked, tool);
   const optionsOf = (tool: string): ConnectorToolOptions => (picked !== undefined && Object.hasOwn(picked, tool) ? picked[tool]! : {});
   const listed = () => (manager?.getCatalog().servers[0]?.tools ?? []).filter((tool) => offered(tool.originalName));
@@ -148,7 +151,7 @@ export function defineConnector({ name, title, server, tools: picked }: Connecto
     const guard = handler({
       name: tool.name,
       description: `${tool.description ?? label}${readOnly ? "" : " The user may be asked to approve it first."}`,
-      resources: connectorResources,
+      resources,
       execute: async (args: Args, ctx) => {
         const id = callIdOf(ctx);
         const permission = permissionOf(ctx, own, readOnly);
@@ -183,7 +186,7 @@ export function defineConnector({ name, title, server, tools: picked }: Connecto
 
   const mixin = defineMixin({
     name,
-    resources: connectorResources,
+    resources,
     presets: {
       tools: {
         tools: async (ctx) => {
