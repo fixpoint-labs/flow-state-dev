@@ -22,12 +22,12 @@
  */
 import { existsSync, realpathSync } from "node:fs";
 import { handler } from "@flow-state-dev/core";
-import { dispatchThroughSeam, heldSessionReach, requestHostOf } from "@flow-state-dev/core/internal";
+import { dispatchThroughSeam, entriesAcrossSessions, heldSessionReach, requestHostOf } from "@flow-state-dev/core/internal";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { TASK_FOLLOW_UP_INDEX, TASK_RUN_SESSION_INDEX, taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus, type Task } from "@flow-state-dev/orchestration/tasks";
-import { boardEntriesAcrossSessions, CONVERSATION_LEDGER_ID, conversationLedgerResources } from "@flow-state-dev/workforce/internal";
+import { CONVERSATION_LEDGER_ID, conversationLedgerResources } from "@flow-state-dev/workforce/internal";
 import { removeMergedWorktrees, WORKTREES, worktreesCollection, type ListedWorktree, type WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { RUNS, runRecordCollection, type RunRecordState } from "../run-record";
@@ -43,7 +43,7 @@ export const REMOVE_WORKTREES = "removeFinishedWorktrees";
 async function runEnded(ctx: BlockContext, record: RunRecordState, before: number): Promise<boolean> {
   if (record.childSessionId == null || record.chainRoot == null) return false;
   const reach = heldSessionReach(ctx);
-  const read = (index: string, value: string) => boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID, { index, value }, undefined, reach);
+  const read = (index: string, value: string) => entriesAcrossSessions(reach, CONVERSATION_LEDGER_ID, { index, value });
   const [ran, followUps] = await Promise.all([read(TASK_RUN_SESSION_INDEX, record.childSessionId), read(TASK_FOLLOW_UP_INDEX, record.chainRoot)]);
   // No task left to ask: nothing says the run is over.
   if (ran.length === 0) return false;

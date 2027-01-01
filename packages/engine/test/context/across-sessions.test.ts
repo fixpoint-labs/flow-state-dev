@@ -11,6 +11,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { defineFlow, defineResourceCollection, handler } from "@flow-state-dev/core";
+import { entriesAcrossSessions, heldSessionReach } from "@flow-state-dev/core/internal";
 import { z } from "zod";
 import { createFlowRegistry, defaultBodyUserIdPrincipalResolver, runAction } from "../../src";
 import { createInboundTransportHost, createInMemoryBus, createInMemoryStores, type PrincipalResolver } from "../../src/host";
@@ -191,6 +192,20 @@ describe("ctx.resources.acrossSessions()", () => {
     const named = await env.reachFromDelivery(async (ctx) => ctx.resources.at({ session: "b" }).notes.list());
     expect(across).toEqual(named);
     expect(across).toMatchObject({ name: "UntrustedReachError" });
+  });
+
+  // A task a webhook's turn ends must still find the work filed under it, on boards the server recorded.
+  it("a delivery's turn reads every page through the held seam, and only its owner's sessions", async () => {
+    const env = await boot();
+    await env.seedIn(alpha, "a", Array.from({ length: 60 }, (_, i) => ({ key: String(i), text: "mine" })));
+    await env.seedIn(beta, "b", [{ key: "1", text: "theirs" }]);
+    await env.seedIn(beta, "bob-s", [{ key: "1", text: "bob's" }], env.as("bob"));
+    const sessions = (reach: (ctx: any) => any): Op => async (ctx) => {
+      const entries = await entriesAcrossSessions(reach(ctx), "notes");
+      return { read: entries.length, sessions: [...new Set(entries.map((entry) => entry.session))] };
+    };
+    expect(await env.reachFromDelivery(sessions(heldSessionReach))).toEqual({ ok: { read: 61, sessions: ["a", "b"] } });
+    expect(await env.reachFromDelivery(sessions((ctx) => ctx.resources))).toMatchObject({ name: "UntrustedReachError" });
   });
 
   it("pages by the last row read: a page of dropped rows is empty with `next` set", async () => {
