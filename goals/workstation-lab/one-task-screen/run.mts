@@ -72,8 +72,10 @@ writeFileSync(join(process.env.FSD_SCREENSHOTS_DIR, "ledger.png"), Buffer.concat
  */
 const appMoved = (page: Page): Promise<number> =>
   page.evaluate(() => {
+    const open = document.querySelector('[role="dialog"]');
+    if (open === null) throw new Error("no sheet is drawn, so how far the app moved can't be read");
     let moved = 0;
-    for (let el = document.querySelector('[role="dialog"]'); el !== null; el = el.parentElement) moved = Math.max(moved, el.scrollTop);
+    for (let el: Element | null = open; el !== null; el = el.parentElement) moved = Math.max(moved, el.scrollTop);
     return moved;
   });
 
