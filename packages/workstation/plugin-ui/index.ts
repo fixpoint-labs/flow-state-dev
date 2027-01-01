@@ -9,7 +9,7 @@
  */
 export { Announce, Button, Icon, Loading, Problem, SampleNote, Screen, Welcome } from "./parts";
 export { FullWindow } from "./full-window";
-export { errorText, messageTeammate, newId, useLive, useReducedMotion, useRun, useTeam } from "./data";
+export { errorText, messageTeammate, newId, useAnswer, useLive, useReducedMotion, useRun, useTeam } from "./data";
 export type {
   WorkstationCardProps,
   WorkstationContentTabProps,
