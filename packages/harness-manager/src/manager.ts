@@ -301,6 +301,12 @@ export interface PromptRunContext extends ModeRunContext {
    * (`./replies`): set only when the manager has a poster (`replies`).
    */
   replyFolder?: string;
+  /**
+   * Set when the manager follows the pull requests a run records
+   * (`onPullRequestRecorded`), so a check that fails on one reaches the task
+   * as a message: the run need not wait on CI. Absent for a run in a folder.
+   */
+  followsPullRequests?: true;
 }
 
 /**
@@ -2219,6 +2225,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // Named only in the prompt: the harness offers no other seam for a question.
         askMarkerPath: askMarkerPath(state.workspacePath, input.attempts, state.run!),
         ...(replies === undefined ? {} : { replyFolder: replyFolderPath(state.workspacePath, input.attempts, state.run!) }),
+        ...(onPullRequestRecorded === undefined || state.folder !== null ? {} : { followsPullRequests: true as const }),
       };
 
       // **Bounded**, as `harnessDrainBudgetMs` counts it.
@@ -2811,8 +2818,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       lockRefreshedAt.set(requestId, now);
       refreshCheckout(lease);
     },
-    // The step's notes, throttled, onto the task's `statusNote`.
+    // The step's notes, throttled, onto the task's `statusNote`; the last one names what a silence stop found it on.
     onActivity: (activity, ctx) => {
+      harnessStops.did(ctx, activity);
       const note = progressNoteOf(activity);
       if (note !== null) progressNotes.get(ctx.request.identity.id)?.report(note);
     },

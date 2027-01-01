@@ -10,8 +10,9 @@
  * arm it per step, keyed by request, and read back which stop fired, in the
  * words the run ends with.
  */
-import { formatRunDuration } from "@flow-state-dev/core/harness";
+import { formatRunDuration, type HarnessActivity } from "@flow-state-dev/core/harness";
 import type { StepOutcome } from "@flow-state-dev/core";
+import { progressNoteOf } from "@flow-state-dev/orchestration/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { assertPositiveInt } from "./guards";
 
@@ -47,6 +48,16 @@ function idleStopMessage(harness: string, idleTimeoutMs: number): string {
   return `No output from ${harness} for ${formatRunDuration(idleTimeoutMs)}; stopped.`;
 }
 
+/**
+ * The silence stop's words, and what the run last said or did before it went
+ * quiet, so a person and the next attempt can see what it sat waiting on (a
+ * run that ended its turn on "Polling CI in the background" waited on CI).
+ */
+function idleStopWithLast(idleMessage: string, last: Watch["last"]): string {
+  if (last === undefined) return idleMessage;
+  return last.kind === "message" ? `${idleMessage} It last said: "${last.note}"` : `${idleMessage} Its last step: ${last.note}.`;
+}
+
 /** What a run stopped at its cap ends with: `Claude Code ran for 1 hr, its cap on run time; stopped.` */
 function capStopMessage(harness: string, capMs: number): string {
   return `${harness.charAt(0).toUpperCase()}${harness.slice(1)} ran for ${formatRunDuration(capMs)}, its cap on run time; stopped.`;
@@ -66,12 +77,16 @@ interface Watch {
   heardAt: number;
   /** Whether the step's harness has sent anything since the step started. */
   heard: boolean;
+  /** The last thing the step's harness said or did, as a status note; thinking is not kept. */
+  last: { kind: "message" | "tool"; note: string } | undefined;
 }
 
 /**
  * Each running step's stops, by request: `arm` starts them, `heard` restarts
  * the silence window on each event, `clear` lets them go, and `takeFired`
  * says once which stop fired, with its message (only for a step that threw).
+ * `did` keeps the step's last message or tool call, which a silence stop's
+ * message names.
  * A silence stop on a step that never sent an event warns once: its harness
  * likely isn't handed `onEvent`. One timer per step; an event only notes the
  * time.
@@ -109,7 +124,7 @@ export function runStops(idleTimeoutMs: number, harness: string = "the harness",
             "`onEvent` feed, every run is stopped at the window however busy it is.",
         );
       }
-      stop(requestId, watch, { kind: "idle", message: idleMessage });
+      stop(requestId, watch, { kind: "idle", message: idleStopWithLast(idleMessage, watch.last) });
     }, ms);
     // A stop never holds a host's process open on its own.
     watch.timer.unref?.();
@@ -131,6 +146,7 @@ export function runStops(idleTimeoutMs: number, harness: string = "the harness",
         capTimer: undefined,
         heardAt: Date.now(),
         heard: false,
+        last: undefined,
       };
       watches.set(requestId, watch);
       schedule(requestId, watch, idleTimeoutMs);
@@ -146,6 +162,13 @@ export function runStops(idleTimeoutMs: number, harness: string = "the harness",
       if (watch === undefined) return;
       watch.heardAt = Date.now();
       watch.heard = true;
+    },
+    /** The step's harness said or did something: a silence stop names the last such thing. */
+    did(ctx: Pick<BlockContext, "request">, activity: HarnessActivity): void {
+      const watch = watches.get(ctx.request.identity.id);
+      if (watch === undefined || activity.kind === "thinking") return;
+      const note = progressNoteOf(activity);
+      if (note !== null) watch.last = { kind: activity.kind, note };
     },
     /** The step settled: its timers go, and its stop too unless the step threw, for the rescue to read. */
     clear(ctx: Pick<BlockContext, "request">, outcome: StepOutcome): void {

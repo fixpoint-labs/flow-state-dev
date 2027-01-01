@@ -816,6 +816,8 @@ export function harnessSessionFlow(options: HarnessSessionFlowOptions) {
   const feeds: HarnessFeeds = {
     ...sessionFeeds,
     onEvent: (ctx) => deadlines.heard(ctx),
+    // A turn stopped for silence names what it last said or did.
+    onActivity: (activity, ctx) => deadlines.did(ctx, activity),
     cwd: (ctx) => {
       const requestId = ctx.request.identity.id;
       const known = turnCwds.get(requestId);

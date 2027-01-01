@@ -83,3 +83,46 @@ describe("runStops: a cap on run time", () => {
     expect(stops.takeFired("req-1")).toEqual({ kind: "cap", message: "Claude Code ran for 3 mins, its cap on run time; stopped." });
   });
 });
+
+// FIX-3569.
+describe("runStops: what a silence stop says the run was on", () => {
+  // A run that ended its turn with a CI poll left running in the background sat
+  // silent until the stop, and the retry, told only "No output", did the same.
+  // The stop names what the run last said, so both can see what it waited on.
+  it("names the last thing the run said before it went quiet", () => {
+    const stops = runStops(WINDOW, "Claude Code");
+    stops.arm(ctx);
+    stops.heard(ctx);
+    stops.did(ctx, { kind: "tool", name: "Bash", arguments: JSON.stringify({ command: "gh pr checks 7229", run_in_background: true }) });
+    stops.did(ctx, { kind: "message", text: "Polling CI in the background. I'll report once the checks settle." });
+    stops.did(ctx, { kind: "thinking" });
+    vi.advanceTimersByTime(WINDOW);
+    stops.clear(ctx, "threw");
+    expect(stops.takeFired("req-1")?.message).toBe(
+      'No output from Claude Code for 1 min; stopped. It last said: "Polling CI in the background. I\'ll report once the checks settle."',
+    );
+  });
+
+  it("names the command a run went quiet in", () => {
+    const stops = runStops(WINDOW, "Claude Code");
+    stops.arm(ctx);
+    stops.heard(ctx);
+    stops.did(ctx, { kind: "tool", name: "Bash", arguments: JSON.stringify({ command: "pnpm test" }) });
+    vi.advanceTimersByTime(WINDOW);
+    stops.clear(ctx, "threw");
+    expect(stops.takeFired("req-1")?.message).toBe("No output from Claude Code for 1 min; stopped. Its last step: Running pnpm test.");
+  });
+
+  it("starts each step without the last one's words", () => {
+    const stops = runStops(WINDOW, "Claude Code");
+    stops.arm(ctx);
+    stops.heard(ctx);
+    stops.did(ctx, { kind: "message", text: "From the step before." });
+    stops.clear(ctx, "returned");
+    stops.arm(ctx);
+    stops.heard(ctx);
+    vi.advanceTimersByTime(WINDOW);
+    stops.clear(ctx, "threw");
+    expect(stops.takeFired("req-1")?.message).toBe("No output from Claude Code for 1 min; stopped.");
+  });
+});
