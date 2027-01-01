@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
-import { type Account, type Catalog, type Mine, type Model, sameModel, type Saved, savedLists, type Served, STALE, withModel } from "./rules";
+import { type Account, type Catalog, type Mine, type Model, sameModel, type Saved, savedLists, type Served, STALE, waits, withModel } from "./rules";
 
 export type Shown = Model & { readonly served: Served };
 export interface Teammate {
@@ -27,6 +27,8 @@ export interface Gallery {
   /** The teammates that can be given a model. */
   readonly team: readonly Teammate[];
   readonly teamModel: string;
+  /** Settings names models to answer when one can't, and those are paid for. */
+  readonly backups: boolean;
   /** Why the list of models can't be changed from here, or `null`. */
   readonly locked: string | null;
   readonly turnOn: (id: string, first?: Account) => Done;
@@ -71,10 +73,12 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
       try {
         // Read right before the save, which replaces the whole of the folder's settings.
         const now = (await client.view(viewRef("app-admin", "settings"), {} as never)).value as Settings;
+        const value = withModel(now.app, id, on, first);
         const save = async (flow: string) =>
-          (await client.flow(flow).send("saveSettings", { scope: "folder", value: withModel(now.app, id, on, first) }, { sessionId: newId("models-gallery") })).result({ pollMs: 100 });
+          (await client.flow(flow).send("saveSettings", { scope: "folder", value }, { sessionId: newId("models-gallery") })).result({ pollMs: 100 });
         // The guarded save applies at once. A Workstation without it, or a page opened without its start secret, waits for a restart.
-        const live = await save("app-admin-guarded").catch(() => undefined);
+        const running = ((await client.view(viewRef("lab-context", "context"), {} as never)).value as Context).models.map((one) => one.id);
+        const live = waits(now.app, value, running) ? undefined : await save("app-admin-guarded").catch(() => undefined);
         const done = live?.status === "completed" ? live : await save("app-admin");
         return done.status === "completed" ? undefined : (done.error?.message ?? "Workstation didn't save that.");
       } catch (error) {
@@ -116,6 +120,7 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
       mine,
       team: chosen.map((one) => ({ id: one.id, name: nameOf(one), model: one.model })),
       teamModel,
+      backups: [folder?.backupModels ?? user?.backupModels].flat().some((one) => typeof one === "string"),
       locked:
         settings.value === undefined
           ? "Only whoever runs Workstation can add a model."
@@ -146,7 +151,7 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
         }
       },
     };
-  }, [context.value, roster.value, list.value, settings.value, settings.answered, saveModel, client, runRoster, roster.refresh]);
+  }, [context.value, roster.value, list.value, settings.value, settings.answered, user, folder, saveModel, client, runRoster, roster.refresh]);
 
   const failed = context.failed ?? roster.failed ?? list.failed;
   return { gallery, failed, refresh };
@@ -158,7 +163,11 @@ export function useFetched(due: boolean | undefined, landed: () => void) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const began = useRef(false);
+  const running = useRef(false);
   const fetchAgain = useCallback(async () => {
+    // The page and its Free tab can both ask as they open.
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setProblem(undefined);
     try {
@@ -167,6 +176,7 @@ export function useFetched(due: boolean | undefined, landed: () => void) {
     } catch (error) {
       setProblem(errorText(error));
     } finally {
+      running.current = false;
       setBusy(false);
     }
   }, [run, landed]);

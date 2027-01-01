@@ -25,22 +25,27 @@ var WORKS = [
   { id: "charts", label: "Charts", from: "da", field: "models/dataviz" },
   { id: "spreadsheets", label: "Spreadsheets", from: "da", field: "agents/spreadsheet" }
 ];
-var ownKeyServes = ({ id, open }) => !(open && id.startsWith("openai/"));
+var ownKeyServes = ({ id, open, free }) => free === null && !(open && id.startsWith("openai/"));
 var DAY = 864e5;
+var FREE_STALE = DAY / 96;
 var NEW = 14 * DAY;
-var bare = (id) => id.replace(/^[^:/]+:/, "").replace(/:.*$/, "").replace(/^.*\//, "").toLowerCase().replace(/\./g, "-");
+var bare = (id) => id.replace(/^[^:/]+:/, "").replace(/:(?!free$).*$/, "").replace(/^.*\//, "").toLowerCase().replace(/\./g, "-");
+var otherWay = (model, models) => models.find((one) => one.id === (model.free === null ? `${model.id}:free` : model.id.replace(/:free$/, "")));
 
 // ../../plugins/models-gallery/kit/catalog.ts
 import { z } from "zod";
 var OPENROUTER = "https://openrouter.ai/api/v1/models?sort=top-weekly";
 var VERCEL = "https://ai-gateway.vercel.sh/v1/models";
+var KEEP_NOTHING = "https://openrouter.ai/api/v1/endpoints/zdr";
+var providersOf = (id) => `https://openrouter.ai/api/v1/models/${id}/endpoints`;
 var ABOUT = 600;
+var MOST_FREE = 60;
 var listed = z.object({ data: z.array(z.unknown()) });
-var ID = /^[\w.-]{1,60}\/[\w.-]{1,140}$/;
+var ID = /^[\w.-]{1,60}\/[\w.-]{1,140}(:free)?$/;
 var score = z.number().finite().nullish().catch(null);
 var usd = z.string().transform(Number).pipe(z.number().finite());
 var row = z.object({
-  // `:free` and `:batch` are other ways to buy a model, and `~` marks a name that moves from one to the next.
+  // `:batch` is another way to buy a model, and `~` marks a name that moves from one to the next.
   id: z.string().regex(ID),
   name: z.string().max(200),
   description: z.string().catch(""),
@@ -57,19 +62,21 @@ var row = z.object({
   }).nullish().catch(null)
 });
 var perMillion = (price) => Number((price * 1e6).toPrecision(6));
-function readCatalog(openrouter, vercel, at) {
+function readCatalog(openrouter, vercel, at, known = /* @__PURE__ */ new Map()) {
   const gateway = listed.safeParse(vercel);
   const byName = new Map((gateway.success ? gateway.data.data : []).flatMap((one) => {
     const id = one?.id;
     return typeof id === "string" && ID.test(id) ? [[bare(id), id]] : [];
   }));
   const models = [];
+  const places = { free: 0, priced: 0 };
   for (const each of listed.parse(openrouter).data) {
     const read = row.safeParse(each);
     if (!read.success) continue;
     const one = read.data;
     const { prompt, completion } = one.pricing;
-    if (one.architecture.output_modalities.join() !== "text" || !one.supported_parameters.includes("tools") || prompt <= 0 || completion < 0) continue;
+    const isFree = one.id.endsWith(":free");
+    if (one.architecture.output_modalities.join() !== "text" || !one.supported_parameters.includes("tools") || (isFree ? prompt !== 0 || completion !== 0 : prompt <= 0 || completion < 0)) continue;
     const found = {
       aa: new Map(Object.entries(one.benchmarks?.artificial_analysis ?? {})),
       da: new Map((one.benchmarks?.design_arena ?? []).flatMap((entry) => entry === null ? [] : [[`${entry.arena}/${entry.category}`, entry.elo]]))
@@ -77,7 +84,7 @@ function readCatalog(openrouter, vercel, at) {
     const colon = one.name.indexOf(": ");
     models.push({
       id: one.id,
-      name: colon < 0 ? one.name : one.name.slice(colon + 2),
+      name: (colon < 0 ? one.name : one.name.slice(colon + 2)).replace(/\s+/g, " "),
       maker: colon < 0 ? one.id.slice(0, one.id.indexOf("/")) : one.name.slice(0, colon),
       about: one.description.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim().slice(0, ABOUT),
       added: one.created == null ? null : one.created * 1e3,
@@ -85,14 +92,19 @@ function readCatalog(openrouter, vercel, at) {
       context: one.context_length ?? null,
       reads: one.architecture.input_modalities.filter((kind) => kind !== "text"),
       price: [perMillion(prompt), perMillion(completion)],
-      used: models.length + 1,
+      used: ++places[isFree ? "free" : "priced"],
       open: one.is_open_weight === true,
       scores: Object.fromEntries(WORKS.flatMap((work) => {
         const value = found[work.from].get(work.field);
         return value == null ? [] : [[work.id, Math.round(value * 10) / 10]];
       })),
-      vercel: byName.get(bare(one.id)) ?? null
+      vercel: byName.get(bare(one.id)) ?? null,
+      free: isFree ? known.get(one.id) ?? { up: null, keepsNothing: false } : null
     });
+  }
+  for (const [at2, one] of models.entries()) {
+    if (one.free === null || Object.keys(one.scores).length > 0) continue;
+    models[at2] = { ...one, scores: otherWay(one, models)?.scores ?? {} };
   }
   if (models.length === 0) throw new Error("OpenRouter's list came back empty.");
   return { at, vercelRead: byName.size > 0, models };
@@ -102,9 +114,23 @@ async function get(url) {
   if (!answer.ok) throw new Error(`${new URL(url).hostname} answered ${answer.status}.`);
   return answer.json();
 }
+var served = z.object({ data: z.object({ endpoints: z.array(z.object({ tag: z.string(), uptime_last_30m: z.number().min(0).max(100).nullish().catch(null) })) }) });
+var keepNothing = z.object({ data: z.array(z.object({ model_id: z.string(), tag: z.string() })) });
+function readFree(id, providers, keepers) {
+  const read = served.safeParse(providers);
+  if (!read.success) return { up: null, keepsNothing: false };
+  const { endpoints } = read.data.data;
+  if (endpoints.length === 0) return { up: 0, keepsNothing: false };
+  const list = keepNothing.safeParse(keepers);
+  const tags = new Set(list.success ? list.data.data.filter((one) => one.model_id === id).map((one) => one.tag) : []);
+  const ups = endpoints.flatMap((one) => one.uptime_last_30m ?? []);
+  return { up: ups.length === 0 ? null : Math.round(Math.max(...ups)), keepsNothing: endpoints.every((one) => tags.has(one.tag)) };
+}
 async function fetchCatalog(at) {
-  const [openrouter, vercel] = await Promise.all([get(OPENROUTER), get(VERCEL).catch(() => null)]);
-  return readCatalog(openrouter, vercel, at);
+  const [openrouter, vercel, keepers] = await Promise.all([get(OPENROUTER), get(VERCEL).catch(() => null), get(KEEP_NOTHING).catch(() => null)]);
+  const free = readCatalog(openrouter, vercel, at).models.filter((one) => one.free !== null).slice(0, MOST_FREE);
+  const known = await Promise.all(free.map(async ({ id }) => [id, readFree(id, await get(providersOf(id)).catch(() => null), keepers)]));
+  return readCatalog(openrouter, vercel, at, new Map(known));
 }
 
 // ../../plugins/models-gallery/kit/store.ts
@@ -123,7 +149,8 @@ var modelSchema = z2.object({
   used: z2.number(),
   open: z2.boolean(),
   scores: z2.record(z2.number()),
-  vercel: z2.string().nullable()
+  vercel: z2.string().nullable(),
+  free: z2.object({ up: z2.number().nullable(), keepsNothing: z2.boolean() }).nullable()
 });
 var catalogSchema = z2.object({ at: z2.number(), vercelRead: z2.boolean(), models: z2.array(modelSchema) });
 var resources = {
@@ -149,7 +176,7 @@ var refresh = handler({
 function servedBy(model, vercelRead, { order, first }) {
   const own = ownKeyServes(model);
   const route = (routeOrder) => describeModelRoute(model.id, process.env, { routeOrder, routeFirst: first });
-  const gateways = order.filter((one) => one !== "direct");
+  const gateways = order.filter((one) => model.free === null ? one !== "direct" : one === "openrouter");
   for (const routeOrder of own ? [order] : gateways.map((one) => [one])) {
     const found = route(routeOrder);
     if (!found.available) continue;
