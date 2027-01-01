@@ -125,10 +125,14 @@ const find = (now: Drafts, id: string): Draft => {
   if (draft === undefined) throw new Refused("That draft isn't here any more.");
   return draft;
 };
-/** Keep the texts of the newest drafts, and only the line of older ones. When there are too many, the oldest finished one goes, before any still being edited. */
+/** Keep the texts of the newest drafts, and only the line of older ones. When there are too many, the oldest finished one goes, never one still being written or edited. */
 function save(now: Drafts, drafts: readonly Draft[]): Drafts {
   const trimmed = [...drafts];
-  while (trimmed.length > MOST.drafts) trimmed.splice(Math.max(0, trimmed.findIndex((draft) => draft.state === "done")), 1);
+  while (trimmed.length > MOST.drafts) {
+    const oldest = trimmed.findIndex((draft) => draft.state === "done");
+    if (oldest === -1) throw new Refused(`It holds ${MOST.drafts} drafts, and none of them is finished. Finish or remove one first.`);
+    trimmed.splice(oldest, 1);
+  }
   const lean = trimmed.length - MOST.texts;
   return { drafts: trimmed.map((draft, at) => (at < lean && draft.state === "done" && draft.original !== "" ? { ...draft, original: "", final: "", ask: "" } : draft)), version: now.version + 1 };
 }

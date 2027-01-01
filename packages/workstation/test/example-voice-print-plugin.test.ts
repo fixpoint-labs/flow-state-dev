@@ -131,6 +131,13 @@ describe("drafts", () => {
     expect(now.drafts[0]!.edits).toBe(1);
     expect(now.drafts.at(-1)!.original).not.toBe("");
   });
+  it("never drops a draft that is still being edited to make room", () => {
+    let now = NO_DRAFTS;
+    for (let i = 0; i < MOST.drafts; i += 1) now = start(`d${i}`, `Draft ${i} is long.`, now);
+    expect(() => taken(now, { id: "one-more", text: "One more.", by: "Writer" })).toThrow(Refused);
+    const after = taken(finished(now, "d7", "Draft 7."), { id: "one-more", text: "One more.", by: "Writer" }).drafts;
+    expect(after.drafts.map((draft) => draft.id)).toEqual([...now.drafts.map((draft) => draft.id).filter((id) => id !== "d7"), "one-more"]);
+  });
 });
 
 describe("rules", () => {

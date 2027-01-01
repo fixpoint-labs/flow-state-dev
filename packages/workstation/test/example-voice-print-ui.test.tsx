@@ -27,6 +27,7 @@ function model(teammates: string[]) {
     const prompt = JSON.stringify(options.messages);
     if (prompt.includes("Their edits to this draft:")) return say(JSON.stringify({ rules: [{ rule: "No greeting.", edits: [1], again: "" }] }));
     if (prompt.includes("Their writing:")) return say(JSON.stringify({ rules: [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: "" }] }));
+    if (prompt.includes("The text to check:") && prompt.includes("No model today.")) throw new Error("No model today.");
     if (prompt.includes("The text to check:")) return say(JSON.stringify({ suggestions: [{ rule: 1, sentence: "", quote: "two", better: "2" }, { rule: 1, sentence: "", quote: "three", better: "3" }] }));
     return base.generateStep!(options);
   };
@@ -139,6 +140,14 @@ describe("voice-print screens", () => {
     expect((screen.getByLabelText("Paste a text to check") as HTMLTextAreaElement).value).toBe("");
     fireEvent.change(screen.getByLabelText("Paste a text to check"), { target: { value: "x" } });
     expect(screen.queryByRole("button", { name: "Back to the last check" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Paste a text to check"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Back to the last check" }));
+    expect(screen.getByRole("button", { name: "Accept “3”" })).toBeTruthy();
+    // A check that fails doesn't cost the user the one before it.
+    fireEvent.click(screen.getByRole("button", { name: "Check another" }));
+    fireEvent.change(screen.getByLabelText("Paste a text to check"), { target: { value: "No model today." } });
+    fireEvent.click(screen.getByRole("button", { name: "Check against your rule" }));
+    await screen.findByRole("alert", {}, later);
     fireEvent.change(screen.getByLabelText("Paste a text to check"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Back to the last check" }));
     expect(screen.getByRole("button", { name: "Accept “3”" })).toBeTruthy();

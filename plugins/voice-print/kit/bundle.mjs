@@ -187,7 +187,11 @@ var find = (now, id2) => {
 };
 function save(now, drafts) {
   const trimmed = [...drafts];
-  while (trimmed.length > MOST.drafts) trimmed.splice(Math.max(0, trimmed.findIndex((draft2) => draft2.state === "done")), 1);
+  while (trimmed.length > MOST.drafts) {
+    const oldest = trimmed.findIndex((draft2) => draft2.state === "done");
+    if (oldest === -1) throw new Refused(`It holds ${MOST.drafts} drafts, and none of them is finished. Finish or remove one first.`);
+    trimmed.splice(oldest, 1);
+  }
   const lean = trimmed.length - MOST.texts;
   return { drafts: trimmed.map((draft2, at) => at < lean && draft2.state === "done" && draft2.original !== "" ? { ...draft2, original: "", final: "", ask: "" } : draft2), version: now.version + 1 };
 }

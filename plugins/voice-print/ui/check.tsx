@@ -34,11 +34,12 @@ function Paste({ rules, now, run }: { rules: number; now: Checking; run: Run }) 
   const problem = tooLong(text, LONGEST.check) ?? now.problem;
   const check = async (event: FormEvent) => {
     event.preventDefault();
-    set({ text, busy: true, taken: {} });
+    const last = now.last === undefined ? {} : { last: now.last };
+    set({ text, busy: true, taken: {}, ...last });
     try {
       set({ text, found: await run(text), taken: {} });
     } catch (error) {
-      set({ text, problem: errorText(error), taken: {} });
+      set({ text, problem: errorText(error), taken: {}, ...last });
     }
   };
   return (
