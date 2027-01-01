@@ -220,6 +220,7 @@ describe("linear plugin", () => {
     const turn = await host.turn("Start ENG-1");
     const asked = await turn.asked();
     expect(host.calls[1]!.prompt).toContain(`the id of ENG-1 is ${first!.id}; the id of ENG-2 is ${second!.id}`);
+    expect(asked.message).toContain('Issue relations: [{"isBlockedBy":"ENG-2 Send receipts by email"}]');
     await turn.answer(asked.suspensionId, "approve");
     await turn.done();
     expect(writes()).toHaveLength(1);

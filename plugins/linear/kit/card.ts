@@ -24,11 +24,14 @@ const heading = (name: string) => name[0]!.toUpperCase() + name.slice(1).replace
 const nameOf = (entity: Args) => [entity.identifier, entity.title ?? entity.name].filter(Boolean).join(" ") || String(entity.id);
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-/** Every id in `value`: what is under `id`, `ids`, or a relation such as `isBlockedBy`. */
-const idsIn = (value: unknown, name = ""): string[] => {
-  if (typeof value === "string") return /^(ids?|is[A-Z]\w*|unrelatedTo)$/.test(name) ? [value] : [];
-  if (Array.isArray(value)) return value.flatMap((one) => idsIn(one, name));
-  return typeof value === "object" && value !== null ? Object.entries(value).flatMap(([key, one]) => (key === "formFieldValues" ? [] : idsIn(one, key))) : [];
+/** The arguments that hold another issue's id. */
+const RELATION = /^(isRelatedTo|isBlocking|isBlockedBy|isDuplicateOf|isDuplicatedBy|unrelatedTo)$/;
+const ID = new RegExp(`^ids?$|${RELATION.source}`);
+/** Every id in `value` whose argument's name fits `names`. */
+const idsIn = (value: unknown, names: RegExp, name = ""): string[] => {
+  if (typeof value === "string") return names.test(name) ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap((one) => idsIn(one, names, name));
+  return typeof value === "object" && value !== null ? Object.entries(value).flatMap(([key, one]) => (key === "formFieldValues" ? [] : idsIn(one, names, key))) : [];
 };
 
 /**
@@ -37,7 +40,7 @@ const idsIn = (value: unknown, name = ""): string[] => {
  */
 async function check(linear: MCPManager, tool: Change["tool"], args: Args, signal?: AbortSignal): Promise<void> {
   if (tool === "CreateIssue" && !args.team && !args.template) throw new Error("Nothing was sent: name the team, such as { key: \"ENG\" }. If you can't tell which, ask the user.");
-  const wrong = [...new Set(idsIn(args))].filter((id) => !UUID.test(id));
+  const wrong = [...new Set(idsIn(args, ID))].filter((id) => !UUID.test(id));
   if (wrong.length === 0) return;
   const said = await Promise.all(
     wrong.map(async (one) => {
@@ -54,7 +57,8 @@ export async function cardOf(linear: MCPManager, tool: Change["tool"], args: Arg
   await check(linear, tool, args, signal);
   const about = args.issue?.id ?? args.target?.id;
   const ids = Object.entries(TYPES).flatMap(([name, type]) => (typeof args[name]?.id === "string" ? [{ type, id: args[name].id as string }] : []));
-  const entities = [...(about === undefined ? [] : [{ type: "Issue", id: about }]), ...ids];
+  // Linear reads ten at a time. An id past those is shown as it is sent.
+  const entities = [...(about === undefined ? [] : [{ type: "Issue", id: about }]), ...ids, ...[...new Set(idsIn(args, RELATION))].map((id) => ({ type: "Issue", id }))].slice(0, 10);
   const answer = entities.length === 0 ? {} : ((await linear.callTool("mcp__linear__RetrieveEntities", { entities, selectByType: { Issue: ISSUE } }, { signal })) as Args);
   const found = new Map<string, Args>(((answer.structuredContent?.entities ?? []) as Args[]).map((entity) => [entity.id, entity]));
   const now = found.get(about);
@@ -68,7 +72,7 @@ export async function cardOf(linear: MCPManager, tool: Change["tool"], args: Arg
     const entity = found.get(id);
     if (entity !== undefined) return oneLine(nameOf(entity));
     const [only, ...more] = Object.values(value);
-    return !Array.isArray(value) && more.length === 0 && typeof only !== "object" ? oneLine(String(only)) : oneLine(JSON.stringify(value));
+    return !Array.isArray(value) && more.length === 0 && typeof only !== "object" ? oneLine(String(only)) : oneLine(JSON.stringify(value, (key, one) => (RELATION.test(key) && found.has(one) ? nameOf(found.get(one)!) : one)));
   };
   /** What `issue` holds where the argument `name` changes it. */
   const held = (issue: Args, name: string) => issue[BEFORE[name] ?? ""]?.name ?? issue[BEFORE[name] ?? ""];

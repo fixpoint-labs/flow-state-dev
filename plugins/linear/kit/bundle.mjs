@@ -264,14 +264,16 @@ var ISSUE = { identifier: true, title: true, url: true, status: true, priority: 
 var heading = (name) => name[0].toUpperCase() + name.slice(1).replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
 var nameOf2 = (entity) => [entity.identifier, entity.title ?? entity.name].filter(Boolean).join(" ") || String(entity.id);
 var UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-var idsIn = (value, name = "") => {
-  if (typeof value === "string") return /^(ids?|is[A-Z]\w*|unrelatedTo)$/.test(name) ? [value] : [];
-  if (Array.isArray(value)) return value.flatMap((one) => idsIn(one, name));
-  return typeof value === "object" && value !== null ? Object.entries(value).flatMap(([key, one]) => key === "formFieldValues" ? [] : idsIn(one, key)) : [];
+var RELATION2 = /^(isRelatedTo|isBlocking|isBlockedBy|isDuplicateOf|isDuplicatedBy|unrelatedTo)$/;
+var ID = new RegExp(`^ids?$|${RELATION2.source}`);
+var idsIn = (value, names, name = "") => {
+  if (typeof value === "string") return names.test(name) ? [value] : [];
+  if (Array.isArray(value)) return value.flatMap((one) => idsIn(one, names, name));
+  return typeof value === "object" && value !== null ? Object.entries(value).flatMap(([key, one]) => key === "formFieldValues" ? [] : idsIn(one, names, key)) : [];
 };
 async function check(linear, tool, args, signal) {
   if (tool === "CreateIssue" && !args.team && !args.template) throw new Error(`Nothing was sent: name the team, such as { key: "ENG" }. If you can't tell which, ask the user.`);
-  const wrong = [...new Set(idsIn(args))].filter((id) => !UUID.test(id));
+  const wrong = [...new Set(idsIn(args, ID))].filter((id) => !UUID.test(id));
   if (wrong.length === 0) return;
   const said = await Promise.all(
     wrong.map(async (one) => {
@@ -287,7 +289,7 @@ async function cardOf(linear, tool, args, signal) {
   await check(linear, tool, args, signal);
   const about = args.issue?.id ?? args.target?.id;
   const ids = Object.entries(TYPES).flatMap(([name, type]) => typeof args[name]?.id === "string" ? [{ type, id: args[name].id }] : []);
-  const entities = [...about === void 0 ? [] : [{ type: "Issue", id: about }], ...ids];
+  const entities = [...about === void 0 ? [] : [{ type: "Issue", id: about }], ...ids, ...[...new Set(idsIn(args, RELATION2))].map((id) => ({ type: "Issue", id }))].slice(0, 10);
   const answer = entities.length === 0 ? {} : await linear.callTool("mcp__linear__RetrieveEntities", { entities, selectByType: { Issue: ISSUE } }, { signal });
   const found = new Map((answer.structuredContent?.entities ?? []).map((entity) => [entity.id, entity]));
   const now = found.get(about);
@@ -299,7 +301,7 @@ async function cardOf(linear, tool, args, signal) {
     const entity = found.get(id);
     if (entity !== void 0) return oneLine(nameOf2(entity));
     const [only, ...more] = Object.values(value);
-    return !Array.isArray(value) && more.length === 0 && typeof only !== "object" ? oneLine(String(only)) : oneLine(JSON.stringify(value));
+    return !Array.isArray(value) && more.length === 0 && typeof only !== "object" ? oneLine(String(only)) : oneLine(JSON.stringify(value, (key, one) => RELATION2.test(key) && found.has(one) ? nameOf2(found.get(one)) : one));
   };
   const held = (issue, name) => issue[BEFORE[name] ?? ""]?.name ?? issue[BEFORE[name] ?? ""];
   const was = (name) => tool === "UpdateIssue" && BEFORE[name] !== void 0 && now !== void 0 ? `${words(held(now, name))} \u2192 ` : "";
