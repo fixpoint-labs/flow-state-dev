@@ -76,6 +76,50 @@ describe("createResourceEdgeApi", () => {
     await expect(e.add({ from: "a", to: "b", type: "drives" })).resolves.toBeDefined();
   });
 
+  it("add returns the active edge already there, unchanged, and stores nothing new", async () => {
+    const ref = makeFakeRef();
+    const e = api(ref);
+    const first = await e.add({ from: "a", to: "b", type: "blocks", confidence: 0.4, source: ["ep1"] });
+    const again = await e.add({ from: "a", to: "b", type: "blocks", confidence: 0.9, source: ["ep2"] });
+
+    expect(again).toEqual(first);
+    expect(ref.state.edges).toEqual([first]);
+  });
+
+  it("add keeps links that differ in type, direction or end", async () => {
+    const ref = makeFakeRef();
+    const e = api(ref);
+    await e.add({ from: "a", to: "b", type: "blocks" });
+    await e.add({ from: "a", to: "b", type: "parent" });
+    await e.add({ from: "b", to: "a", type: "blocks" });
+    await e.add({ from: "a", to: "c", type: "blocks" });
+
+    expect(ref.state.edges).toHaveLength(4);
+  });
+
+  it("add makes a new edge when the matching one was ended", async () => {
+    const ref = makeFakeRef();
+    const e = api(ref);
+    const ended = await e.add({ from: "a", to: "b", type: "blocks" });
+    await e.supersede(ended.id);
+    const fresh = await e.add({ from: "a", to: "b", type: "blocks" });
+
+    expect(fresh.id).not.toBe(ended.id);
+    expect(fresh.validUntil).toBeNull();
+    expect(ref.state.edges).toHaveLength(2);
+  });
+
+  it("add of an edge already there culls nothing at the cap", async () => {
+    const ref = makeFakeRef();
+    const e = api(ref, { maxEdges: 2 });
+    await e.add({ from: "a", to: "b", type: "r", confidence: 0.1 });
+    const kept = await e.add({ from: "a", to: "c", type: "r", confidence: 0.9 });
+    await e.add({ from: "a", to: "c", type: "r" });
+
+    expect(ref.state.edges).toHaveLength(2);
+    expect(ref.state.edges?.[1]).toEqual(kept);
+  });
+
   it("maxEdges culls the lowest-confidence edges on overflow", async () => {
     const ref = makeFakeRef();
     const e = api(ref, { maxEdges: 2 });
