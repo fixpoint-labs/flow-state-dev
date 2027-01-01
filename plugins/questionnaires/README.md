@@ -27,7 +27,7 @@ Nothing is approved without you, except a question you have already approved an 
 
 For your own: add your security policy under **Documents**, load a finished questionnaire under **Library**, then load a new one.
 
-A teammate's reply can be an answer too: while a question is open, **Use as an answer** is under each reply. It arrives as a draft.
+A teammate's reply can be an answer too: while a question is open, the clipboard above each reply is **Use as an answer**. It arrives as a draft.
 
 ## Good to know
 

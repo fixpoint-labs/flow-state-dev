@@ -1,4 +1,4 @@
-/** Questionnaires: its page, a button under a reply while a questionnaire has open questions, and the flow behind them. */
+/** Questionnaires: its page, a button on a reply while a questionnaire has open questions, and the flow behind them. */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
@@ -14,7 +14,7 @@ export default defineKit({
   requires: [WORKSTATION],
   contributes: () => ({
     [WORKSTATION.slots.pages]: { questionnaires: { title: "Questionnaires", icon: "clipboard-check", waiting: "questionnaires/count", entry: ui("main-page.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { questionnaires: { title: "Use as an answer", entry: ui("reply-button.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { questionnaires: { title: "Use as an answer", icon: "clipboard-check", entry: ui("reply-button.tsx") } },
   }),
   install: () => ({ flows: [createFlow()] }),
 });

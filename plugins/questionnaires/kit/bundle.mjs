@@ -995,7 +995,7 @@ var index_default = defineKit({
   requires: [WORKSTATION],
   contributes: () => ({
     [WORKSTATION.slots.pages]: { questionnaires: { title: "Questionnaires", icon: "clipboard-check", waiting: "questionnaires/count", entry: ui("main-page.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { questionnaires: { title: "Use as an answer", entry: ui("reply-button.tsx") } }
+    [WORKSTATION.slots.replyButtons]: { questionnaires: { title: "Use as an answer", icon: "clipboard-check", entry: ui("reply-button.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });
