@@ -548,7 +548,7 @@ function PassedKeys({ keys, codingOn }: { keys: Context["pass"]; codingOn: boole
         <span>{codingOn ? "Coding runs are handed no keys now." : "Coding is off, so no coding run is handed a key."}</span>
       ) : (
         <>
-          <span>{codingOn ? "Handed to coding runs now; a change applies on a restart:" : "Coding is off, so no coding run is handed these now. On the server; a change applies on a restart:"}</span>
+          <span>{codingOn ? "Handed to coding runs now; a change applies on a restart:" : "Coding is off, so no coding run is handed these now. A change applies on a restart:"}</span>
           <ul className="flex flex-col gap-1">
             {keys.map(({ name, set }) => (
               <li key={name} data-key={name} className="flex items-center gap-2">

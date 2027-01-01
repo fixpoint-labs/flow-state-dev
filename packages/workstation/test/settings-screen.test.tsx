@@ -498,7 +498,7 @@ describe("the Settings screen", () => {
   });
 
   /** The keys the server started with, as the Coding section lists them: each name with what it says of it. */
-  const passedKeys = () => Object.fromEntries([...document.querySelectorAll("[data-passed-keys] [data-key]")].map((li) => [li.getAttribute("data-key"), li.textContent?.replace(li.getAttribute("data-key")!, "")]));
+  const listedKeys = () => Object.fromEntries([...document.querySelectorAll("[data-passed-keys] [data-key]")].map((li) => [li.getAttribute("data-key"), li.textContent?.replace(li.getAttribute("data-key")!, "")]));
 
   // A run that reaches for a key it wasn't handed is denied or told to stop (FIX-3524): the operator must see which names runs get, and which of them the server lacks.
   it("shows the keys coding runs are handed as set on the server or not, never a value, and saves a new name to pass", async () => {
@@ -510,7 +510,7 @@ describe("the Settings screen", () => {
       await openSection("Coding");
       const names = (await screen.findByLabelText("Keys for coding runs", undefined, LOAD)) as HTMLTextAreaElement;
       expect(names.value).toBe("FSD_SETTINGS_PASSED_SET\nFSD_SETTINGS_PASSED_UNSET");
-      await waitFor(() => expect(passedKeys()).toEqual({ FSD_SETTINGS_PASSED_SET: "set on the server", FSD_SETTINGS_PASSED_UNSET: "not set on the server" }), LOAD);
+      await waitFor(() => expect(listedKeys()).toEqual({ FSD_SETTINGS_PASSED_SET: "set on the server", FSD_SETTINGS_PASSED_UNSET: "not set on the server" }), LOAD);
       expect(document.body.textContent).not.toContain(secret);
       fireEvent.change(names, { target: { value: `${names.value}\nLINEAR_API_KEY` } });
       saveAll();
@@ -531,7 +531,7 @@ describe("the Settings screen", () => {
       await drawn(<SettingsScreen />, { settings: { coding: false, pass: ["FSD_SETTINGS_PASSED_SET", "FSD_SETTINGS_PASSED_UNSET"] } });
       await openSection("Coding");
       await screen.findByLabelText("Keys for coding runs", undefined, LOAD);
-      await waitFor(() => expect(passedKeys()).toEqual({ FSD_SETTINGS_PASSED_SET: "set on the server", FSD_SETTINGS_PASSED_UNSET: "not set on the server" }), LOAD);
+      await waitFor(() => expect(listedKeys()).toEqual({ FSD_SETTINGS_PASSED_SET: "set on the server", FSD_SETTINGS_PASSED_UNSET: "not set on the server" }), LOAD);
       const list = document.querySelector("[data-passed-keys]")!.textContent!;
       expect(list).toContain("Coding is off, so no coding run is handed these now.");
       expect(list).not.toContain("Handed to coding runs now");
@@ -539,6 +539,13 @@ describe("the Settings screen", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("says no coding run is handed a key with coding off and none named", async () => {
+    await drawn(<SettingsScreen />, { settings: { coding: false } });
+    await openSection("Coding");
+    await screen.findByLabelText("Keys for coding runs", undefined, LOAD);
+    await waitFor(() => expect(document.querySelector("[data-passed-keys]")?.textContent).toBe("Coding is off, so no coding run is handed a key."), LOAD);
   });
 
   // Nothing is handed unless named; a direct model key never is, whoever names it.

@@ -3,15 +3,14 @@
  * operator hands their runs (`workstation.pass`, `WORKSTATION_PASS`), and the pieces that
  * make the coding agents act on GitHub as their own account when the host has
  * one (`WORKSTATION_AGENT_*`). The page never imports it. The agents' packages load only when
- * this is called, which only coding on does.
+ * `codingAgents` is called, which only coding on does.
  */
 import type { utility } from "@flow-state-dev/core";
 import { gitHubAccountEnv, harnessEnv, type GitHubAccount } from "@flow-state-dev/core/harness";
 
 /**
- * Each of `pass` with whether the server has it set, as `harnessEnv` reads it for a run: names only,
- * never a value. For Settings, with coding on or off; keys saved in Settings reach the server's
- * environment only on a restart, so this answers as the runs were handed them.
+ * Each of `pass` with whether the server has it set, for Settings, with coding on or off. Names
+ * only, never a value, read as `harnessEnv` reads them for a run.
  */
 export function passedKeys(pass: readonly string[] = []): { name: string; set: boolean }[] {
   const handed = harnessEnv({ pass });
