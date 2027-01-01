@@ -141,6 +141,9 @@ describe("group chat rules", () => {
     const setup = { "a#1": { name: "Risks", instructions: "Only risks." }, b: { name: "", instructions: "Be brief." } };
     const chat = begin({ id: "chat", title: "", people: ["a", "a#1", "b"], setup, by: USER }, 1);
     expect(setPeople(chat, { people: ["a", "c"], setup: {} }).setup).toEqual({ "a#1": { name: "Risks", instructions: "" } });
+    // A copy without a name is known too: it has a board of its own, which closes with the chat.
+    const bare = begin({ id: "chat", title: "", people: ["a", "a#1"], setup: {}, by: USER }, 1);
+    expect(setPeople(bare, { people: ["a", "c"], setup: {} }).setup).toEqual({ "a#1": { name: "", instructions: "" } });
   });
 
   it("takes a teammate on a copy's board for that copy, and any other for the first of them", () => {

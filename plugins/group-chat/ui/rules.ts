@@ -229,9 +229,12 @@ export function ask(chat: Chat, worker: string): Chat {
   return { ...chat, round: { ...round, queue, asked, state: round.state === "choosing" ? "choosing" : "answering", limit: Math.max(round.limit, round.given + queue.length) } };
 }
 
-/** Change who is in it. Those who left keep the name their words are shown under. */
+/** Change who is in it. Those who left keep the name their words are shown under, and a copy its entry even without one: its board closes with the chat. */
 export function setPeople(chat: Chat, { people, setup }: Group): Chat {
-  const left = Object.entries(chat.setup).flatMap(([id, { name }]) => (people.includes(id) || name === "" ? [] : [[id, { name, instructions: "" }] as const]));
+  const left = [...new Set([...chat.people, ...Object.keys(chat.setup)])].flatMap((id) => {
+    const name = chat.setup[id]?.name ?? "";
+    return people.includes(id) || (name === "" && tagOf(id) === "") ? [] : [[id, { name, instructions: "" }] as const];
+  });
   return { ...chat, people, setup: { ...Object.fromEntries(left), ...setup }, round: { ...chat.round, queue: chat.round.queue.filter((id) => people.includes(id)) } };
 }
 export function rename(chat: Chat, title: string): Chat {

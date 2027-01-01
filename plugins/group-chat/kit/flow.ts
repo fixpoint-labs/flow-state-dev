@@ -8,7 +8,7 @@ import { workerConfigSchema, workerFlow, workerMessagesResources } from "@flow-s
 import { z } from "zod";
 import { answering, ask, begin, calledIn, checkGroup, type Group, goOn as carryOn, isNew, PATIENCE_MS, rename, say, setPeople, stop, teammateOf, USER } from "../ui/rules";
 import { OPENED } from "../ui/words";
-import { closeBoards, placeOf } from "./board";
+import { answerTo, closeBoards, placeOf } from "./board";
 import { chosen } from "./choose";
 import { asTask, asMessage, openedSchema, openFor } from "./intake";
 import { KIND, SENT } from "./names";
@@ -74,6 +74,12 @@ export const groupChat = workerFlow((installation) => {
     for (const { message, at } of turns.filter((turn) => input.lost.includes(turn.message))) await settle(ctx, { message, text: "", tasks: [], problem: Date.now() - at > PATIENCE_MS ? "It took longer than 30 minutes." : "It was cut off before it finished." });
   });
 
+  // A teammate's request ends only once the app has saved its memory of it, which can take longer than the answer did. The answer is
+  // on the board before that, and the page sees it is done. With nothing on the board, the end of the request tells the chat.
+  const over = step("turnOver", line, async ({ message }, ctx) => {
+    if ((await answerTo(ctx, message)) !== "") await settle(ctx, { message, text: "", tasks: [], problem: "" });
+  });
+
   const chats = defineView({
     scope: "user",
     description: "Every group chat, newest first, with its last line and whose turn it is.",
@@ -107,6 +113,7 @@ export const groupChat = workerFlow((installation) => {
       ask: { inputSchema: z.object({ worker: z.string() }), block: step("askOne", z.object({ worker: z.string() }), (input, ctx) => changeChat(ctx, here(ctx), (now) => ask(now, input.worker))), ...queued },
       carryOn: { inputSchema: nothing, block: step("carryOn", nothing, (_input, ctx) => changeChat(ctx, here(ctx), carryOn)), ...queued },
       resume: { inputSchema: lostInput, block: resume, ...queued },
+      over: { inputSchema: line, block: over, ...queued },
       stop: { inputSchema: nothing, block: change("stopGroupChat", nothing, (_input, ctx) => changeChat(ctx, here(ctx), stop)), concurrency: "allow" },
       people: {
         inputSchema: group,
@@ -122,8 +129,9 @@ export const groupChat = workerFlow((installation) => {
         inputSchema: nothing,
         block: change("removeGroupChat", nothing, async (_input, ctx) => {
           const chat = await readChat(ctx, here(ctx));
-          await dropChat(ctx, here(ctx));
+          // Its boards first: what fails on the way can be tried again while the chat is there.
           if (chat !== undefined) await closeBoards(ctx, chat);
+          await dropChat(ctx, here(ctx));
         }),
         concurrency: "allow",
       },

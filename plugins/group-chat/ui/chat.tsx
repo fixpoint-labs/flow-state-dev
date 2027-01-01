@@ -62,6 +62,8 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
     feed?.followResponse(response);
     refresh();
   };
+  /** Its words are finished: the next one may speak. Where that fails, the end of its request does the same. */
+  const over = (message: string) => void act("over", { message }).then(refresh).catch(() => undefined);
   const stop = async () => {
     if (!(await doing("stop"))) return;
     // One that ended meanwhile refuses: there is nothing left to stop.
@@ -87,7 +89,7 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
             <Line key={entry.id} entry={entry} of={of} people={people} mine={scroll.mine(entry.id)} last={i === entries.length - 1} onAsk={askable(entry, i) ? (worker) => void doing("ask", { worker }) : undefined} onTask={openTask} />
           ))}
           {speaking.map((turn) => (
-            <Speaker key={turn.message} turn={turn} who={of(turn.worker)} named={(teammate) => of(whoAt(chat.people, teammate, tagOf(turn.worker))).name} />
+            <Speaker key={turn.message} turn={turn} who={of(turn.worker)} named={(teammate) => of(whoAt(chat.people, teammate, tagOf(turn.worker))).name} onSaid={over} />
           ))}
           {feed?.items !== undefined && entries.length === 0 && quiet ? <p className="gc-quiet">Nothing was said yet.</p> : null}
         </div>

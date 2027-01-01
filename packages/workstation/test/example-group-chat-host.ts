@@ -29,6 +29,8 @@ interface Script {
   readonly answer?: (who: string, call: Call) => string | GeneratorModelResult | Promise<string | GeneratorModelResult>;
   /** Called once a teammate wrote the first word of what it says; the rest follows when it is done. */
   readonly writing?: () => Promise<void>;
+  /** Called when the app saves its memory of an answer, which goes on once it is done. */
+  readonly remembering?: () => Promise<void>;
 }
 
 /** A model that chooses and answers as `script` says. Memory's own calls get an empty answer. */
@@ -41,7 +43,10 @@ export function group(script: Script): { resolver: ModelResolver; calls: Call[];
       const system = messages.filter(({ role }) => role === "system").map(({ content }) => words(content)).join("\n");
       const chooser = system.includes("who speaks next in a group chat");
       const read = messages.filter(({ role }) => role !== "system").map(({ content }) => words(content));
-      if (!chooser && (options.tools ?? []).length === 0) return say('{"items":[]}');
+      if (!chooser && (options.tools ?? []).length === 0) {
+        await script.remembering?.();
+        return say('{"items":[]}');
+      }
       const call: Call = { who: chooser ? "chooser" : (/You are ([^,.]+)[,.]/.exec(system)?.[1] ?? "?"), tools: (options.tools ?? []).map(({ name }) => name).sort(), read, own: messages.filter(({ role }) => role === "assistant").map(({ content }) => words(content)), signal: options.signal };
       calls.push(call);
       if (!chooser) {

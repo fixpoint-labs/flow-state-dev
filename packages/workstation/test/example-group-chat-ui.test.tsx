@@ -68,6 +68,17 @@ const said = async (who: string, text: string) => {
 };
 
 describe("group-chat screens", () => {
+  it("goes on to the next one when an answer is done, not once the app has saved its memory of it", async () => {
+    let saved = () => {};
+    const saving = new Promise<void>((resolve) => (saved = resolve));
+    await draw({ choose: once(RESEARCHER, WRITER), answer: (who) => `The view of ${who}.`, remembering: () => saving });
+    await start("What should we call it?");
+    await said("Researcher", "The view of Researcher.");
+    await said("Writer", "The view of Writer.");
+    await waitFor(() => expect(screen.queryByText("is answering")).toBeNull(), SLOW);
+    saved();
+  }, 60_000);
+
   it("starts a chat with two teammates picked, and shows who was asked, why, and each answer under its name", async () => {
     await draw({ choose: once(RESEARCHER, WRITER), answer: (who) => `The view of ${who}.` });
     // Before there is a chat: what one looks like, marked as such.

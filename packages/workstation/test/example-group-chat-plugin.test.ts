@@ -261,6 +261,35 @@ describe("group-chat plugin", () => {
     }, 60_000);
   });
 
+  it("lets the next one speak once an answer's words are finished, while the app still saves its memory of them", async () => {
+    let saved = () => {};
+    const saving = new Promise<void>((resolve) => (saved = resolve));
+    const { resolver } = group({ choose: once(RESEARCHER, WRITER), answer: (who) => `${who} on the name.`, remembering: () => saving });
+    const app = await openPlugin(SLUG, { model: resolver });
+    const chat = await openChat(app.client(), BOTH);
+    await chat.say("What should we call it?");
+    const turn = async () => (await chat.now()).turns[0];
+    const over = async (who: string) => {
+      await expect.poll(async () => (await turn())?.worker, { timeout: 15_000 }).toBe(who);
+      const { message } = (await turn())!;
+      // Asked before the answer is there, it changes nothing.
+      await expect.poll(async () => (await chat.act("over", { message }), (await turn())?.message), { timeout: 15_000 }).not.toBe(message);
+      return message;
+    };
+    const first = await over(RESEARCHER);
+    const second = await over(WRITER);
+    await chat.settled();
+    saved();
+    const replies = async () => (await chat.shown()).filter(({ type }) => type === "reply").map(({ value }) => value);
+    const both = [{ by: RESEARCHER, message: first, text: "Researcher on the name." }, { by: WRITER, message: second, text: "Writer on the name." }];
+    expect(await replies()).toEqual(both);
+    // The end of each request comes later, and says nothing twice.
+    const ended = async () => (await app.client().sessions.requests(chat.id)).filter(({ status }) => status === "in_progress").length;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await expect.poll(ended, { timeout: 15_000 }).toBe(0);
+    expect(await replies()).toEqual(both);
+  }, 60_000);
+
   it("says so when nobody needs to answer", async () => {
     const { resolver, calls } = group({});
     const app = await openPlugin(SLUG, { model: resolver });

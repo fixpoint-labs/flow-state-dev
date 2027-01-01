@@ -1,6 +1,6 @@
 /** The teammate who has the word: what it did and said so far, and anything it needs the user to allow. */
 import { ApprovalRenderer, conversationLines, FlowProvider, type ItemLine, ItemsRenderer, QuestionRenderer, type RendererRegistry, SchemaFormRenderer, SelectionRenderer, suspensionShape, useFlowContext, useRequestStream, useSessionFeed } from "@flow-state-dev/react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { HOST, type Person } from "./api";
 import { Spoken } from "./lines";
 import { Dots } from "./parts";
@@ -39,8 +39,8 @@ function waitsFor(items: readonly unknown[]): string | undefined {
   return typeof to === "string" && to !== HOST ? to : undefined;
 }
 
-/** `named` is what a teammate, by its own id, is called in the chat. */
-export function Speaker({ turn, who, named }: { turn: Turn; who: Person; named: (teammate: string) => string }) {
+/** `named` is what a teammate, by its own id, is called in the chat. `onSaid` hears that its answer is done while its request still runs, as it does while the app saves its memory of it. */
+export function Speaker({ turn, who, named, onSaid }: { turn: Turn; who: Person; named: (teammate: string) => string; onSaid: (message: string) => void }) {
   const page = useFlowContext();
   const sent = turn.request !== "" && who.flow !== "";
   // The stream ends when the turn stops, for the user or for a teammate, and starts again once it goes on: the conversation says when.
@@ -54,6 +54,13 @@ export function Speaker({ turn, who, named }: { turn: Turn; who: Person; named: 
   const needsUser = stopped && lines.some((line) => line.kind === "suspension" && line.resolution === undefined);
   const teammate = stopped && !needsUser ? waitsFor(stream.items) : undefined;
   const wrote = lines.at(-1)?.kind === "assistant";
+  // The card of a task it started comes with the end of its request, so that is waited for.
+  const said = stream.isFinishing && !(stream.items as readonly Sent[]).some(({ dataType }) => dataType === "workforce:task");
+  const tell = useRef(onSaid);
+  tell.current = onSaid;
+  useEffect(() => {
+    if (said) tell.current(turn.message);
+  }, [said, turn.message]);
   return (
     <FlowProvider userId={page.userId} baseUrl={page.baseUrl} apiPath={page.apiPath} fetcher={page.fetcher} flowKind={who.flow} renderers={renderers}>
       <Spoken who={who} note={needsUser ? "needs you" : teammate === undefined ? "is answering" : `is waiting for ${named(teammate)}`}>

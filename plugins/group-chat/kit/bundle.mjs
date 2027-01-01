@@ -128,7 +128,10 @@ function ask(chat, worker) {
   return { ...chat, round: { ...round, queue, asked: asked3, state: round.state === "choosing" ? "choosing" : "answering", limit: Math.max(round.limit, round.given + queue.length) } };
 }
 function setPeople(chat, { people, setup: setup2 }) {
-  const left = Object.entries(chat.setup).flatMap(([id, { name }]) => people.includes(id) || name === "" ? [] : [[id, { name, instructions: "" }]]);
+  const left = [.../* @__PURE__ */ new Set([...chat.people, ...Object.keys(chat.setup)])].flatMap((id) => {
+    const name = chat.setup[id]?.name ?? "";
+    return people.includes(id) || name === "" && tagOf(id) === "" ? [] : [[id, { name, instructions: "" }]];
+  });
   return { ...chat, people, setup: { ...Object.fromEntries(left), ...setup2 }, round: { ...chat.round, queue: chat.round.queue.filter((id) => people.includes(id)) } };
 }
 function rename(chat, title) {
@@ -774,6 +777,9 @@ var groupChat = workerFlow((installation) => {
     const turns = (await readChat(ctx, here(ctx)))?.turns ?? [];
     for (const { message, at } of turns.filter((turn) => input.lost.includes(turn.message))) await settle(ctx, { message, text: "", tasks: [], problem: Date.now() - at > PATIENCE_MS ? "It took longer than 30 minutes." : "It was cut off before it finished." });
   });
+  const over = step("turnOver", line3, async ({ message }, ctx) => {
+    if (await answerTo(ctx, message) !== "") await settle(ctx, { message, text: "", tasks: [], problem: "" });
+  });
   const chats = defineView({
     scope: "user",
     description: "Every group chat, newest first, with its last line and whose turn it is.",
@@ -806,6 +812,7 @@ var groupChat = workerFlow((installation) => {
       ask: { inputSchema: z6.object({ worker: z6.string() }), block: step("askOne", z6.object({ worker: z6.string() }), (input, ctx) => changeChat(ctx, here(ctx), (now) => ask(now, input.worker))), ...queued },
       carryOn: { inputSchema: nothing2, block: step("carryOn", nothing2, (_input, ctx) => changeChat(ctx, here(ctx), goOn)), ...queued },
       resume: { inputSchema: lostInput, block: resume, ...queued },
+      over: { inputSchema: line3, block: over, ...queued },
       stop: { inputSchema: nothing2, block: change("stopGroupChat", nothing2, (_input, ctx) => changeChat(ctx, here(ctx), stop)), concurrency: "allow" },
       people: {
         inputSchema: group,
@@ -821,8 +828,8 @@ var groupChat = workerFlow((installation) => {
         inputSchema: nothing2,
         block: change("removeGroupChat", nothing2, async (_input, ctx) => {
           const chat = await readChat(ctx, here(ctx));
-          await dropChat(ctx, here(ctx));
           if (chat !== void 0) await closeBoards(ctx, chat);
+          await dropChat(ctx, here(ctx));
         }),
         concurrency: "allow"
       }
