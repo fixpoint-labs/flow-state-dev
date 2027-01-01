@@ -6,7 +6,7 @@
 import { defineMixin, FlowError, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import { createMcpManager, getMcpToolMeta, MCP_TOOL_META, type MCPManager, type MCPTransportConfig } from "../mcp";
-import { waitOnUser, askedName, chosenPermission, connectorResources, endCall, freshRecordOf, recordOf, type ConnectorRecord, type ToolPermission } from "./permissions";
+import { answered, waitOnUser, askedName, chosenPermission, connectorResources, endCall, freshRecordOf, recordOf, type ConnectorRecord, type ToolPermission } from "./permissions";
 
 type Args = Record<string, unknown>;
 
@@ -177,19 +177,17 @@ export function defineConnector({ name, title, server, tools: picked, resources:
             await endCall(ctx, id);
             throw refusal("The user said no. Nothing was sent. Don't ask again.");
           }
+          await answered(ctx, id);
         }
         const send = async (sending: Args) => {
           if (readOnly) return manager!.callTool(tool.name, sending, { signal: ctx.signal, ctx });
-          if (recordOf(ctx).over.includes(id)) throw refusal(unsure);
-          await endCall(ctx, id);
+          if (!(await endCall(ctx, id))) throw refusal(unsure);
           return manager!.callTool(tool.name, sending, { signal: ctx.signal, ctx }).catch((error: unknown) => {
             if (ctx.signal?.aborted) throw error;
             throw refusal(unsure, error);
           });
         };
-        const answer = await (run === undefined ? send(args) : run(args, { ctx, id, approved: asks, send }));
-        if (asks && readOnly) await endCall(ctx, id);
-        return answer;
+        return run === undefined ? send(args) : run(args, { ctx, id, approved: asks, send });
       },
     });
     const given = tool.inputSchema as unknown as { jsonSchema?: Args };

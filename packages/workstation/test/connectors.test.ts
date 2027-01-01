@@ -238,6 +238,21 @@ describe("a connector", () => {
     expect(notes.notes).toEqual(["Milk", "Eggs"]);
   });
 
+  it("no longer gives a tool that is off once its call was answered, also when that call failed", async () => {
+    const host = await open([call("list_notes"), say("It failed."), say("Hi.")]);
+    await host.settled("connected");
+    await host.permit("list_notes", "ask");
+    const turn = await host.turn("Read them");
+    const hold = await host.asked();
+    await host.permit("list_notes", "off");
+    notes.set.silent = true;
+    await host.answer(hold, true);
+    await turn.done();
+    await (await host.turn("Hi")).done();
+    expect(notes.calls).toEqual(["list_notes"]);
+    expect(host.calls.at(-1)!.tools.filter((tool) => tool.startsWith("mcp__notes"))).toEqual(["mcp__notes__add_note", "mcp__notes__delete_note"]);
+  });
+
   it.each(["silent", "slow"] as const)("sends a change once in a flow that retries its tools, when the service goes %s", async (how) => {
     notes.set[how] = true;
     const connector = defineConnector({ name: "notes", title: "Notes", server: { type: "http", url: notes.url, headers: { Authorization: `Bearer ${KEY}` } }, tools: { add_note: { permission: "allow" } } });

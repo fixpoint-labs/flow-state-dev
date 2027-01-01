@@ -42,8 +42,9 @@ export function chosenPermission({ permissions }: ConnectorRecord, connector: st
   return Object.hasOwn(tools, tool) ? tools[tool] : undefined;
 }
 
-/** Change the record in one step, so two writers never lose each other's change. */
-const change = (ctx: BlockContext, next: (now: ConnectorRecord) => ConnectorRecord) => retryOnConflict(() => updateStateWith(refOf(ctx) as never, (now) => ({ state: next(now as ConnectorRecord) as never, result: undefined })));
+/** Change the record in one step, so two writers never lose each other's change. Answers the record it changed. */
+const change = (ctx: BlockContext, next: (now: ConnectorRecord) => ConnectorRecord) =>
+  retryOnConflict(() => updateStateWith(refOf(ctx) as never, (now) => ({ state: next(now as ConnectorRecord) as never, result: now as ConnectorRecord })));
 
 export const choosePermission = (ctx: BlockContext, connector: string, tool: string, permission: ToolPermission) =>
   change(ctx, (now) => ({ ...now, permissions: { ...now.permissions, [connector]: { ...now.permissions[connector], [tool]: permission } } }));
@@ -51,9 +52,11 @@ export const choosePermission = (ctx: BlockContext, connector: string, tool: str
 /** A tool as `asked` names it. */
 export const askedName = (connector: string, tool: string) => `${connector}/${tool}`;
 export const waitOnUser = (ctx: BlockContext, call: string, tool: string) => change(ctx, (now) => ({ ...now, asked: { ...now.asked, [call]: tool } }));
-/** The call is over: nothing waits for its answer any more, and it is never sent again. */
-export const endCall = (ctx: BlockContext, call: string) =>
-  change(ctx, (now) => {
-    const { [call]: _answered, ...asked } = now.asked;
-    return { ...now, asked, over: [call, ...now.over.filter((one) => one !== call)].slice(0, MOST_CALLS) };
-  });
+const without = (asked: ConnectorRecord["asked"], call: string) => Object.fromEntries(Object.entries(asked).filter(([id]) => id !== call));
+/** The user said yes: the call no longer waits for them. */
+export const answered = (ctx: BlockContext, call: string) => change(ctx, (now) => ({ ...now, asked: without(now.asked, call) }));
+/** The call is over, sent or refused. Answers whether it was open until now, so of two tries only one sends. */
+export const endCall = async (ctx: BlockContext, call: string): Promise<boolean> => {
+  const before = await change(ctx, (now) => (now.over.includes(call) ? now : { ...now, asked: without(now.asked, call), over: [call, ...now.over].slice(0, MOST_CALLS) }));
+  return before !== undefined && !before.over.includes(call);
+};
