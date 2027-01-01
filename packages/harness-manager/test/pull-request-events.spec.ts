@@ -273,6 +273,22 @@ describe("a coding task woken by an event about its pull request", () => {
     await app.until(app.task, (task) => task.status === "waiting", "the task to wait again");
   }, 60_000);
 
+  // What it asked for can't be told on a task the coder flow never checked: the wake ends it, once, saying how to go on.
+  it("ends, saying how to carry on its work, when it was stored without the coder flow's check", async () => {
+    const app = await waitingTask();
+    const before = await app.task();
+    await app.rewrite((task) => {
+      const { inputFilledFor: _stamp, ...metadata } = task.metadata ?? {};
+      return { ...task, metadata };
+    });
+    await app.deliver(["This branch has conflicts that must be resolved."]);
+    const ended = await app.until(app.task, (task) => task.status === "failed", "the task to end");
+    expect(ended.error).toContain("task_outdated: this task was stored before coding tasks were checked as they're filed");
+    expect(ended.error).toContain(`To carry on its work, file a follow-up with createTask({ followUpOf: "${before.id}" })`);
+    expect(ended.attempts).toBe(before.attempts + 1);
+    expect(app.stub.runs).toHaveLength(1);
+  }, 60_000);
+
   // GitHub sends a review, then its comments, about a second apart. A turn started on the first acts on
   // half a review: seen in the FIX-3316 rehearsal, where it cost a second turn and an extra push.
   it("reads the events that arrive just after the first in the same turn", async () => {

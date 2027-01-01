@@ -26,6 +26,7 @@ import { scriptedHarness } from "../src/scripted-harness";
 import { seedRepo, workforceFolders } from "./fixtures";
 import { harnesses } from "../src/kit";
 import { isCheckedCodingTask } from "../src/kit";
+import type { WorkDestination } from "../src/work-destination";
 
 const states: FlowState[] = [];
 const dirs: string[] = [];
@@ -68,9 +69,18 @@ const shiftManager = {
 
 type Filed = { ok: true; taskId: string } | { ok: false; error: string };
 
-async function boot(defaultMode = "answer", runsIn: typeof workspace = workspace, filer = "core.lead", codex: Partial<Harness> = {}, cursor: Partial<Harness> = {}) {
+async function boot(
+  defaultMode = "answer",
+  runsIn: typeof workspace = workspace,
+  filer = "core.lead",
+  codex: Partial<Harness> = {},
+  cursor: Partial<Harness> = {},
+  kit: { readonly destination?: WorkDestination; readonly durable?: boolean } = {},
+) {
+  const { durable, ...kitOptions } = kit;
   const state = createFlowState({
-    kits: [harnesses({ workspace: runsIn, ...shiftManager, defaultMode }), workforce()], folders: workforceFolders(team()),
+    ...(durable === true ? { durable: true } : {}),
+    kits: [harnesses({ workspace: runsIn, ...shiftManager, defaultMode, ...kitOptions }), workforce()], folders: workforceFolders(team()),
     fill: { [harnesses.slots.harnesses]: [harness("codex", codex), harness("cursor", cursor)] },
     stores: { default: { primary: inMemoryStores() } },
   });
@@ -278,25 +288,39 @@ describe("an update before the first claim", () => {
 // what a coding task takes must not strand every task filed before it.
 describe("a task stored under an earlier shape", () => {
   type Stored = { status: string; error?: string; attempts?: number };
+  /** What else a stored task is run with: its coder's agent, the app's destination, and more of the row. */
+  interface StoredOptions {
+    readonly codex?: Partial<Harness>;
+    readonly destination?: WorkDestination;
+    readonly row?: Record<string, unknown>;
+  }
   /**
    * A task filed to core.coder with two attempts, rewritten as an older build stored it (`input`, and its
-   * stamp: none, or one naming an earlier declaration of the coder flow), released, and run to its end.
+   * stamp: none, the current one, or one naming an earlier declaration of the coder flow), released, and run to its end.
    */
-  async function runStored(input: Record<string, unknown>, stamp: "none" | "earlier") {
+  async function runStored(input: Record<string, unknown>, stamp: "none" | "current" | "earlier", options: StoredOptions = {}) {
     const root = mkdtempSync(join(tmpdir(), "fsd-coding-task-input-old-"));
     dirs.push(root);
     const repo = join(root, "repo");
     mkdirSync(repo);
     seedRepo(repo);
-    const app = await boot("answer", localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }));
+    const runsIn = localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) });
+    // A run that lands on a pull request waits for a review, which a host holds only with durable execution.
+    const app = await boot("answer", runsIn, "core.lead", options.codex, {}, options.destination === undefined ? {} : { destination: options.destination, durable: true });
     const taskId = filedId(await app.file("core.coder", undefined, { maxAttempts: 2 }));
     await app.restore(taskId, (task) => {
       const { inputFilledFor: filledFor, ...metadata } = task.metadata ?? {};
-      return { ...task, input, metadata: stamp === "none" ? metadata : { ...metadata, inputFilledFor: { ...(filledFor as object), declaration: "an-older-declaration" } } };
+      const stamped =
+        stamp === "none" ? metadata : { ...metadata, inputFilledFor: stamp === "current" ? filledFor : { ...(filledFor as object), declaration: "an-older-declaration" } };
+      // The row's own holds stay: the filing's release hold is what releasing the task takes off.
+      const holds = [...(task.holds ?? []), ...((options.row?.holds as unknown[] | undefined) ?? [])];
+      return { ...task, ...options.row, holds, input, metadata: stamped };
     });
     expect(await app.tool("updateTask_tasks", { id: taskId, status: "queued" })).toMatchObject({ ok: true });
     let task = (await app.stored(taskId)) as Stored;
-    for (let n = 0; n < 500 && !["done", "failed", "cancelled"].includes(task.status); n++) {
+    // Run to its end, or until a run that started waits on a person (a review of its changes).
+    const settled = (task: Stored) => ["done", "failed", "cancelled"].includes(task.status) || (task.status === "waiting" && (task.attempts ?? 0) > 0);
+    for (let n = 0; n < 500 && !settled(task); n++) {
       await new Promise((r) => setTimeout(r, 20));
       task = (await app.stored(taskId)) as Stored;
     }
@@ -327,18 +351,55 @@ describe("a task stored under an earlier shape", () => {
     expect(runs.map((run) => run.mode)).toEqual([input.mode]);
   });
 
+  // Today's rules, not the stamp, decide whether a stored task still fits: the same row is refused, or runs, whatever declaration stamped it.
   it.each([
-    ["the agent and plan a server once filled", { mode: "answer", harness: "cursor", plan: false }, "a coding task takes no harness."],
-    ["a mode this app no longer has", { mode: "review" }, 'this app has no mode "review".'],
-  ])("is refused at its claim when it no longer fits what a coding task takes, holding %s: nothing runs, and no retry is spent", async (_case, input, why) => {
-    const { taskId, task, runs } = await runStored(input, "earlier");
+    ["the agent and plan a server once filled", "earlier", { mode: "answer", harness: "cursor", plan: false }, "harness_refused: a coding task takes no harness."],
+    ["a mode this app no longer has", "earlier", { mode: "review" }, 'mode_unknown: this app has no mode "review".'],
+    ["a mode this app no longer has", "current", { mode: "review" }, 'mode_unknown: this app has no mode "review".'],
+    ["an issue that isn't a tracker issue", "earlier", { mode: "implement", issue: "the export bug" }, 'issue_malformed: issue "the export bug" isn\'t a tracker issue.'],
+  ] as const)("is refused at its claim when it no longer fits what a coding task takes, holding %s (%s stamp): nothing runs, and no retry is spent", async (_case, stamp, input, why) => {
+    const { taskId, task, runs } = await runStored(input, stamp);
     expect(task.status).toBe("failed");
     expect(task.attempts).toBe(1);
-    expect(task.error).toContain("task_outdated: what a coding task takes changed after this task was filed, and what it asked for no longer fits:");
     expect(task.error).toContain(why);
     expect(task.error).not.toContain("Nothing was filed.");
-    expect(task.error).toContain(`file a follow-up with createTask({ followUpOf: "${taskId}" })`);
+    expect(task.error).toContain(`To carry on its work, file a follow-up with createTask({ followUpOf: "${taskId}" })`);
+    expect(task.error).toMatch(/Nothing ran\.$/);
     expect(runs).toEqual([]);
+  });
+
+  // A model its agent stopped listing is the claim's model check's to settle, as for any task: it runs on the default.
+  it.each(["current", "earlier"] as const)("runs on its agent's default when it names a model the agent no longer lists (%s stamp)", async (stamp) => {
+    const codex: Partial<Harness> = { defaultModel: "m-1", models: async () => ({ status: "models", models: [{ id: "m-1", label: "M 1", isDefault: true }] as never }) };
+    const { task, runs } = await runStored({ mode: "answer", model: "m-gone" }, stamp, { codex });
+    expect(task.error ?? "").not.toContain("model_unlisted");
+    expect(runs.map((run) => run.mode)).toEqual(["answer"]);
+  });
+
+  describe("that names a wider place than the app's default", () => {
+    // Work stays on a local branch by default, so opening a pull request needs a teammate's task to get the user's yes.
+    const destination = { workIn: "worktree", landOn: "local-branch" } as const;
+    const prompt = "This task would open a pull request, and your tasks don't by default. Start it?";
+
+    // `confirm` is not in the declaration's fingerprint: the filing that stamped an older task may never have asked.
+    it("is refused at its first claim when it never got the yes today's filing asks for: nothing runs, and no retry is spent", async () => {
+      const { task, runs } = await runStored({ mode: "answer", landOn: "pull-request" }, "earlier", { destination });
+      expect(task.status).toBe("failed");
+      expect(task.attempts).toBe(1);
+      expect(task.error).toContain(`approval_needed: this task was filed before it had to wait for your yes, and it needs one now: ${prompt}`);
+      expect(task.error).toMatch(/Nothing ran\.$/);
+      expect(runs).toEqual([]);
+    });
+
+    it("runs when it carries the user's yes to those words", async () => {
+      const row = {
+        holds: [{ id: "h1", actor: "user", openedAt: 1, source: { kind: "task", closedBy: [{ by: "answer" }] }, ask: { kind: "approval", prompt, onReject: "cancel" } }],
+        steers: [{ id: "s1", message: "Yes.", from: "user", at: 2, answers: "h1" }],
+      };
+      const { task, runs } = await runStored({ mode: "answer", landOn: "pull-request" }, "earlier", { destination, row });
+      expect(task.error ?? "", JSON.stringify(task)).not.toContain("approval_needed");
+      expect(runs.map((run) => run.mode), JSON.stringify(task)).toEqual(["answer"]);
+    }, 30_000);
   });
 });
 

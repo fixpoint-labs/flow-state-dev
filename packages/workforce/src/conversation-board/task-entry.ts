@@ -71,7 +71,7 @@ import { conversationEndRules } from "./task-admission";
 import { REPLY_CONCURRENCY } from "./task-settled";
 import { markConversationTaskDoor, markTaskEntryName, markTaskInput } from "../worker-task-entry";
 import { isTaskInputSchema, notObjectMessage, unstableMessage, type TaskInputSchema, type TaskInputRecord } from "../task-input/declaration";
-import { assertClaimAuthority, claimInput } from "../task-input/filing-check";
+import { assertClaimAuthority, claimInput, StoredInputUnfitError } from "../task-input/filing-check";
 import { checkedLedger, flowOfDoor, noteSourceOfDoor } from "../task-input/checked-ledger";
 import { filedProjectOf, filingProjectStampOf } from "./held-task";
 import { namesProject, SET_THE_FILERS_PROJECT } from "../project-work/run-project";
@@ -385,7 +385,8 @@ export function workerTaskEntry(options: WorkerTaskEntryOptions) {
       return { ...task, input };
     } catch (error) {
       // The stored input doesn't fit, and every attempt reads the same row: the task ends on this one.
-      if (error instanceof TaskWriteRefusedError) throw new TaskEndsForGoodError(`${error.code}: ${error.message}`, { taskId: claim.taskId });
+      if (error instanceof StoredInputUnfitError) throw new TaskEndsForGoodError(`${error.code}: ${error.message}`, { taskId: claim.taskId });
+      if (error instanceof TaskWriteRefusedError) throw new Error(`${error.code}: ${error.message}`);
       throw error;
     }
   };

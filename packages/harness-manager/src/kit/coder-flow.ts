@@ -77,7 +77,7 @@ import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, run
 import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
 import { chosenModel, requireFilled, type ModelsByHarness } from "./coder-models";
-import { codingTaskInput, harnessOfWorker, isCheckedCodingTask, isPlanHarness, modeProblem, recheckedCodingInput, trustedCodingInput, type CodingTaskInput } from "./coding-task-input";
+import { codingTaskInput, endsForGood, harnessOfWorker, isCheckedCodingTask, isPlanHarness, modeProblem, startProblem, trustedCodingInput, unaskedYes, type CodingTaskInput } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
 
@@ -651,8 +651,9 @@ export function coderWorkerFlow(
       /**
        * The task as a work or steer turn runs it. Its input as stored, trusted as far as the row's
        * stamp says (`trustedCodingInput`), the row read from the board the claim names, never from
-       * the input the route was handed; one the coder flow stamped under an earlier declaration is
-       * checked again as the current one files it (`recheckedCodingInput`). Then its run settings: those its run record froze, or, on
+       * the input the route was handed. Before its first run it is held to today's rules whatever
+       * declaration stamped it (`startProblem`), and one stamped under an earlier declaration to
+       * today's yes (`unaskedYes`). Then its run settings: those its run record froze, or, on
        * its first claim, resolved now and handed to the manager, which freezes them. A follow-up takes
        * its chain's, with the model it names in place of theirs.
        * The mode the settings name is the one the run takes. The claim then re-checks it.
@@ -667,13 +668,7 @@ export function coderWorkerFlow(
             if (stored?.followUpOf !== undefined) await ledger?.load?.([stored.followUpOf]);
             const checked = stored !== undefined && isCheckedCodingTask(stored);
             const refused = { id: task.taskId, ...(stored?.followUpOf === undefined ? {} : { followUpOf: stored.followUpOf }) };
-            const worker = await installation.resolveWorker(ctx, CODER_FLOW);
-            let raw = (task.input ?? {}) as Record<string, unknown>;
-            // Filed under an earlier declaration: checked again as this one files it, and run if it still fits.
-            if (checked && !stampMatches(stored, CODER_FLOW, declaration)) {
-              const context = { ctx, assignee: worker.id, worker: { id: worker.id, config: worker.config }, flow: CODER_FLOW };
-              raw = await recheckedCodingInput(declaration, raw, context, refused);
-            }
+            const raw = (task.input ?? {}) as Record<string, unknown>;
             const incarnationId = stored?.incarnationId ?? claim?.incarnationId;
             const { input, frozen } =
               claim === undefined
@@ -686,6 +681,24 @@ export function coderWorkerFlow(
                     raw,
                     checked,
                   );
+            const worker = await installation.resolveWorker(ctx, CODER_FLOW);
+            // Before its first run, whatever declaration stamped it, the task is held to today's rules. A task
+            // that froze its run settings is past them: a rule changed since must not end work already going.
+            if (claim !== undefined && frozen === undefined) {
+              const problem = startProblem(input, options.destination);
+              if (problem !== undefined) throw endsForGood(refused, problem);
+              // An earlier declaration's filing may have asked no yes where today's asks one.
+              if (stored !== undefined && !stampMatches(stored, CODER_FLOW, declaration)) {
+                const context = { ctx, assignee: worker.id, worker: { id: worker.id, config: worker.config }, flow: CODER_FLOW };
+                const asked = await unaskedYes(declaration, input, context, stored);
+                if (asked !== undefined) {
+                  throw endsForGood(refused, {
+                    code: "approval_needed",
+                    text: `this task was filed before it had to wait for your yes, and it needs one now: ${asked} File it again to be asked, or file it to work in the default place.`,
+                  });
+                }
+              }
+            }
             const model = input.model as FrozenRunSettings["model"] | undefined;
             const runSettings =
               frozen === undefined
@@ -694,9 +707,10 @@ export function coderWorkerFlow(
                   ? frozen.settings
                   : await checkedSettings({ ...frozen.settings, model }, ctx.signal);
             const runs = { ...input, mode: runSettings.mode };
-            // The claim re-checks what the filing did: the app's modes or a mode's `requires` may have changed.
+            // The claim re-checks what the filing did: the app's modes or a mode's `requires` may have changed,
+            // which every later attempt would find the same.
             const problem = modeProblem(runs, resolved);
-            if (problem !== undefined) throw new Error(`${problem.code}: ${problem.text} Nothing ran.`);
+            if (problem !== undefined) throw endsForGood(refused, problem);
             return { ...task, input: runs, runSettings };
           },
           block,

@@ -47,7 +47,7 @@ type Host = ReturnType<typeof bootBoardHost>;
 type Output = { ok: boolean; taskId?: string; error?: string };
 
 /** What a test makes the triage flow's hooks do. */
-const behaviour: { check?: "rewrite" | "nested" | "date" | "swap" } = {};
+const behaviour: { check?: "rewrite" | "nested" | "date" | "swap"; fill?: "refuse-at-claim" } = {};
 /** What each call of the triage filler was handed: the filer's fields, and the task a follow-up names, read off the board it was handed. */
 const fills: Array<{ input: Record<string, unknown> }> = [];
 /** Each run of a declared flow's block: the task and the input it was handed. */
@@ -72,6 +72,7 @@ const triage = taskInputSchema(triageSchema, {
   serverOwned: ["requestedBy", "audit", "doneWhen"],
   fill: ({ ctx, at, input }) => {
     fills.push({ input });
+    if (behaviour.fill === "refuse-at-claim" && at === "claim") throw new TaskWriteRefusedError("directory_down", "the directory can't be read now.");
     return { requestedBy: `u_${userOf(ctx)}`, audit: { by: at } };
   },
   refuse: (sent) => {
@@ -304,6 +305,7 @@ function boot(): Host {
 let host: Host | undefined;
 afterEach(async () => {
   behaviour.check = undefined;
+  behaviour.fill = undefined;
   fills.length = 0;
   seen.length = 0;
   raw.writes.length = 0;
@@ -526,6 +528,17 @@ describe("the claim", () => {
       'input_refused: this task\'s input no longer fits what flow \\"triage\\" takes: at \\"ticket\\", expected string, received number. ' +
         "To carry on its work, file a follow-up of it with input that fits. Nothing ran."
     );
+  });
+
+  // A hook's refusal may read something outside the row, which a later attempt can find changed.
+  it("keeps a refusal from the flow's filler at claim an ordinary failure, which spends a retry", async () => {
+    host = boot();
+    behaviour.fill = "refuse-at-claim";
+    const { stored } = await claimAfter(host, (filed) => ({ ...filed, metadata: { ...filed.metadata, [FILLED_FOR]: { flow: "triage", declaration: "an-older-one" } } }));
+    expect(seen).toEqual([]);
+    expect(stored?.status).toBe("failed");
+    expect(stored?.attempts).toBe(2);
+    expect(JSON.stringify(stored?.error)).toContain("directory_down: the directory can't be read now.");
   });
 });
 

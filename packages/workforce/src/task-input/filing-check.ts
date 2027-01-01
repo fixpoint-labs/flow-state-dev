@@ -280,12 +280,24 @@ function notRunnable(flow: string, what: string): TaskWriteRefusedError {
   return new TaskWriteRefusedError("input_refused", `this task's input no longer fits what flow "${flow}" takes: ${what}. Nothing ran.`);
 }
 
-/** The stored input itself doesn't fit: the same on every attempt, so the refusal says how to carry the work on. */
-function unfit(flow: string, what: string): TaskWriteRefusedError {
-  return new TaskWriteRefusedError(
-    "input_refused",
-    `this task's input no longer fits what flow "${flow}" takes: ${what}. To carry on its work, file a follow-up of it with input that fits. Nothing ran.`
-  );
+/**
+ * The claim's refusal of a stored input that doesn't fit: decided by the row
+ * alone, so every attempt would be refused the same, and the claim ends the
+ * task on this one. Any other refusal at claim (a `fill` hook's) stays an
+ * ordinary failure, which a retry may clear.
+ */
+export class StoredInputUnfitError extends TaskWriteRefusedError {
+  constructor(flow: string, what: string) {
+    super(
+      "input_refused",
+      `this task's input no longer fits what flow "${flow}" takes: ${what}. To carry on its work, file a follow-up of it with input that fits. Nothing ran.`
+    );
+    this.name = "StoredInputUnfitError";
+  }
+}
+
+function unfit(flow: string, what: string): StoredInputUnfitError {
+  return new StoredInputUnfitError(flow, what);
 }
 
 /** One zod issue, in the refusal's words: where, and what was expected. */

@@ -29,10 +29,11 @@
  *   user's current branch, onto a pull request where the default keeps work
  *   local, or onto a pull request the app's account didn't open, starts once
  *   the user approves it. One the user files starts as filed.
- * - **Only a task this check stamped runs** ({@link trustedCodingInput}): one
- *   stamped under an earlier declaration is checked again at its claim, and
- *   runs if it still fits; one never stamped, or no longer fitting, ends at
- *   that claim, by name, spending no retry.
+ * - **Only a task this check stamped runs** ({@link trustedCodingInput}), under
+ *   this declaration or an earlier one. Its first claim asks today's rules
+ *   again ({@link startProblem}, and {@link unaskedYes} for an earlier stamp);
+ *   one never stamped, or that no longer fits, ends at that claim, by name,
+ *   spending no retry, and says how to carry its work on.
  */
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import { TaskEndsForGoodError } from "@flow-state-dev/orchestration/task-board";
@@ -135,10 +136,7 @@ const offeredSchema = (choosesDestination: boolean) =>
 const nothingFiled = "Nothing was filed.";
 
 /** The task a claim refuses, as its refusal names it: a follow-up goes on its chain's root. */
-export interface RefusedCodingTask {
-  readonly id: string;
-  readonly followUpOf?: string;
-}
+export type RefusedCodingTask = Pick<Task, "id" | "followUpOf">;
 
 /** How to carry on a refused task's work: a follow-up, which runs in its session, or a new filing. */
 const carryOn = (task: RefusedCodingTask) =>
@@ -146,10 +144,16 @@ const carryOn = (task: RefusedCodingTask) =>
   "or file it again to the coder you want. Nothing ran.";
 
 /**
+ * A claim's refusal that no retry can change, since every attempt reads the
+ * same stored task: it ends the task on this attempt, and says how to carry on.
+ */
+export function endsForGood(task: RefusedCodingTask, problem: { code: string; text: string }): TaskEndsForGoodError {
+  return new TaskEndsForGoodError(`${problem.code}: ${problem.text} ${carryOn(task)}`, { taskId: task.id });
+}
+
+/**
  * The input a coding route reads: `raw`, when the coder flow's filing check
  * wrote it ({@link isCheckedCodingTask}), so its fields are the checked ones.
- * One written under an earlier declaration is re-checked first
- * ({@link recheckedCodingInput}).
  *
  * @throws TaskEndsForGoodError `task_outdated` for any other task, one never
  *   checked: what it asked for can't be told, so it never runs in the default
@@ -157,38 +161,52 @@ const carryOn = (task: RefusedCodingTask) =>
  */
 export function trustedCodingInput(raw: TaskInputRecord, checked: boolean, task: RefusedCodingTask): TaskInputRecord {
   if (checked) return raw;
-  throw new TaskEndsForGoodError(
-    `task_outdated: this task was stored before coding tasks were checked as they're filed, so what it asked for can't be read. ${carryOn(task)}`,
-    { taskId: task.id },
-  );
+  throw endsForGood(task, { code: "task_outdated", text: "this task was stored before coding tasks were checked as they're filed, so what it asked for can't be read." });
+}
+
+/** A field a coding task refuses, and what to do instead, or `undefined` for none. */
+function refusedField(input: TaskInputRecord): { code: string; text: string } | undefined {
+  const field = Object.keys(REFUSED_FIELDS).find((name) => Object.hasOwn(input, name));
+  return field === undefined ? undefined : { code: `${field}_refused`, text: `a coding task takes no ${field}. ${REFUSED_FIELDS[field]}` };
+}
+
+/** Why `issue` isn't a tracker issue, or `undefined` when it is one or there is none. */
+function issueProblem(issue: unknown): { code: string; text: string } | undefined {
+  return issue === undefined || (typeof issue === "string" && isTrackerIssue(issue))
+    ? undefined
+    : { code: "issue_malformed", text: `issue ${JSON.stringify(issue)} isn't a tracker issue. ${TRACKER_ISSUE_REFUSED}` };
 }
 
 /**
- * A task the coder flow filed under an earlier declaration, checked again as
- * the current one files it: its refused fields, its mode and what the mode
- * requires, its issue, where it works and its model. The claim already parsed
- * it. What the check returns is what runs; `confirm` is not asked again, since
- * the filing that stamped the task asked it.
- *
- * @throws TaskEndsForGoodError `task_outdated`, naming what no longer fits.
+ * Why a checked coding task can't start as it is stored, under today's rules:
+ * a field a coding task refuses, an issue that isn't a tracker issue, or a
+ * place to work this app won't take. `undefined` when it can. Asked at a
+ * task's first claim, whatever declaration stamped it; a task that froze its
+ * run settings is past it. The mode is `modeProblem`'s, at every claim, and
+ * the model the claim's model check's, which falls back to the default.
  */
-export async function recheckedCodingInput(
+export function startProblem(input: TaskInputRecord, destination: WorkDestination | undefined): { code: string; text: string } | undefined {
+  return refusedField(input) ?? issueProblem(input.issue) ?? workDestinationProblem(input as CodingTaskInput, destination);
+}
+
+/**
+ * The yes a task stamped under an earlier declaration needs before its first
+ * run and never got: what `confirm` asks of it now, unless the task carries an
+ * approval with those words, which it was claimed past. `undefined` when it
+ * needs none. A filing under the current declaration asked already, so a
+ * caller asks this only of an older one: `confirm` is not in the fingerprint,
+ * so the filing that stamped it may have asked less, or nothing.
+ */
+export async function unaskedYes(
   declaration: TaskInputSchema,
-  raw: TaskInputRecord,
+  input: TaskInputRecord,
   context: TaskInputCheckContext,
-  task: RefusedCodingTask,
-): Promise<TaskInputRecord> {
-  try {
-    await declaration.refuse?.(raw, context);
-    return declaration.check === undefined ? raw : await declaration.check(structuredClone(raw), context);
-  } catch (error) {
-    if (!(error instanceof TaskWriteRefusedError)) throw error;
-    const reason = error.message.endsWith(nothingFiled) ? error.message.slice(0, -nothingFiled.length).trimEnd() : error.message;
-    throw new TaskEndsForGoodError(
-      `task_outdated: what a coding task takes changed after this task was filed, and what it asked for no longer fits: ${reason} ${carryOn(task)}`,
-      { taskId: task.id },
-    );
-  }
+  task: Pick<Task, "holds">,
+): Promise<string | undefined> {
+  const asked = await declaration.confirm?.(structuredClone(input), context);
+  if (asked === undefined) return undefined;
+  const approved = (task.holds ?? []).some((hold) => hold.source.kind === "task" && hold.ask.kind === "approval" && hold.ask.prompt === asked);
+  return approved ? undefined : asked;
 }
 
 /**
@@ -279,19 +297,13 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
   return taskInputSchema(offeredSchema(options.destination !== undefined), {
     serverOwned: SERVER_OWNED,
     refuse: (sent) => {
-      for (const [field, instead] of Object.entries(REFUSED_FIELDS)) {
-        if (Object.hasOwn(sent, field)) throw new TaskWriteRefusedError(`${field}_refused`, `a coding task takes no ${field}. ${instead} ${nothingFiled}`);
-      }
+      const refused = refusedField(sent);
+      if (refused !== undefined) throw new TaskWriteRefusedError(refused.code, `${refused.text} ${nothingFiled}`);
     },
     check: async (input, { worker }) => {
       const checked: TaskInputRecord = { ...input, mode: modeIn(input, resolved) };
-      const mode = modeProblem(checked, resolved);
-      if (mode !== undefined) throw new TaskWriteRefusedError(mode.code, `${mode.text} ${nothingFiled}`);
-      if (checked.issue !== undefined && !isTrackerIssue(checked.issue)) {
-        throw new TaskWriteRefusedError("issue_malformed", `issue ${JSON.stringify(checked.issue)} isn't a tracker issue. ${TRACKER_ISSUE_REFUSED} ${nothingFiled}`);
-      }
-      const destination = workDestinationProblem(checked as CodingTaskInput, options.destination);
-      if (destination !== undefined) throw new TaskWriteRefusedError(destination.code, `${destination.text} ${nothingFiled}`);
+      const problem = modeProblem(checked, resolved) ?? issueProblem(checked.issue) ?? workDestinationProblem(checked as CodingTaskInput, options.destination);
+      if (problem !== undefined) throw new TaskWriteRefusedError(problem.code, `${problem.text} ${nothingFiled}`);
       const { model } = checked as CodingTaskInput;
       const id = harnessOfWorker(worker.config, Object.keys(harnesses));
       const harness = id === undefined ? undefined : harnesses[id];
