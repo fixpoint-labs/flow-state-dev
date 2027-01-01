@@ -111,6 +111,23 @@ describe("draft-review screens", () => {
     expect(await read(app.client(), "list")).toMatchObject({ reviews: [{ by: "Writer", source: { kind: "reply", id: "m1" } }] });
   });
 
+  it("says beside the button when a review couldn't be started, as the app shows the button's own words only on hover", async () => {
+    type Props = { workerId: string; sessionId: string; replyId: string; text: string; openPage: () => void; ReplyButton: (props: { onClick: () => void; children: React.ReactNode }) => React.ReactNode };
+    const [app, Entry] = await Promise.all([openPlugin(SLUG), loadScreen<Props>(SLUG, "reply-button.tsx")]);
+    const offline: typeof app.fetcher = async (input, init) => {
+      if (init?.method === "POST" && String(input instanceof Request ? input.url : input).includes("/actions/open")) throw new TypeError("offline");
+      return app.fetcher(input, init);
+    };
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={offline}>
+        <Entry workerId="teammates.writer" sessionId="none" replyId="m1" text={"More words here. ".repeat(20)} openPage={() => {}} ReplyButton={({ onClick, children }) => <button onClick={onClick}>{children}</button>} />
+      </FlowProvider>,
+    );
+    fireEvent.click(await button("Review"));
+    expect((await screen.findByRole("alert", undefined, SLOW)).textContent).toBe("That didn't work. Try again");
+    expect(await button("Review")).toBeTruthy();
+  });
+
   it("doesn't put back an undone change from an edit box left open and unchanged", async () => {
     const { resolver } = reviser([{ answers: [{ comment: 1, outcome: "changed", note: "Done." }], changes: [{ action: "replace", paragraph: 2, text: "It goes out on MONDAY. Few people read it then.", comments: [1] }] }]);
     const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Page>(SLUG, "main-page.tsx")]);

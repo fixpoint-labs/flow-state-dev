@@ -1201,7 +1201,7 @@ var index_default = defineKit({
   contributes: () => ({
     [WORKSTATION.slots.pages]: { "draft-review": { title: "Draft Review", icon: "file-text", entry: ui("main-page.tsx") } },
     [WORKSTATION.slots.sidebars]: { "draft-review": { title: "Draft Review", icon: "file-text", waiting: "draft-review/waiting", opens: "draft-review", entry: ui("main-list.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { "draft-review": { title: "Review", entry: ui("reply-button.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "draft-review": { title: "Review", icon: "file-text", entry: ui("reply-button.tsx") } },
     [WORKFORCE.slots.workerFlows]: { [INBOX]: inbox }
   }),
   install: () => ({ flows: [createFlow()] })

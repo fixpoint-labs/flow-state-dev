@@ -17,7 +17,7 @@ What you can do:
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/draft-review --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/draft-review-1.0.0.fsd-plugin`, approve it and restart.
+2. In Workstation, press **Plugins** in the left rail, then **Install plugin**. Add `/tmp/draft-review-1.0.0.fsd-plugin`, approve it and restart. It needs a Workstation from 1 January 2027 or later.
 3. Open **Draft Review** and press **Show me a sample**. It is a made-up memo after one round of comments. Press **Next** to go through the answers.
 4. For a real round, ask Writer for a one-page memo, press **Review** under the reply, comment on two or three things, and press **Send**. A new version takes about 10 to 20 seconds.
 
@@ -41,7 +41,7 @@ It runs on the team's model: the one under **Model** in Settings. A model picked
 
 ## Remove it
 
-**Settings → Plugins → Remove**. Copy or download what you want to keep first.
+Press **Plugins** in the left rail, open Draft Review's menu and choose **Remove**. Copy or download what you want to keep first.
 
 ## For other plugins
 

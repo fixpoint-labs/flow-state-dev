@@ -38,8 +38,16 @@ export default function ReplyEntry({ ReplyButton, openPage, ...reply }: Props) {
     }
   };
   return (
-    <ReplyButton disabled={busy} onClick={() => void start()}>
-      {problem ?? "Review"}
-    </ReplyButton>
+    <>
+      <ReplyButton disabled={busy} onClick={() => void start()}>
+        Review
+      </ReplyButton>
+      {/* The app draws the button as an icon, so what went wrong stands beside it. */}
+      {problem === undefined ? null : (
+        <span role="alert" style={{ alignSelf: "center", fontSize: 12 }}>
+          {problem}
+        </span>
+      )}
+    </>
   );
 }

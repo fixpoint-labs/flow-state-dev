@@ -207,6 +207,8 @@ describe("draft-review plugin", () => {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();
+      // Without one the app draws the title's first letter.
+      expect(fill!.fields?.icon).toBe("file-text");
     }
   });
 });
