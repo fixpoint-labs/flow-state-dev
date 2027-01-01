@@ -497,6 +497,53 @@ describe("the Settings screen", () => {
     expect(await screen.findByText(/apply once you confirm them with flow-state init/, undefined, LOAD)).toBeTruthy();
   });
 
+  /** The keys the server started with, as the Coding section lists them: each name with what it says of it. */
+  const passedKeys = () => Object.fromEntries([...document.querySelectorAll("[data-passed-keys] [data-key]")].map((li) => [li.getAttribute("data-key"), li.textContent?.replace(li.getAttribute("data-key")!, "")]));
+
+  // A run that reaches for a key it wasn't handed is denied or told to stop (FIX-3524): the operator must see which names runs get, and which of them the server lacks.
+  it("shows the keys coding runs are handed as set on the server or not, never a value, and saves a new name to pass", async () => {
+    const secret = `value-${Math.random().toString(36).slice(2)}`;
+    vi.stubEnv("FSD_SETTINGS_PASSED_SET", secret);
+    vi.stubEnv("FSD_SETTINGS_PASSED_UNSET", undefined);
+    try {
+      const { root } = await drawn(<SettingsScreen />, { settings: { pass: ["FSD_SETTINGS_PASSED_SET", "FSD_SETTINGS_PASSED_UNSET"] } });
+      await openSection("Coding");
+      const names = (await screen.findByLabelText("Keys for coding runs", undefined, LOAD)) as HTMLTextAreaElement;
+      expect(names.value).toBe("FSD_SETTINGS_PASSED_SET\nFSD_SETTINGS_PASSED_UNSET");
+      await waitFor(() => expect(passedKeys()).toEqual({ FSD_SETTINGS_PASSED_SET: "set on the server", FSD_SETTINGS_PASSED_UNSET: "not set on the server" }), LOAD);
+      expect(document.body.textContent).not.toContain(secret);
+      fireEvent.change(names, { target: { value: `${names.value}\nLINEAR_API_KEY` } });
+      saveAll();
+      await waitFor(() => expect(savedSettings(root).pass).toEqual(["FSD_SETTINGS_PASSED_SET", "FSD_SETTINGS_PASSED_UNSET", "LINEAR_API_KEY"]), LOAD);
+      expect(await screen.findByText(/keys for coding runs, .* apply once you confirm them with flow-state init/, undefined, LOAD)).toBeTruthy();
+      expect(filesHolding(root, secret)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // Nothing is handed unless named; a direct model key never is, whoever names it.
+  it("hands no keys by default, and refuses a key for direct model calls by name", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    await openSection("Coding");
+    const names = (await screen.findByLabelText("Keys for coding runs", undefined, LOAD)) as HTMLTextAreaElement;
+    expect(names.value).toBe("");
+    expect(document.querySelector("[data-passed-keys]")!.textContent).toBe("Coding runs are handed no keys now.");
+    fireEvent.change(names, { target: { value: "OPENAI_API_KEY" } });
+    saveAll();
+    expect((await screen.findByRole("alert", undefined, LOAD)).textContent).toContain("OPENAI_API_KEY is a key for direct model calls");
+    expect(savedSettings(root).pass).toBeUndefined();
+  });
+
+  it("shows the keys WORKSTATION_PASS names without offering to change them", async () => {
+    await drawn(<SettingsScreen />, { launch: { WORKSTATION_PASS: "LINEAR_API_KEY" } });
+    await openSection("Coding");
+    const names = (await screen.findByLabelText("Keys for coding runs", undefined, LOAD)) as HTMLTextAreaElement;
+    expect(names.disabled).toBe(true);
+    expect(names.value).toBe("LINEAR_API_KEY");
+    expect(drawnSetting("Keys for coding runs").textContent).toContain("Set by WORKSTATION_PASS where Workstation was started");
+  });
+
   /** A setting drawn as a switch, by its label, and whether it is on. */
   const toggle = async (label: string) => (await screen.findByRole("switch", { name: label }, LOAD)) as HTMLButtonElement;
   const isOn = (box: HTMLElement) => box.getAttribute("aria-checked") === "true";
