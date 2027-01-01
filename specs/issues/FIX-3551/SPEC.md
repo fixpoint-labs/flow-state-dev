@@ -40,9 +40,9 @@ The check reads the words each plugin's running page draws, never the version nu
 |---|---|
 | **Goal check** | `goals/app-kit/plugins-follow-the-checkout/` · no model · headless browser · run by the implementer at completion, verdict in the implementation PR |
 | **Signal** | `plain-updated`: its page draws the new version's words. `changed-kept`: a copy changed by an applied Plugin Builder draft still draws its own. `switched-off-kept`: so does one with *Update automatically* off. `asks-first`: the one whose new version adds a key draws the old words, and its row names the key. `found`: a plugin that the pull added is on Discover. `broken-goes-off`: with an update whose code throws at start, Workstation is up, that plugin is off, and its row says why |
-| **Input** | Small plugins in a scratch clone, named to the host by an in-process override, each below the pulled version, or *never older* would hide a miss. Other names and words must pass too. Package tests cover the real choice of folder, and each other stop: changed libraries, an install script, `flowState.workingRoot`, and a copy installed from a file. Each must fail with its rule removed |
+| **Input** | Small plugins in a scratch clone, named to the host by an in-process override, each below the pulled version, or *never older* would hide a miss. Other names and words must pass too. Package tests cover the real choice of folder, and each other stop: changed libraries, an install script, `flowState.workingRoot`, and a copy installed from a file. One more covers a recovery start: it installs no updates, and a plugin the failed restart updated is off and not marked *Changed here*. Each must fail with its rule removed |
 | **Anti-game** | Don't assert on the enable record, the listing or the version shown. All three can be right while the old code runs |
-| **Control that must fail** | `GOAL_CONTROL=update-anything` must fail `changed-kept`, `switched-off-kept` and `asks-first`. Today's `main` must fail `found` |
+| **Control that must fail** | `GOAL_CONTROL=update-anything` must fail `changed-kept`, `switched-off-kept` and `asks-first`. Today's `main` must fail `found`. `broken-goes-off` must fail when the update's code doesn't throw |
 
 ## What changes
 
