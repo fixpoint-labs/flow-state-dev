@@ -2,7 +2,7 @@
 /**
  * Whether anything checks a waiting task's pull request, how often, and when it
  * last did, as one line of words: what every host's pull-request wait shows
- * beside *PR open*, worded once so the hosts can't drift.
+ * beside the wait, worded once so the hosts can't drift.
  *
  * Reads the `routines` view's answer ({@link ViewedRoutine}): the task's own
  * event routines (its follows) and each one's poll. *Checked* is when the
@@ -41,7 +41,7 @@ export function followsOfTask(routines: readonly ViewedRoutine[] | undefined, ta
 }
 
 /** "just now", "3 min ago", "2 h ago", "4 d ago": an age in ms, never negative. */
-function ago(ms: number): string {
+export function ageInWords(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60_000);
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min ago`;
@@ -66,7 +66,7 @@ function checkOf(follow: ViewedRoutine, now: number): PullRequestCheck {
   // The browser's clock may run behind the server's: the age is clamped at zero.
   const age = now - Date.parse(poll.checkedAt);
   const late = age > lateAfter;
-  return { status: late ? "late" : "checked", text: `Checked ${ago(age)} · ${every(poll.everyMinutes)}${late ? " · late" : ""}` };
+  return { status: late ? "late" : "checked", text: `Checked ${ageInWords(age)} · ${every(poll.everyMinutes)}${late ? " · late" : ""}` };
 }
 
 /** Which line wins when a task has more than one follow: the one that most needs a look. */

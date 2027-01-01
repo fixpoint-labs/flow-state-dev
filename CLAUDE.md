@@ -146,7 +146,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@flow-state-dev/tools`             | Reusable tool blocks                                                    |
 | `@flow-state-dev/orchestration`     | Task substrate, dispatchers, the task-board primitive, and the skills runtime |
 | `@flow-state-dev/workforce`         | The workforce kit (`workforce`, from `./kit`), the `WORKER.md` loader, and personas (Layer 2 on orchestration) |
-| `@flow-state-dev/github`            | GitHub as a kit on workforce: `github({ provider })` serves its webhook or polls it, and delivers its events to the conversations that follow them; also the provider, the trusted reviewers and the follower of a coding run's pull request |
+| `@flow-state-dev/github`            | GitHub as a kit on workforce: `github({ provider })` serves its webhook or polls it, and delivers its events to the conversations that follow them; also the provider, the trusted reviewers, the follower of a coding run's pull request, and the `pull-request` work item type |
 | `@flow-state-dev/projects`          | Shared and private projects: their entries, files, MCP servers and keys, and the writes and reads on them. Workforce depends on it, never the reverse |
 | `@flow-state-dev/patterns`          | Higher-level composition patterns (built on the task board)             |
 | `@flow-state-dev/harness-manager`   | Task-board worker that turns a row into a supervised coding run — own checkout, verdict before settlement, question channel, and the coding harness as a slot |

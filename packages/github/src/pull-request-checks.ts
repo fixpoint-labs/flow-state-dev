@@ -1,62 +1,27 @@
-// Internal, and called by nothing in the package until FIX-3483.
 /**
- * A pull request's state and checks, read from GitHub as the running user.
+ * A pull request's checks, read from GitHub as the running user.
  *
- * {@link readPullRequest} answers whether it is open, whether its current head is reviewed, and,
- * when asked, its head's checks as a whole: what the base branch requires by classic protection and
- * by rulesets, each by every page of the head's check runs and commit statuses. It never guesses:
- * where what a merge requires can't be read, the checks are `unknown`, and a head no check has
- * reported on is `running`, since its CI may not have started.
+ * {@link checksOf} answers its head's checks as a whole: what the base branch requires by classic
+ * protection and by rulesets, each by every page of the head's check runs and commit statuses. It
+ * never guesses: where what a merge requires can't be read, the checks are `unknown`.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { lastPageOf, MAX_PAGES, type GitHubCall } from "./poll";
 
-/** Which pull request to read. */
-export interface PullRequestAt {
-  readonly owner: string;
-  readonly name: string;
-  readonly number: number;
-}
-
-/** A pull request, as GitHub says it is now. */
-export interface PullRequestRead {
-  readonly head: string;
-  readonly state: "open" | "closed" | "merged";
-  /** Whether GitHub holds a submitted review on the current head. */
-  readonly reviewedHead: boolean;
-  /** The head's checks that count ({@link checksOf}), as a whole: `green` when every one passed, `running` while any runs or none has reported, `red` when one failed, `unknown` when what the base branch requires, or the head's checks, can't be read. Read only `withChecks`. */
-  readonly checks?: "green" | "running" | "red" | "unknown";
-}
+/**
+ * A head's checks as a whole: `green` when every one that counts passed, `running` while any runs or
+ * a required one hasn't reported, `red` when one failed, `none` when nothing is required and nothing
+ * has reported, `unknown` when they can't be read whole.
+ */
+export type Checks = "green" | "running" | "red" | "none" | "unknown";
 
 const list = (value: unknown): Array<Record<string, unknown>> => (Array.isArray(value) ? value.filter((v) => typeof v === "object" && v !== null) : []);
 
 /** The conclusions a passing check ends with. */
 const PASSED = new Set(["success", "neutral", "skipped"]);
 
-/** Read the pull request `at` from GitHub, as the running user, its checks only `withChecks`. @throws when GitHub can't be read. */
-export async function readPullRequest(call: GitHubCall, ctx: BlockContext, at: PullRequestAt, withChecks: boolean): Promise<PullRequestRead> {
-  const repo = `/repos/${at.owner}/${at.name}`;
-  const get = async (path: string): Promise<unknown> => {
-    const res = await call(ctx, path);
-    if (res === undefined) throw new Error("no GitHub token for this user");
-    if (!res.ok) throw new Error(`GitHub ${path} answered ${res.status}`);
-    return res.json();
-  };
-  const pr = (await get(`${repo}/pulls/${at.number}`)) as { head?: { sha?: unknown }; base?: { ref?: unknown }; state?: unknown; merged?: unknown; merged_at?: unknown };
-  const head = typeof pr.head?.sha === "string" ? pr.head.sha : "";
-  const state = pr.merged === true || typeof pr.merged_at === "string" ? "merged" : pr.state === "closed" ? "closed" : "open";
-  let reviewedHead = false;
-  for (let page = 1; page <= MAX_PAGES && !reviewedHead; page += 1) {
-    const got = list(await get(`${repo}/pulls/${at.number}/reviews?per_page=100&page=${page}`));
-    reviewedHead = got.some((review) => review.commit_id === head && review.state !== "PENDING");
-    if (got.length < 100) break;
-  }
-  if (!withChecks) return { head, state, reviewedHead };
-  return { head, state, reviewedHead, checks: state === "open" && head !== "" ? await checksOf(call, ctx, repo, head, typeof pr.base?.ref === "string" ? pr.base.ref : undefined) : "running" };
-}
-
 /** Every page of the list at `path` (the body itself, or its items under `key`), or `undefined` past {@link MAX_PAGES} or when GitHub won't answer. */
-async function everyPage(call: GitHubCall, ctx: BlockContext, path: string, key?: string): Promise<Array<Record<string, unknown>> | undefined> {
+export async function everyPage(call: GitHubCall, ctx: BlockContext, path: string, key?: string): Promise<Array<Record<string, unknown>> | undefined> {
   const items: Array<Record<string, unknown>> = [];
   let last = 1;
   for (let page = 1; page <= last; page += 1) {
@@ -103,10 +68,10 @@ async function requiredChecks(call: GitHubCall, ctx: BlockContext, repo: string,
  * when it names none, each by every app's latest check run of its name and its commit status (a
  * check is either, and both must pass when GitHub reports both). A check bound to one app is read
  * from that app's runs, and a passing status is no proof of it: a status doesn't say whose it is.
- * `running` when no check has reported, `unknown` when a list can't be read whole or only a status
- * reports a bound check: never green on a guess.
+ * `none` when nothing is required and no check has reported, `unknown` when a list can't be read
+ * whole or only a status reports a bound check: never green on a guess.
  */
-async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head: string, base: string | undefined): Promise<PullRequestRead["checks"]> {
+export async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head: string, base: string | undefined): Promise<Checks> {
   const required = base === undefined ? undefined : await requiredChecks(call, ctx, repo, base);
   if (required === undefined) return "unknown";
   // Every page: a re-run past the first hundred is the latest.
@@ -126,7 +91,8 @@ async function checksOf(call: GitHubCall, ctx: BlockContext, repo: string, head:
   const status = new Map(statuses.map((s) => [String(s.context), String(s.state)]));
   const reported = [...new Set([...[...latest.values()].map(({ name }) => name), ...status.keys()])];
   const checks: RequiredCheck[] = required.length > 0 ? required : reported.map((name) => ({ name }));
-  let running = checks.length === 0;
+  if (checks.length === 0) return "none";
+  let running = false;
   let unproven = false;
   for (const { name, app } of checks) {
     const its = [...latest.values()].filter((entry) => entry.name === name && (app === undefined || entry.app === app));

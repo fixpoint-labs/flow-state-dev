@@ -144,8 +144,6 @@
     "packages/workstation/src/components/ui/**",
     // What the tests of the plugins under `plugins/` share: each uses the part it needs.
     "packages/workstation/test/example-plugin-*.ts",
-    // FIX-3482 took out the goal that ran this scripted GitHub; FIX-3483's goal runs it next.
-    "goals/lib/scripted-github.mts",
     // Testbed's byte copy of the registry's request-recovery: its failed-turn
     // line draws `RequestRecovery`; `INTERRUPTED_REASON` is for apps that word their own.
     "apps/testbed/components/flow-state/request-recovery.tsx",

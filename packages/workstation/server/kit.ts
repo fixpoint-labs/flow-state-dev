@@ -12,7 +12,7 @@ import { workstation } from "../kit.mts";
 import { DEFAULT_MODEL, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
 import { HARNESS_SETTING_GONE } from "./config-schema.ts";
 import { enabledModels } from "./model-list.ts";
-import type { LandOn, WorkIn } from "@flow-state-dev/harness-manager/kit";
+import type { LandOn, WorkDestination } from "@flow-state-dev/harness-manager/kit";
 
 /** The port `flow-state start` listens on when `--port` names none. */
 export const DEFAULT_PORT = 4400;
@@ -90,7 +90,7 @@ export interface ResolvedSettings {
   /** Whether Codex runs are sandboxed to their checkout. */
   readonly codexSandbox: boolean;
   /** Where a coding task works, and where its commits go, when it doesn't say. */
-  readonly codingWorkIn: WorkIn;
+  readonly codingWorkIn: WorkDestination["workIn"];
   readonly codingLandOn: LandOn;
   readonly runTimeoutMs: number | undefined;
   readonly user: string;

@@ -56,7 +56,7 @@ export {
   type LineSteerRefusal,
 } from "./tasks/steers";
 export { keepsFilerOpen } from "./tasks/helpers/filed-work";
-export { TASK_PARENT_INDEX, TASK_PHASE_INDEX } from "./tasks/collection/define-task-collection";
+export { TASK_FOLLOW_UP_INDEX, TASK_PARENT_INDEX, TASK_PHASE_INDEX, TASK_RUN_SESSION_INDEX } from "./tasks/collection/define-task-collection";
 export { decideTake, hasEnded, type TakeRule } from "./tasks/helpers/request-states";
 export { tasksInSession } from "./tasks/helpers/session-rows";
 export { readEveryTask } from "./tasks/helpers/every-task";

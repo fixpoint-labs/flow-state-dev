@@ -33,6 +33,7 @@ import {
   workerFlow,
   workerTaskEntry
 } from "@flow-state-dev/workforce";
+import { workItems } from "@flow-state-dev/work-items";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { followPullRequest, github as gitHubKit, normalizeGitHubEvent, type GitHubSubscriptionProvider } from "@flow-state-dev/github";
 import { z } from "zod";
@@ -89,7 +90,9 @@ const modelCalls: string[] = [];
 const github: GitHubSubscriptionProvider = {
   provider: "github",
   canRead: (thread) => thread.startsWith("github:acme/api"),
-  self: (ctx) => `${(ctx.session.identity as { userId: string }).userId}-gh`
+  self: (ctx) => `${(ctx.session.identity as { userId: string }).userId}-gh`,
+  // Read by the pull request's work item, which this goal doesn't grade: GitHub gives it no answer.
+  call: async () => undefined
 };
 
 const directory = workforceTree([{ id: "eng.coder", declared: { flow: "coder", description: "Opens pull requests." }, body: "" }]);
@@ -203,7 +206,7 @@ const stores = inMemoryStores();
 const state = createFlowState({
   kits: [
     workforce({}),
-    ...(SESSION_ID ? [] : [gitHubKit({ provider: github, trustedBots: TRUSTED_BOTS, capPerHour: 10_000 })])
+    ...(SESSION_ID ? [] : [workItems(), gitHubKit({ provider: github, trustedBots: TRUSTED_BOTS, capPerHour: 10_000 })])
   ],
   folders: workforceFolders(directory),
   fill: { [workforce.slots.workerFlows]: { coder } },

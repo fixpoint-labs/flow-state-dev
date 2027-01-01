@@ -86,4 +86,33 @@ describe("a removal's hooks", () => {
     expect((refusal as WorkspaceRefusedError).reason).toBe("uncommitted-work");
     expect(hook).not.toHaveBeenCalled();
   });
+
+  it("are not called when the caller will make the worktree again, so its conversations go on", async () => {
+    const hook = vi.fn(async () => []);
+    const { h, place } = await made([hook]);
+
+    await h.remove!({ place: ["run-1"] }, { keepHarnessState: true });
+
+    expect(existsSync(place.cwd)).toBe(false);
+    expect(hook).not.toHaveBeenCalled();
+  });
+
+  it("are not called, and nothing is removed, when the caller's last look under the locks says it is needed", async () => {
+    const hook = vi.fn(async () => []);
+    const { h, place } = await made([hook]);
+    const confirm = vi.fn(async () => {
+      // No run can start here between this answer and the removal.
+      expect(existsSync(worktreeLockPath(place.cwd))).toBe(true);
+      return false;
+    });
+
+    const refusal = await h.remove!({ place: ["run-1"] }, { confirm, force: true }).catch((error: unknown) => error);
+
+    expect((refusal as WorkspaceRefusedError).reason).toBe("still-needed");
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(existsSync(place.cwd)).toBe(true);
+    expect(hook).not.toHaveBeenCalled();
+    // The refusal let go of the place.
+    expect(existsSync(worktreeLockPath(place.cwd))).toBe(false);
+  });
 });
