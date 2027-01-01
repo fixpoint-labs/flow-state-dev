@@ -310,7 +310,8 @@ describe("where a worktree task's commits go", () => {
     const done = await app.settled((await app.file({})).id);
     expect(done.status, JSON.stringify(done)).toBe("done");
     expect(asked).toHaveLength(1);
-    // Nobody reviewed it, so it isn't recorded as reviewed.
+    // Nobody reviewed it, so it isn't recorded as reviewed, and the pull request doesn't say it was. FIX-3565
+    expect((asked[0] as { body: string }).body).toMatch(/Opened from a coding run\. Nobody reviewed it first\.$/);
     expect(done.output).toMatchObject({ review: null, landed: { kind: "pull-request", number: 12 } });
     expect(app.stub.runs[0]!.prompt).toContain("one is opened from your commits");
     expect(app.stub.runs[0]!.cwd).not.toBe(app.repo);
