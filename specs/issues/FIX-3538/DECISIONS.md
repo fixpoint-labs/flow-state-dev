@@ -72,7 +72,8 @@ new try.
 
 **Ours or not**
 
-- **Recorded by a task, or on a branch we cut,** in the same repository and after we cut it. The repository's
+- **Recorded by a task, or on a branch we cut,** and opened after we cut it. The branch has to be in
+  this repository. A fork's never counts, whatever it's called, since anyone can name one. The repository's
   follow runs as you, so it can check your branches after a webhook as well as a poll.
 - **A flood is capped** at 30 new items for each repository in an hour. One of ours always gets one.
 - **An outside one is for nobody,** and no model reads anything of it.

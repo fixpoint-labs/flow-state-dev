@@ -38,6 +38,9 @@ first.
 - **Goal, criteria, plan and cancel keep who wrote them and when.** Every version of a goal or the criteria
   is kept. The rest of the history keeps its latest 200 lines.
 - **Who it's for can now be nobody.** That's an outside pull request, until somebody starts it.
+- **Only the person an item is for writes its goal and criteria.** Both go into the brief of a coding task that runs
+  as them, so somebody else's words there would steer it. Taking an item over makes it yours. One that's for nobody
+  takes its goal from whoever starts it.
 - **A pull request's item begins in progress,** and a type says so with one setting. Everything else begins
   proposed.
 - **An id comes from its source, or is made up when it's added.** It never comes from the title.

@@ -57,8 +57,8 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 | Outcome | The acceptance check. A person can set it too, but not on a type whose check reads a fact, such as merged on GitHub. There, a person can only cancel. Opening the item again clears it |
 | Cancelled | A person in the org. An orchestrator can withdraw an item it proposed, until someone starts it |
 | Title, links, custom fields | Anyone in the org. An orchestrator only within its limit ([Decision 3](#d3)) |
-| Written criteria | A person, or the holder with a reason that passes a check ([Decision 9](#d9)) |
-| Goal | A person, who writes it or confirms the exact new text. The chief of staff and an orchestrator can only propose a change ([Decision 9](#d9)) |
+| Written criteria | The person the item is for (amended, [FIX-3535](../../issues/FIX-3535/DECISIONS.md)), or the holder with a reason that passes a check ([Decision 9](#d9)) |
+| Goal | The person the item is for (amended, same place), who writes it or confirms the exact new text. The chief of staff and an orchestrator can only propose a change ([Decision 9](#d9)) |
 
 **Jake:** an item also needs a status for the time before the work, such as proposed or planned, and one between those two. “Accepted” stays with the acceptance criteria. Milestones are for while it’s in progress. **Decided:** the one in between is “defined”, which makes six statuses, the same for every type.
 

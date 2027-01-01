@@ -75,8 +75,8 @@ The bottom line is what's saved now. Everything above it starts empty, so an old
 | Agreeing to an item, which makes it *defined* | A person, the chief of staff, or the orchestrator of the item above for one that's easy to undo |
 | A change you asked for, in your words | A person. The chief of staff on a turn your own message started |
 | Title, links, priority, a type's fields | Anyone in the org. An orchestrator only within its limit |
-| Goal | A person. A model can only propose one, which sits beside it until you confirm |
-| Criteria | A person, or the holder through FIX-3537's check |
+| Goal | The person the item is for. Anyone else in the org, and any model, can only propose one, which sits beside it until that person confirms |
+| Criteria | The person the item is for, or the holder through FIX-3537's check |
 | Outcome | The type's own check. A person too, unless that check reads a fact, like merged |
 | Cancelled | A person. An orchestrator can withdraw an item it proposed, until somebody starts it |
 
