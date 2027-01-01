@@ -340,11 +340,11 @@ var originalSchema = z.object({ tabs: z.array(z.array(z.array(z.string()))) });
 var textSchema = z.object({ name: z.string(), text: z.string() });
 var perUser = { scope: "user", flowIsolation: false, prefetchMode: "lazy" };
 var resources = {
-  library: defineResource({ scope: "user", flowIsolation: false, ref: "questionnaires-library", stateSchema: librarySchema, default: EMPTY }),
-  questionnaires: defineResourceCollection({ ...perUser, pattern: "questionnaires-forms/*", stateSchema: questionnaireSchema }),
+  library: defineResource({ scope: "user", flowIsolation: false, ref: "questionnaires/library", stateSchema: librarySchema, default: EMPTY }),
+  questionnaires: defineResourceCollection({ ...perUser, pattern: "questionnaires/forms/*", stateSchema: questionnaireSchema }),
   /** What each questionnaire came in, for giving it back as it was: its rows, and as its content the Excel file. Read only then. */
-  originals: defineResourceCollection({ ...perUser, pattern: "questionnaires-originals/*", stateSchema: originalSchema, client: { content: { read: true } } }),
-  texts: defineResourceCollection({ ...perUser, pattern: "questionnaires-texts/*", stateSchema: textSchema })
+  originals: defineResourceCollection({ ...perUser, pattern: "questionnaires/originals/*", stateSchema: originalSchema, client: { content: { read: true } } }),
+  texts: defineResourceCollection({ ...perUser, pattern: "questionnaires/texts/*", stateSchema: textSchema })
 };
 var held = (ctx) => ctx.resources;
 var step = async (ref, next) => await retryOnConflict(() => updateStateWith(ref, next));

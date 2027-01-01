@@ -72,11 +72,11 @@ const textSchema = z.object({ name: z.string(), text: z.string() });
 
 const perUser = { scope: "user", flowIsolation: false, prefetchMode: "lazy" } as const;
 export const resources = {
-  library: defineResource({ scope: "user", flowIsolation: false, ref: "questionnaires-library", stateSchema: librarySchema, default: EMPTY as z.infer<typeof librarySchema> }),
-  questionnaires: defineResourceCollection({ ...perUser, pattern: "questionnaires-forms/*", stateSchema: questionnaireSchema }),
+  library: defineResource({ scope: "user", flowIsolation: false, ref: "questionnaires/library", stateSchema: librarySchema, default: EMPTY as z.infer<typeof librarySchema> }),
+  questionnaires: defineResourceCollection({ ...perUser, pattern: "questionnaires/forms/*", stateSchema: questionnaireSchema }),
   /** What each questionnaire came in, for giving it back as it was: its rows, and as its content the Excel file. Read only then. */
-  originals: defineResourceCollection({ ...perUser, pattern: "questionnaires-originals/*", stateSchema: originalSchema, client: { content: { read: true } } }),
-  texts: defineResourceCollection({ ...perUser, pattern: "questionnaires-texts/*", stateSchema: textSchema }),
+  originals: defineResourceCollection({ ...perUser, pattern: "questionnaires/originals/*", stateSchema: originalSchema, client: { content: { read: true } } }),
+  texts: defineResourceCollection({ ...perUser, pattern: "questionnaires/texts/*", stateSchema: textSchema }),
 } as const;
 
 type Ref<T> = { readonly state: T; updateState: (next: (now: T) => T) => Promise<unknown>; setState: (next: T) => Promise<unknown>; writeFile: (file: ResourceFile) => Promise<void> };
