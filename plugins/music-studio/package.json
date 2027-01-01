@@ -1,0 +1,17 @@
+{
+  "name": "music-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plan songs with a teammate and have music models play them.",
+  "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": {
+    "icon": "icon.svg",
+    "keys": [
+      { "name": "AI_GATEWAY_API_KEY", "title": "ElevenLabs music", "sentTo": "https://ai-gateway.vercel.sh" },
+      { "name": "OPENROUTER_API_KEY", "title": "Google Lyria music", "sentTo": "https://openrouter.ai" }
+    ]
+  }
+}

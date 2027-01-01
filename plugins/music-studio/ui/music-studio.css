@@ -1,0 +1,865 @@
+/* Music Studio's own styles. Every class starts with "ms-"; colours are Workstation's variables. */
+.ms-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  container: ms-page / inline-size;
+}
+.ms-page > .ms-root {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 20px clamp(16px, 3cqi, 24px) 40px;
+}
+.ms-soft {
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.ms-root h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.ms-root h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ms-top,
+.ms-actions,
+.ms-head-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.ms-top h2 {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.ms-back {
+  margin-left: calc(var(--s3) * -1);
+}
+/* The name reads as a heading until it is pointed at. */
+.ms-title {
+  width: 100%;
+  margin: 0;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-overflow: ellipsis;
+}
+.ms-title:hover,
+.ms-title:focus {
+  border-color: var(--line2);
+}
+.ms-new-mark {
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ms-wrong {
+  color: var(--red);
+  font-size: 13px;
+}
+
+/* Beginning a song */
+.ms-narrow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  width: min(100%, 560px);
+  margin: 0 auto;
+}
+.ms-begin {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  text-align: left;
+}
+.ms-begin textarea {
+  resize: vertical;
+}
+.ms-ideas {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.ms-ideas button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ms-ideas button:hover {
+  background: var(--wash2);
+  color: var(--ink);
+}
+
+/* Every song */
+.ms-songs,
+.ms-takes ul,
+.ms-sections,
+.ms-arrangement {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ms-songs {
+  display: flex;
+  flex-direction: column;
+}
+.ms-songs li + li {
+  border-top: 1px solid var(--line);
+}
+.ms-songs button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  width: 100%;
+  padding: var(--s3) var(--s2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ms-songs button:hover {
+  background: var(--wash);
+}
+.ms-songs strong {
+  flex: 1 1 200px;
+  font-weight: 500;
+}
+
+/* The player */
+.ms-player {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+}
+.ms-transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.wsp-btn.ms-play {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+.ms-playing {
+  display: flex;
+  flex: 1 1 160px;
+  flex-direction: column;
+  min-width: 0;
+}
+.ms-playing strong {
+  font-weight: 600;
+}
+.ms-time {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ms-time .ms-soft {
+  font-size: inherit;
+}
+.ms-arrangement {
+  display: flex;
+  align-items: flex-end;
+  height: 64px;
+}
+.ms-arrangement li {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  min-width: 0;
+  padding-right: 2px;
+}
+.ms-arrangement button {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+/* As tall as the section is full. */
+.ms-arrangement span {
+  flex: 1;
+  height: 40%;
+  overflow: hidden;
+  padding: 3px 6px 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: color-mix(in srgb, var(--accent) var(--full), var(--card));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: height var(--move) var(--ease);
+}
+[data-energy="1"] {
+  --full: 22%;
+}
+[data-energy="2"] {
+  --full: 36%;
+}
+[data-energy="3"] {
+  --full: 50%;
+}
+[data-energy="4"] {
+  --full: 66%;
+}
+[data-energy="5"] {
+  --full: 84%;
+}
+.ms-arrangement [data-energy="2"] span {
+  height: 52%;
+}
+.ms-arrangement [data-energy="3"] span {
+  height: 66%;
+}
+.ms-arrangement [data-energy="4"] span {
+  height: 82%;
+}
+.ms-arrangement [data-energy="5"] span {
+  height: 100%;
+}
+.ms-arrangement button:hover span {
+  box-shadow: inset 0 2px 0 var(--ink3);
+}
+.ms-arrangement [aria-current] span {
+  box-shadow: inset 0 2px 0 var(--ink);
+}
+.ms-sound {
+  position: relative;
+  height: 72px;
+  border-top: 1px solid var(--line2);
+  background: var(--wash);
+}
+.ms-wave {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke: var(--ink4);
+  stroke-width: 2;
+}
+.ms-flat {
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 1px;
+  background: var(--line3);
+}
+.ms-flat[data-waiting] {
+  animation: ms-breathe 0.7s ease-in-out infinite alternate;
+}
+@keyframes ms-breathe {
+  from {
+    opacity: 0.3;
+  }
+}
+.ms-head {
+  position: absolute;
+  top: -64px;
+  bottom: 0;
+  left: calc(var(--at, 0) * 100%);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+  pointer-events: none;
+}
+.ms-sound input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ms-sound:has(input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.ms-lyrics {
+  min-height: 96px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.ms-lyrics[data-timed] span {
+  color: var(--ink4);
+  transition: color var(--quick);
+}
+.ms-lyrics[data-timed] [data-sung] {
+  color: var(--ink);
+}
+a.wsp-btn {
+  text-decoration: none;
+}
+
+/* Takes, and making one */
+.ms-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+}
+.ms-takes,
+.ms-maker,
+.ms-plan,
+.ms-none {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.ms-none {
+  align-items: flex-start;
+  padding: var(--s6) 0;
+}
+.ms-none p {
+  max-width: 52ch;
+}
+.ms-takes li {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  border-radius: var(--radius-md);
+}
+.ms-takes li[data-on] {
+  background: var(--accent-soft);
+}
+.ms-take {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s3);
+  min-width: 0;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.ms-take {
+  cursor: pointer;
+}
+.ms-takes li:not([data-on]):has(button.ms-take:hover) {
+  background: var(--wash2);
+}
+.ms-names {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s2);
+}
+.ms-names strong {
+  font-weight: 500;
+}
+.ms-best {
+  display: inline-flex;
+  color: var(--accent);
+}
+.ms-facts {
+  color: var(--ink2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ms-maker fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ms-model {
+  display: flex;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.ms-model:hover {
+  background: var(--wash2);
+}
+.ms-model:has(input:checked) {
+  background: var(--accent-soft);
+}
+.ms-model input {
+  flex: none;
+  align-self: flex-start;
+  margin: 4px 0 0;
+  accent-color: var(--ink);
+}
+.ms-model > span {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--s3);
+}
+.ms-model strong {
+  font-weight: 500;
+}
+.ms-model .ms-soft {
+  grid-column: 1 / -1;
+}
+.ms-price {
+  font-variant-numeric: tabular-nums;
+}
+.ms-maker .ms-of {
+  flex: 1 1 150px;
+}
+.ms-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+/* The plan */
+.ms-plan {
+  padding-top: var(--s5);
+  border-top: 1px solid var(--line);
+}
+.ms-head-line > .wsp-btn {
+  margin-left: auto;
+}
+.ms-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.ms-field textarea {
+  resize: vertical;
+  field-sizing: content;
+}
+.ms-field .wsp-field {
+  font-weight: 400;
+}
+.ms-field [aria-invalid] {
+  border-color: var(--red);
+}
+.ms-sound-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--s3);
+}
+.ms-full {
+  grid-column: 1 / -1;
+}
+.ms-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: var(--s3);
+}
+.ms-sections li + li {
+  border-top: 1px solid var(--line);
+}
+.ms-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s2) var(--s1);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ms-section-head:hover {
+  background: var(--wash);
+}
+.ms-section-head strong {
+  min-width: 88px;
+  font-weight: 500;
+}
+.ms-level {
+  width: 10px;
+  height: 20px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) var(--full), var(--card));
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+.ms-chords {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-first-line {
+  flex: 1 1 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s1) var(--s1) var(--s4);
+}
+@container ms-work (min-width: 760px) {
+  .ms-two {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+/* One song, and beside it the conversation with Producer. Each fills the height and scrolls by itself. */
+.ms-page:has(.ms-wide) {
+  height: 100%;
+  min-height: 0;
+}
+.ms-page > .ms-root:has(> .ms-wide) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+.ms-wide {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+}
+.ms-wide > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+.ms-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: 20px clamp(16px, 3cqi, 24px) 40px;
+  overflow-y: auto;
+  container: ms-work / inline-size;
+}
+.ms-work > * {
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
+}
+.ms-beside {
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+}
+.ms-beside > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s2);
+  height: 44px;
+  padding: 0 var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Only one of the two fits: the work, until the other is asked for. */
+.ms-wide:not([data-over]) > .ms-beside,
+.ms-wide[data-over] > .ms-work {
+  visibility: hidden;
+}
+.wsp-btn.ms-if-wide {
+  display: none;
+  width: 32px;
+  padding: 0;
+}
+@container ms-page (min-width: 900px) {
+  .ms-wide[data-side="open"] {
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 460px);
+  }
+  .ms-wide[data-side="open"] > .ms-beside {
+    grid-column: 2;
+    border-left: 1px solid var(--line);
+  }
+  .ms-wide[data-side] > .ms-work,
+  .ms-wide[data-side="open"] > .ms-beside {
+    visibility: visible;
+  }
+  .ms-wide[data-side="closed"] > .ms-beside {
+    display: none;
+  }
+  .wsp-btn.ms-if-wide {
+    display: inline-flex;
+  }
+  .wsp-btn.ms-if-narrow {
+    display: none;
+  }
+}
+
+/* The conversation */
+.ms-chat {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.ms-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s3);
+  min-height: 0;
+  padding: var(--s4);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.ms-lines > * {
+  flex: none;
+}
+.ms-lines:focus-visible {
+  outline-offset: -3px;
+}
+.ms-entry {
+  display: flex;
+  flex-direction: column;
+}
+/* An answer's words are as tall as they are. Told to fill the line, they push the button for touch out of it, over what comes next. */
+.ms-lines [data-entry="assistant"] > :first-child {
+  height: auto;
+}
+/* The page takes the space off every paragraph; an answer's come back. */
+.ms-lines [data-entry="assistant"] p + p {
+  margin-top: 0.8em;
+}
+.ms-lines > .ms-did {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ms-doing {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ms-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.ms-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--blue);
+  animation: ms-breathe 0.6s ease-in-out infinite alternate;
+}
+.ms-dots i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.ms-dots i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+/* What Producer asks: drawn by the framework, which leaves its look to the page. */
+.ms-ask {
+  padding: var(--s3);
+  border: 1px solid var(--line3);
+  border-radius: var(--radius-md);
+  font-size: 14px;
+}
+.ms-ask :is(textarea, input:not([type="checkbox"], [type="radio"]), select) {
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+.ms-ask button {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ms-ask button:hover {
+  background: var(--wash);
+}
+.ms-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  margin: auto;
+  padding: var(--s5) var(--s4);
+  text-align: center;
+  text-wrap: balance;
+}
+.ms-empty strong {
+  font-weight: 600;
+}
+.ms-empty p {
+  max-width: 34ch;
+  color: var(--ink2);
+}
+.ms-write {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: 0 var(--s3) var(--s3);
+}
+/* Over the conversation, so its coming and going moves nothing. */
+.ms-write > .ms-latest {
+  position: absolute;
+  bottom: calc(100% + var(--s2));
+  align-self: center;
+}
+.ms-write .ms-box .wsp-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 9px;
+}
+.ms-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s2);
+  padding: 9px;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: var(--card);
+  transition: border-color var(--quick);
+}
+.ms-box:focus-within {
+  border-color: var(--line3);
+}
+.ms-box textarea.wsp-field {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  max-height: 220px;
+  padding: 6px;
+  border: 0;
+  outline: none;
+  background: none;
+  font-size: 14px;
+  line-height: 22px;
+  resize: none;
+  field-sizing: content;
+}
+.ms-box svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The list beside the page */
+.ms-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.ms-side > div:not(.wsp-note),
+.ms-side > p {
+  padding: 0 8px;
+}
+.ms-side ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ms-side li button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.ms-side li button:hover {
+  background: var(--wash2);
+}
+.ms-side li button[aria-current="page"] {
+  border-color: var(--line2);
+  background: var(--card);
+}
+.ms-side li strong,
+.ms-side li .ms-soft {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-side li .ms-soft {
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.ms-alone {
+  padding: 0;
+  overflow: visible;
+}
+@media (pointer: coarse) {
+  .ms-section-head,
+  .ms-take,
+  .ms-ideas button {
+    min-height: 44px;
+  }
+}
