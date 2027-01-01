@@ -159,7 +159,7 @@ flowchart LR
   one --> two --> three
 ```
 
-Closure waits for every piece. Phase 1’s parts are filed and have specs: [FIX-3481](../../issues/FIX-3481/SPEC.md) (2’s part), [FIX-3482](../../issues/FIX-3482/SPEC.md) (5), [FIX-3483](../../issues/FIX-3483/SPEC.md) (6’s part) and [FIX-3484](../../issues/FIX-3484/SPEC.md) (7’s part). The rest aren’t filed.
+Closure waits for every piece. Phase 1’s parts are filed and have specs: [FIX-3481](../../issues/FIX-3481/SPEC.md) (2’s part), [FIX-3482](../../issues/FIX-3482/SPEC.md) (5), [FIX-3483](../../issues/FIX-3483/SPEC.md) (6’s part) and [FIX-3484](../../issues/FIX-3484/SPEC.md) (7’s part). Phase 2’s are too: FIX-3534 (1, a small fix with no spec of its own), [FIX-3535](../../issues/FIX-3535/SPEC.md) (the rest of 2), [FIX-3536](../../issues/FIX-3536/SPEC.md) (3), [FIX-3537](../../issues/FIX-3537/SPEC.md) (4), [FIX-3538](../../issues/FIX-3538/SPEC.md) (the rest of 6) and [FIX-3539](../../issues/FIX-3539/SPEC.md) (the rest of 7). Phase 3’s aren’t filed.
 
 **Issue and Pull Request don’t wait for each other.** Either can be built first, and a pull request’s item never needs an issue. A pull request taking its issue’s goal is added by whichever piece lands second.
 
@@ -327,11 +327,13 @@ So Plugins is a piece of its own, in phase 3, and the closing check needs it ([D
 | [FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app), reviewer plugin | On hold, and part of this epic since Dec 29 | Pull Request takes its work over (piece 6, [Decision 14](DECISIONS.md#d14)). Its spec (6797) and build (6914) don’t merge |
 | [FIX-3279](https://linear.app/fixpoint-labs/issue/FIX-3279/teammates-a-workstreams-tab-with-its-own-pins-once-workers-have), Workstreams tab | Backlog | Becomes the list of work items, by type. It may no longer need to wait for worker classes |
 | [FIX-3361](https://linear.app/fixpoint-labs/issue/FIX-3361/workforce-temporary-workers-that-belong-to-a-workstream-or-workgroup), temporary workers | Backlog | “Ends with its workstream” becomes “ends when the item closes”. [Decision 13](DECISIONS.md#d13) answers its question about when a workgroup closes, and leaves hiring for one item to it |
-| [FIX-3383](https://linear.app/fixpoint-labs/issue/FIX-3383/my-work-plugin-was-the-office-the-work-you-hand-your-team-in-one-place), My Work plugin | In review | No change. It shows tasks and can show their item later |
+| [FIX-3383](https://linear.app/fixpoint-labs/issue/FIX-3383/my-work-plugin-was-the-office-the-work-you-hand-your-team-in-one-place), My Work plugin | In review | No change, and the *Work* screen doesn’t replace it. It lists what you asked for, and shows an item’s question under *Needs you* ([FIX-3539, D3](../../issues/FIX-3539/DECISIONS.md#d3)) |
 | [FIX-3406](https://linear.app/fixpoint-labs/issue/FIX-3406/runbooks-plugin-a-repeated-process-that-runs-in-order-waits-for), Runbooks plugin | In review | Stays separate: an ordered list written by people, with no judges |
 | [FIX-3312](https://linear.app/fixpoint-labs/issue/FIX-3312/decide-whether-projects-leave-workforce-or-go-away), Projects | Done | Not a dependency. An item has no project field until Projects is reworked |
 
 ## To settle in the pieces’ own specs
+
+**Phase 2’s are settled,** in the decisions of [FIX-3535](../../issues/FIX-3535/DECISIONS.md) (a task’s link, the words), [FIX-3536](../../issues/FIX-3536/DECISIONS.md) (a type’s tools, hearing that a task ended, messaging another orchestrator), [FIX-3537](../../issues/FIX-3537/DECISIONS.md) (confirming a goal, priority) and [FIX-3538](../../issues/FIX-3538/DECISIONS.md) (what moves over, a failed coding task). The Inbox reads questions from the items and not from the board ([FIX-3539, D1](../../issues/FIX-3539/DECISIONS.md#d1)). Notices are still piece 9’s.
 
 * **How a type’s tools get their storage (piece 3).** The shared flow picks a type’s tools when a turn runs, but storage is declared when the flow is built. So the flow has to collect it first, from every installed type.
 * **Which code moves over from the reviewer’s build (piece 6).** Reading the diff, combining the findings, posting the review and recognizing our own reviews look reusable. I read that code but didn’t run it.
@@ -348,4 +350,4 @@ So Plugins is a piece of its own, in phase 3, and the closing check needs it ([D
 * **How an item’s priority orders its tasks (piece 4).** A task already has a priority of its own, as a number where the highest goes first. P0 to P3 has to map onto that.
 * **Words (piece 2).** Add Work item and Orchestrator to the glossary, and retire Workstream. Workgroup’s entry changes too, since it’s defined by the workstream’s session today. You said people may never need that word.
 
-Epic · [FIX-3435](https://linear.app/fixpoint-labs/issue/FIX-3435) · ten pieces, phase 1’s parts filed
+Epic · [FIX-3435](https://linear.app/fixpoint-labs/issue/FIX-3435) · ten pieces, phases 1 and 2 filed

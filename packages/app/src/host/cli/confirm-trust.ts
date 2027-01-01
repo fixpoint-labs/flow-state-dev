@@ -17,7 +17,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { getAt, readSettingsFile } from "../../settings";
-import { grantTrust, resolveTrust, type TrustedKit } from "../../trust";
+import { grantTrust, resolveTrust, trustedOnlyHashes, type TrustedKit } from "../../trust";
 import { isKitConfirmed } from "../../where";
 import { trustedOnlyValues } from "../../trusted-only";
 
@@ -61,6 +61,8 @@ export async function confirmTrust(o: ConfirmTrustOptions): Promise<TrustOutcome
     o.write(`${o.workingRoot} is trusted.`);
     return "already";
   }
+  // Read before the values are shown: the yes covers these, not what the file says once it is given.
+  const confirmed = trustedOnlyHashes(join(o.workingRoot, FLOW_STATE_DIR), o.kits);
   const values = changed ? heldValues(o.workingRoot, unconfirmed) : {};
   if (changed) {
     o.write(`${o.workingRoot} is trusted, but values only a trusted folder may set are not confirmed (changed since, or new). They now read:`);
@@ -78,7 +80,7 @@ export async function confirmTrust(o: ConfirmTrustOptions): Promise<TrustOutcome
     );
     return o.prompt === undefined ? "unasked" : "declined";
   }
-  await grantTrust(o.workingRoot, o.kits);
+  await grantTrust(o.workingRoot, o.kits, confirmed);
   o.write(`${o.workingRoot} is trusted.`);
   return "granted";
 }

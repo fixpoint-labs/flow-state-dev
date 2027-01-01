@@ -73,4 +73,7 @@ export { readCredentialHelpers } from "./repository";
 // public address, the address connected to included, under a deadline and a byte cap. tools' built-in
 // fetch and crawl providers and the app kit's plugin-dependency registry fetch go through it.
 export { assertPublicHttpUrl, BlockedUrlError, isPublicIp, normalizeHostname, resolvePublicAddresses } from "./public-url";
-export { fetchValidated, readCapped, ResponseTooLargeError, type FetchValidatedOptions, type ValidatedFetchResult } from "./fetch-validated";
+export { fetchValidated, publicHostFetch, readCapped, ResponseTooLargeError, type FetchValidatedOptions, type ValidatedFetchResult } from "./fetch-validated";
+
+// FIX-3453: the hook Codex and Cursor start after each tool, and the run's line from it to this server.
+export { openToolHook, TOOL_HOOK_COMMAND, TOOL_HOOK_TIMEOUT_S, type ToolHook, type ToolHookFired } from "./tool-hook";

@@ -74,3 +74,10 @@ describe("stopping the lab", () => {
     expect(built.options?.dispatchDrainTimeoutMs).toBeGreaterThanOrEqual(SHUTDOWN_RUN_WAIT_MS + CHECKS_MS);
   }, 60_000);
 });
+
+describe("a finished run's worktree", () => {
+  it("is removed by the lab, a day after its task ended: a plugin still reads a run's files as it ends", async () => {
+    await open();
+    expect(built.harnesses?.removeWorktrees).toEqual({ afterMs: 24 * 60 * 60_000 });
+  }, 60_000);
+});

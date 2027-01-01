@@ -217,6 +217,28 @@ list to its own `disabledTools`. It only takes tools away, so a browser may set 
 to the sessions this one starts, and the app's own actions still work. An app's own worker flow stores
 the state and ignores it until it does the same.
 
+**A turn outside text starts has a short list of tools (FIX-2686).** The words of someone the user
+hasn't listed as trusted can wake a turn (a GitHub comment, by webhook or poll). That turn can read
+the project, file tasks, tell a teammate, ask the user and report progress
+(`packages/workforce/src/messages/outside-text.ts`, `OUTSIDE_TEXT_TOOLS`); every other tool is off,
+a plugin's or a new one included. The rules:
+
+- **The server writes the mark**, on the message's record (`outside`), the task's metadata and the
+  turn's request state. Nothing reads it from a message's words or a caller's input, and it never
+  comes off a task. A task, a message to a teammate, a task's ending and a stored wake all pass it on.
+- **The limit rides on `workerTurnTools`**, so a worker flow with its own model step that uses the
+  mixin has it. A flow whose turn doesn't carry it (`limitsOutsideText` reads the blocks) runs no
+  turn for such a message: it lands as a line.
+- **A task for a worker nothing limits waits for the user's yes**, a coding agent's say, on an
+  approval that shows the whole task. `tell` to a coding agent is refused.
+- **The user's own reply is an ordinary turn.** So is one a provider's `trusts` says yes to: for
+  GitHub, everyone who wrote or last edited the text is on the trusted reviewers list. Anything
+  that can't be known, or fails, is no.
+- **Nothing is kept from it.** A mixin's `answerCompleted` fills are skipped, the app's own run, and
+  the turn leaves a hidden `outside-turn` data item. A capture that reads the conversation later
+  reads it through `withoutOutsideTurns` (`@flow-state-dev/core/internal`), as memory does, or it would
+  find the stranger's words among the user's.
+
 **The consumer-level opt-outs are no longer load-bearing as a fence.** FIX-1364's memory recipe
 (`mem.with({ recall: false, connect: false })`) and `registerCatalogTools: false` still work and
 can still be reasonable defaults on cost or behaviour grounds, but a worker's `tools:` no longer

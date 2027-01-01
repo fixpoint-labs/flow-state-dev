@@ -14,7 +14,7 @@
 import { lstat, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { PLUGIN_KIT_DIR, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { DEVELOPER_SKIP, developerFolderProblem, hashFiles, listFiles, openRoot } from "@flow-state-dev/engine/folder";
+import { DEVELOPER_SKIP, developerFolderProblem, listFiles, openRoot, readPluginTree } from "@flow-state-dev/engine/folder";
 import { resolveScopes } from "../../scopes";
 import { enablePlugins, resolveTrust } from "../../trust";
 import { PLUGIN_BUNDLE, readPluginManifest } from "./manifest";
@@ -27,6 +27,8 @@ export interface LinkShown {
   readonly folder: string;
   /** Every file the hash is of: the folder past its `node_modules` and `.git`. */
   readonly files: readonly string[];
+  /** The working-root files its `package.json` → `flowState.workingRoot` names, by path from the working root: hashed with the folder. */
+  readonly workingRootFiles: readonly string[];
   readonly hash: string;
 }
 
@@ -44,7 +46,8 @@ export interface LinkPluginOptions {
  *
  * @throws Error when the user scope is asked for on a server for many people, the folder is a
  *   link, not this user's or writable by others, holds a link, its `package.json` doesn't read, its `kit/` has no
- *   bundle, or a plugin by its name is installed in that scope's `plugins/`.
+ *   bundle, a plugin by its name is installed in that scope's `plugins/`, or it names working-root files
+ *   the start refuses (any, in the user scope).
  */
 export async function linkPlugin(dir: string, options: LinkPluginOptions): Promise<{ linked: false } | { linked: true; name: string; hash: string; folder: string }> {
   const scope = options.scope ?? "folder";
@@ -67,8 +70,9 @@ export async function linkPlugin(dir: string, options: LinkPluginOptions): Promi
   if ((await lstat(installed).catch(() => undefined)) !== undefined) {
     throw new Error(`plugin "${manifest.name}" is installed at ${installed}: a plugin loads from one folder. Remove it there, then link its source folder.`);
   }
-  const { hash } = await hashFiles(folder, files);
-  if (!(await options.allow({ name: manifest.name, version: manifest.version, folder, files, hash }))) return { linked: false };
+  // The hash the start checks: the working-root files the plugin names are in it.
+  const { hash, workingRootFiles } = await readPluginTree(folder, { files, ...(scope === "folder" ? { workingRoot: options.workingRoot } : {}) });
+  if (!(await options.allow({ name: manifest.name, version: manifest.version, folder, files, workingRootFiles, hash }))) return { linked: false };
   const trust = await resolveTrust(options.workingRoot, []);
   await enablePlugins({ workingRoot: options.workingRoot, trust }, [{ scope, name: manifest.name, hash, developer: folder }]);
   return { linked: true, name: manifest.name, hash, folder };

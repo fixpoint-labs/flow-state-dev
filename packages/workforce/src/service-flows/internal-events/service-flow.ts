@@ -62,6 +62,8 @@ function internalProvider(topics: InternalTopics, screens: SubscriptionScreens |
       return topic !== undefined && Object.hasOwn(topics, topic) && typeof orgId === "string" && orgId.length > 0;
     },
     self: (_ctx, hearer) => hearer.sessionId,
+    // The team's own words: a turn outside text woke can't publish.
+    trusts: () => true,
     refuses(thread, kinds) {
       const topic = topicOf(thread);
       return topic === undefined ? undefined : undeclared(topics, topic, kinds, "follow");

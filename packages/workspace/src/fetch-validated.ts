@@ -40,6 +40,12 @@ const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
 const dispatcher = new Agent({ connect: { lookup: publicAddressLookup } });
 
+/**
+ * `fetch`, for a client that makes its own requests and judges each URL and redirect itself: a hostname is
+ * connected to only at a public address. A literal address never reaches the lookup, so the client must refuse those.
+ */
+export const publicHostFetch: typeof globalThis.fetch = (input, init) => globalThis.fetch(input, { ...init, dispatcher } as RequestInit);
+
 /** Thrown when a redirect chain outlives its budget. */
 class TooManyRedirectsError extends Error {
   constructor(url: string) {

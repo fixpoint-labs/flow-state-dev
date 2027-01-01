@@ -197,6 +197,8 @@ export type CreateExecutionContextOptions<
    * which is the correct answer when no caller derived one.
    */
   effectiveRuntimeConfig?: RuntimeConfig;
+  /** See `RunActionOptions.onProviderToolStart`. */
+  onProviderToolStart?: () => void;
 } & CreateExecutionContextSession;
 
 /**

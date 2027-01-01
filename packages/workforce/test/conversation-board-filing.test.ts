@@ -246,15 +246,14 @@ describe("a task filed with no assignee", () => {
 });
 
 describe("what a filing can't name (BR-8)", () => {
-  it("ignores a board, a partition or an owner on the input, and can't forge or clear a marker", async () => {
+  it("refuses a board, a partition or an owner on the input, and can't forge or clear a marker", async () => {
     const host = bootBoardHost();
     try {
       const conv = await host.conversation("alice", "pm");
+      const elsewhere = await record(host, "alice", conv, { goal: "mine", board: "elsewhere", partition: "someone-else", owner: "bob" });
+      expect(elsewhere).toMatchObject({ ok: false, error: expect.stringMatching(/^unknown_field: createTask takes no board or partition or owner\./) });
       const filed = await record(host, "alice", conv, {
         goal: "mine",
-        board: "elsewhere",
-        partition: "someone-else",
-        owner: "bob",
         metadata: { "noticeOwed:1:completed": { attempt: 1, ending: "completed" }, note: "kept", [FILED_PROJECT]: "shared/elsewhere" }
       });
       expect(filed.ok).toBe(true);
