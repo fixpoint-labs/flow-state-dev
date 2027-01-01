@@ -11,6 +11,7 @@ import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
+import { connectors } from "@flow-state-dev/tools/connectors";
 import { github as gitHubKit, githubTrustedReviewers, operatorGitHub, type OperatorGitHubTokenRead } from "@flow-state-dev/github";
 import { runProjectLookup, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { projectSourceTools } from "@flow-state-dev/projects";
@@ -20,7 +21,7 @@ import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { checkCommandsFrom, type WorkspaceSetup } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
-import { codingAgents } from "./src/lib/coding-harnesses.ts";
+import { codingAgents, passedKeys } from "./src/lib/coding-harnesses.ts";
 import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import type { CodingState } from "./server/coding-state.ts";
 import { codersMixin, codingPlaceOf, type CodingPlaceOptions } from "./server/coders.ts";
@@ -90,8 +91,8 @@ export interface WorkstationOptions extends CodingPlaceOptions {
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
   adapters?: Parameters<typeof createFlowState>[0]["adapters"];
-  /** Kits installed beside the lab's own, such as a plugin's that fills the `workstation` kit's slots. */
-  kits?: readonly KitInstance[];
+  /** Kits installed beside the lab's own, such as a plugin's that fills the `workstation` kit's slots; and the plugins this start turned off, by name, for the page to say. */
+  kits?: readonly KitInstance[]; pluginsTurnedOff?: readonly string[];
   /** The user's and the folder's `.flow-state/`, read beside the built-in team (`server/built-in-team.ts`). Unset: none. */
   folders?: FolderSources;
   /** The default sidebar's built-in sections. Default `workstationSidebar()`; `workstationSidebar().without(workstation.slots.sections, key)` withholds one. */
@@ -161,7 +162,7 @@ export async function openWorkstation(options: WorkstationOptions) {
         retiredSettings: ["harness", { name: "model", drops: namesGateway }],
         model: options.model,
         catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search({ outsideText }), fetch: fetch({ outsideText }) },
-        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, ...sessionMixins, ...(coding.on ? [codersMixin(() => installation, destination)] : [codingOffMixin(coding)])],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, ...sessionMixins, ...(coding.on ? [codersMixin(() => installation, destination, options.codingModels)] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
@@ -172,7 +173,7 @@ export async function openWorkstation(options: WorkstationOptions) {
     harnesses({
       ...(coding.on ? { workspace } : {}),
       review: true,
-      destination,
+      destination, models: options.codingModels,
       checks,
       // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
       ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
@@ -183,10 +184,8 @@ export async function openWorkstation(options: WorkstationOptions) {
       exposeAccount: options.user === undefined,
       onPullRequestRecorded: reviewers.follow(github),
     }),
-    workstation(),
-    options.sidebar ?? workstationSidebar(),
-    options.coder ?? coder(),
-    itemRenderers(), // a plugin's card for its own data type, in the conversation (`PluginCards`)
+    workstation(), options.sidebar ?? workstationSidebar(), options.coder ?? coder(),
+    itemRenderers(), connectors(), // a plugin's card for its own data type (`PluginCards`), and its outside service's tools
     ...(options.kits ?? []),
   ];
   // Adds no flow: how the coders' line reads the roster is the installation the kit hands a `flows` fill.
@@ -199,7 +198,7 @@ export async function openWorkstation(options: WorkstationOptions) {
     kits: [...kits, ui.kit],
     folders,
     fill,
-    flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models: models(), routeOrder, routeFirst: options.routeFirst, delegates: team.delegates, plugins: team.plugins, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
+    flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], pass: passedKeys(options.pass), model: options.model, models: models(), routeOrder, routeFirst: options.routeFirst, delegates: team.delegates, plugins: team.plugins, pluginsTurnedOff: [...(options.pluginsTurnedOff ?? [])], pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
     ...(options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot }),

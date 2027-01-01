@@ -50,6 +50,10 @@
     "./mcp": {
       "types": "./dist/mcp/index.d.ts",
       "default": "./src/mcp/index.ts"
+    },
+    "./connectors": {
+      "types": "./dist/connectors/index.d.ts",
+      "default": "./src/connectors/index.ts"
     }
   },
   "license": "MIT",
@@ -85,6 +89,10 @@
       "./mcp": {
         "types": "./dist/mcp/index.d.ts",
         "default": "./dist/mcp/index.js"
+      },
+      "./connectors": {
+        "types": "./dist/connectors/index.d.ts",
+        "default": "./dist/connectors/index.js"
       }
     }
   },

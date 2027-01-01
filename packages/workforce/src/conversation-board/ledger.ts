@@ -29,8 +29,8 @@
  * Each is a debt with a due time: the ending's writer owes the filer's wake
  * first, and the filer's pass pays what its fast path missed (`./board`).
  */
-import type { AcrossSessionsEntry, AcrossSessionsWhere, BlockContext } from "@flow-state-dev/core/types";
-import { heldSessionReach, runningSessionOf, type HeldSessionSeam } from "@flow-state-dev/core/internal";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { entriesAcrossSessions, heldSessionReach, runningSessionOf } from "@flow-state-dev/core/internal";
 import {
   defineTaskCollection,
   getOrCreateTaskCollection,
@@ -176,41 +176,12 @@ export async function ledgerFromBirthState(ctx: BlockContext): Promise<TaskColle
 }
 
 /**
- * Ledger `ledgerId`'s rows across the running owner's sessions, each with the
- * session whose board holds it: one store query a page
- * (`ctx.resources.acrossSessions()`), admitted as `ctx.resources.at` admits,
- * and in a view heard on the owner's change topic. `where` narrows it in the
- * store's query; `enough` stops paging once that many rows are read. A run a
- * webhook started is refused, unless `reach` is `heldSessionReach`'s: only for
- * a read that starts from what the server recorded, never from an id a model
- * or a caller named.
- */
-export async function boardEntriesAcrossSessions(
-  ctx: BlockContext,
-  ledgerId: string,
-  where?: AcrossSessionsWhere,
-  enough = Number.POSITIVE_INFINITY,
-  reach: Pick<HeldSessionSeam, "acrossSessions"> = ctx.resources
-): Promise<AcrossSessionsEntry[]> {
-  const across = reach.acrossSessions()[ledgerId];
-  if (across === undefined) return [];
-  const entries: AcrossSessionsEntry[] = [];
-  let after: string | undefined;
-  do {
-    const page = await across.list({ ...(where !== undefined ? { where } : {}), ...(after !== undefined ? { after } : {}) });
-    entries.push(...page.entries);
-    after = page.next;
-  } while (after !== undefined && entries.length < enough);
-  return entries;
-}
-
-/**
  * Every row of session `session`'s board of ledger `ledgerId`, as a user view reads one conversation's board.
  * Read across sessions, not through `conversationLedgerAt`: its callers are views, which `ctx.resources.at` refuses, and a
  * view hears this read on the owner's change topic.
  */
 export async function boardTasksIn(ctx: BlockContext, ledgerId: string, session: string): Promise<Task[]> {
-  return (await boardEntriesAcrossSessions(ctx, ledgerId, { session })).map((entry) => entry.value as unknown as Task);
+  return (await entriesAcrossSessions(ctx.resources, ledgerId, { session })).map((entry) => entry.value as unknown as Task);
 }
 
 /**
@@ -219,7 +190,7 @@ export async function boardTasksIn(ctx: BlockContext, ledgerId: string, session:
  * board, so the task's cascade reaches them here.
  */
 async function sessionsHoldingChildren(ctx: BlockContext, taskId: string): Promise<string[]> {
-  const entries = await boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID, { index: TASK_PARENT_INDEX, value: taskId }, undefined, heldSessionReach(ctx));
+  const entries = await entriesAcrossSessions(heldSessionReach(ctx), CONVERSATION_LEDGER_ID, { index: TASK_PARENT_INDEX, value: taskId });
   return [...new Set(entries.map((entry) => entry.session))];
 }
 
@@ -233,7 +204,7 @@ async function sessionsHoldingChildren(ctx: BlockContext, taskId: string): Promi
  */
 export async function sessionsHoldingTask(ctx: BlockContext, ledgerId: string, taskId: string): Promise<string[]> {
   if (taskId.length === 0) return [];
-  return (await boardEntriesAcrossSessions(ctx, ledgerId, { key: `${ledgerId}/${taskId}` }, 2)).map((entry) => entry.session);
+  return (await entriesAcrossSessions(ctx.resources, ledgerId, { key: `${ledgerId}/${taskId}` }, 2)).map((entry) => entry.session);
 }
 
 // FIX-1802 S4; FIX-2080; FIX-2106; FIX-2161; FIX-2894.

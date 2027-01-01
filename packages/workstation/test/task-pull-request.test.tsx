@@ -27,6 +27,7 @@ const facts = (over: Partial<PullRequestFacts> = {}): PullRequestFacts => ({
   head: "abc",
   state: "open",
   checks: "green",
+  conflicts: false,
   reviews: { said: "none", by: [] },
   ...over,
 });
@@ -62,6 +63,9 @@ describe("what the badge says", () => {
   it.each([
     ["a merge ends it, whatever a reviewer asked", { state: "merged", checks: null, reviews: asked }, "merged"],
     ["so does a close", { state: "closed", checks: null, reviews: asked }, "closed"],
+    ["conflicts beat a failing check and a request for changes: nothing merges past them", { conflicts: true, checks: "red", reviews: asked }, "conflicts"],
+    ["a merge ended them too", { state: "merged", conflicts: true, checks: null }, "merged"],
+    ["GitHub not knowing yet is no conflict", { conflicts: null, reviews: asked }, "changes-requested"],
     ["a failing check beats a request for changes, and a draft", { state: "draft", checks: "red", reviews: asked }, "checks-failing"],
     ["a request for changes beats a draft, on an older commit too", { state: "draft", checks: "green", reviews: asked }, "changes-requested"],
     ["a draft says so", { state: "draft" }, "draft"],
@@ -126,6 +130,22 @@ describe("the panel under the badge", () => {
     expect(panel.querySelector("[data-pull-request-read]")?.textContent).toBe("Read from GitHub 2 min ago");
     expect([shown.getAttribute("aria-expanded"), document.activeElement === shown]).toEqual(["true", true]);
     await waitFor(() => expect(within(popup).getAllByRole("status").some((el) => el.textContent === "Read from GitHub.")).toBe(true));
+  });
+
+  it("names conflicts first, over the changes someone asked for", async () => {
+    const reviews = { said: "changes-requested", by: [{ login: "maya", said: "changes-requested", onHead: false }] } as unknown as PullRequestFacts["reviews"];
+    const now = record({ facts: facts({ conflicts: true, reviews }) });
+    const { popup } = await open({ [recordKey(7)]: now }, { answer: () => now });
+    const shown = await badge(popup);
+    expect(shown.textContent).toBe("PR #7 · Merge conflicts");
+    fireEvent.click(shown);
+    const panel = await within(popup).findByRole("region", { name: "Pull request #7" });
+    expect([...panel.querySelectorAll("dl > div")].map((fact) => `${fact.querySelector("dt")!.textContent}: ${fact.querySelector("dd")!.textContent}`)).toEqual([
+      "State: Open",
+      "Merging: Conflicts with its base branch",
+      "GitHub checks: Passed",
+      "Reviews: maya asked for changes, on an earlier commit",
+    ]);
   });
 
   it("keeps the last facts when a read fails, with the reason that read gave and their age", async () => {

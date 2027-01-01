@@ -136,6 +136,7 @@ export {
 } from "./components/ItemsRenderer";
 
 export {
+  conversationItemTypes,
   conversationLines,
   type ActivityItem,
   type ConversationLinesOptions,

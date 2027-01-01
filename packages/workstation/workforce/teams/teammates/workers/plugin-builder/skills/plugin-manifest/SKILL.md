@@ -55,6 +55,9 @@ How to write a `WORKER.md` and its skills is `plugin-workers`.
     avatar. Write a small square SVG with a `viewBox` and `xmlns="http://www.w3.org/2000/svg"`, one
     simple shape on a colored tile, no text, at most 32 KB. It is drawn as an image, so a script, a
     link or a font in it does nothing.
+  - `category`, optional: the group the Plugins page lists it under, one of `connectors` (it brings an
+    outside service's own tools in), `productivity`, `creative`, `development` or `diagnostics`.
+    Without one it is under Other.
   - Any other key under `flowState` is refused.
 - Never write a `plugin.json`: a plugin that has one doesn't load.
 

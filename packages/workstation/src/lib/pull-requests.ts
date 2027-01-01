@@ -95,11 +95,15 @@ export function recordKeyOf(url: string | null): string | undefined {
 }
 
 /** How a pull request stands, as its badge says it. */
-export type PullRequestStanding = PullRequestFacts["state"] | "checks-failing" | "changes-requested";
+export type PullRequestStanding = PullRequestFacts["state"] | "conflicts" | "checks-failing" | "changes-requested";
 
-/** What a pull request's badge says: the one thing that needs you first, so a failing check hides that it's a draft. */
-export function pullRequestStanding({ state, checks, reviews }: Pick<PullRequestFacts, "state" | "checks" | "reviews">): PullRequestStanding {
+/**
+ * What a pull request's badge says: the one thing that needs you first, so a failing check hides that it's a draft.
+ * Conflicts come before everything: nothing merges past them.
+ */
+export function pullRequestStanding({ state, checks, conflicts, reviews }: Pick<PullRequestFacts, "state" | "checks" | "conflicts" | "reviews">): PullRequestStanding {
   if (state === "merged" || state === "closed") return state;
+  if (conflicts === true) return "conflicts";
   if (checks === "red") return "checks-failing";
   return reviews.said === "changes-requested" ? "changes-requested" : state;
 }

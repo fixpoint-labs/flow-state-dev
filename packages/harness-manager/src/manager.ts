@@ -148,6 +148,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
+import { declinedQuestion } from "./declined";
 import { flowStateChangeProblem, RUN_FILES_EXCLUDE_RULE } from "./run-files";
 import { planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
@@ -170,7 +171,6 @@ import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySc
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
-import { keepReport } from "./run-report";
 import { dropEndedTasksScreenshots, dropTaskScreenshots, keepTaskResult, TASK_RESULTS, taskResultCollection, type TaskResultAt } from "./task-result";
 import {
   MAX_APPROVAL_STEPS,
@@ -597,9 +597,6 @@ const stateClaimSchema = z.object({
 });
 type StateClaim = z.infer<typeof stateClaimSchema>;
 
-/** The most of a run's final message its output carries. */
-export const MAX_ANSWER_CHARS = 8_000;
-
 /** Where an accepted run's work landed, as the workspace host's `land` reports it. */
 const landedSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -633,7 +630,10 @@ const managerOutputSchema = z.object({
   issue: z.string(),
   phase: z.string(),
   sessionId: z.string().nullable(),
-  /** The run's final message, cut by `keepReport` to keep its report; `null` when it reported none. */
+  /**
+   * The run's final message, whole: a reader that has to shorten it cuts its
+   * own copy (`getTask` pages it; a card keeps its report). `null` when it reported none.
+   */
   answer: z.string().nullable(),
   /** The run's branch; `null` for a run with no repository, only kept files. */
   branch: z.string().nullable(),
@@ -2375,6 +2375,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       cost: z
         .object({ usd: z.number(), basis: z.string() })
         .nullable(),
+      declined: z.array(z.object({ toolName: z.string(), touches: z.string().nullable(), by: z.string() })).optional(),
     }),
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
@@ -2446,7 +2447,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           issue: state.issue!,
           phase: state.phase!,
           sessionId: handle.sessionId,
-          answer: handle.finalMessage === null ? null : keepReport(handle.finalMessage, MAX_ANSWER_CHARS),
+          answer: handle.finalMessage,
           branch: state.filesOnly === true ? null : state.branch!,
           commits: commits.count,
           commitsVerified: commits.verified,
@@ -2505,7 +2506,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // **This run's marker path, never a fixed one**: an earlier run's question
       // file survives on disk and would read as this run asking.
-      const question = await readAskMarker(state.workspacePath, identity.attempt, state.run!);
+      // Its own question first; else one the run's harness refused with no one asked, which the run obeyed by stopping.
+      const question = (await readAskMarker(state.workspacePath, identity.attempt, state.run!)) ?? declinedQuestion(handle.declined);
       // Why the phase's check said not done, when it said (`ModeDoneVerdict.reason`).
       let notDoneReason: string | undefined;
 

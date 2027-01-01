@@ -843,6 +843,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // Set once the host held a call for a person's answer; a stop after it
       // is that wait, not a failure, so it leaves no error item.
       let heldACall = false;
+      // Calls Claude Code refused itself that nothing has run after, and each call's arguments to name what it touched.
+      const declined: Array<{ callId: string; toolName: string; touches: string | null; by: string }> = [];
+      const calledWith = new Map<string, string>();
       let queryOptions: ClaudeCodeQueryOptions = {
         model: runModel,
         ...(runEffort === undefined ? {} : { effort: runEffort }),
@@ -1126,6 +1129,15 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
               // `observe` is synchronous and never throws, and no `await`
               // separates it from the abort check above.
               for (const event of events) recorder?.observe(event);
+              for (const event of events) {
+                // A refused call the run then went past is worked around; only one it ended on is waiting.
+                if (event.kind === "tool_call") {
+                  calledWith.set(event.callId, event.arguments);
+                  if (declined.length > 0 && !declined.some((d) => d.callId === event.callId)) declined.length = 0;
+                } else if (event.kind === "declined") {
+                  declined.push({ callId: event.callId, toolName: event.name, touches: touchedBy(calledWith.get(event.callId)), by: event.by });
+                }
+              }
               // Spend first, so a failed write below cannot lose it.
               for (const event of events) {
                 if (event.kind !== "result") continue;
@@ -1267,6 +1279,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           cost: costUsd === null ? null : { usd: costUsd, basis: "reported" },
           resultSubtype,
           toolsObserved: emitState.toolsObserved,
+          ...(declined.length > 0 ? { declined: declined.map(({ toolName, touches, by }) => ({ toolName, touches, by })) } : {}),
         };
 
         // Detached, nothing is written under the undeclared keys; the handle
@@ -1312,6 +1325,21 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       }
     },
   }), { stopsOnAbort: true as const, accepts: CLAUDE_CODE_ACCEPTS, enforcesAccess: CLAUDE_CODE_ACCESS });
+}
+
+/** The file, command or pattern a call's JSON arguments name, or `null`. */
+function touchedBy(argumentsJson: string | undefined): string | null {
+  if (argumentsJson === undefined) return null;
+  try {
+    const input = JSON.parse(argumentsJson) as Record<string, unknown>;
+    for (const key of ["file_path", "path", "command", "pattern", "url"]) {
+      const value = input[key];
+      if (typeof value === "string" && value !== "") return value;
+    }
+  } catch {
+    // Arguments that aren't JSON name nothing.
+  }
+  return null;
 }
 
 /** What a running query's `accountInfo()` answers, as far as a run reads it. */

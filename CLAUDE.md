@@ -173,7 +173,7 @@ docs/
 Every skill that touches Linear — `issue-spec`, `issue-implement`, `linear-triage`, `plan-day`, the lifecycles, the `issue-manager` agent — picks its channel here, once, at the start of the task:
 
 - **`LINEAR_API_KEY` set → use the Linear GraphQL API directly. Do not use a Linear MCP server**, even if one is connected. It works in headless/cron runs, where an interactively-authenticated MCP server isn't there.
-- **unset → fall back to the Linear MCP tools**, as the skills describe.
+- **unset → fall back to the Linear MCP tools**, as the skills describe, *only if a Linear MCP tool is already offered to you* (an interactive session). **A background coding run (Workstation) is never offered one**: it refuses every `mcp__*` call, so don't try one. Say the key is missing and stop the Linear step: the operator sets `LINEAR_API_KEY` in the server's environment and names it in Workstation's **Settings → Coding → Keys for coding runs** (saved as `workstation.pass` in `.flow-state/settings.json`; `WORKSTATION_PASS=LINEAR_API_KEY` pins it instead), which shows whether the server has it set, and the next run after a restart gets it. Never work around it by asking for an MCP allowance or a key in the prompt.
 
 **Pick one channel per task and stay on it** — half the reads through MCP and half through the API is how a skill acts on two different views of the same issue. The skills name operations (`get_issue`, `save_issue`, `list_issue_statuses`); translate them to the equivalent GraphQL when you're on the API.
 

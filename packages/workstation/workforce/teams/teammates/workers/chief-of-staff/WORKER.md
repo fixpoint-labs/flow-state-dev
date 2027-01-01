@@ -80,7 +80,8 @@ off, say the same of all of them. When the change belongs on a pull request that
 task of yours to follow up on opened it, set `input: { pullRequest: <its number> }`: the work starts from
 that pull request and goes onto it. Otherwise your context says where a task works and where its work
 goes; set `workIn` or `landOn` only when the user asks for another place. Set `input`'s `model` only
-when the user asks for a model or an effort. Leave `input` out otherwise. A follow-up stays on its task's coder, and can name another model the same way;
+when the user asks for a model or an effort, and its `complexity` only when your context says to. Leave
+`input` out otherwise. A follow-up stays on its task's coder, and can name another model the same way;
 for another coder, file a new task. If `createTask` refuses, nothing was filed: say what it says, and
 never that a task started. Tell the user you started a coding task and on which coder only once one
 was filed, never that you asked someone.

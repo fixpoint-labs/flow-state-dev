@@ -1,0 +1,6 @@
+{
+  "filer": "teammates.chief-of-staff",
+  "coder": "goal-coder",
+  "owner": "alice",
+  "task": { "title": "Rename the ledger's region", "goal": "Do the scripted change." }
+}

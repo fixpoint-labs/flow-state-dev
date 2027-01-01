@@ -31,7 +31,8 @@
  * is one event per pull request; one on none is the repository's alone.
  *
  * **The kinds (pinned).** `review` (submitted), `comment` (created or edited, on an
- * issue, a pull request, or a review line), `check` (a completed run),
+ * issue, a pull request, or a review line), `check` (a completed run, or a poll's word that the pull
+ * request conflicts with its base branch),
  * `pull_request` / `issue` (opened, closed, reopened, assigned, review
  * requested), and `push` (a pull request's new head: the webhook's `synchronize`, or a
  * new head a poll reads). Anything else normalizes to nothing.
@@ -39,6 +40,10 @@
  * **A push** is the object `push:<thread>:<head sha>`, versioned by the pull request's
  * `updated_at`, its text the line `head: <sha>`: one object per head, so a webhook's push
  * and a poll's report of the same head are seen once each subscription.
+ *
+ * **A conflict** is the object `mergeable:<thread>:<head sha>`, versioned by when the poll first saw
+ * it, from GitHub itself. Its text is a check's lines, then what to do about it: our words, never
+ * the pull request's. GitHub sends no webhook for one, so only a poll's event is read as one.
  *
  * **Sender (epic Q1).** From the acting object's `author_association`:
  * `OWNER`/`MEMBER` → `member`, `COLLABORATOR` → `collaborator`, any other →
@@ -484,6 +489,33 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
           labels: labelsOf(pr),
           url: str(pr.html_url) ?? "",
           words: wordsOf(pr, `Pull request #${number} pushed`, false)
+        });
+      }
+      if (isPr && action === "mergeable" && input.polled === true) {
+        const pr = obj(payload.pull_request);
+        const number = num(pr?.number);
+        const head = str(obj(pr?.head)?.sha);
+        if (number === undefined || head === undefined || !/^[0-9a-f]{40}$/.test(head)) return [];
+        const conflicts = payload.conflicts === true;
+        const conclusion = conflicts ? "failure" : "success";
+        return event({
+          from: { id: GITHUB_PROVIDER, name: "GitHub", role: "bot" },
+          number,
+          kind: "check",
+          id: `mergeable:${githubThreadKey(fullName, number)}:${head}`,
+          version: msOf(payload.seen_at),
+          association: undefined,
+          title: `Check merge conflicts: ${conclusion}`,
+          text: [
+            "status: completed",
+            `conclusion: ${conclusion}`,
+            `head: ${head}`,
+            conflicts
+              ? `Pull request #${number} conflicts with its base branch, so GitHub can't merge it. Merge the base branch into the pull request's branch, resolve the conflicts, check the work still holds, and push.`
+              : `Pull request #${number} no longer conflicts with its base branch.`
+          ].join("\n"),
+          labels: [],
+          url: str(pr?.html_url) ?? ""
         });
       }
       const subject = obj(isPr ? payload.pull_request : payload.issue);
