@@ -38,6 +38,7 @@ import { cn } from "../lib/utils";
 import { ConversationSample } from "./ConversationSample";
 import { KeyRow } from "./KeyRow";
 import { ScreenFrame, ScreenSection, useRestart, useSaveSettings } from "./AppScreen";
+import { CodingModels, codingModelsOf, codingModelsText } from "./CodingModels";
 import { BackupModels, EnabledModels, ModelSelect, ROUTE_LABELS } from "./ModelFields";
 import { field, plain, primary } from "./TeammateForms";
 import { Toggle } from "./Toggle";
@@ -84,6 +85,8 @@ const FIELDS = {
   codexSandbox: { label: "Sandbox Codex", hint: "Codex runs can change only their own checkout, its git data and temp files. They can still read your files and use the network. Off, they can do whatever your account can, as Claude Code runs do.", read: (v: Saved) => (typeof v.codexSandbox === "boolean" ? String(v.codexSandbox) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   codingWorkIn: { label: "Where a coding task works", hint: "Used when the task doesn't say. In your current branch, one task works at a time, never over uncommitted changes, and its commits land on that branch.", read: (v: Saved) => text(v.codingWorkIn), write: (input: string) => input },
   codingLandOn: { label: "When a task finishes", hint: "Used when the task doesn't say. A pull request opens before you review the work. Kept on your computer, the commits stay on the task's own branch and aren't pushed.", read: (v: Saved) => text(v.codingLandOn), write: (input: string) => input },
+  // Drawn as a card of its own (`CodingModels`).
+  codingModels: { label: "Coding models", hint: "", read: (v: Saved) => codingModelsText(v.codingModels), write: codingModelsOf },
   devtool: { label: "Show the DevTool", hint: "A tab on the left for looking under the hood: every conversation's requests, traces and stored data. It can also run actions. Its Resources and Suspensions views open only on this computer, without a sign-in.", read: (v: Saved) => (typeof v.devtool === "boolean" ? String(v.devtool) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   runTimeoutMs: { label: "Run time limit (minutes)", hint: "Empty: a run stops after 20 quiet minutes or 4 hours.", read: (v: Saved) => (typeof v.runTimeoutMs === "number" ? String(Math.round(v.runTimeoutMs / 60_000)) : ""), write: (input: string) => (input.trim() === "" ? "" : Number(input) * 60_000) },
 } as const;
@@ -119,7 +122,7 @@ const SECTIONS: readonly Section[] = [
   { key: "team", title: "Team", icon: UsersIcon, rows: ["name"] },
   { key: "models", title: "Models", icon: CpuIcon, rows: ["model", "modelsOff", ...WORK] },
   { key: "accounts", title: "Accounts", icon: KeyRoundIcon, rows: ["routeOrder", "backupModels"] },
-  { key: "coding", title: "Coding", icon: TerminalIcon, rows: CODING },
+  { key: "coding", title: "Coding", icon: TerminalIcon, rows: [...CODING, "codingModels"] },
   // Kept in the browser, not in the folder: nothing of it is in the draft.
   { key: "conversations", title: "Conversations", icon: MessagesSquareIcon, rows: [] },
   { key: "developer", title: "Developer", icon: CodeXmlIcon, rows: ["devtool"] },
@@ -377,7 +380,25 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
         {accounts.others}
       </>
     ),
-    coding: () => card("Coding", "How a coding task runs in this folder's repository, and how it is checked.", CODING.filter((name) => name !== "codingLandOn" || standing("codingWorkIn") !== "current-branch")),
+    coding: () => (
+      <>
+        {card("Coding", "How a coding task runs in this folder's repository, and how it is checked.", CODING.filter((name) => name !== "codingLandOn" || standing("codingWorkIn") !== "current-branch"))}
+        {/* Coding off loads no agent, so there is nobody to ask for a list. */}
+        {context.coding.on ? (
+          <ScreenSection
+            title="Models"
+            description={
+              <span className="flex flex-wrap items-center gap-2">
+                The model each coding agent runs a task on, unless the task names one. Your teammate says whether a task is simple or complex when it files it; one that is neither runs the default.
+                {rowChanged("codingModels") ? <ChangedMark /> : null}
+              </span>
+            }
+          >
+            <CodingModels value={draft.codingModels} inherited={inherited.codingModels} disabled={busy} onChange={(text) => setDraft((before) => ({ ...before, codingModels: text }))} />
+          </ScreenSection>
+        ) : null}
+      </>
+    ),
     conversations: () => <ConversationSettings />,
     developer: () => card("Developer", "For seeing how the team works inside. It applies on the next restart.", ["devtool"]),
   };

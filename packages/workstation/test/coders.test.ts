@@ -8,12 +8,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import type { ModelsByHarness } from "@flow-state-dev/harness-manager/kit";
 import { openHost, scratch } from "./scripted-host.ts";
 
 const LEAD = "teammates.chief-of-staff";
 const CODERS = ["teammates.claude-code", "teammates.codex", "teammates.cursor"];
 
-const coding = (settings: { codingWorkIn?: "current-branch"; codingLandOn?: "local-branch" } = {}) => {
+const coding = (settings: { codingWorkIn?: "current-branch"; codingLandOn?: "local-branch"; codingModels?: ModelsByHarness } = {}) => {
   const s = scratch(true);
   return { s, host: openHost(s, { on: true, repository: s.work }, {}, { scriptedHarnessStepMs: 1, ...settings }) };
 };
@@ -68,6 +69,12 @@ describe("what a teammate is told of its coders", () => {
     const said = await told(await coding({ codingWorkIn: "current-branch", codingLandOn: "local-branch" }).host, LEAD);
     expect(said).toContain("works in the user's current branch, where its commits stay");
     expect(said).toContain('filed in a worktree works on a branch of its own, and its commits stay on its local branch');
+  });
+
+  // FIX-3520. Told when nobody chose a model for either, it would sort every task for nothing; never told, the choice would never apply.
+  it("says to file simple and complex tasks as such only when the user chose a model for one", async () => {
+    expect(await told(await coding({ codingModels: { codex: { default: "codex-m2" } } }).host, LEAD)).not.toContain("complexity");
+    expect(await told(await coding({ codingModels: { codex: { simple: "codex-m1" } } }).host, LEAD)).toContain("input.complexity");
   });
 
   it("names the preferred one its settings hold", async () => {
