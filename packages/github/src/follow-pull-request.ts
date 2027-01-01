@@ -23,7 +23,8 @@
  * recorded already closed or merged, nor one whose close the session already heard.
  *
  * Then the pull request's work item is opened, whatever state it was recorded in: one shared record
- * that outlives the task, with a follow of its own (`pull-request-item.ts`).
+ * that outlives the task, with a follow of its own (`pull-request-item.ts`). The task then says it
+ * opened that item, or worked on it.
  */
 import { PULL_REQUEST_EVENT, type FollowingRun, type PullRequestFollower, type RecordedPullRequest } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -129,7 +130,8 @@ export function followPullRequest(options: FollowPullRequestOptions): PullReques
       await follow(ctx, pr, thread, run);
     } finally {
       // Its own note, so it never reads as the task's follow failing.
-      await openWorkItem(ctx, { type: PULL_REQUEST_ITEM, key: pr.key }).catch((error: unknown) =>
+      const task = run?.taskId === undefined || run.patchMetadata === undefined ? undefined : { id: run.taskId, patchMetadata: run.patchMetadata };
+      await openWorkItem(ctx, { type: PULL_REQUEST_ITEM, key: pr.key }, task).catch((error: unknown) =>
         ctx.emit.status(`The work item for ${pr.url} wasn't opened: ${errorText(error)}`, { transient: false })
       );
     }

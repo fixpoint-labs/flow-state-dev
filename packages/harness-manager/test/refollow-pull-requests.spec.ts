@@ -48,7 +48,8 @@ const AT = { ledgerId: CONVERSATIONS, partition: "conv-a" } as const;
 describe("a follow-up task in the session of a task that opened a pull request", () => {
   it("follows that pull request again, bound to itself, before its run starts", async () => {
     const followed: Array<{ pr: RecordedPullRequest; run: FollowingRun | undefined; session: string }> = [];
-    const follower: PullRequestFollower = (ctx, pr, run) => {
+    const follower: PullRequestFollower = async (ctx, pr, run) => {
+      await run?.patchMetadata?.({ saw: pr.number });
       followed.push({ pr, run, session: ctx.session.identity.id });
     };
     const lab = claimHost({ mode: "claim", script: [{ commits: 1 }, { commits: 1 }], manager: { onPullRequestRecorded: follower } });
@@ -84,6 +85,8 @@ describe("a follow-up task in the session of a task that opened a pull request",
       [7, "t-root", session],
       [7, "t-more", session],
     ]);
+    // Each run could write on its own task, and only there.
+    expect((await lab.row(CONVERSATIONS, "t-more", "conv-a")).metadata).toMatchObject({ saw: 7 });
     expect(followed[1]!.pr).toMatchObject({ key: "github.com/acme/app/7", host: "github.com", owner: "acme", name: "app", url: "https://github.com/acme/app/pull/7" });
   }, 60_000);
 });

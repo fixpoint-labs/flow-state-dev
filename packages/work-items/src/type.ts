@@ -28,17 +28,27 @@ export interface WorkItemTypeConfig<TFacts extends z.ZodTypeAny = z.ZodTypeAny, 
   readonly name: string;
   /** What this kind of work is, in a sentence or two. */
   readonly description: string;
-  /** What an item keeps from its source. Anyone in the org can read it, so only what a badge and a panel need. */
-  readonly facts: TFacts;
+  /** What an item of this type should lead to, when nobody has written its goal. */
+  readonly goal?: string;
+  /** What an item of this type holds beside what every item does. Each write is checked against them. */
+  readonly fields?: z.ZodRawShape;
+  /** The types it may sit under, by name. Left out: any. */
+  readonly parents?: readonly string[];
+  /** What an item keeps from its source. Anyone in the org can read it, so only what a badge and a panel need. Left out with `look`, for work with no outside source. */
+  readonly facts?: TFacts;
   /** The ways an item can close. `cancelled` is built in. */
   readonly outcomes: readonly [TOutcome, ...TOutcome[]];
   /**
-   * Reads the source as whoever is looking. It answers `failed` for what it expects to go wrong,
+   * Reads the source as whoever is looking. The work already exists there, so its items start in
+   * progress, and only the source closes them. It answers `failed` for what it expects to go wrong,
    * "not found" included: a failed look never closes an item. A type that listens to its source
    * gives a function, which builds the block from Workforce's installation.
    */
-  readonly look: LookBlock | ((installation: WorkerInstallation) => LookBlock);
-  /** Facts in; one of `outcomes`, or null for "not yet". Null after an outcome opens the item again. */
+  readonly look?: LookBlock | ((installation: WorkerInstallation) => LookBlock);
+  /**
+   * Facts in, or the item itself for a type with no source. One of `outcomes` out, or null for "not
+   * yet". For a type with a source, null after an outcome opens the item again.
+   */
   readonly accept: BlockDefinition<any, any>;
 }
 
@@ -46,6 +56,10 @@ export interface WorkItemTypeConfig<TFacts extends z.ZodTypeAny = z.ZodTypeAny, 
 export type DefinedWorkItemType<TFacts extends z.ZodTypeAny = z.ZodTypeAny, TOutcome extends string = string> = Readonly<
   WorkItemTypeConfig<TFacts, TOutcome>
 >;
+
+/** Whether `type` reads an outside source, which then decides when its items close. */
+export const readsSource = (type: DefinedWorkItemType): type is DefinedWorkItemType & Required<Pick<WorkItemTypeConfig, "facts" | "look">> =>
+  type.look !== undefined && type.facts !== undefined;
 
 const TYPE_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
@@ -57,8 +71,8 @@ export const isWorkItemType = (value: unknown): value is DefinedWorkItemType => 
 /**
  * Define a kind of work.
  *
- * @throws Error when the name isn't lower-case words joined by dashes, or the outcomes are none or
- *   name `cancelled`.
+ * @throws Error when the name isn't lower-case words joined by dashes, the outcomes are none or
+ *   name `cancelled`, or it has only one of `facts` and `look`.
  */
 export function defineWorkItemType<TFacts extends z.ZodTypeAny, const TOutcome extends string>(
   config: WorkItemTypeConfig<TFacts, TOutcome>,
@@ -69,6 +83,7 @@ export function defineWorkItemType<TFacts extends z.ZodTypeAny, const TOutcome e
   if (!TYPE_NAME.test(config.name)) refuse("a name is lower-case words joined by dashes");
   if (config.outcomes.length === 0) refuse("it has no outcomes, so its items could never close");
   if ((config.outcomes as readonly string[]).includes("cancelled")) refuse("`cancelled` is built in, so it can't be one of the outcomes");
+  if ((config.facts === undefined) !== (config.look === undefined)) refuse("`facts` and `look` go together: one says what the other reads");
   const type = Object.freeze({ ...config });
   defined.add(type);
   return type;

@@ -8,13 +8,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import { defineFlow, handler } from "@flow-state-dev/core";
-import type { FlowInstance } from "@flow-state-dev/core/types";
+import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import type { BlockDefinition, FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
 import { subscribe, subscriptionResources, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { internalEventsOf, workforce } from "@flow-state-dev/workforce/kit";
 import { z } from "zod";
 import { lookAtWorkItem, workItemView } from "../src/browser";
-import { defineWorkItemType, openWorkItem, readWorkItem, workItemResources, workItems, type DefinedWorkItemType } from "../src/index";
+import { defineWorkItemType, openWorkItem, readWorkItem, workItemResources, workItems, type DefinedWorkItemType, type WorkItem } from "../src/index";
 import type { LookInput } from "../src/type";
 
 const TOPIC = "source.moved";
@@ -60,16 +62,72 @@ export const changeType = (source: { current: Source }, reads: Read[] = [], acce
     }),
   });
 
-/** Boot the app. `stores` may be an earlier app's, for one that starts again with other types. */
-export async function bootApp(options: { stores?: ReturnType<typeof inMemoryStores>; types?: (source: { current: Source }, reads: Read[]) => Record<string, DefinedWorkItemType> } = {}) {
+/** The `report` type: work with no source, a field of its own, and one place it may sit. */
+export const reportType = (accept: (item: WorkItem) => string | null = () => null) =>
+  defineWorkItemType({
+    name: "report",
+    description: "A written answer to one question.",
+    goal: "Answer the question with sources",
+    fields: { audience: z.enum(["team", "customer"]) },
+    parents: ["report", "change"],
+    outcomes: ["answered", "dropped"],
+    accept: handler({ name: "accept-report", inputSchema: z.any(), outputSchema: z.string().nullable(), execute: (item) => accept(item as WorkItem) }),
+  });
+
+/** One turn of Lead: the tool it calls, on its first step. */
+export type Call = { toolName: string; args: Record<string, unknown> };
+
+/** A model that makes the calls it's given, one a turn, and an evaluator that says what it's told of the message it reads. */
+function scriptedModel() {
+  const script = { calls: [] as Call[], results: [] as any[], tools: [] as string[], judged: [] as string[], says: { asked: 0.95, injected: 0.02 } };
+  let ids = 0;
+  const step = (block: string | undefined, o: { tools?: { name: string }[]; messages?: { role?: string; content?: unknown }[] }) => {
+    const last = o.messages?.at(-1);
+    if (block !== "agent-answer") return { text: "ok", finishReason: "stop" as const };
+    script.tools = (o.tools ?? []).map((tool) => tool.name);
+    if (last?.role === "tool") {
+      script.results.push(last.content);
+      return { text: "ok", finishReason: "stop" as const };
+    }
+    const call = script.calls.shift();
+    return call === undefined ? { text: "ok", finishReason: "stop" as const } : { toolCalls: [{ toolCallId: `call_${++ids}`, ...call }], finishReason: "tool-calls" as const };
+  };
+  const model = (modelId: string, block?: string) => ({
+    modelId,
+    generateStep: async (o: never) => step(block, o),
+    async *streamStep(o: never) {
+      const result = step(block, o);
+      if ("text" in result) yield { type: "text_delta", textDelta: result.text };
+      for (const call of ("toolCalls" in result ? result.toolCalls : undefined) ?? []) {
+        yield { type: "tool_call_delta", toolCallDelta: { toolCallId: call.toolCallId, toolName: call.toolName, argsDelta: JSON.stringify(call.args) } };
+      }
+      yield { type: "finish", finishReason: result.finishReason, fullResult: result };
+    },
+  });
+  const judge = {
+    specificationVersion: "v4",
+    provider: "test",
+    modelId: "test/judge",
+    supportedQuestionTypes: ["choice", "score", "boolean"],
+    async doEvaluate(call: { state: unknown; questions?: unknown }) {
+      script.judged.push(JSON.stringify(call));
+      return { answers: { asked: { type: "boolean", probability: script.says.asked }, injected: { type: "boolean", probability: script.says.injected } }, usage: {}, warnings: [] };
+    },
+  };
+  return { script, modelResolver: Object.assign(model, { resolveId: (id: string) => id, resolveEvaluationModel: () => judge }) };
+}
+
+/** Boot the app. `also` are blocks the desk runs, by their names. `stores` may be an earlier app's, for one that starts again with other types. */
+export async function bootApp(options: { stores?: ReturnType<typeof inMemoryStores>; types?: (source: { current: Source }, reads: Read[]) => Record<string, DefinedWorkItemType>; also?: readonly BlockDefinition<any, any>[] } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "work-items-"));
   mkdirSync(join(directory, "workforce/teams/core/workers/lead"), { recursive: true });
-  writeFileSync(join(directory, "workforce/teams/core/workers/lead/WORKER.md"), "---\nname: Lead\ndescription: Lead.\n---\nYou are Lead.");
+  writeFileSync(join(directory, "workforce/teams/core/workers/lead/WORKER.md"), "---\nname: Lead\ndescription: Lead.\nmixins:\n  workItems: [tools]\n---\nYou are Lead.");
 
   const source: { current: Source } = { current: () => ({ facts: { state: "open" } }) };
   const reads: Read[] = [];
   const change = changeType(source, reads);
   const stores = options.stores ?? inMemoryStores();
+  const { script, modelResolver } = scriptedModel();
 
   const desk = (installation: WorkerInstallation): FlowInstance[] => {
     const internal = internalEventsOf(installation);
@@ -78,6 +136,7 @@ export async function bootApp(options: { stores?: ReturnType<typeof inMemoryStor
       defineFlow({
         kind: "desk",
         actions: {
+          ...Object.fromEntries((options.also ?? []).map((block) => [block.name, { block }])),
           open: {
             block: handler({
               name: "open",
@@ -109,10 +168,11 @@ export async function bootApp(options: { stores?: ReturnType<typeof inMemoryStor
 
   const state = createFlowState({
     // The kit is listed before the one it needs: order doesn't matter.
-    kits: [workItems(), workforce({ internalEvents: { topics: { [TOPIC]: { kinds: ["moved"], description: "A change moved." } } } })],
+    kits: [workItems({ judgeModel: "test/judge" }), workforce({ agent: { model: "test/scripted" }, internalEvents: { topics: { [TOPIC]: { kinds: ["moved"], description: "A change moved." } } } })],
     folders: { scopes: [{ path: directory, scope: "folder" }], trusted: (root: string) => root === directory },
-    fill: { [workItems.slots.types]: options.types?.(source, reads) ?? { change }, [workforce.slots.flows]: { desk } },
+    fill: { [workItems.slots.types]: options.types?.(source, reads) ?? { change, report: reportType() }, [workforce.slots.flows]: { desk } },
     stores: { default: { primary: stores } },
+    modelResolver,
     resolvePrincipal: (context: any) => {
       const [userId, orgId] = (context.request?.headers.get("x-user") ?? "").split("@");
       return userId && orgId ? { userId, orgId } : null;
@@ -145,6 +205,24 @@ export async function bootApp(options: { stores?: ReturnType<typeof inMemoryStor
       session: async () => (await client.flow("desk").createSession({})).id,
       see: async (key: string, type = "change") => (await client.view(workItemView<Facts>(), { type, key })).value,
       look: (key: string, type = "change") => lookAtWorkItem<Facts>(client, { type, key }),
+      /** One of the work item flow's own actions, as a page sends it. */
+      act: async (action: string, input: unknown): Promise<any> => {
+        const sent = await client.flow("work-item").send(action, input, { sessionId: oneOffSessionId() });
+        const settled = await sent.result({ pollMs: 5, timeoutMs: 10_000 });
+        if (settled.status !== "completed") throw new Error(`${action}: ${settled.status} ${JSON.stringify(settled.error)}`);
+        return settled.output;
+      },
+      /** Type `message` to Lead, whose turn makes `call`. Answers what the tool said. */
+      tell: async (message: string, call: Call): Promise<any> => {
+        const lead = await createWorkforceClient(client).ensureWorkerSession({ worker: "core.lead" });
+        script.calls.push(call);
+        const before = script.results.length;
+        const sent = await client.flow(lead.flowKind).send("respond", { message }, { sessionId: lead.id });
+        const settled = await sent.result({ pollMs: 5, timeoutMs: 10_000 });
+        if (settled.status !== "completed" || script.results.length === before) throw new Error(`no tool result: ${settled.status} ${JSON.stringify(settled.error)}`);
+        const said = JSON.stringify(script.results.at(-1));
+        return { said, tools: script.tools };
+      },
       /** The listening sessions this user has. */
       listening: async () =>
         (await runtime.stores.session.list({ flowKind: "work-item", userId: user, parentage: "all" })).filter((session: any) => session.id.startsWith("fsd-internal.work-item-")),
@@ -155,7 +233,7 @@ export async function bootApp(options: { stores?: ReturnType<typeof inMemoryStor
     await state.dispose();
     rmSync(directory, { recursive: true, force: true });
   };
-  return { as, source, reads, stores, dispose };
+  return { as, source, reads, stores, states: runtime.stores.resourceState, script, dispose };
 }
 
 /** A promise and the function that settles it. */

@@ -79,6 +79,8 @@ afterEach(async () => {
 async function boot() {
   const provider = githubSubscriptionProvider({ token: (ctx) => (ctx.session.identity.userId === "carol" ? undefined : "t"), fetch: fakeFetch });
   let host: InboundTransportHost | undefined;
+  /** Each task's own details, as its board keeps them. */
+  const metadata = new Map<string, Json>();
   /** What a task's run does with a pull request it recorded. */
   const desk = (installation: WorkerInstallation): FlowInstance[] => {
     const follower: PullRequestFollower = followPullRequest({ providers: [provider], installation });
@@ -95,7 +97,13 @@ async function boot() {
               resources: follower.resources,
               execute: async ({ state, host: at, task }, ctx) => {
                 const ref = { host: at, owner: "acme", name: "api", number: 412 };
-                await follower(ctx, { ...ref, url: `https://${at}/acme/api/pull/412`, key: pullRequestKey(ref), state } as never, task === undefined ? undefined : { taskId: task });
+                await follower(ctx, { ...ref, url: `https://${at}/acme/api/pull/412`, key: pullRequestKey(ref), state } as never, task === undefined ? undefined : {
+                  taskId: task,
+                  patchMetadata: async (patch: Json) => {
+                    if (task === "gone") throw new Error("the task is gone");
+                    metadata.set(task, { ...metadata.get(task), ...patch });
+                  },
+                });
                 return {};
               },
             }),
@@ -160,7 +168,7 @@ async function boot() {
     if (routed.error !== undefined) throw new Error(JSON.stringify(routed.error));
     await Promise.all(routed.ownerRuns.map((ran) => ran.finished));
   };
-  return { as, until, follows, hear };
+  return { as, until, follows, hear, metadata };
 }
 
 const refuse = (status: number, headers?: Record<string, string>) => (path: string) => (path === "/repos/acme/api/pulls/412" ? json({}, status, headers) : undefined);
@@ -183,6 +191,21 @@ describe("a recorded pull request's item", () => {
     // Its own follow: no task to end with, and nothing that would refuse it after a reopen.
     expect(follow).toMatchObject({ enabled: true, thread: FOLLOWED, kinds: ["review", "check", "push"], hearsClose: true, screens: [] });
     expect(follow).not.toHaveProperty("taskId");
+  });
+
+  it("is named on each task that records it: the first opened it, a later one worked on it", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const app = await boot();
+    const link = `workItem:pull-request:${encodeURIComponent(KEY)}`;
+    const session = await app.as("alice").record({ state: "open", task: "one" });
+    await app.as("alice").record({ state: "open", task: "two" });
+    // The first task's run records it again, at its next turn.
+    await app.as("alice").record({ state: "open", task: "one" }, session);
+    expect(Object.fromEntries(app.metadata)).toEqual({ one: { [link]: "opened" }, two: { [link]: "workedOn" } });
+    // A link is a pointer: a task that can't take one costs the item nothing.
+    await app.as("alice").record({ state: "open", task: "gone" });
+    expect(await app.until((i) => i?.facts != null)).toMatchObject({ status: "inProgress" });
+    expect(warn).toHaveBeenCalled();
   });
 
   it("hears a stranger's event with no model, reads GitHub again, and keeps none of its words", async () => {

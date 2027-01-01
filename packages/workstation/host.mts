@@ -168,7 +168,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
       hire: { models, routeOrder, routeFirst: options.routeFirst }, messages: { resolveSession: mainSessionResolver(() => installation) },
     }),
-    workItems(),
+    workItems({ judgeModel: options.judgeModel ?? JUDGE_MODEL }),
     gitHubKit({ provider: github, poll: true }),
     harnesses({
       ...(coding.on ? { workspace } : {}),

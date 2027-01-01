@@ -1,6 +1,8 @@
 /**
  * The one work item flow. Its live view `item` answers a saved item to anyone in the org, and its
- * action `look` reads the source again as whoever asks.
+ * action `look` reads the source again as whoever asks. Its other actions change an item: `edit`,
+ * `press` and `close` are a user's own, and the rest are also an MCP server's tools, where a model
+ * writes under the same rules as with the tools in a conversation.
  *
  * Each item also has one small session here, which holds which item it's for and listens with the
  * access of the user the item is for. Opening an item and hearing a message both run a turn in
@@ -18,9 +20,12 @@ import { z } from "zod";
 import { LOOK_ACTION, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
 import {
   committedRecord,
+  isOpen,
   itemOf,
   itemSessionId,
+  openStatusSchema,
   principalOf,
+  prioritySchema,
   savedRecord,
   saveLook,
   workItemRefSchema,
@@ -28,8 +33,11 @@ import {
   workItemSchema,
   type LookResult,
   type WorkItemRef,
+  type Written,
 } from "./record";
-import { lookInputSchema, type DefinedWorkItemType, type LookInput } from "./type";
+import { workItemTools } from "./tools";
+import { lookInputSchema, readsSource, type DefinedWorkItemType, type LookInput } from "./type";
+import { closeItem, editItem, pressItem, pressSchema, saveProgress, seenSchema, type WorkItemTypes } from "./writes";
 
 /** The internal entry an item's own session looks through when a task opens it. */
 export const OPEN_ENTRY = "open";
@@ -67,14 +75,27 @@ const readLookSchema = z.object({ looking: lookingSchema, read: readSchema });
 
 /** One type's read of its source: look, check the facts, then accept. Anything thrown ends as a plain sentence, and is logged. */
 function readerOf(type: DefinedWorkItemType, installation: WorkerInstallation): BlockDefinition<any, any> {
+  const source = readsSource(type) ? type : undefined;
+  const checkedSchema = z.union([failedSchema, z.object({ facts: z.unknown() })]);
   const check = handler({
     name: `${type.name}-check-facts`,
     inputSchema: z.unknown(),
-    outputSchema: z.union([failedSchema, z.object({ facts: z.unknown() })]),
+    outputSchema: checkedSchema,
     execute: (answer) => {
       const failed = failedSchema.safeParse(answer);
       if (failed.success) return failed.data;
-      return z.object({ facts: type.facts }).parse(answer) as { facts: unknown };
+      return z.object({ facts: source!.facts }).parse(answer) as { facts: unknown };
+    },
+  });
+  // With no source there's only the item to go by.
+  const readItem = handler({
+    name: `${type.name}-read-item`,
+    inputSchema: lookInputSchema,
+    outputSchema: checkedSchema,
+    resources: workItemResources,
+    execute: async ({ key }, ctx) => {
+      const record = await savedRecord(ctx, { type: type.name, key });
+      return record === undefined ? { failed: UNREADABLE } : { facts: await itemOf(ctx, record, type) };
     },
   });
   const accept = router({
@@ -82,7 +103,7 @@ function readerOf(type: DefinedWorkItemType, installation: WorkerInstallation): 
     inputSchema: z.object({ facts: z.unknown() }),
     outputSchema: z.object({ facts: z.unknown(), outcome: z.enum(type.outcomes as unknown as [string, ...string[]]).nullable() }),
     routes: [type.accept] as never,
-    execute: ({ facts }) => type.accept.connectInput(() => facts).connectOutput((outcome: unknown) => ({ facts, outcome })) as never,
+    execute: ({ facts }) => type.accept.connectInput(() => facts).connectOutput((outcome: unknown) => ({ facts: source === undefined ? null : facts, outcome })) as never,
   });
   const couldNot = handler({
     name: `${type.name}-look-failed`,
@@ -93,16 +114,46 @@ function readerOf(type: DefinedWorkItemType, installation: WorkerInstallation): 
       return { failed: UNREADABLE };
     },
   });
-  return sequencer({ name: `${type.name}-read`, inputSchema: lookInputSchema, outputSchema: readSchema })
-    .step(typeof type.look === "function" ? type.look(installation) : type.look)
-    .step(check)
+  const reading = sequencer({ name: `${type.name}-read`, inputSchema: lookInputSchema, outputSchema: readSchema });
+  return (source === undefined ? reading.step(readItem) : reading.step(typeof source.look === "function" ? source.look(installation) : source.look).step(check))
     .stepIf((checked) => "facts" in (checked as object), accept as never)
     .rescue([{ block: couldNot }]) as unknown as BlockDefinition<any, any>;
 }
 
-/** Build the work item flow for `types`. One flow serves every type an app installs. */
-export function workItemFlow(types: Readonly<Record<string, DefinedWorkItemType>>, installation: WorkerInstallation): FlowInstance<any, any> {
+const text = z.string().trim().min(1);
+const editInputSchema = workItemRefSchema
+  .extend({
+    title: text.optional(),
+    goal: text.optional(),
+    why: text.optional(),
+    criteria: z.array(text).optional(),
+    priority: prioritySchema.nullable().optional(),
+    fields: z.record(z.unknown()).optional(),
+    request: text.optional(),
+  })
+  .strict()
+  .refine(({ type: _type, key: _key, why: _why, ...edit }) => Object.values(edit).filter((part) => part !== undefined).length === 1, { message: "Change one thing at a time." });
+const pressInputSchema = workItemRefSchema.extend({ press: pressSchema, why: text.optional(), seen: seenSchema.optional() }).strict();
+const progressInputSchema = workItemRefSchema
+  .extend({
+    start: z.number().int().describe("The number the item had when you started it: its `starts`."),
+    status: openStatusSchema.exclude(["proposed"]).optional(),
+    plan: z.array(text).optional(),
+    note: text.optional(),
+    question: z.object({ text, options: z.array(text) }).nullable().optional(),
+  })
+  .strict();
+/** What a write answers: the item as it now is, or why nothing was written. */
+const writtenSchema = z.object({ item: workItemSchema.nullable(), refused: z.string().optional() });
+
+/** Build the work item flow for `types`. One flow serves every type an app installs. `judgeModel` reads what a user typed, when a model wants to act on it. */
+export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallation, judgeModel?: string): FlowInstance<any, any> {
   const typeOf = (name: string): DefinedWorkItemType | undefined => (Object.hasOwn(types, name) ? types[name] : undefined);
+  /** Whether the item's source decides its outcome. A type this app lacks might have one. */
+  const hasSource = (name: string): boolean => {
+    const type = typeOf(name);
+    return type === undefined || readsSource(type);
+  };
   const readers = new Map(Object.values(types).map((type) => [type.name, readerOf(type, installation)]));
   const noReader = handler({
     name: "work-item-no-reader",
@@ -118,7 +169,8 @@ export function workItemFlow(types: Readonly<Record<string, DefinedWorkItemType>
     resources: workItemResources,
     execute: async (looking, ctx): Promise<Looking> => {
       const record = await committedRecord(ctx, looking);
-      if (record === undefined) return { ...looking, done: true };
+      // A closed item with no source has nothing left to find out.
+      if (record === undefined || (!isOpen(record) && !hasSource(looking.type))) return { ...looking, done: true };
       const principal = principalOf(ctx);
       const own = record.forUser === principal.userId;
       return { ...looking, saves: record.saves, own, session: own ? await itemSessionId(principal, looking) : null };
@@ -143,10 +195,10 @@ export function workItemFlow(types: Readonly<Record<string, DefinedWorkItemType>
       const reads = looking.reads + 1;
       if ("failed" in result) {
         // The item keeps a reason only from the user it's for. Anyone else is told theirs.
-        if (looking.own) await saveLook(ctx, looking, looking.saves, result);
+        if (looking.own) await saveLook(ctx, looking, looking.saves, result, hasSource(looking.type));
         return { ...looking, reads, done: true, failed: result.failed };
       }
-      const saved = await saveLook(ctx, looking, looking.saves, result as LookResult);
+      const saved = await saveLook(ctx, looking, looking.saves, result as LookResult, hasSource(looking.type));
       return { ...looking, reads, done: saved || reads > READS_AGAIN };
     },
   });
@@ -158,7 +210,7 @@ export function workItemFlow(types: Readonly<Record<string, DefinedWorkItemType>
     execute: async (looking, ctx) => {
       const record = await committedRecord(ctx, looking);
       if (record === undefined) return null;
-      const item = itemOf(record, typeOf(looking.type));
+      const item = await itemOf(ctx, record, typeOf(looking.type));
       return looking.failed === null || looking.own ? item : { ...item, lookFailed: { why: looking.failed, at: new Date().toISOString() } };
     },
   });
@@ -183,9 +235,18 @@ export function workItemFlow(types: Readonly<Record<string, DefinedWorkItemType>
     resources: workItemResources,
     execute: async (input, ctx) => {
       const record = await savedRecord(ctx, input);
-      return record === undefined ? null : itemOf(record, typeOf(input.type));
+      return record === undefined ? null : itemOf(ctx, record, typeOf(input.type));
     },
   });
+
+  const answering = async (ctx: Parameters<typeof itemOf>[0], written: Written) =>
+    "refused" in written ? { item: null, refused: written.refused } : { item: await itemOf(ctx, written.record, typeOf(written.record.type)) };
+  const write = <TInput extends z.ZodTypeAny>(name: string, inputSchema: TInput, run: (input: z.output<TInput>, ctx: Parameters<typeof itemOf>[0]) => Promise<Written>) =>
+    handler({ name, inputSchema, outputSchema: writtenSchema, resources: workItemResources, execute: async (input, ctx) => answering(ctx, await run(input, ctx)) });
+  /** An action only a user may use: never one of the flow's MCP tools. */
+  const byHand = (block: BlockDefinition<any, any>) => ({ block, mcp: { enabled: false } });
+  const user = { user: true } as const;
+  const [readItems, addItem, changeItem, linkItem] = workItemTools({ types, ...(judgeModel === undefined ? {} : { judgeModel }) }).map((block) => ({ block, description: block.description }));
 
   // An item's session is at the id worked out from its owner and its item, and nowhere else. The
   // engine keeps clients off that id, on every flow.
@@ -210,7 +271,22 @@ export function workItemFlow(types: Readonly<Record<string, DefinedWorkItemType>
     request: { concurrency: "queue" },
     resources: workItemResources,
     views: { [WORK_ITEM_VIEW]: defineView({ scope: "org", block: item }) },
-    actions: { [LOOK_ACTION]: { block: look } },
+    // The collection is private to this package, so MCP lists none of it.
+    mcp: { enabled: true, exposeResources: false },
+    actions: {
+      [LOOK_ACTION]: { block: look, description: "Read a work item's source again, and answer the item as it then is." },
+      read: readItems,
+      add: addItem,
+      change: changeItem,
+      link: linkItem,
+      progress: {
+        description: "Save how far your run is, on an item you have: its status, plan, a note, or a question for the user it's for. Refused once somebody else has it.",
+        block: write("work-item-progress", progressInputSchema, ({ type, key, start, ...progress }, ctx) => saveProgress(ctx, { type, key }, start, progress)),
+      },
+      edit: byHand(write("work-item-edit", editInputSchema, ({ type, key, ...edit }, ctx) => editItem(ctx, types, user, { type, key }, edit))),
+      press: byHand(write("work-item-press", pressInputSchema, ({ type, key, press, ...options }, ctx) => pressItem(ctx, types, user, { type, key }, press, options))),
+      close: byHand(write("work-item-close", workItemRefSchema.extend({ outcome: text }).strict(), ({ outcome, ...item }, ctx) => closeItem(ctx, types, item, outcome))),
+    },
     internal: {
       actions: {
         [OPEN_ENTRY]: { block: lookHere("work-item-open", z.object({})) },

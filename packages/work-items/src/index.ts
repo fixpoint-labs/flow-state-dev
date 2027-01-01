@@ -3,8 +3,10 @@
  * outlives every task and session that works on it, and closes only when its source says so.
  *
  * `defineWorkItemType` describes a kind of work, `workItems` is the kit an app installs,
- * `openWorkItem` makes or finds an item from a task, and `readWorkItem` reads one.
+ * `openWorkItem` makes or finds an item from a task, `readWorkItem` reads one, and `workItemTools`
+ * are a model's four tools, held to what code lets them change.
  */
-export { openWorkItem, workItems } from "./kit";
+export { openWorkItem, workItems, type OpeningTask } from "./kit";
 export { readWorkItem, workItemResources, type WorkItem, type WorkItemRef } from "./record";
+export { workItemTools, type WorkItemLimit, type WorkItemToolsOptions } from "./tools";
 export { defineWorkItemType, lookInputSchema, type DefinedWorkItemType, type LookAnswer } from "./type";
