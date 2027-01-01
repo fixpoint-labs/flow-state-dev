@@ -29,7 +29,10 @@ import { lookOf } from "../src/lib/looks";
 import { stubServer, type Posted } from "./stub-server";
 
 afterEach(cleanup);
-beforeEach(() => window.sessionStorage.clear());
+beforeEach(() => {
+  window.sessionStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
 
 const LOAD = { timeout: 5_000 };
 vi.setConfig({ testTimeout: 15_000 });
@@ -177,6 +180,65 @@ describe("the Plugins screen", () => {
     await waitFor(() => expect([choice.value, choice.disabled]).toEqual(["allow", false]), LOAD);
     // Nothing joins the changes that wait for a restart.
     expect(screen.queryByText(/waits for your approval/)).toBeNull();
+  });
+
+  /** A plugin whose connector takes a sign-in, signed in or not by `status`. */
+  const signInServer = (status: () => string, answers: Record<string, unknown> = {}) =>
+    server({
+      settings: settings([listed("notes-service", "ready", { category: "connectors" })]),
+      adds: { "notes-service": [{ kind: "connector", key: "notes", title: "Notes" }] },
+      show: () => ({ title: "Notes", status: status(), signsIn: true, problem: null, tools: status() === "connected" ? [{ name: "list_notes", title: "List notes", description: "", readOnly: true, permission: "allow" }] : [] }),
+      ...answers,
+    });
+  const STATE = "notes.0f8fad5b-d9cb-469f-a165-70867728950e";
+
+  it("signs in on the service's own page, sees it end in another window, and signs out", async () => {
+    let status = "signed-out";
+    const went = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    const stand = signInServer(() => status, { startSignIn: { page: "https://notes.example/authorize" }, signOut: () => ((status = "signed-out"), { signedIn: false }) });
+    drawn(stand);
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Connectors" }, LOAD)).findByText("Notes Service"));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in to Notes" }, LOAD));
+    await waitFor(() => expect(went).toHaveBeenCalledWith("https://notes.example/authorize"), LOAD);
+    went.mockRestore();
+    expect(stand.posts.find((posted) => nameOf(posted) === "startSignIn")!.body.input).toEqual({ connector: "notes", returnTo: `${window.location.origin}/` });
+    await screen.findByText("Finish signing in to Notes in your browser.");
+    // The desktop app's own page never leaves: the sign-in ends in the browser.
+    status = "connected";
+    await screen.findByRole("region", { name: "Only read" }, LOAD);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByRole("button", { name: "Sign in to Notes" }, LOAD);
+  });
+
+  it("finishes the sign-in the address came back with, once, opens that plugin and connects it, and takes the answer off the address", async () => {
+    window.history.replaceState(null, "", `/?worker=lead&code=abc&state=${STATE}&iss=https%3A%2F%2Fnotes.example`);
+    let status = "signed-out";
+    const stand = signInServer(() => status, { finishSignIn: () => ((status = "connecting"), { signedIn: true }), connect: () => ((status = "connected"), { problem: null }) });
+    drawn(stand, { strict: true });
+    await screen.findByRole("region", { name: "Notes Service" }, LOAD);
+    await screen.findByRole("region", { name: "Only read" }, LOAD);
+    expect(stand.posts.filter((posted) => nameOf(posted) === "finishSignIn").map((posted) => posted.body.input)).toEqual([{ connector: "notes", state: STATE, code: "abc", issuer: "https://notes.example" }]);
+    expect(window.location.search).toBe("?worker=lead");
+  });
+
+  it("asks again for a connection that is still down", async () => {
+    let asked = 0;
+    let status = "connecting";
+    const stand = signInServer(() => status, { connect: () => (++asked === 2 && (status = "connected"), { problem: null }) });
+    drawn(stand);
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Connectors" }, LOAD)).findByText("Notes Service"));
+    await screen.findByRole("region", { name: "Only read" }, { timeout: 10_000 });
+    expect(asked).toBe(2);
+  });
+
+  it("says so when the person stopped the sign-in, and sends nothing", async () => {
+    window.history.replaceState(null, "", `/?error=access_denied&state=${STATE}`);
+    const stand = signInServer(() => "signed-out");
+    drawn(stand);
+    expect((await screen.findByRole("alert", undefined, LOAD)).textContent).toBe("The sign-in was stopped, so nothing changed.");
+    await screen.findByRole("button", { name: "Sign in to Notes" }, LOAD);
+    expect(stand.posts.filter((posted) => nameOf(posted) === "finishSignIn")).toEqual([]);
+    expect(window.location.search).toBe("");
   });
 
   it("opens one plugin's panel: its switch, what it adds, what it needs, what stops without it, and its enable", async () => {

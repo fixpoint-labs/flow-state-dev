@@ -302,6 +302,7 @@ only from where the server was started (never from a key file), are read over th
 | `WORKSTATION_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
 | `WORKSTATION_MODELS` | the models offered wherever a model is picked, comma-separated, in place of the ones Workstation ships (the `models` setting) | the shipped list |
 | `WORKSTATION_CODING` | whether the team codes, `true` or `false`: off, the start banner says so and why | `true`, when git runs and a repository holds the folder |
+| `WORKSTATION_ADDRESS` | the app's own web address, such as `https://team.example.com`, where a browser signing in to a connector's service comes back to (the `address` setting) | none: a sign-in comes back only to this machine |
 | `WORKSTATION_USER` | who the page acts as | `you` |
 | `WORKSTATION_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
 | `WORKSTATION_SETUP` | a command each fresh worktree runs before its coding run starts, such as `pnpm install --frozen-lockfile`; no shell | none |
@@ -372,7 +373,10 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
 Each time a coding task ends, the lab looks at that user's worktrees and removes the finished ones.
 A worktree is finished when every task and follow-up in it ended at least a day ago, its branch
 merged or has no commit of its own, nothing in it is uncommitted, and no run or message is working in
-it. Files git ignores there, such as `node_modules`, go with it. Everything else stays: unmerged work,
+it. Files git ignores there go with it only when something makes them again: `node_modules`, `dist`,
+`.next` and the like, and the run's own files under `.flow-state/data/harness-manager/`. One holding
+any other ignored file, a design mockup in an ignored `ideas/` folder say, stays, and so does one whose
+ignored files can't be read. Everything else stays too: unmerged work,
 a fast-forward merge (it leaves nothing to tell it by) and a worktree whose conversation was deleted.
 The branch and the coding agent's conversation are kept, so a retry, a follow-up or a message makes
 the worktree again in the same place. `fsdev worktrees` lists and removes the rest by hand.

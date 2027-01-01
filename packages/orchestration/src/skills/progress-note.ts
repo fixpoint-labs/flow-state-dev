@@ -54,6 +54,7 @@ const TOOL_VERBS: readonly { verb: "plan" | "edit" | "read" | "search" | "fetch"
   { verb: "fetch", match: /fetch|browse/ },
 ];
 
+// Workstation's compact task cards pick an icon by the words these notes start with (its `work-type.ts`): reword both.
 function toolNote(name: string, args: string): string {
   // `mcp:server/tool` or `mcp__server__tool`: the tool's own name.
   const base = name.split("/").pop()!.split("__").pop()!;
