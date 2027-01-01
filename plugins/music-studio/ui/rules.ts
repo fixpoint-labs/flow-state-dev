@@ -207,7 +207,7 @@ export interface Chord {
 }
 /** The chord `name` names, such as `F#m7` or `C/E`. */
 export function readChord(name: string): Chord | undefined {
-  const found = /^([A-G][#b]?)([^/]*)(?:\/([A-G][#b]?))?$/.exec(name.replace("♯", "#").replace("♭", "b"));
+  const found = /^([A-G][#b]?)([^/]*)(?:\/([A-G][#b]?))?$/.exec(name.replaceAll("♯", "#").replaceAll("♭", "b"));
   const shape = found && Object.hasOwn(SHAPES, found[2]!) ? SHAPES[found[2]!] : undefined;
   if (!found || shape === undefined) return undefined;
   const root = pitch(found[1]!);

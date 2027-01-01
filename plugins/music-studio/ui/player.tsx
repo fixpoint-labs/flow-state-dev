@@ -103,10 +103,11 @@ export function Player({ held, take, started, onPlay, onSketch, onSection }: Pla
       if ((error as Error).name !== "AbortError") setRefused("Your browser didn't start the sound. Press play once more.");
     });
   }, []);
+  const making = one.takes.some((each) => each.state === "making" && each.model === "sketch");
   const toggle = () => {
     if (take === undefined) {
       wanted.current = true;
-      return onSketch();
+      return making ? undefined : onSketch();
     }
     if (sound === undefined) return;
     if (audio.current!.paused) play();
@@ -154,7 +155,6 @@ export function Player({ held, take, started, onPlay, onSketch, onSection }: Pla
   if (shown === undefined) return null;
   const waiting = take !== undefined && read === undefined;
   const length = shown.lasts;
-  const making = one.takes.some((each) => each.state === "making" && each.model === "sketch");
   const old = take !== undefined && isOld(take, one.plan);
   return (
     <section ref={root} className="ms-player" aria-label="Player" data-playing={playing || undefined}>

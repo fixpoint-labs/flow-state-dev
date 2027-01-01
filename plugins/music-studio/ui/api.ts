@@ -212,12 +212,15 @@ export function useSound(id: string | undefined, timed: boolean): Sound | "lost"
       })();
       sounds.set(key, reading);
       reading.catch(() => sounds.delete(key));
-      // Enough to go back and forth between the takes of a song. The oldest go first.
+      // Enough to go back and forth between the takes of a song. The one heard longest ago goes first.
       if (sounds.size > 12) {
         const [oldest, sound] = sounds.entries().next().value!;
         sounds.delete(oldest);
         void (sound as Promise<Sound>).then(({ url }) => URL.revokeObjectURL(url)).catch(() => undefined);
       }
+    } else {
+      sounds.delete(key);
+      sounds.set(key, reading);
     }
     reading.then((sound) => !over && setGot({ id, sound })).catch(() => !over && setGot({ id, sound: "lost" }));
     return () => {

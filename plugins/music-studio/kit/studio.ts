@@ -66,18 +66,19 @@ export async function make(ctx: BlockContext, id: string, { model, part, follows
       song = await change(ctx, id, { do: "came", take, seconds: lastsOf(made) ?? lengthOf(plan, part), cost: made.cost ?? cost, mediaType: made.mediaType, timed: made.words !== undefined });
     } catch (error) {
       await dropSound(ctx, take).catch(() => undefined);
-      song = await change(ctx, id, { do: "failed", take, why: reason(error, stop.signal) });
+      song = await change(ctx, id, { do: "failed", take, why: reason(error, stop.signal, model) });
     }
     return song;
   } finally {
     going.delete(take);
   }
 }
-const reason = (error: unknown, stopped: AbortSignal): string => {
-  if (stopped.aborted) return "You stopped it. It may still be charged.";
+const reason = (error: unknown, stopped: AbortSignal, model: ModelId): string => {
+  const charged = model === "sketch" ? "" : " It may still be charged.";
+  if (stopped.aborted) return `You stopped it.${charged}`;
   if (error instanceof Refused) return error.message;
   const name = (error as Error).name;
-  return name === "TimeoutError" ? "It took longer than 10 minutes. It may still be charged." : name === "AbortError" ? "It was stopped. It may still be charged." : `It didn't work. ${error instanceof Error ? error.message : ""}`.trim();
+  return name === "TimeoutError" ? `It took longer than 10 minutes.${charged}` : name === "AbortError" ? `It was stopped.${charged}` : `It didn't work (${error instanceof Error ? error.message : String(error)}).${charged}`;
 };
 
 /** Stop a take of `song` that is being made. */

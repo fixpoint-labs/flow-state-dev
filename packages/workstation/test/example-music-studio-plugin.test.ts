@@ -147,7 +147,10 @@ describe("music-studio plugin", () => {
     expect(one!.takes[0]).toMatchObject({ state: "failed", why: "ElevenLabs refused (400). Lyrics blocked for key …" });
     answers = () => new Response('data: {"choices":[{"delta":{"audio":{"data":"AAAA"}}}]}\n\n');
     expect((await me.run("make", { id, model: "google/lyria-4", price: 1 })).one!.takes[1]!.why).toMatch(/broke off/);
-    expect(sent).toHaveLength(2);
+    // Cut off in the middle of a line: still say that it may cost something.
+    answers = () => new Response('data: {"choices":[{"delta":{"aud');
+    expect((await me.run("make", { id, model: "google/lyria-4", price: 1 })).one!.takes[2]!.why).toMatch(/may still be charged/);
+    expect(sent).toHaveLength(3);
   });
 
   it("stops a take, and only three are made at once", async () => {
@@ -230,6 +233,8 @@ describe("the rules of a song", () => {
     expect([readKey("a minor"), readKey("Gb"), readKey("C#m"), readKey("X")]).toEqual(["A minor", "F# major", "Db minor", undefined]);
     expect(readChord("F#m7")).toEqual({ root: 6, bass: 6, shape: [0, 3, 7, 10] });
     expect(readChord("C/E")).toMatchObject({ root: 0, bass: 4 });
+    expect(readChord("F♯m7/C♯")).toEqual(readChord("F#m7/C#"));
+    expect(readChord("F♯m7/C♯")).toBeDefined();
     expect(readChord("constructor")).toBeUndefined();
   });
   it("goes on at the same place of the song in another take", () => {

@@ -83,7 +83,7 @@ var SHAPES = {
 };
 var pitch = (name) => (NOTES[name[0]] + (name[1] === "#" ? 1 : name[1] === "b" ? 11 : 0)) % 12;
 function readChord(name) {
-  const found = /^([A-G][#b]?)([^/]*)(?:\/([A-G][#b]?))?$/.exec(name.replace("\u266F", "#").replace("\u266D", "b"));
+  const found = /^([A-G][#b]?)([^/]*)(?:\/([A-G][#b]?))?$/.exec(name.replaceAll("\u266F", "#").replaceAll("\u266D", "b"));
   const shape = found && Object.hasOwn(SHAPES, found[2]) ? SHAPES[found[2]] : void 0;
   if (!found || shape === void 0) return void 0;
   const root = pitch(found[1]);
@@ -620,18 +620,19 @@ async function make(ctx, id2, { model, part, follows, price }) {
       song = await change(ctx, id2, { do: "came", take, seconds: lastsOf(made) ?? lengthOf(plan, part), cost: made.cost ?? cost, mediaType: made.mediaType, timed: made.words !== void 0 });
     } catch (error) {
       await dropSound(ctx, take).catch(() => void 0);
-      song = await change(ctx, id2, { do: "failed", take, why: reason(error, stop2.signal) });
+      song = await change(ctx, id2, { do: "failed", take, why: reason(error, stop2.signal, model) });
     }
     return song;
   } finally {
     going.delete(take);
   }
 }
-var reason = (error, stopped) => {
-  if (stopped.aborted) return "You stopped it. It may still be charged.";
+var reason = (error, stopped, model) => {
+  const charged = model === "sketch" ? "" : " It may still be charged.";
+  if (stopped.aborted) return `You stopped it.${charged}`;
   if (error instanceof Refused) return error.message;
   const name = error.name;
-  return name === "TimeoutError" ? "It took longer than 10 minutes. It may still be charged." : name === "AbortError" ? "It was stopped. It may still be charged." : `It didn't work. ${error instanceof Error ? error.message : ""}`.trim();
+  return name === "TimeoutError" ? `It took longer than 10 minutes.${charged}` : name === "AbortError" ? `It was stopped.${charged}` : `It didn't work (${error instanceof Error ? error.message : String(error)}).${charged}`;
 };
 function stopTake(song, take) {
   if (song.takes.some((one2) => one2.id === take)) going.get(take)?.abort();
