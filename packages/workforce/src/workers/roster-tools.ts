@@ -36,7 +36,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { ALL_DELEGATES } from "../delegates/delegate-keys";
 import { isUserTurn } from "../standing-rules/user-turn-read";
-import { createWorkerHireBlocks, checkedHire, type HireChecks } from "./hire-blocks";
+import { availableModels, createWorkerHireBlocks, checkedHire, type HireChecks } from "./hire-blocks";
 import type { WorkerInstallation } from "./installation";
 import { WORKERS_RESOURCE } from "./keys";
 
@@ -137,9 +137,21 @@ export function hireWorkersMixin(installation: WorkerInstallation, checks: HireC
     .tap(confirmFire)
     .step(blocks.fire);
 
+  // Read each turn, beside the tools: the models a hire can name, so the model picks from them rather than guessing.
+  const hireModels = (): Record<string, string> => {
+    const models = availableModels(checks);
+    if (models === undefined) return {};
+    return {
+      hireModels:
+        models.length === 0
+          ? "No model can be named on a hire now: leave `settings.model` out, and the worker runs on its flow's default."
+          : `The models a hire can name in \`settings.model\` now: ${models.join(", ")}. Leave it out and the worker runs on its flow's default.`
+    };
+  };
+
   return defineMixin({
     name: HIRE_WORKERS_MIXIN,
     resources: { ...installation.resources },
-    presets: { tools: { tools: [hire, fire] }, default: ["tools"] }
+    presets: { tools: { tools: [hire, fire], context: [hireModels] }, default: ["tools"] }
   });
 }
