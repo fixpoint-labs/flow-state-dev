@@ -84,14 +84,14 @@ export const chartSchema = z.object({
 }) satisfies z.ZodType<Chart, z.ZodTypeDef, unknown>;
 
 /** What every teammate is told of the hub, ready to be read at the start of each turn. */
-export const overview = { knowledgeHubOverview: defineResource({ scope: "user", flowIsolation: false, stateSchema: z.object({ text: z.string() }), default: { text: "" } }) } as const;
+export const overview = { knowledgeHubOverview: defineResource({ ref: "knowledge-hub/overview", scope: "user", flowIsolation: false, stateSchema: z.object({ text: z.string() }), default: { text: "" } }) } as const;
 export const resources = {
   ...overview,
-  knowledgeHubChart: defineResource({ scope: "user", flowIsolation: false, stateSchema: chartSchema, default: EMPTY_CHART as z.infer<typeof chartSchema> }),
-  knowledgeHubHeard: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub-heard/*", prefetchMode: "lazy", stateSchema: heardSchema }),
-  knowledgeHubDesk: defineResource({ scope: "user", flowIsolation: false, stateSchema: deskSchema, default: EMPTY_DESK as z.infer<typeof deskSchema> }),
-  knowledgeHubCaptures: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub-captures/*", prefetchMode: "lazy", stateSchema: captureSchema }),
-  knowledgeHubNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub-notes/*", prefetchMode: "lazy", stateSchema: noteSchema }),
+  knowledgeHubChart: defineResource({ ref: "knowledge-hub/chart", scope: "user", flowIsolation: false, stateSchema: chartSchema, default: EMPTY_CHART as z.infer<typeof chartSchema> }),
+  knowledgeHubHeard: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/heard/*", prefetchMode: "lazy", stateSchema: heardSchema }),
+  knowledgeHubDesk: defineResource({ ref: "knowledge-hub/desk", scope: "user", flowIsolation: false, stateSchema: deskSchema, default: EMPTY_DESK as z.infer<typeof deskSchema> }),
+  knowledgeHubCaptures: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/captures/*", prefetchMode: "lazy", stateSchema: captureSchema }),
+  knowledgeHubNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/notes/*", prefetchMode: "lazy", stateSchema: noteSchema }),
 } as const;
 
 /** An id from elsewhere as a record's key. */

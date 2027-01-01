@@ -424,14 +424,14 @@ var chartSchema = z.object({
   placed: z.record(z.string(), z.number()),
   trouble: z.string()
 });
-var overview = { knowledgeHubOverview: defineResource({ scope: "user", flowIsolation: false, stateSchema: z.object({ text: z.string() }), default: { text: "" } }) };
+var overview = { knowledgeHubOverview: defineResource({ ref: "knowledge-hub/overview", scope: "user", flowIsolation: false, stateSchema: z.object({ text: z.string() }), default: { text: "" } }) };
 var resources = {
   ...overview,
-  knowledgeHubChart: defineResource({ scope: "user", flowIsolation: false, stateSchema: chartSchema, default: EMPTY_CHART }),
-  knowledgeHubHeard: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub-heard/*", prefetchMode: "lazy", stateSchema: heardSchema }),
-  knowledgeHubDesk: defineResource({ scope: "user", flowIsolation: false, stateSchema: deskSchema, default: EMPTY_DESK }),
-  knowledgeHubCaptures: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub-captures/*", prefetchMode: "lazy", stateSchema: captureSchema }),
-  knowledgeHubNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub-notes/*", prefetchMode: "lazy", stateSchema: noteSchema })
+  knowledgeHubChart: defineResource({ ref: "knowledge-hub/chart", scope: "user", flowIsolation: false, stateSchema: chartSchema, default: EMPTY_CHART }),
+  knowledgeHubHeard: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/heard/*", prefetchMode: "lazy", stateSchema: heardSchema }),
+  knowledgeHubDesk: defineResource({ ref: "knowledge-hub/desk", scope: "user", flowIsolation: false, stateSchema: deskSchema, default: EMPTY_DESK }),
+  knowledgeHubCaptures: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/captures/*", prefetchMode: "lazy", stateSchema: captureSchema }),
+  knowledgeHubNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/notes/*", prefetchMode: "lazy", stateSchema: noteSchema })
 };
 var keyOf = (prefix, given) => `${prefix}-${given}`.replace(/[^\w-]/g, "-").slice(0, 120);
 var held = (ctx) => ctx.resources;
