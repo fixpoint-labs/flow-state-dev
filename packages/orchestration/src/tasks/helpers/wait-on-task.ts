@@ -24,6 +24,7 @@
  */
 import { owesUserResume, payOwedUserResume } from "./user-stop";
 import {
+  heldSessionReach,
   requestHostOf,
   canHoldWait,
   MAX_WAIT_DEPTH,
@@ -455,7 +456,7 @@ async function ownTaskEnded(ctx: BlockContext, drain: boolean): Promise<boolean>
 function claimBoardOf(ctx: BlockContext, collectionId: string, session: string | undefined) {
   try {
     // A claim on another session's board is read there, as the gate read it.
-    if (session !== undefined) return resolveResourceCollection({ resources: ctx.resources.at({ session }) as BlockContext["resources"] }, collectionId);
+    if (session !== undefined) return resolveResourceCollection({ resources: heldSessionReach(ctx).at({ session }) }, collectionId);
     return resolveResourceCollection(ctx, collectionId);
   } catch {
     return undefined;

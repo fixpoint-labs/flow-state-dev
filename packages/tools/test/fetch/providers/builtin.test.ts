@@ -41,6 +41,66 @@ describe("builtin fetch adapter", () => {
     ).rejects.toThrow("builtin fetch failed: 404 Not Found");
   });
 
+  // A registry or API answers JSON, which has no markup for the page parser to
+  // find: parsing it threw, so a teammate could see a package existed but not read
+  // its versions. The body is the content, so it comes back as written.
+  it("returns a JSON response as its text, not parsed as a page", async () => {
+    const packument = JSON.stringify({
+      name: "@flow-state-dev/core",
+      "dist-tags": { latest: "0.4.1" },
+      versions: { "0.4.0": {}, "0.4.1": {} },
+    });
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(packument, { headers: { "content-type": "application/json" } })
+    );
+
+    const result = await builtinFetchAdapter.fetch("https://registry.npmjs.org/@flow-state-dev%2fcore", {
+      waitForJS: false,
+    });
+
+    expect(result.markdown).toBe(packument);
+    expect(JSON.parse(result.markdown)["dist-tags"].latest).toBe("0.4.1");
+    expect(result.metadata.contentType).toBe("application/json");
+    expect(result.title).toBe("");
+    expect(result.metadata.wordCount).toBeGreaterThan(0);
+  });
+
+  it("returns a +json media type and a body that isn't valid JSON as their text", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response("{ not json", {
+        headers: { "content-type": "application/vnd.npm.install-v1+json; charset=utf-8" },
+      })
+    );
+
+    const result = await builtinFetchAdapter.fetch("https://registry.npmjs.org/x", { waitForJS: false });
+
+    expect(result.markdown).toBe("{ not json");
+  });
+
+  it("returns a plain-text response as its text", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response("0.4.1\n", { headers: { "content-type": "text/plain; charset=utf-8" } })
+    );
+
+    const result = await builtinFetchAdapter.fetch("https://example.com/VERSION", { waitForJS: false });
+
+    expect(result.markdown).toBe("0.4.1\n");
+    expect(result.metadata.wordCount).toBe(1);
+  });
+
+  it("asks for JSON and other text as well as HTML", async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response("{}", { headers: { "content-type": "application/json" } })
+    );
+
+    await builtinFetchAdapter.fetch("https://example.com/api", { waitForJS: false });
+
+    const accept = vi.mocked(globalThis.fetch).mock.calls[0]![1]!.headers as Record<string, string>;
+    expect(accept.Accept).toMatch(/^text\/html/);
+    expect(accept.Accept).toContain("application/json");
+    expect(accept.Accept).toContain("text/*");
+  });
+
   it("sends proper user-agent header", async () => {
     globalThis.fetch = vi.fn().mockResolvedValue(
       new Response("<html><body>test</body></html>", {
@@ -221,6 +281,59 @@ describe("builtin fetch adapter — bounds", () => {
       retryable: false,
       details: { errorType: "too_large", url: "https://example.com/huge" },
     });
+  });
+
+  // A link to a PDF or an image is common in search results. Decoded as text it
+  // reached the model as replacement characters, or the page parser threw an
+  // unclassified error; the model should instead learn the file can't be read,
+  // and not retry it.
+  it.each(["image/png", "application/pdf", "application/octet-stream", "application/zip", "font/woff2", "video/mp4"])(
+    "refuses a %s response as binary, without reading its body",
+    async (type) => {
+      const pull = vi.fn();
+      const cancel = vi.fn();
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response(new ReadableStream({ pull, cancel }, { highWaterMark: 0 }), {
+          headers: { "content-type": `${type}; name=file` },
+        })
+      );
+
+      await expect(
+        builtinFetchAdapter.fetch("https://example.com/file", { waitForJS: false })
+      ).rejects.toMatchObject({
+        code: "fetch_unsupported_content",
+        retryable: false,
+        message: expect.stringContaining(type),
+        details: { errorType: "unsupported", contentType: type, url: "https://example.com/file" },
+      });
+      expect(pull).not.toHaveBeenCalled();
+      expect(cancel).toHaveBeenCalled();
+    }
+  );
+
+  it.each(["application/xhtml+xml", "application/xml", "application/rss+xml", "TEXT/HTML; charset=utf-8"])(
+    "reads a %s response as a page, not as binary",
+    async (type) => {
+      globalThis.fetch = vi.fn().mockResolvedValue(
+        new Response("<html><body><p>Hello world content here</p></body></html>", {
+          headers: { "content-type": type },
+        })
+      );
+
+      const result = await builtinFetchAdapter.fetch("https://example.com/page", { waitForJS: false });
+
+      expect(result.markdown).toContain("Hello world");
+    }
+  );
+
+  it("reads a response with no content type as a page", async () => {
+    const response = new Response("<html><body><p>Hello world content here</p></body></html>");
+    response.headers.delete("content-type");
+    globalThis.fetch = vi.fn().mockResolvedValue(response);
+
+    const result = await builtinFetchAdapter.fetch("https://example.com/page", { waitForJS: false });
+
+    expect(result.markdown).toContain("Hello world");
   });
 
   it("keeps the HTTP error and its retry when the error page is past the cap", async () => {

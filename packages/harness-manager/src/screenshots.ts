@@ -11,8 +11,8 @@
  * per screen into the folder `FSD_SCREENSHOTS_DIR` names, under the same names
  * at the base and the head. The pairs are matched by file name and the images
  * kept in the running user's own files (core's `keepBytesForUser`); the
- * review's data carries their references only. They live while that review
- * waits: the review step deletes them as it ends ({@link discardScreenshots}).
+ * review's data carries their references only. They are kept with their task
+ * (`./task-result`) until its next finished run's replace them or it ends.
  *
  * Evidence, never a gate: a command that fails, runs out of time or writes
  * nothing gives a capture with a `problem` and no screens. The verdict is
@@ -269,7 +269,7 @@ async function keepPairs(
 }
 
 /**
- * Delete the images `capture` kept, once no waiting review can show them.
+ * Delete the images `capture` kept, once nothing shows them.
  * Only files this flow kept for the running user go (core's
  * `discardAttachmentsForUser`); one already gone is left alone, so a step
  * that runs again deletes nothing twice. Never throws: like the capture, its

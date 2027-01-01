@@ -179,6 +179,7 @@ export type {
   DefinedMixin,
   InferMixinFns,
   PresetContextEntry,
+  DisabledTools,
   PresetDef,
   PresetOverrides,
   UsesEntry,

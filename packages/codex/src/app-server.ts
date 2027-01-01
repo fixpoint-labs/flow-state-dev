@@ -14,12 +14,12 @@ import type { CodexProgram } from "./usage";
 /** A read that ended before Codex answered: a timeout, an abort, or the program gone. Its message is the reason shown. */
 export class ReadStopped extends Error {}
 
-/** One `codex app-server` child, spoken to over newline-delimited JSON-RPC on stdio. */
-export function startAppServer(program: CodexProgram, env: Record<string, string>) {
+/** One `codex app-server` child, spoken to over newline-delimited JSON-RPC on stdio, started with `configOverrides` as a run would be. */
+export function startAppServer(program: CodexProgram, env: Record<string, string>, configOverrides: readonly string[] = []) {
   const PATH = [...program.pathDirs, env.PATH ?? ""].filter((dir) => dir !== "").join(delimiter);
   // stderr is dropped: what a person is shown is a plain reason, never the CLI's own output.
   // Cast because a host's types (Next's) may make `NODE_ENV` required; this child gets `env` alone.
-  const child = spawn(program.path, ["app-server"], {
+  const child = spawn(program.path, ["app-server", ...configOverrides.flatMap((one) => ["-c", one])], {
     env: { ...withoutDirectApiKeys(env), PATH } as Record<string, string> as NodeJS.ProcessEnv,
     stdio: ["pipe", "pipe", "ignore"],
   });

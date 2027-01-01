@@ -676,6 +676,12 @@ export interface BlockContext<
     onRouteSelected?: (routerName: string, selectedBlockName: string, blockInstanceId?: string) => void | Promise<void>;
     onGeneratorModelResult?: (payload: GeneratorModelResultPayload) => void;
     /**
+     * Fired as the AI SDK starts a `providerTools` entry it runs itself, inside
+     * the model call. A tool FSD runs emits its `tool_output` at that point;
+     * this one writes nothing until the step ends.
+     */
+    onProviderToolStart?: () => void;
+    /**
      * Unified block-lifecycle capture hook. Fires four phases per block:
      * `added` (at start), `input` (post-connectInput, only on transform),
      * `generator` (post-resolve), and `output` (at completion). The hook

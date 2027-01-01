@@ -68,7 +68,7 @@ export function githubStub(scratch: string) {
   const program = (name: "ssh" | "gh", settings: Record<string, string>) =>
     writeFileSync(join(bin, name), `#!/bin/sh\n${Object.entries(settings).map(([key, value]) => `${key}=${quoted(value)} `).join("")}exec ${quoted(join(BIN, name))} "$@"\n`, { mode: 0o755 });
   program("ssh", { GOAL_SSH_ROOT: sshRoot, GOAL_SSH_LOG: sshLog });
-  program("gh", { GOAL_GH_STATE: stateFile, GOAL_GH_LOG: ghLog });
+  program("gh", { GOAL_GH_STATE: stateFile, GOAL_GH_LOG: ghLog, GOAL_GH_REMOTE: bare });
 
   const read = (): { prs: Record<string, StubPullRequest>; next?: number; fail?: boolean; login?: string } => JSON.parse(readFileSync(stateFile, "utf8"));
   const write = (state: ReturnType<typeof read>) => writeFileSync(stateFile, JSON.stringify(state));

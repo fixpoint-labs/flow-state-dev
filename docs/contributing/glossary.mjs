@@ -827,6 +827,14 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "Work item",
+    means:
+      "The one shared record of a piece of work that lives somewhere else, such as a pull request. Anyone in the organization reads it, it outlives the tasks and sessions that work on it, and it closes only when its source says so. Not a task, which is work someone is asked to do, and not a stream item.",
+    decision: "FIX-3481 (epic FIX-3435)",
+    published: false,
+    retires: [],
+  },
+  {
     term: "Milestone",
     means: "One step of a workstream, named for what it achieves: an `act` block that does its work and a `judge` block that says what came of it. A workstream's milestones run in key order. Not Linear's or GitHub's milestone.",
     decision: "FIX-3309 (epic FIX-3307 ER-9): milestone, not phase (the owner, 2026-12-16)",
@@ -856,7 +864,7 @@ export const ENTRIES = [
     retires: [],
   },
   // FIX-2775 D3 coins it for the keys route's public names; FIX-2645 renames the MCP vocabulary to it and decides what it retires.
-  { term: "Connector", means: "An outside tool server a host offers its projects' runs, which each user holds their own key for.", decision: "FIX-2775 D3, a working name until FIX-2645", published: false, retires: [] },
+  { term: "Connector", means: "An outside service's tool server, offered to workers. A host offers one to its projects' runs, each user with their own key; a plugin brings one with `defineConnector`, each of its tools held to what the user lets it do.", decision: "FIX-2775 D3, a working name until FIX-2645; FIX-3509 for a plugin's", published: false, retires: [] },
   {
     term: "Project coordinator",
     means: "Cut: no session stands for a project. A worker in any conversation works in one through `setWorkProject`. New code and prose don't name it. Never a room or a talk session.",
@@ -1318,8 +1326,8 @@ export const ENTRIES = [
   {
     term: "Sidebar, section and page (Workstation)",
     means:
-      "A sidebar is a whole list panel picked on Workstation's left rail: the default one (the team) or a plugin's own, a fill of `workstation.slots.sidebars`. A page is a plugin's screen in the main area, where a conversation is, a fill of `workstation.slots.pages`. Each has a tab on the left rail; a sidebar that `opens` a page shares one with it. A content tab is a plugin's screen beside one teammate's conversation, in the main area, a fill of `workstation.slots.contentTabs`; the conversation is always one of the tabs. A section is a part of the default sidebar under its own header and fold, a fill of `workstation.slots.sections`, with its items in `workstation.slots.sectionItems`. The tab is the button that picks a sidebar or a page, never the thing itself; the right panel's tabs are its own.",
-    decision: "Owner, 2026-12-16 (FIX-3272 D2): the unreleased `tabs` and `tabItems` slots renamed, no alias. Page added by FIX-3345, content tab by FIX-3278",
+      "A sidebar is a whole list panel picked on Workstation's left rail: the default one (the team) or a plugin's own, a fill of `workstation.slots.sidebars`. A page is a plugin's screen in the main area, where a conversation is, a fill of `workstation.slots.pages`. Each has a tab on the left rail; a sidebar that `opens` a page shares one with it. A content tab is a plugin's screen beside one teammate's conversation, in the main area, a fill of `workstation.slots.contentTabs`; the conversation is always one of the tabs. A section is a part of the default sidebar under its own header and fold, a fill of `workstation.slots.sections`, with its items in `workstation.slots.sectionItems`. A result section is a plugin's part of a task's sheet, under what its run came back with, a fill of `workstation.slots.resultSections`: never plain *section*. The tab is the button that picks a sidebar or a page, never the thing itself; the right panel's tabs are its own.",
+    decision: "Owner, 2026-12-16 (FIX-3272 D2): the unreleased `tabs` and `tabItems` slots renamed, no alias. Page added by FIX-3345, content tab by FIX-3278, result section by FIX-3461",
     retires: [{ name: "tabItems" }, { name: "BUILT_IN_TABS" }, { name: "TeammatesTabProps" }],
   },
 ];
@@ -1353,13 +1361,13 @@ const EXEMPTIONS = [
     why: "FIX-2246: the README's upgrade note, which says the door is gone and how its kept lines become steers; a page can't carry the marker",
   },
   {
-    path: /^packages\/workforce\/src\/service-flows\/github\/normalize\.ts$/,
+    path: /^packages\/github\/src\/normalize\.ts$/,
     line: /^const (PR|ISSUE)_ACTIONS = new Set\(\[/,
     rules: ["reopened-shape"],
     why: "FIX-2535: GitHub's own `reopened` webhook action, which normalize matches by name; not the task entry's reopened shape",
   },
   {
-    path: /^packages\/workforce\/src\/service-flows\/github\/poll\.ts$/,
+    path: /^packages\/github\/src\/poll\.ts$/,
     line: /^const TIMELINE_ACTIONS = new Set\(\[/,
     rules: ["reopened-shape"],
     why: "FIX-2536: GitHub's own `reopened` timeline event, which the poll rebuilds by name; not a task's reopened shape",
@@ -1880,8 +1888,11 @@ const EXEMPTIONS = [
     terms: ["thread", "member", "kind"],
     // FIX-2614: an event routine is a subscription, so the routine modules and tests name its thread too.
     // FIX-2651: the service flows that route and deliver to subscriptions moved out of subscriptions/ and share its words.
+    // FIX-3481: the work items tests subscribe an item's session, so they name the event's thread.
+    // FIX-3482: GitHub's service flow is a package of its own, with the same words.
     where: (path) =>
-      /^packages\/workforce\/(?:src\/subscriptions\/|src\/service-flows\/|src\/routines\/|test\/subscriptions-|test\/routines(?:-seed)?\.test\.ts$)/.test(path),
+      /^packages\/github\/(?:src|test)\//.test(path) ||
+      /^packages\/(?:workforce\/(?:src\/subscriptions\/|src\/service-flows\/|src\/routines\/|test\/subscriptions-|test\/routines(?:-seed)?\.test\.ts$)|work-items\/test\/harness\.ts$)/.test(path),
     strip: /\bthreads?\b|\bThreads?(?=[A-Z_]|\b)|(?<=[a-z])Threads?\b|\bmembers?\b|\bMEMBER\b|\bkinds?\b|(?<=\b|_)KINDS\b|(?<=[a-z])Kinds?\b/g,
     why: "an outside service's thread (a PR, an issue, a repository), a sender's `member` role there (GitHub's `MEMBER` association), and an event's kind: FIX-2471's signed subscription vocabulary, not a mailbox's thread or member, nor a worker flow",
   },

@@ -53,6 +53,8 @@ export interface PluginScope {
 export interface InstalledPlugin {
   readonly name: string;
   readonly scope: "user" | "folder";
+  /** Whether the settings turn it on. */
+  readonly on: boolean;
   /** Where its enable says it came from; `null` when it isn't enabled or recorded none. */
   readonly source: string | null;
 }
@@ -174,7 +176,7 @@ export async function startDraft(workingRoot: string, scopes: readonly PluginSco
   return { name: draft, files };
 }
 
-/** Every plugin installed in `scopes`, and where its enable says it came from. */
+/** Every plugin installed in `scopes`, whether it is on, and where its enable says it came from. */
 export async function installedPlugins(scopes: readonly PluginScope[]): Promise<InstalledPlugin[]> {
   const out: InstalledPlugin[] = [];
   for (const { scope, path } of scopes) {
@@ -183,7 +185,7 @@ export async function installedPlugins(scopes: readonly PluginScope[]): Promise<
     const enables = await readEnables(path);
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (!entry.isDirectory() || segmentNameProblem(entry.name) !== undefined) continue;
-      out.push({ name: entry.name, scope, source: enables[entry.name]?.source ?? null });
+      out.push({ name: entry.name, scope, on: enables[entry.name] !== undefined, source: enables[entry.name]?.source ?? null });
     }
   }
   return out.sort((a, b) => a.name.localeCompare(b.name) || a.scope.localeCompare(b.scope));
