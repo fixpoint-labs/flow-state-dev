@@ -288,11 +288,11 @@ describe("an update before the first claim", () => {
 // what a coding task takes must not strand every task filed before it.
 describe("a task stored under an earlier shape", () => {
   type Stored = { status: string; error?: string; attempts?: number };
-  /** What else a stored task is run with: its coder's agent, the app's destination, and more of the row. */
+  /** What else a stored task is run with: its coder's agent, the app's destination, and more of the stored task. */
   interface StoredOptions {
     readonly codex?: Partial<Harness>;
     readonly destination?: WorkDestination;
-    readonly row?: Record<string, unknown>;
+    readonly fields?: Record<string, unknown>;
   }
   /**
    * A task filed to core.coder with two attempts, rewritten as an older build stored it (`input`, and its
@@ -312,9 +312,9 @@ describe("a task stored under an earlier shape", () => {
       const { inputFilledFor: filledFor, ...metadata } = task.metadata ?? {};
       const stamped =
         stamp === "none" ? metadata : { ...metadata, inputFilledFor: stamp === "current" ? filledFor : { ...(filledFor as object), declaration: "an-older-declaration" } };
-      // The row's own holds stay: the filing's release hold is what releasing the task takes off.
-      const holds = [...(task.holds ?? []), ...((options.row?.holds as unknown[] | undefined) ?? [])];
-      return { ...task, ...options.row, holds, input, metadata: stamped };
+      // The task's own holds stay: the filing's release hold is what releasing the task takes off.
+      const holds = [...(task.holds ?? []), ...((options.fields?.holds as unknown[] | undefined) ?? [])];
+      return { ...task, ...options.fields, holds, input, metadata: stamped };
     });
     expect(await app.tool("updateTask_tasks", { id: taskId, status: "queued" })).toMatchObject({ ok: true });
     let task = (await app.stored(taskId)) as Stored;
@@ -351,7 +351,7 @@ describe("a task stored under an earlier shape", () => {
     expect(runs.map((run) => run.mode)).toEqual([input.mode]);
   });
 
-  // Today's rules, not the stamp, decide whether a stored task still fits: the same row is refused, or runs, whatever declaration stamped it.
+  // Today's rules, not the stamp, decide whether a stored task still fits: the same stored task is refused, or runs, whatever declaration stamped it.
   it.each([
     ["the agent and plan a server once filled", "earlier", { mode: "answer", harness: "cursor", plan: false }, "harness_refused: a coding task takes no harness."],
     ["a mode this app no longer has", "earlier", { mode: "review" }, 'mode_unknown: this app has no mode "review".'],
@@ -392,11 +392,11 @@ describe("a task stored under an earlier shape", () => {
     });
 
     it("runs when it carries the user's yes to those words", async () => {
-      const row = {
+      const fields = {
         holds: [{ id: "h1", actor: "user", openedAt: 1, source: { kind: "task", closedBy: [{ by: "answer" }] }, ask: { kind: "approval", prompt, onReject: "cancel" } }],
         steers: [{ id: "s1", message: "Yes.", from: "user", at: 2, answers: "h1" }],
       };
-      const { task, runs } = await runStored({ mode: "answer", landOn: "pull-request" }, "earlier", { destination, row });
+      const { task, runs } = await runStored({ mode: "answer", landOn: "pull-request" }, "earlier", { destination, fields });
       expect(task.error ?? "", JSON.stringify(task)).not.toContain("approval_needed");
       expect(runs.map((run) => run.mode), JSON.stringify(task)).toEqual(["answer"]);
     }, 30_000);
