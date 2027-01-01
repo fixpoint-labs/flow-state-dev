@@ -1,8 +1,7 @@
 /** What the tabs in Notion Assistant's panel and the sheet share: their frame, how to sign in, a page's line and its star. */
 import { useState, type ReactNode } from "react";
-import { errorText, Loading, Problem, Screen, useRun, type WorkstationPanelTabProps } from "@flow-state-dev/workstation/plugin-ui";
+import { errorText, Loading, Problem, Screen, useAnswer, useRun, type WorkstationPanelTabProps } from "@flow-state-dev/workstation/plugin-ui";
 import { useShown, type Page, type Shown } from "./api";
-import { useAsk } from "./use-ask";
 import "./notion.css";
 
 /** A tab, once the plugin's own record is read. `needsNotion`: it has nothing to show without a sign-in. */
@@ -38,7 +37,7 @@ const Svg = ({ children }: { children: ReactNode }) => (
 
 /** What the plugin's action answers, with how it is told: nothing read yet, a read that failed, and a foot that says when it was read. */
 export function useAsked<T>(action: string, input: Record<string, unknown>, when: string) {
-  const { value, failed, busy, at, again } = useAsk<T>("notion", action, input, { when });
+  const { value, failed, busy, at, again } = useAnswer<T>("notion", action, input, { when });
   return {
     value,
     waiting: value === undefined && failed === undefined,
