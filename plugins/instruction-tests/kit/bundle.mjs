@@ -581,7 +581,7 @@ var index_default = defineKit({
   requires: [WORKSTATION],
   contributes: () => ({
     [WORKSTATION.slots.pages]: { "instruction-tests": { title: "Instruction Tests", icon: "flask", entry: ui("main-page.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { "instruction-tests/save": { title: "Save as test", entry: ui("reply-button.tsx") } }
+    [WORKSTATION.slots.replyButtons]: { "instruction-tests/save": { title: "Save as test", icon: "flask", entry: ui("reply-button.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

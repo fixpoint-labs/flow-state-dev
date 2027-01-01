@@ -172,7 +172,7 @@ function First({ onStart, picker }: { onStart: () => void; picker: ReactNode }) 
             </Button>
           </>
         }
-        actions={<p className="it-dim">Or press “Save as test” under any reply you got.</p>}
+        actions={<p className="it-dim">Or press “Save as test” on any reply you got.</p>}
       >
         Save requests you often make. Before a change goes live, see each one answered with the old and the new instructions, and what got better or worse.
       </Welcome>

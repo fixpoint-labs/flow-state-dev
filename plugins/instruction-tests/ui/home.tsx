@@ -35,7 +35,7 @@ export function Home({ teammate, live, failed, retry, models, kept, actions, onR
             <Button look="primary" onClick={() => onRequest()}>
               Add a request
             </Button>
-            <p className="it-dim">Or press “Save as test” under any of {teammate.name}'s replies.</p>
+            <p className="it-dim">Or press “Save as test” on any of {teammate.name}'s replies.</p>
           </div>
         ) : (
           <ul className="it-list">

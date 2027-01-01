@@ -15,7 +15,7 @@ You save a few requests you really make of a teammate, and what a good answer to
 5. Read the result, worst first. Open a request to compare the answers.
 6. **Apply** it, **Edit the change**, or choose **Don't use it**. An applied change can be put back.
 
-You can also press **Save as test** under any reply. The request, the talk before it and what the teammate's tools read are filled in for you.
+You can also press **Save as test**, the flask, on any reply. The request, the talk before it and what the teammate's tools read are filled in for you.
 
 ## How it decides
 
