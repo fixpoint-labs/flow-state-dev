@@ -123,7 +123,8 @@ export function toolsHeard({ types, judgeModel, limit }: WorkItemToolsOptions, s
   const answer = async (ctx: BlockContext, written: Written): Promise<Answer> => {
     if ("refused" in written) return { item: null, refused: written.refused };
     const { history: _history, ...item } = await itemOf(ctx, written.record, types[written.record.type]);
-    return { item, note: SOMEBODYS_TEXT };
+    // What a source says of work that's nobody's here is a stranger's text, and no model reads it.
+    return { item: item.forUser === null ? { ...item, facts: null } : item, note: SOMEBODYS_TEXT };
   };
   const resources = workItemResources;
 

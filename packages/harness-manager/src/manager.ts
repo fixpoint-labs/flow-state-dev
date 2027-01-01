@@ -1521,7 +1521,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   const followingRun = (ctx: ManagerContext): FollowingRun => {
     const taskId = ctx.sequencer?.state.taskId;
     if (taskId == null) return {};
-    return { taskId, patchMetadata: async (patch) => (await runBoard(ctx)).patchMetadata(taskId, patch) };
+    const startedOn = ctx.sequencer?.state.pullRequest?.number;
+    return {
+      taskId,
+      patchMetadata: async (patch) => (await runBoard(ctx)).patchMetadata(taskId, patch),
+      metadata: async () => (await committedRow(ctx))?.metadata,
+      ...(startedOn === undefined ? {} : { startedOn }),
+    };
   };
 
   /**
@@ -2262,6 +2268,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         const identity = identityOf(ctx, ctx.sequencer?.state);
         if ((await readRunRecord(ctx, identity.topic))?.repository !== place.repo.clone) {
           await fenced(writeRunRecord(ctx, identity, { repository: place.repo.clone }), "the run's repository was recorded");
+        }
+      }
+      if (place.repo !== undefined) {
+        try {
+          await onPullRequestRecorded?.started?.(ctx, place.repo.remote);
+        } catch (error) {
+          ctx.emit.status(`The repository's other pull requests aren't being watched: ${errorText(error)}`, { transient: false });
         }
       }
       // The turn's level is known once the place is; a level the harness doesn't hold gets no run.

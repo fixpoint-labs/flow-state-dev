@@ -28,7 +28,7 @@ import {
   type Written,
 } from "./record";
 import { readsSource, type DefinedWorkItemType } from "./type";
-import { OPEN_ENTRY, tellAbove, tellItem, WAKE_ENTRY } from "./wake";
+import { OPEN_ENTRY, tellDependents, tellItem, WAKE_ENTRY } from "./wake";
 
 /** The types an app has, by name. */
 export type WorkItemTypes = Readonly<Record<string, DefinedWorkItemType>>;
@@ -57,7 +57,7 @@ async function change(ctx: BlockContext, writer: Writer, item: WorkItemRef, by: 
   });
   if ("refused" in written) return written;
   if (limitOf(writer) !== itemId(item)) await tellItem(ctx, written.record, entry);
-  if (turned) await tellAbove(ctx, written.record);
+  if (turned) await tellDependents(ctx, written.record);
   return written;
 }
 
@@ -311,8 +311,36 @@ export async function pressItem(ctx: BlockContext, types: WorkItemTypes, writer:
       return refuse(`It's for ${record.forUser}. Read its goal and criteria as they are now first: starting it makes them yours.`);
     }
     const status = record.status === "proposed" ? "defined" : record.status === "planned" ? "inProgress" : record.status;
-    return { next: { ...record, ...withoutRefusals(record), status, holder: by, forUser: by, starts: record.starts + 1 }, what: record.holder === null ? "started it" : `took it over from ${record.holder}` };
+    return { next: { ...record, ...withoutRefusals(record), status, holder: by, forUser: by, goesOn: false, starts: record.starts + 1 }, what: record.holder === null ? "started it" : `took it over from ${record.holder}` };
   }, press === "start" || press === "takeOver" ? OPEN_ENTRY : WAKE_ENTRY);
+}
+
+/**
+ * Start an item that nobody has to start: a task of the running user's opened it (`opened`) and it never ran, or they were
+ * running it when its source closed it and now it's open again. One they stopped themselves stays stopped.
+ */
+export async function startItself(ctx: BlockContext, item: WorkItemRef, opened: boolean): Promise<void> {
+  const { userId: by } = principalOf(ctx);
+  await writeRecord(ctx, item, by, (record): Change => {
+    if (!isOpen(record) || record.holder !== null || record.forUser !== by || !(record.goesOn || (opened && record.starts === 0))) return null;
+    return { next: { ...record, goesOn: false, holder: by, starts: record.starts + 1 }, what: "started by itself" };
+  });
+}
+
+/** Link an item that's for nobody to the running user's own items its source names, and tell each new one's orchestrator. Nobody else's text is passed on. */
+export async function relateTo(ctx: BlockContext, types: WorkItemTypes, item: WorkItemRef, named: readonly WorkItemRef[]): Promise<void> {
+  for (const each of named) {
+    const [record, other] = [await savedRecord(ctx, item), await savedRecord(ctx, each)];
+    if (record?.forUser !== null || other?.forUser !== principalOf(ctx).userId || linksOf(record).some(({ to }) => to === itemId(each))) continue;
+    if (!("refused" in (await linkItem(ctx, types, { user: true }, item, "relates", each)))) await tellItem(ctx, other);
+  }
+}
+
+/** Put an item with nothing above it under `above`, when the running user runs that one and the item's type may sit there. Anything else leaves it as it is. */
+export async function putUnder(ctx: BlockContext, types: WorkItemTypes, item: WorkItemRef, above: WorkItemRef): Promise<void> {
+  const [record, upper] = [await savedRecord(ctx, item), await savedRecord(ctx, above)];
+  if (record === undefined || parentOf(record) !== null || upper === undefined || upper.holder !== principalOf(ctx).userId) return;
+  await linkItem(ctx, types, { user: true }, item, "parent", above);
 }
 
 /** Say how an item ended, as a user, where no source decides that. */

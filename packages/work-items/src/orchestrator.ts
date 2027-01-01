@@ -29,7 +29,7 @@ import { ITEM_SENDER, NEWS, ORCHESTRATOR_FLOW, RUN_ENTRY, runInputSchema, runsOf
 import { atTheEnd, closes, enter, goOn, lostItsPlace, lostItsTask, nextOf, oneMore, returned, roundsOf, stuck } from "./steps";
 import { talker, type TalkOptions } from "./talk";
 import { builtBlock, PLAN, readsSource, type Built, type DefinedWorkItemType, type StepConfig } from "./type";
-import { enterItem, messageSchema, tellAbove, WAKE_ENTRY, type ItemMessage } from "./wake";
+import { enterItem, messageSchema, tellDependents, WAKE_ENTRY, type ItemMessage } from "./wake";
 import { typeNamed, withoutRefusals, writeAsHolder } from "./writes";
 
 /** A turn on its way. It says what to do next and why it stopped, and nothing about where the item is. */
@@ -177,7 +177,7 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
       if (record === undefined) return { ...turn, stop: "over" };
       if (closes(type, answer)) {
         const closed = await write(ctx, turn, (now) => ({ next: { ...now, holder: null, question: null, about: null, outcome: answer }, what: `closed: ${answer}` }));
-        if (!("refused" in closed)) await tellAbove(ctx, closed.record);
+        if (!("refused" in closed)) await tellDependents(ctx, closed.record);
         return after(turn, closed);
       }
       if (answer === null || typeof answer === "string" || record.question !== null || nextOf(type, record).step !== "finished") return turn;

@@ -24,7 +24,8 @@
  *
  * Then the pull request's work item is opened, whatever state it was recorded in: one shared record
  * that outlives the task, with a follow of its own (`pull-request-item.ts`). The task then says it
- * opened that item, or worked on it.
+ * opened that item, or worked on it. An item the task opened starts by itself. One for a pull request the run was
+ * only started on doesn't, since somebody else may have opened it.
  */
 import { PULL_REQUEST_EVENT, type FollowingRun, type PullRequestFollower, type RecordedPullRequest } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -34,6 +35,7 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import { openWorkItem, workItemResources } from "@flow-state-dev/work-items";
 import { GITHUB_PROVIDER, githubThreadKey } from "./normalize";
 import { PULL_REQUEST_ITEM } from "./pull-request-item";
+import { repositoryAt, watchRepository } from "./watch-repository";
 
 /** The kinds a followed pull request is heard for. **Pinned.** */
 const FOLLOWED_PULL_REQUEST_KINDS = ["review", "comment", "check"] as const;
@@ -130,13 +132,18 @@ export function followPullRequest(options: FollowPullRequestOptions): PullReques
       await follow(ctx, pr, thread, run);
     } finally {
       // Its own note, so it never reads as the task's follow failing.
-      const task = run?.taskId === undefined || run.patchMetadata === undefined ? undefined : { id: run.taskId, patchMetadata: run.patchMetadata };
-      await openWorkItem(ctx, { type: PULL_REQUEST_ITEM, key: pr.key }, task).catch((error: unknown) =>
+      const task = run?.taskId === undefined || run.patchMetadata === undefined ? undefined : { id: run.taskId, patchMetadata: run.patchMetadata, ...(run.metadata === undefined ? {} : { metadata: run.metadata }) };
+      await openWorkItem(ctx, { type: PULL_REQUEST_ITEM, key: pr.key }, task, { start: run?.startedOn !== pr.number }).catch((error: unknown) =>
         ctx.emit.status(`The work item for ${pr.url} wasn't opened: ${errorText(error)}`, { transient: false })
       );
     }
   };
   return Object.assign(follower, {
+    // FIX-3538: whoever's tasks work in a repository hears about its other pull requests too.
+    started: async (ctx: BlockContext, remote: string): Promise<void> => {
+      const repository = repositoryAt(remote);
+      if (repository !== undefined) await watchRepository(ctx, repository);
+    },
     resources: { ...subscriptionResources, ...workItemResources, ...(options.installation === undefined ? {} : installationPolling(options.installation).resources) }
   });
 }

@@ -189,7 +189,7 @@ describe("a recorded pull request's item", () => {
     const { item: follow, tasks } = await app.follows();
     expect(tasks.map((task) => task.taskId).sort()).toEqual(["one", "two"]);
     // Its own follow: no task to end with, and nothing that would refuse it after a reopen.
-    expect(follow).toMatchObject({ enabled: true, thread: FOLLOWED, kinds: ["review", "check", "push"], hearsClose: true, screens: [] });
+    expect(follow).toMatchObject({ enabled: true, thread: FOLLOWED, kinds: ["review", "check", "push", "pull_request"], hearsClose: true, screens: [] });
     expect(follow).not.toHaveProperty("taskId");
   });
 

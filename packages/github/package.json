@@ -63,6 +63,7 @@
     "@flow-state-dev/core": "workspace:*",
     "@flow-state-dev/work-items": "workspace:*",
     "@flow-state-dev/workforce": "workspace:*",
+    "@flow-state-dev/workspace": "workspace:*",
     "zod": "^3.25.76"
   },
   "devDependencies": {

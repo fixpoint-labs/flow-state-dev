@@ -33,8 +33,8 @@
  * **The kinds (pinned).** `review` (submitted), `comment` (created or edited, on an
  * issue, a pull request, or a review line), `check` (a completed run, or a poll's word that the pull
  * request conflicts with its base branch),
- * `pull_request` / `issue` (opened, closed, reopened, assigned, review
- * requested), and `push` (a pull request's new head: the webhook's `synchronize`, or a
+ * `pull_request` / `issue` (opened, closed, reopened, assigned; for a pull request also review
+ * requested, ready for review, and turned back into a draft), and `push` (a pull request's new head: the webhook's `synchronize`, or a
  * new head a poll reads). Anything else normalizes to nothing.
  *
  * **A push** is the object `push:<thread>:<head sha>`, versioned by the pull request's
@@ -290,7 +290,9 @@ const labelsOf = (subject: Json | undefined): string[] =>
     return name === undefined ? [] : [name];
   });
 
-const PR_ACTIONS = new Set(["opened", "closed", "reopened", "assigned", "review_requested"]);
+const PR_ACTIONS = new Set(["opened", "closed", "reopened", "assigned", "review_requested", "ready_for_review", "converted_to_draft"]);
+/** What a title says of the actions that aren't words already. */
+const SAID: Readonly<Record<string, string>> = { ready_for_review: "ready for review", converted_to_draft: "turned back into a draft" };
 const ISSUE_ACTIONS = new Set(["opened", "closed", "reopened", "assigned"]);
 
 /** A GitHub account as `words.writers` names one, or `undefined` for one that names no login. */
@@ -540,7 +542,7 @@ export function normalizeGitHubEvent(input: GitHubEventInput, options: GitHubNor
             ? `review requested from ${reviewer ?? "someone"}`
             : merged
               ? "merged"
-              : action;
+              : (SAID[action] ?? action);
       const body = str(subject.body) ?? "";
       const heading = `${what} #${number} ${words}`;
       const title = `${heading}: ${str(subject.title) ?? ""}`;

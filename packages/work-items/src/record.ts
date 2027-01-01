@@ -162,6 +162,8 @@ const recordSchema = workItemRefSchema.extend({
   holder: z.string().nullable().default(null),
   /** How many times it was started or taken over. A run's write names the number it started under. */
   starts: z.number().int().nonnegative().default(0),
+  /** Whether somebody was running it when its source closed it, so it goes on by itself once its source opens it again. */
+  goesOn: z.boolean().default(false),
   /** What people wanted changed, in their own words. */
   requests: z.array(goalSchema).default([]),
   /** Who added it: a user or their task, and the item whose orchestrator did, when one did. */
@@ -290,13 +292,17 @@ export const newRecord = (item: WorkItemRef, over: Partial<WorkItemRecord>): Wor
   recordSchema.parse({ ...item, status: "proposed", outcome: null, cancelled: null, forUser: null, facts: null, lookedAt: null, lookFailed: null, saves: 0, ...over });
 
 /**
- * Make the record of work that's already under way at its source, for `userId`, or find the one
- * that's there. When two callers race, one record is made and both get it.
+ * Make the record of work that's already under way at its source, for `forUser` or for nobody, or find the one
+ * that's there. When two callers race, one record is made and both get it. One that was for nobody becomes `forUser`'s.
  */
-export async function makeOrFind(ctx: BlockContext, item: WorkItemRef, userId: string, task: string | null): Promise<WorkItemRecord> {
-  const added = { by: userId, at: new Date().toISOString(), item: null, task };
-  const ref = await recordsOf(ctx).getOrCreate(itemId(item), newRecord(item, { status: "inProgress", forUser: userId, added }));
-  return recordOf(ref.state);
+export async function makeOrFind(ctx: BlockContext, item: WorkItemRef, forUser: string | null, task: string | null): Promise<WorkItemRecord> {
+  const { userId: by } = principalOf(ctx);
+  const added = { by, at: new Date().toISOString(), item: null, task };
+  const ref = await recordsOf(ctx).getOrCreate(itemId(item), newRecord(item, { status: "inProgress", forUser, added }));
+  const found = recordOf(ref.state);
+  if (forUser === null || found.forUser !== null) return found;
+  const written = await writeRecord(ctx, item, by, (record) => (record.forUser === null ? { next: { ...record, forUser }, what: `is for ${forUser}` } : null));
+  return "record" in written ? written.record : found;
 }
 
 /** Save a new item. @throws when one with its key is there. */
@@ -329,6 +335,10 @@ export const closedRecords = (ctx: BlockContext): Promise<WorkItemRecord[]> => f
 /** The items directly under one. */
 export const itemsUnder = async (ctx: BlockContext, item: WorkItemRef): Promise<WorkItemRecord[]> => (await foundBy(ctx, "linksTo", itemId(item))).filter((other) => parentOf(other) === itemId(item));
 
+/** The items that wait on one. */
+export const itemsWaitingOn = async (ctx: BlockContext, item: WorkItemRef): Promise<WorkItemRecord[]> =>
+  (await foundBy(ctx, "linksTo", itemId(item))).filter((other) => linksOf(other).some(({ link, to }) => link === "blockedBy" && to === itemId(item)));
+
 /** A change inside a write: the next record and a line for its history, null for nothing to change, or why it's refused. */
 export type Change = { readonly next: WorkItemRecord; readonly what: string } | { readonly refused: string } | null;
 
@@ -358,7 +368,7 @@ export async function writeRecord(ctx: BlockContext, item: WorkItemRef, by: stri
 export type LookResult = { readonly facts: JsonValue; readonly outcome: string | null } | { readonly failed: string };
 
 /** What an item drops as it closes: its holder, so a run left over is refused at once, and a question nobody has to answer now. */
-export const LET_GO = { holder: null, question: null, about: null } as const;
+export const LET_GO = { holder: null, question: null, about: null, goesOn: false } as const;
 /** What starts over when a user changes what the work is for: every count, so the change is looked at like the first of it. */
 export const ROUNDS_AGAIN = { rounds: {}, extraRounds: {}, returns: 0 } as const;
 /** What an item that opens again starts over with. Its history stays. */
@@ -384,7 +394,7 @@ export async function saveLook(ctx: BlockContext, item: WorkItemRef, saves: numb
     const outcome = look.outcome ?? (hasSource ? null : record.outcome);
     const looked = { ...record, facts: look.facts, outcome, lookedAt: at, lookFailed: null, saves: saves + 1 };
     if (outcome === record.outcome) return { state: looked, result: { saved: true, turned: false } };
-    const turned = outcome === null ? { ...looked, ...OPEN_AGAIN, cancelled: record.cancelled } : { ...looked, ...LET_GO };
+    const turned = outcome === null ? { ...looked, ...OPEN_AGAIN, cancelled: record.cancelled } : { ...looked, ...LET_GO, goesOn: record.holder !== null };
     return { state: withLine(turned, { by: null, at, what: outcome === null ? "opened again" : `closed: ${outcome}` }), result: { saved: true, turned: true } };
   });
   return saved ?? { saved: false, turned: false };

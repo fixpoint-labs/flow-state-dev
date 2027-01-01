@@ -7,12 +7,14 @@
  *
  * - **A pull request or issue** (`github:o/r#n`): its reviews, its review
  *   comments and issue comments, its head commit's completed check runs, and
- *   its timeline (`assigned`, `review_requested`, `closed`, `reopened`), plus
- *   its opening.
+ *   its timeline (`assigned`, `review_requested`, `closed`, `reopened`, `ready_for_review`,
+ *   `convert_to_draft`), plus its opening.
  * - **A repository** (`github:o/r`): the issues and pull requests that moved
  *   (their opening and closing), the repository's issue comments and review
  *   comments, and the reviews of each pull request that moved (a review moves
- *   its pull request), as a webhook puts those on the repository thread too.
+ *   its pull request), as a webhook puts those on the repository thread too. What was reopened,
+ *   marked ready or turned back into a draft comes from the repository's event list, which has the newest first:
+ *   one page of it, since what matters there is how things are now.
  *
  * **Conditional requests.** Each list's first page is asked with the ETag the
  * last poll got for it; when every one answers `304`, the poll is
@@ -60,7 +62,7 @@
  *
  * Versions an occurrence takes from its time: the timeline event's
  * `created_at` stands in for the `updated_at` a webhook payload carries for
- * `assigned`, `review_requested` and `reopened`.
+ * every action but `opened` and `closed`.
  */
 import type { BlockContext, SubscriptionEvent } from "@flow-state-dev/core/types";
 import type { SubscriptionPollCursor, SubscriptionPollResult } from "@flow-state-dev/workforce";
@@ -73,7 +75,12 @@ const list = (value: unknown): Json[] => (Array.isArray(value) ? value.flatMap((
 const ms = (value: unknown): number | undefined => (typeof value === "string" ? Date.parse(value) : undefined);
 
 /** The timeline events a poll rebuilds, by GitHub's own names. */
-const TIMELINE_ACTIONS = new Set(["assigned", "review_requested", "closed", "reopened"]);
+const TIMELINE_ACTIONS = new Set(["assigned", "review_requested", "closed", "reopened", "ready_for_review", "convert_to_draft"]);
+/** What a webhook calls an event the timeline has under another name. */
+const webhookAction = (event: string): string => (event === "convert_to_draft" ? "converted_to_draft" : event);
+
+/** The events a repository's poll takes from its event list: what its issues don't say by themselves. */
+const REPOSITORY_ACTIONS = new Set(["reopened", "ready_for_review", "convert_to_draft"]);
 
 /**
  * A sender the poll couldn't read: GitHub's own placeholder login, with no
@@ -327,6 +334,9 @@ export async function pollGitHubThread(
       if (pr.pull_request === undefined || typeof pr.number !== "number") continue;
       for (const review of await pages(`${repo}/pulls/${pr.number}/reviews?per_page=100`, (r) => ms(r.submitted_at))) reviews.push([pr, review]);
     }
+    const happened = await get(`${repo}/issues/events?per_page=100`);
+    if (happened !== undefined) moved = true;
+    const steps = list(happened?.body);
     if (moved && repository === undefined) repository = obj((await get(repo, true))?.body);
     const repoPayload: Json = repository ?? { full_name: `${owner}/${name}` };
     /** One issue read in full (the list carries no `closed_by`), once per issue and poll; `undefined` when it can't be read. */
@@ -344,6 +354,12 @@ export async function pollGitHubThread(
         const closer = obj(issue.closed_by) ?? obj((typeof issue.number === "number" ? await readIssue(issue.number) : undefined)?.closed_by);
         push(eventType, { action: "closed", [key]: issue, repository: repoPayload, sender: closer ?? UNKNOWN_SENDER });
       }
+    }
+    for (const step of steps) {
+      const [action, issue] = [String(step.event ?? ""), obj(step.issue)];
+      if (issue === undefined || !REPOSITORY_ACTIONS.has(action) || !after(ms(step.created_at))) continue;
+      const isPull = issue.pull_request !== undefined;
+      push(isPull ? "pull_request" : "issues", { action: webhookAction(action), [isPull ? "pull_request" : "issue"]: { ...issue, updated_at: step.created_at }, repository: repoPayload, sender: step.actor });
     }
     // Each comment is rebuilt with its issue, as the webhook carries it, so its labels and title reach the screens:
     // from the issues this poll already read (a new comment moves its issue), else one read per issue still missing.
@@ -419,7 +435,7 @@ export async function pollGitHubThread(
     const at = step.created_at;
     if (!after(ms(at)) || !TIMELINE_ACTIONS.has(action)) continue;
     push(eventType, {
-      action,
+      action: webhookAction(action),
       [key]: { ...subject, updated_at: at, ...(action === "closed" ? { closed_at: at } : {}) },
       repository: repoPayload,
       sender: step.actor,

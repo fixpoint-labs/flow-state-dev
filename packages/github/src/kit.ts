@@ -4,7 +4,7 @@
  * An app lists `github({ provider })` beside `workforce(…)` and `workItems()`. It fills workforce's `flows` slot with
  * GitHub's service flow, which takes GitHub's webhook at
  * `/<base>/github-service/webhooks/github`, polls when told to, and delivers each event to the
- * conversations that follow it. It fills the work items kit's `types` slot with `pull-request`, so
+ * conversations that follow it, and the flow that watches a repository your tasks work in. It fills the work items kit's `types` slot with `pull-request`, so
  * each pull request a task records has one shared record. The app hands the same provider to workforce's `routines.providers`,
  * and the coding kit its follower and its replies, itself.
  */
@@ -15,6 +15,7 @@ import { workItems } from "@flow-state-dev/work-items";
 import { z } from "zod";
 import type { GitHubSubscriptionProvider } from "./provider";
 import { PULL_REQUEST_ITEM, pullRequestType } from "./pull-request-item";
+import { githubWatchFlow } from "./watch-repository";
 import { githubServiceFlow, type GitHubServiceFlowOptions } from "./service-flow";
 
 /** The GitHub kit's config: {@link githubServiceFlow}'s options, but for the installation, which workforce hands it. */
@@ -47,9 +48,14 @@ export const github = defineKit({
   name: "github",
   requires: [workforce, workItems],
   config: configSchema,
-  contributes: ({ config }) => ({
-    [workforce.slots.flows]: { github: (installation: WorkerInstallation) => [githubServiceFlow({ ...config, installation })] },
-    [workItems.slots.types]: { [PULL_REQUEST_ITEM]: pullRequestType(config.provider) },
-  }),
+  contributes: ({ config }) => {
+    const type = pullRequestType(config.provider);
+    return {
+      [workforce.slots.flows]: {
+        github: (installation: WorkerInstallation) => [githubServiceFlow({ ...config, installation }), githubWatchFlow(config.provider, installation, type)],
+      },
+      [workItems.slots.types]: { [PULL_REQUEST_ITEM]: type },
+    };
+  },
   install: () => ({ flows: [] }),
 });

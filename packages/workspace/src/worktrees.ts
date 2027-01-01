@@ -89,6 +89,8 @@ export const worktreeResourceStateSchema = z.object({
   repo: z.string().nullable().default(null),
   /** The commit the branch was cut at, or the tip it was checked out at. */
   baseCommit: z.string().nullable().default(null),
+  /** When its branch was cut, in epoch millis; null for a branch that was there already, or cut before this was kept. */
+  cutAt: z.number().nullable().default(null),
   /** The session or run it was made for. Only the owner removes it. */
   owner: worktreeOwnerSchema.nullable().default(null),
   /** The sessions and runs working in it beside the owner (`start: { worktreeOf }`), each once, with its last turn's end. */
@@ -114,6 +116,7 @@ const WORKTREE_FIELDS = [
   "branch",
   "repo",
   "baseCommit",
+  "cutAt",
   "owner",
   "attached",
   "state",
@@ -254,6 +257,7 @@ export async function markWorktreeReady(
     branch: made.branch,
     repo: made.repo,
     baseCommit: made.fresh ? made.baseCommit : (prior?.baseCommit ?? made.baseCommit),
+    cutAt: made.fresh ? Date.now() : (prior?.cutAt ?? null),
     owner: prior?.owner ?? recording.owner,
     ...(prior?.name == null ? { name: recording.name ?? worktreeName(key, recording.label, place) } : {}),
   });

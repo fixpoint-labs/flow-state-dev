@@ -103,20 +103,26 @@ function reviewersOf(reviews: readonly Record<string, unknown>[], author: unknow
   return [...by.values()].flatMap(({ verdict, comment }) => verdict ?? comment ?? []);
 }
 
+/** Where a pull request is, as GitHub gives it: read by itself, or in a repository's list. */
+export function pullRequestState(pr: Record<string, unknown>): PullRequestFacts["state"] {
+  if (pr.merged === true || typeof pr.merged_at === "string") return "merged";
+  return pr.state === "closed" ? "closed" : pr.draft === true ? "draft" : "open";
+}
+
 /** Read the pull request itself, or say why it can't be. "Not found" is what GitHub says of a private one this account can't see. */
 async function readPull(call: GitHubCall, ctx: BlockContext, repo: string, number: number) {
   const res = await call(ctx, `${repo}/pulls/${number}`);
   if (res?.ok !== true) throw new Unread(NOT_SEEN);
   const pr = obj(await res.json()) ?? {};
-  const merged = pr.merged === true || typeof pr.merged_at === "string";
-  const state: PullRequestFacts["state"] = merged ? "merged" : pr.state === "closed" ? "closed" : pr.draft === true ? "draft" : "open";
+  const state = pullRequestState(pr);
+  const ended = state === "merged" || state === "closed";
   return {
     title: String(pr.title),
     url: String(pr.html_url),
     head: String(obj(pr.head)?.sha),
     state,
-    ended: merged || state === "closed",
-    conflicts: merged || state === "closed" || typeof pr.mergeable !== "boolean" ? null : !pr.mergeable,
+    ended,
+    conflicts: ended || typeof pr.mergeable !== "boolean" ? null : !pr.mergeable,
     author: obj(pr.user)?.login,
     base: obj(pr.base)?.ref as string | undefined,
   };
@@ -142,7 +148,7 @@ export function pullRequestType(provider: GitHubSubscriptionProvider): DefinedWo
     const outcome = await subscribe(
       ctx,
       [provider],
-      { provider: GITHUB_PROVIDER, thread, kinds: ["review", "check", "push"], interest: "What changed on the pull request, for its work item." },
+      { provider: GITHUB_PROVIDER, thread, kinds: ["review", "check", "push", "pull_request"], interest: "What changed on the pull request, for its work item." },
       { sessionId: session, flow: "work-item", worker: "work-item", ...(tenantId === undefined ? {} : { tenantId }) },
       { id, hearsClose: true, readsSource: true, ...(polling === undefined ? {} : { polling }) },
     );

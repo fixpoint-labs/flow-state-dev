@@ -43,8 +43,8 @@ import { passOn, runEnded, runsTaskBoard, runsResources, unheardSchema } from ".
 import { answerItem } from "./steps";
 import { workItemTools } from "./tools";
 import { builtBlock, lookInputSchema, readsSource, type DefinedWorkItemType, type LookInput } from "./type";
-import { enterItem, FILED_ENTRY, OPEN_ENTRY, tellAbove, WAKE_ENTRY, wakeInputSchema, type ItemMessage } from "./wake";
-import { answerGoal, closeItem, editItem, pressItem, pressSchema, saveProgress, seenSchema, type WorkItemTypes } from "./writes";
+import { enterItem, FILED_ENTRY, OPEN_ENTRY, openInputSchema, tellDependents, tellItem, WAKE_ENTRY, wakeInputSchema, type ItemMessage } from "./wake";
+import { answerGoal, closeItem, editItem, pressItem, pressSchema, putUnder, relateTo, saveProgress, seenSchema, startItself, type WorkItemTypes } from "./writes";
 
 /** How many times a look reads again when a newer one saved while it was reading. */
 const READS_AGAIN = 3;
@@ -212,7 +212,12 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
         return { ...looking, reads, done: true, failed: result.failed };
       }
       const { saved, turned } = await saveLook(ctx, looking, looking.saves, result as LookResult, hasSource(looking.type));
-      if (turned) await tellAbove(ctx, (await committedRecord(ctx, looking))!);
+      if (turned) {
+        const record = (await committedRecord(ctx, looking))!;
+        await tellDependents(ctx, record);
+        // Opened again: its own session goes on with it.
+        if (isOpen(record)) await tellItem(ctx, record, OPEN_ENTRY);
+      }
       return { ...looking, reads, done: saved || reads > READS_AGAIN };
     },
   });
@@ -244,11 +249,21 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
       .step(handler({ name: `${name}-pass-on`, inputSchema, outputSchema: z.object({}), resources: listeningResources, execute: async (input, ctx) => (await run(input, ctx), {}) }))
       .step(runsTaskBoard.drain as never);
   /** A look at the item the running session is for, whatever started the turn. */
-  const lookHere = (name: string, inputSchema: z.ZodTypeAny) =>
+  const lookHere = (name: string, inputSchema: z.ZodTypeAny, opens: (input: any) => z.infer<typeof openInputSchema> = () => openInputSchema.parse({})) =>
     sequencer({ name, inputSchema })
-      .map((_input: unknown, ctx) => here(ctx))
-      .step(look as never)
-      .step(pass(`${name}-news`, z.any(), (_item, ctx) => passOn(ctx, here(ctx), [], true)) as never);
+      .tap(sequencer({ name: `${name}-look`, inputSchema }).map((_input: unknown, ctx) => here(ctx)).step(look as never) as never)
+      .step(
+        pass(`${name}-news`, inputSchema, async (input, ctx) => {
+          const item = here(ctx);
+          const { start, under, moved, names } = opens(input);
+          if (under !== null) await putUnder(ctx, types, item, under);
+          await relateTo(ctx, types, item, names);
+          await startItself(ctx, item, start);
+          const record = moved ? await committedRecord(ctx, item) : undefined;
+          if (record !== undefined) await tellDependents(ctx, record);
+          await passOn(ctx, item, [], true);
+        }) as never,
+      );
 
   const item = handler({
     name: "work-item-view",
@@ -334,7 +349,7 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
     },
     internal: {
       actions: {
-        [OPEN_ENTRY]: { block: lookHere("work-item-open", z.object({})) },
+        [OPEN_ENTRY]: { block: lookHere("work-item-open", openInputSchema, (input) => input) },
         // News waits for the turn before it, a slow look included, and is never turned away.
         [WAKE_ENTRY]: { block: pass("work-item-wake", wakeInputSchema, ({ messages }, ctx) => passOn(ctx, here(ctx), messages, true)), concurrency: "defer" },
         [FILED_ENTRY]: {

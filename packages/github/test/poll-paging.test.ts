@@ -34,7 +34,7 @@ function fakeGitHub(api: Record<string, unknown>, options: { wrap?: Record<strin
     const path = u.pathname;
     urls.push(url);
     asked.push(`${path}${u.searchParams.has("page") ? `?page=${u.searchParams.get("page")}` : ""}`);
-    if (!(path in api)) return new Response("{}", { status: 404 });
+    if (!(path in api)) return path.endsWith("/issues/events") ? new Response("[]") : new Response("{}", { status: 404 });
     const body = api[path];
     const page = Number(u.searchParams.get("page") ?? "1");
     const pages = Array.isArray(body) ? Math.max(1, Math.ceil(body.length / 100)) : 1;
