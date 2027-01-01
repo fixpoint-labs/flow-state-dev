@@ -5,12 +5,20 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import type { Connector } from "@flow-state-dev/tools/connectors";
 import { subscriptionResources } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { ask, forUs, identityOf, Refused, scopeOf, threadOf, threadsOf, type Args, type Message, type Page, type Thread } from "./board";
+import { ask, forUs, identityOf, Refused, scopeOf, threadOf, threadsOf, wroteIn, type Args, type Message, type Page, type Thread } from "./board";
 import { DELIVER, eventOf, EVENTS, follow, unfollow } from "./events";
 import { channelSchema, connectionSchema, stateSchema, type Connection, type State } from "./schema";
 import { change, read } from "./store";
 
 const teamSchema = connectionSchema.shape.team;
+/** How long a message is offered again after it was first read. A delivery that broke off holds its message for ten minutes; one that arrived is never repeated. */
+const OFFERED_MS = 15 * 60_000;
+/** The most threads one answer of the board lists, and the most such pages one check reads: the next check goes on from there. */
+const PAGE = 50;
+const MOST_PAGES = 5;
+/** The most threads that are remembered as Workstation's own. */
+const MOST_OURS = 500;
+
 const none = z.object({});
 /** A team with no board yet, or a channel nobody has posted in: nothing is there, and the first post makes it. */
 const none404 = (error: unknown): Args => {
@@ -36,7 +44,7 @@ export function createFlow({ serverOf, connect, look, resources: connectorResour
   /** Start to hear a channel from now on: what is there already is nobody's news. */
   const startAt = async (ctx: BlockContext, connection: Connection): Promise<Pick<State, "marks"> & { empty: boolean }> => {
     const { threads = [], cursor = null }: Partial<Page> = await threadsOf(await vercelOf(ctx), connection, { limit: 1 }, ctx.signal).catch(none404);
-    return { marks: [{ cursor, at: newest(threads) + 1 }], empty: threads.length === 0 };
+    return { marks: [{ cursor, at: newest(threads) + 1, read: Date.now() }], empty: threads.length === 0 };
   };
 
   const teams = handler({
@@ -68,7 +76,7 @@ export function createFlow({ serverOf, connect, look, resources: connectorResour
       const connection: Connection = { team, board, channel, me };
       const { marks, empty } = await startAt(ctx, connection);
       if (before !== null) await unfollow(ctx, before);
-      await change(ctx, () => ({ connection, marks, problem: null, checkedAt: Date.now() }));
+      await change(ctx, () => ({ connection, marks, ours: [], problem: null, checkedAt: Date.now() }));
       return { empty };
     },
   });
@@ -93,7 +101,7 @@ export function createFlow({ serverOf, connect, look, resources: connectorResour
     execute: async (_input, ctx) => {
       const { connection } = read(ctx);
       if (connection !== null) await unfollow(ctx, connection);
-      await change(ctx, () => ({ connection: null, marks: [], problem: null, checkedAt: null, trustOwn: false }));
+      await change(ctx, () => ({ connection: null, marks: [], ours: [], problem: null, checkedAt: null, trustOwn: false }));
       return {};
     },
   });
@@ -134,20 +142,30 @@ export function createFlow({ serverOf, connect, look, resources: connectorResour
         const vercel = await vercelOf(ctx);
         const me = connection.me ?? (await identityOf(vercel, connection, ctx.signal));
         if (me === null) return [];
-        const from = marks[0] ?? { cursor: null, at: Date.now() };
-        const page = await threadsOf(vercel, connection, { after: from.cursor, limit: 50 }, ctx.signal);
-        const news: { root: Message; message: Message }[] = [];
-        for (const { root } of page.threads) {
-          const { messages } = await threadOf(vercel, connection, root.id, ctx.signal);
-          news.push(...forUs(messages, me).filter((message) => message.at >= from.at && message.id !== "").map((message) => ({ root, message })));
+        const kept = marks.slice(Math.max(0, marks.findLastIndex((mark) => mark.read <= Date.now() - OFFERED_MS)));
+        const from = kept[0] ?? { cursor: null, at: Date.now() };
+        const threads: Thread[] = [];
+        let { cursor } = from;
+        for (let pages = 0; pages < MOST_PAGES && threads.length === pages * PAGE; pages += 1) {
+          const page = await threadsOf(vercel, connection, { after: cursor, limit: PAGE }, ctx.signal);
+          threads.push(...page.threads);
+          cursor = page.cursor ?? cursor;
         }
-        const reached = { cursor: page.cursor ?? from.cursor, at: Math.max(marks.at(-1)?.at ?? 0, newest(page.threads)) };
+        const news: { root: Message; message: Message }[] = [];
+        const ours = new Set(read(ctx).ours);
+        for (const { root } of threads) {
+          const { messages } = await threadOf(vercel, connection, root.id, ctx.signal);
+          news.push(...forUs(messages, me, ours.has(root.id)).filter((message) => message.at >= from.at).map((message) => ({ root, message })));
+          if (wroteIn(messages, me)) ours.add(root.id);
+        }
+        const last = kept.at(-1);
+        const reached = last !== undefined && last.cursor === cursor ? [] : [{ cursor, at: Math.max(last?.at ?? 0, newest(threads)), read: Date.now() }];
         const subscription = news.length === 0 ? "" : await follow(ctx, connection);
         await change(ctx, (now) =>
           // Another board was connected meanwhile: its own marks stand.
           now.connection?.team.id !== connection.team.id || now.connection.board !== connection.board || now.connection.channel !== connection.channel
             ? {}
-            : { connection: { ...now.connection, me }, marks: [...marks, reached].slice(-2), checkedAt: Date.now(), problem: null },
+            : { connection: { ...now.connection, me }, marks: [...kept, ...reached], ours: [...ours].slice(-MOST_OURS), checkedAt: Date.now(), problem: null },
         );
         return news.sort((a, b) => a.message.at - b.message.at).map(({ root, message }) => ({ subscription, event: eventOf(connection, me, root, message) }));
       } catch (error) {
@@ -166,10 +184,10 @@ export function createFlow({ serverOf, connect, look, resources: connectorResour
     block: handler({
       name: "show",
       inputSchema: none,
-      outputSchema: stateSchema.omit({ marks: true }).extend({ signedIn: z.boolean() }),
+      outputSchema: stateSchema.omit({ marks: true, ours: true }).extend({ signedIn: z.boolean() }),
       resources,
       execute: (_input, ctx) => {
-        const { marks: _marks, ...shown } = read(ctx);
+        const { marks: _marks, ours: _ours, ...shown } = read(ctx);
         return { ...shown, signedIn: look(ctx).status !== "signed-out" };
       },
     }),

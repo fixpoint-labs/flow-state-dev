@@ -126,10 +126,12 @@ export function mentions(message: Message, me: Me): boolean {
   return names.some((name) => said.includes(name)) || new RegExp(`(^|[^\\w@/])@${PROFILE}(?![\\w/-])`).test(said);
 }
 
-/** The messages of one thread that are for Workstation: in a thread it wrote in, in one whose task it was given, or naming it. Never its own. */
-export function forUs(messages: readonly Message[], me: Me): Message[] {
-  const own = (one: Message) => one.actor.toLowerCase() === me.actor.toLowerCase();
-  const ours = messages.findIndex((one) => own(one));
+const isOwn = (message: Message, me: Me) => message.actor.toLowerCase() === me.actor.toLowerCase();
+export const wroteIn = (messages: readonly Message[], me: Me) => messages.some((one) => isOwn(one, me));
+
+/** The messages of one thread that are for Workstation: after its own (`ours`: also when that is no longer read), in one whose task it was given, or naming it. Never its own. */
+export function forUs(messages: readonly Message[], me: Me, ours: boolean): Message[] {
+  const first = messages.findIndex((one) => isOwn(one, me));
   const given = messages[0]?.taskFor?.toLowerCase() === me.actor.toLowerCase();
-  return messages.filter((one, n) => !own(one) && (given || (ours >= 0 && n > ours) || mentions(one, me)));
+  return messages.filter((one, n) => !isOwn(one, me) && (given || (first < 0 ? ours : n > first) || mentions(one, me)));
 }

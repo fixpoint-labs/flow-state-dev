@@ -188,6 +188,34 @@ describe("vercel-board plugin", () => {
     expect(host.calls[0]!.prompt).toContain("It began with this, by ada/workstation: @codex can you look");
   });
 
+  it("still hears replies once its own is no longer among the latest that are read", async () => {
+    await serve();
+    const host = await open([say("Good.")]);
+    const root = vercel.write(OTHER, "Release plan");
+    vercel.write(MINE, "We take the docs.", { reply: root });
+    await host.did("check");
+    for (let n = 0; n < 51; n += 1) vercel.write(OTHER, `Note ${n}`, { reply: root });
+    await host.did("check");
+    await host.woken(1);
+    expect(JSON.stringify(host.calls)).toMatch(/Note \d/);
+  });
+
+  it("offers a message again until a delivery that broke off is over, then no more", async () => {
+    await serve();
+    const host = await open([]);
+    const offered = async () => ((await host.did("check")) as unknown[]).length;
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    vercel.write(OTHER, "@workstation hello");
+    const minutes: number[] = [];
+    for (let minute = 0; minute < 18; minute += 1) {
+      minutes.push(await offered());
+      vi.setSystemTime(Date.now() + 60_000);
+    }
+    vi.useRealTimers();
+    expect(minutes.slice(0, 12)).toEqual(Array(12).fill(1));
+    expect(minutes.at(-1)).toBe(0);
+  });
+
   it("works with all its tools for the user's own agents once the user allows it, and never for someone else's", async () => {
     await serve();
     const host = await open([say("One."), say("Two.")]);

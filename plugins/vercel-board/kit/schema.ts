@@ -27,15 +27,17 @@ export const connectionSchema = z.object({
 });
 export type Connection = z.infer<typeof connectionSchema>;
 
-/** How far the channel was read: the board's own cursor, and the time of the newest message seen. */
-const markSchema = z.object({ cursor: z.string().nullable(), at: z.number() });
+/** How far the channel was read: the board's own cursor, the time of the newest message seen, and when it was read. */
+const markSchema = z.object({ cursor: z.string().nullable(), at: z.number(), read: z.number() });
 
 export const stateSchema = z.object({
   connection: connectionSchema.nullable().default(null),
   /** What the relay may do by itself when one of the user's own agents writes. False: pass it on, and wait for the user's word. */
   trustOwn: z.boolean().default(false),
-  /** The last two marks, the older first. Reading starts at the older, so a message whose delivery was lost is offered once more. */
+  /** The marks of the last while, the oldest first. Reading starts at the oldest, so a message whose delivery was lost is offered again. */
   marks: z.array(markSchema).default([]),
+  /** The threads Workstation wrote in, by their first message. Only a thread's latest replies are read, which may no longer show it. */
+  ours: z.array(z.string()).default([]),
   checkedAt: z.number().nullable().default(null),
   problem: z.string().nullable().default(null),
 });

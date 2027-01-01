@@ -26,13 +26,15 @@ var connectionSchema = z.object({
   /** Null until the board knows Workstation: a team's first post makes its board. */
   me: actorSchema.nullable()
 });
-var markSchema = z.object({ cursor: z.string().nullable(), at: z.number() });
+var markSchema = z.object({ cursor: z.string().nullable(), at: z.number(), read: z.number() });
 var stateSchema = z.object({
   connection: connectionSchema.nullable().default(null),
   /** What the relay may do by itself when one of the user's own agents writes. False: pass it on, and wait for the user's word. */
   trustOwn: z.boolean().default(false),
-  /** The last two marks, the older first. Reading starts at the older, so a message whose delivery was lost is offered once more. */
+  /** The marks of the last while, the oldest first. Reading starts at the oldest, so a message whose delivery was lost is offered again. */
   marks: z.array(markSchema).default([]),
+  /** The threads Workstation wrote in, by their first message. Only a thread's latest replies are read, which may no longer show it. */
+  ours: z.array(z.string()).default([]),
   checkedAt: z.number().nullable().default(null),
   problem: z.string().nullable().default(null)
 });
@@ -116,11 +118,12 @@ function mentions(message, me) {
   const names = [`@[${me.actor.toLowerCase()}]`, ...me.handle === "" ? [] : [`@${me.handle.toLowerCase()}`]];
   return names.some((name) => said.includes(name)) || new RegExp(`(^|[^\\w@/])@${PROFILE}(?![\\w/-])`).test(said);
 }
-function forUs(messages, me) {
-  const own = (one) => one.actor.toLowerCase() === me.actor.toLowerCase();
-  const ours = messages.findIndex((one) => own(one));
+var isOwn = (message, me) => message.actor.toLowerCase() === me.actor.toLowerCase();
+var wroteIn = (messages, me) => messages.some((one) => isOwn(one, me));
+function forUs(messages, me, ours) {
+  const first = messages.findIndex((one) => isOwn(one, me));
   const given = messages[0]?.taskFor?.toLowerCase() === me.actor.toLowerCase();
-  return messages.filter((one, n) => !own(one) && (given || ours >= 0 && n > ours || mentions(one, me)));
+  return messages.filter((one, n) => !isOwn(one, me) && (given || (first < 0 ? ours : n > first) || mentions(one, me)));
 }
 
 // ../../plugins/vercel-board/kit/store.ts
@@ -204,6 +207,10 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import { subscriptionResources } from "@flow-state-dev/workforce";
 import { z as z2 } from "zod";
 var teamSchema = connectionSchema.shape.team;
+var OFFERED_MS = 15 * 6e4;
+var PAGE = 50;
+var MOST_PAGES = 5;
+var MOST_OURS = 500;
 var none = z2.object({});
 var none404 = (error) => {
   if (error instanceof Refused && error.status === 404) return {};
@@ -224,7 +231,7 @@ function createFlow({ serverOf, connect, look, resources: connectorResources }) 
   };
   const startAt = async (ctx, connection) => {
     const { threads: threads2 = [], cursor = null } = await threadsOf(await vercelOf(ctx), connection, { limit: 1 }, ctx.signal).catch(none404);
-    return { marks: [{ cursor, at: newest(threads2) + 1 }], empty: threads2.length === 0 };
+    return { marks: [{ cursor, at: newest(threads2) + 1, read: Date.now() }], empty: threads2.length === 0 };
   };
   const teams = handler({
     name: "teams",
@@ -255,7 +262,7 @@ function createFlow({ serverOf, connect, look, resources: connectorResources }) 
       const connection = { team, board, channel, me };
       const { marks, empty } = await startAt(ctx, connection);
       if (before !== null) await unfollow(ctx, before);
-      await change(ctx, () => ({ connection, marks, problem: null, checkedAt: Date.now() }));
+      await change(ctx, () => ({ connection, marks, ours: [], problem: null, checkedAt: Date.now() }));
       return { empty };
     }
   });
@@ -280,7 +287,7 @@ function createFlow({ serverOf, connect, look, resources: connectorResources }) 
     execute: async (_input, ctx) => {
       const { connection } = read(ctx);
       if (connection !== null) await unfollow(ctx, connection);
-      await change(ctx, () => ({ connection: null, marks: [], problem: null, checkedAt: null, trustOwn: false }));
+      await change(ctx, () => ({ connection: null, marks: [], ours: [], problem: null, checkedAt: null, trustOwn: false }));
       return {};
     }
   });
@@ -320,20 +327,30 @@ function createFlow({ serverOf, connect, look, resources: connectorResources }) 
         const vercel = await vercelOf(ctx);
         const me = connection.me ?? await identityOf(vercel, connection, ctx.signal);
         if (me === null) return [];
-        const from = marks[0] ?? { cursor: null, at: Date.now() };
-        const page = await threadsOf(vercel, connection, { after: from.cursor, limit: 50 }, ctx.signal);
-        const news = [];
-        for (const { root } of page.threads) {
-          const { messages } = await threadOf(vercel, connection, root.id, ctx.signal);
-          news.push(...forUs(messages, me).filter((message) => message.at >= from.at && message.id !== "").map((message) => ({ root, message })));
+        const kept = marks.slice(Math.max(0, marks.findLastIndex((mark) => mark.read <= Date.now() - OFFERED_MS)));
+        const from = kept[0] ?? { cursor: null, at: Date.now() };
+        const threads2 = [];
+        let { cursor } = from;
+        for (let pages = 0; pages < MOST_PAGES && threads2.length === pages * PAGE; pages += 1) {
+          const page = await threadsOf(vercel, connection, { after: cursor, limit: PAGE }, ctx.signal);
+          threads2.push(...page.threads);
+          cursor = page.cursor ?? cursor;
         }
-        const reached = { cursor: page.cursor ?? from.cursor, at: Math.max(marks.at(-1)?.at ?? 0, newest(page.threads)) };
+        const news = [];
+        const ours = new Set(read(ctx).ours);
+        for (const { root } of threads2) {
+          const { messages } = await threadOf(vercel, connection, root.id, ctx.signal);
+          news.push(...forUs(messages, me, ours.has(root.id)).filter((message) => message.at >= from.at).map((message) => ({ root, message })));
+          if (wroteIn(messages, me)) ours.add(root.id);
+        }
+        const last = kept.at(-1);
+        const reached = last !== void 0 && last.cursor === cursor ? [] : [{ cursor, at: Math.max(last?.at ?? 0, newest(threads2)), read: Date.now() }];
         const subscription = news.length === 0 ? "" : await follow(ctx, connection);
         await change(
           ctx,
           (now) => (
             // Another board was connected meanwhile: its own marks stand.
-            now.connection?.team.id !== connection.team.id || now.connection.board !== connection.board || now.connection.channel !== connection.channel ? {} : { connection: { ...now.connection, me }, marks: [...marks, reached].slice(-2), checkedAt: Date.now(), problem: null }
+            now.connection?.team.id !== connection.team.id || now.connection.board !== connection.board || now.connection.channel !== connection.channel ? {} : { connection: { ...now.connection, me }, marks: [...kept, ...reached], ours: [...ours].slice(-MOST_OURS), checkedAt: Date.now(), problem: null }
           )
         );
         return news.sort((a, b) => a.message.at - b.message.at).map(({ root, message }) => ({ subscription, event: eventOf(connection, me, root, message) }));
@@ -352,10 +369,10 @@ function createFlow({ serverOf, connect, look, resources: connectorResources }) 
     block: handler({
       name: "show",
       inputSchema: none,
-      outputSchema: stateSchema.omit({ marks: true }).extend({ signedIn: z2.boolean() }),
+      outputSchema: stateSchema.omit({ marks: true, ours: true }).extend({ signedIn: z2.boolean() }),
       resources: resources2,
       execute: (_input, ctx) => {
-        const { marks: _marks, ...shown } = read(ctx);
+        const { marks: _marks, ours: _ours, ...shown } = read(ctx);
         return { ...shown, signedIn: look(ctx).status !== "signed-out" };
       }
     })
