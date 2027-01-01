@@ -23,7 +23,7 @@ import {
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { internalEventsOf, workforce } from "@flow-state-dev/workforce/kit";
-import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
+import { workerRoutineActions } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
 import type { ModulePatch } from "../../lib/module-patch.mts";
@@ -116,7 +116,6 @@ const door = handler({ name: "follower-run", inputSchema: doorInput, execute: as
 const followerFlow = workerFlow(
   (installation) => {
     const internal = internalEventsOf(installation);
-    const tools = workerRoutineVerbs(installation);
     // A block in the flow that publishes: the app's own code, no model. Its input goes to publishEvent as given.
     const publish = handler({ name: "announce", inputSchema: z.unknown(), resources: internal.resources, execute: async (input, ctx) => internal.publishEvent(ctx, input) });
     // A routine's turn on what it heard: it passes it on, when its session passes one on.
@@ -141,7 +140,7 @@ const followerFlow = workerFlow(
       actions: {
         respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message },
         announce: { inputSchema: z.unknown(), block: publish },
-        ...Object.fromEntries([tools.listRoutines, tools.saveRoutine, tools.pauseRoutine, tools.deleteRoutine].map((block) => [block.name, { inputSchema: block.inputSchema, block }]))
+        ...workerRoutineActions(installation)
       },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower", turn: relay }) } },
       task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }

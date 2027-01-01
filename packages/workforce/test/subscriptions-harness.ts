@@ -36,8 +36,9 @@ import {
 } from "../src/subscriptions";
 import { PULL_REQUEST_EVENT, type PullRequestFollower } from "@flow-state-dev/core/harness";
 import { defineSubscriptionServiceFlow, internalServiceFlow, type InternalServiceFlow, type InternalTopics, type SubscriptionServiceOptions } from "../src/service-flows";
+import { asUsersTurn } from "./users-turn";
 import { createRoutinesMixin } from "../src/routines";
-import { workerRoutineVerbs } from "../src/routines/routines";
+import { workerRoutineActions } from "../src/routines/routines";
 import type { WorkerManifest } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
 import type { WorkerInstallation } from "../src/workers/installation";
@@ -160,7 +161,6 @@ type CloseKeeper = {
 };
 
 function followerFlow(installation: WorkerInstallation, hold: Promise<void> | undefined, isolated: boolean, internal: InternalServiceFlow | undefined, relay: Relay | undefined, followerOf?: (installation: WorkerInstallation) => PullRequestFollower, keeper?: CloseKeeper) {
-  const tools = workerRoutineVerbs(installation);
   // A block in any flow publishing: the test's way onto `publishEvent` with no model. Its input is passed on as given.
   const publish =
     internal === undefined
@@ -249,12 +249,13 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
     resources: { ...installation.resources, ...workerMessagesResources, ...subscriptionResources },
     actions: {
       respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message },
-      // Not doors: `respond` is the flow's one door; these are a test's way onto a model turn.
-      chat: { inputSchema: doorInput, block: chat },
+      // Not doors: `respond` is the flow's one door; these are a test's way onto a model turn. `chat` stands in
+      // for the user asking on the door, so it runs as the user's turn.
+      chat: { inputSchema: doorInput, block: asUsersTurn(chat) },
       chatPlain: { inputSchema: doorInput, block: chatPlain },
       ...(publish === undefined ? {} : { publish: { inputSchema: z.unknown(), block: publish } }),
       ...(publishTwice === undefined ? {} : { publishTwice: { inputSchema: z.unknown(), block: publishTwice } }),
-      ...Object.fromEntries([tools.listRoutines, tools.saveRoutine, tools.pauseRoutine, tools.deleteRoutine].map((block) => [block.name, { inputSchema: block.inputSchema, block }]))
+      ...workerRoutineActions(installation)
     },
     // No turn: a message lands as its items and nothing runs, so no model is asked. With a relay, the turn passes it on.
     internal: {

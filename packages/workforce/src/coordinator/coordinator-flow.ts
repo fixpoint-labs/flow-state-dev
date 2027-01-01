@@ -118,7 +118,8 @@ import { doorTask, RESPOND_ACTION } from "../worker-door";
 import { declareBuiltInRoles, markRolePiece } from "../worker-roles";
 import { reportRescuedFailure } from "../error-reporter/rescued";
 import { verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
-import { workerRoutineVerbs } from "../routines/routines";
+import { workerRoutineActions, workerRoutineVerbs } from "../routines/routines";
+import { ROUTINES_MARK } from "../routines/keys";
 import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { setSessionFieldsAction } from "../workers/session-fields";
 import { setWorkProjectAction } from "../project-work/work-project";
@@ -1687,16 +1688,9 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    * follow-up) is in no round, and is heard as a filed task's is.
    */
   // The routine verbs, as actions: the ones that act through this conversation.
+  // A request to one is the caller's own, so its writes run (FIX-3540).
   const routineVerbs = options.routines === true ? workerRoutineVerbs(installation) : undefined;
-  const routineActions =
-    routineVerbs === undefined
-      ? undefined
-      : Object.fromEntries(
-          [routineVerbs.listRoutines, routineVerbs.saveRoutine, routineVerbs.pauseRoutine, routineVerbs.deleteRoutine].map((block) => [
-            block.name,
-            { inputSchema: block.inputSchema, block, description: block.description }
-          ])
-        );
+  const routineActions = routineVerbs === undefined ? undefined : workerRoutineActions(installation);
 
   // A task's ending wakes the coordinator's turn only when its routing runs one (judgment or best-fit);
   // under a fixed policy it is the line alone.
@@ -1742,7 +1736,8 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
         ...doorTask(doorInputSchema.strict()),
         block: door,
         userMessage: (input: DoorInput) => input.message,
-        concurrency: REPLY_CONCURRENCY
+        concurrency: REPLY_CONCURRENCY,
+        ...(turn.keepsRoutines ? { [ROUTINES_MARK]: true } : {})
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,

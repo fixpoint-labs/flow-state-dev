@@ -27,7 +27,7 @@ import {
   type WorkerInstallation
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
+import { workerRoutineActions } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
 import { type ModulePatch } from "../../lib/module-patch.mts";
@@ -112,7 +112,6 @@ const door = handler({ name: "follower-run", inputSchema: doorInput, execute: as
 const follower = workerFlow(
   (installation) => {
     // The worker verbs as actions, called as a model would; their providers come from the kit's routines.
-    const tools = workerRoutineVerbs(installation);
     return defineFlow({
       kind: "follower",
       configSchema: workerConfigSchema(),
@@ -120,7 +119,7 @@ const follower = workerFlow(
       resources: { ...installation.resources, ...workerMessagesResources, ...subscriptionResources },
       actions: {
         respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message },
-        ...Object.fromEntries([tools.listRoutines, tools.saveRoutine, tools.pauseRoutine, tools.deleteRoutine].map((block) => [block.name, { inputSchema: block.inputSchema, block }]))
+        ...workerRoutineActions(installation)
       },
       // No turn: a message lands as its items and nothing runs.
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },

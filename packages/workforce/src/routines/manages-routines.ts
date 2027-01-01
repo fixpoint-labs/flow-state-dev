@@ -1,18 +1,19 @@
+// FIX-3540.
 /**
- * Whether a worker can keep routines of its own, read off its settings. A
+ * Whether a worker can keep routines of its own, read off its worker flow. A
  * leaf, so the roster view reads it without the routine blocks.
  */
-import { ROUTINE_VERBS, ROUTINES_MIXIN } from "./keys";
+import { ROUTINES_MARK } from "./keys";
+import { RESPOND_ACTION } from "../worker-door";
 
 /**
- * Whether `settings` give a worker the tool that saves a routine: its `tools`
- * name it, or, with no `tools`, its `mixins` pick the routines tools. A written
- * `tools` line is the whole grant, as a turn reads it, so a pick beside one
- * gives nothing.
+ * Whether the workers on `flow` hold the tool that saves a routine: its door
+ * carries the mark a turn with the routines preset puts there. Every worker on
+ * such a flow holds the tools, whatever its own `tools:` line or `mixins:`
+ * picks say, so a worker's settings don't decide it. A flow built without the
+ * mixin, or with its preset turned off, has no mark.
  */
-export function managesRoutines(settings: Readonly<Record<string, unknown>>): boolean {
-  const { tools, mixins } = settings;
-  if (tools !== undefined) return Array.isArray(tools) && tools.includes(ROUTINE_VERBS.save);
-  const picked = (mixins as Record<string, unknown> | null | undefined)?.[ROUTINES_MIXIN.name];
-  return Array.isArray(picked) && picked.includes(ROUTINES_MIXIN.preset);
+export function managesRoutines(flow: unknown): boolean {
+  const door = (flow as { actions?: Record<string, unknown> } | undefined)?.actions?.[RESPOND_ACTION];
+  return typeof door === "object" && door !== null && (door as Record<symbol, unknown>)[ROUTINES_MARK] === true;
 }
