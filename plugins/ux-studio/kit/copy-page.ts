@@ -22,7 +22,7 @@ export async function copyPage(most: { assets: number; assetBytes: number }): Pr
     const known = names.get(address);
     if (known !== undefined) return known;
     const kept = (async () => {
-      if (names.size > most.assets) return address;
+      if (names.size >= most.assets) return address;
       const at = names.size;
       try {
         const answer = await fetch(address, { signal: AbortSignal.timeout(4000) });
@@ -94,7 +94,7 @@ export async function copyPage(most: { assets: number; assetBytes: number }): Pr
   const copied = [...copy.querySelectorAll("*")];
   for (let at = 0; at < live.length; at += 1) {
     const from = live[at]!;
-    const to = copied[at]!;
+    let to = copied[at]!;
     if (from instanceof HTMLImageElement) {
       to.setAttribute("src", await keep(from.currentSrc || from.src));
       to.removeAttribute("srcset");
@@ -113,6 +113,7 @@ export async function copyPage(most: { assets: number; assetBytes: number }): Pr
         // Drawn with another site's image: it can't be read.
       }
       to.replaceWith(image);
+      to = image;
     } else if (from instanceof HTMLInputElement) {
       if (from.type === "checkbox" || from.type === "radio") to.toggleAttribute("checked", from.checked);
       else if (from.type !== "password" && from.type !== "file") to.setAttribute("value", from.value);

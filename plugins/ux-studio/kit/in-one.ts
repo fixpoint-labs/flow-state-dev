@@ -12,9 +12,11 @@ async function swap(text: string, find: RegExp, by: (match: RegExpMatchArray) =>
   for (const match of text.matchAll(find)) {
     out += text.slice(from, match.index) + (await by(match));
     from = match.index + match[0].length;
-    if (out.length > MOST.page) throw new Refused("Its page is too large to run.");
+    if (out.length > MOST.page) break;
   }
-  return out + text.slice(from);
+  const whole = out + text.slice(from);
+  if (whole.length > MOST.page) throw new Refused("Its page is too large to run.");
+  return whole;
 }
 const named = (tag: string, attribute: string): string | undefined => new RegExp(`\\s${attribute}\\s*=\\s*["']?(?:\\./)?([\\w./-]+)`, "i").exec(tag)?.[1];
 

@@ -7,7 +7,7 @@ Takes a picture of your running app and brings back ideas for a better one, draw
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Workstation, open **Plugins** in the left rail, press **Install plugin**, choose `/tmp/ux-studio-1.10.3.fsd-plugin`, and press **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail, press **Install plugin**, choose `/tmp/ux-studio-1.10.4.fsd-plugin`, and press **Approve and restart**.
 3. Press the light bulb on the left rail, then **Show me a sample**. **Try it** in its second set opens an idea that works.
 4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
 

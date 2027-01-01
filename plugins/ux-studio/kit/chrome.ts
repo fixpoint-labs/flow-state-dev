@@ -284,7 +284,7 @@ export function photographWorking(page: string, size: Size): Promise<Picture & {
       broke ??= errorIn((exception?.description?.split("\n")[0] ?? String(exception?.value ?? "")) || text);
     });
     await tab.send("Runtime.enable");
-    await openOwn(tab, async (path) => (path === "idea.html" ? Buffer.from(guarded(page)) : undefined), "idea.html", BOX_HEADER);
+    if (!(await openOwn(tab, async (path) => (path === "idea.html" ? Buffer.from(guarded(page)) : undefined), "idea.html", BOX_HEADER))) throw new Refused("Its page didn't open.");
     await tab.send("Runtime.evaluate", { expression: QUIET, awaitPromise: true });
     return { ...(await photograph(tab, size)), broke };
   });
