@@ -289,6 +289,23 @@ describe("GitHub's poll", () => {
       expect("unchanged" in result ? [] : ends(result.events.filter((e) => e.kind === "check"))).toEqual(["Check merge conflicts: failure"]);
     });
 
+    it("is heard once when the pull request is pushed to halfway through a poll", async () => {
+      const path = "/repos/acme/api/pulls/412";
+      const read = async (api: ReturnType<typeof pull>, cursor: { since: number; etags?: Readonly<Record<string, string>> }) => {
+        vi.setSystemTime(Date.now() + 60_000);
+        const result = await fakeGitHub(api).provider.poll!(PR, cursor, ctx);
+        if ("unchanged" in result) throw new Error("expected events");
+        return { versions: result.events.filter((e) => e.object.id.startsWith("mergeable:")).map((e) => `${e.object.id}@${e.object.version}`), cursor: { since: result.through, etags: result.etags! } };
+      };
+      const before = await read(pull(true), { since: SINCE });
+      // The pull request answers 304, a changed issue has it read again in full, and by then the head is the next one.
+      const during = await read(pull(false, fix), { ...before.cursor, etags: { ...before.cursor.etags, "/repos/acme/api/issues/412": "stale" } });
+      const after = await read(pull(false, fix), during.cursor);
+      const later = await read(pull(false, fix), { ...after.cursor, etags: { ...after.cursor.etags, [path]: "stale" } });
+      const heard = new Set([during, after, later].flatMap((poll) => poll.versions));
+      expect([...heard].map((version) => version.split("@")[0])).toEqual([`mergeable:${PR}:${fix}`]);
+    });
+
     it("isn't heard for a head on a fork, which the run can't push to", async () => {
       expect(await polls()(pull(false, first, "mallory/api"))).toEqual([]);
     });

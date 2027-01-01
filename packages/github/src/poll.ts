@@ -406,6 +406,9 @@ export async function pollGitHubThread(
     issue ??= obj((await get(`${repo}/issues/${n}`, true))?.body);
     if (isPr) pr ??= obj((await get(`${repo}/pulls/${n}`, true))?.body);
   }
+  // Pushed to since this poll began: the new head's push, checks and conflicts are the next poll's, which reads it again.
+  const pushedSince = isPr && pr !== undefined && obj(pr.head)?.sha !== sha;
+  if (pushedSince) delete etags[validatorKey(`${repo}/pulls/${n}`)];
   const repoPayload: Json = repository ?? { full_name: `${owner}/${name}` };
   const subject: Json = { ...(issue ?? {}), ...(pr ?? {}), number: Number(n) };
   const eventType = isPr ? "pull_request" : "issues";
@@ -431,7 +434,7 @@ export async function pollGitHubThread(
   if (isPr && sha !== undefined) {
     const [keptSha, keptWord, keptAt] = (cursor.etags?.[MERGEABLE_KEY] ?? "").split(":");
     const conflicted = keptSha === sha && keptWord === "conflicts";
-    const says = typeof pr?.mergeable === "boolean" ? (pr.mergeable ? "clean" : "conflicts") : undefined;
+    const says = !pushedSince && typeof pr?.mergeable === "boolean" ? (pr.mergeable ? "clean" : "conflicts") : undefined;
     let [word, seen] = keptSha === sha ? [keptWord!, Number(keptAt)] : ["unknown", 0];
     if (says !== undefined && says !== word) [word, seen] = [says, says === "conflicts" || conflicted ? through : 0];
     etags[MERGEABLE_KEY] = `${sha}:${word}:${seen}`;
