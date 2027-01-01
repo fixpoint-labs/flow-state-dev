@@ -23,7 +23,7 @@ export {
   type ReviewReplyPullRequest,
   type ReviewReplyTask
 } from "./review-replies";
-export { githubRequest, GITHUB_TIMEOUT_MS, type GitHubRequest } from "./request";
+export { githubRequest, type GitHubRequest } from "./request";
 export { githubServiceFlow, type GitHubServiceFlowOptions } from "./service-flow";
 export { followPullRequest, type FollowPullRequestOptions } from "./follow-pull-request";
 export {
