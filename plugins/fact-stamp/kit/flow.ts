@@ -21,7 +21,7 @@ const changing = async (ctx: BlockContext, document: string, next: (now: Sheet) 
 
 const actions = [
   handler({ name: "keep", inputSchema: z.object({ document: id, fact: id, note: z.string().max(1_000).nullable() }), outputSchema: answer, resources, execute: (input, ctx) => changing(ctx, input.document, (now) => keep(now, input.fact, input.note)) }),
-  handler({ name: "addSource", inputSchema: z.object({ document: id, id, name: z.string().max(200), text: z.string() }), outputSchema: answer, resources, execute: (input, ctx) => changing(ctx, input.document, (now) => addSource(now, input)) }),
+  handler({ name: "addSource", inputSchema: z.object({ document: id, id, name: z.string().max(200), text: z.string().max(200_000) }), outputSchema: answer, resources, execute: (input, ctx) => changing(ctx, input.document, (now) => addSource(now, input)) }),
   handler({ name: "removeSource", inputSchema: z.object({ document: id, id }), outputSchema: answer, resources, execute: (input, ctx) => changing(ctx, input.document, (now) => removeSource(now, input.id)) }),
 ];
 

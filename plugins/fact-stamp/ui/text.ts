@@ -15,7 +15,7 @@ export interface Source {
 export interface Material extends Source {
   readonly text: string;
 }
-export const LONGEST = { claim: 240, passage: 400, why: 240 } as const;
+export const LONGEST = { claim: 240, passage: 400, why: 240, name: 500, address: 8_000 } as const;
 const SHORTEST = 15;
 
 /** Why something was refused, in words for the user. */

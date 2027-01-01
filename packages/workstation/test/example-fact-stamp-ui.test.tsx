@@ -145,16 +145,37 @@ describe("fact-stamp panel", () => {
     expect(await textOf(client, await one(client, id))).toBe("Somebody else's work.");
   });
 
-  it("stands beside the conversation the document came from, and nowhere else", async () => {
-    type Tab = { sessionId: string; openPage: (key: string, item?: string) => void };
-    const [{ sessionId, id, over }, Tab] = await Promise.all([opened(), loadScreen<Tab>("fact-stamp", "conversation-tab.tsx")]);
+  it("lists a conversation's facts beside it, each opening in a sheet where it can be put right", async () => {
+    type Open = (key: string, item?: string) => void;
+    type Tab = { sessionId: string; openPage: Open; SheetItem: (props: { sheet: string; item: string; children: ReactNode }) => ReactNode };
+    const [{ client, sessionId, id, over }, Tab, Sheet] = await Promise.all([opened(), loadScreen<Tab>("fact-stamp", "conversation-tab.tsx"), loadScreen<{ item?: string; openPage: Open }>("fact-stamp", "fact-sheet.tsx")]);
+    // Workstation's own card opens the sheet; this one only says which.
+    const sheets: string[][] = [];
+    const SheetItem: Tab["SheetItem"] = ({ sheet, item, children }) => <button type="button" onClick={() => sheets.push([sheet, item])}>{children}</button>;
     const went: unknown[] = [];
-    const { rerender } = render(over(<Tab sessionId={sessionId} openPage={(...to) => went.push(to)} />));
+    const { rerender } = render(over(<Tab sessionId={sessionId} openPage={(...to) => went.push(to)} SheetItem={SheetItem} />));
     const list = await screen.findByRole("list", { name: "Facts to look at" }, WAIT);
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2), WAIT);
     await press("Open the document");
     expect(went).toEqual([["artifacts", id]]);
-    rerender(over(<Tab sessionId="another" openPage={() => undefined} />));
+    await press(/60 days' notice/);
+    expect(sheets).toEqual([["fact-stamp/fact", expect.stringMatching(new RegExp(`^${id}/.`))]]);
+    // The details are in the sheet, never in the list.
+    expect(screen.queryByText("Notice period is 30 days")).toBeNull();
+    const item = sheets[0]![1]!;
+    const both = (of: string) => over(<><Tab sessionId={sessionId} openPage={() => undefined} SheetItem={SheetItem} /><Sheet item={of} openPage={() => undefined} /></>);
+    rerender(both(item));
+    expect(await screen.findByText("Notice period is 30 days", {}, WAIT)).toBeTruthy();
+    await press("Correct it");
+    expect(await screen.findByText(/Corrected\. The document now says/, {}, WAIT)).toBeTruthy();
+    expect(await textOf(client, await one(client, id))).toBe(DRAFT.replace("60 days", "30 days"));
+    // The tab checks the new version, where the old fact no longer stands.
+    await waitFor(() => expect(within(screen.getByRole("list", { name: "Facts to look at" })).getAllByRole("listitem")).toHaveLength(1), WAIT);
+    rerender(over(<Sheet item={item} openPage={() => undefined} />));
+    expect(await screen.findByText("The document doesn’t say this any more.", {}, WAIT)).toBeTruthy();
+    rerender(over(<Sheet item="a-gone/f1" openPage={() => undefined} />));
+    expect(await screen.findByText(/isn’t in Artifacts any more/, {}, WAIT)).toBeTruthy();
+    rerender(over(<Tab sessionId="another" openPage={() => undefined} SheetItem={SheetItem} />));
     expect(await screen.findByText(/No document came out of this conversation yet/)).toBeTruthy();
   });
 
@@ -167,7 +188,7 @@ describe("fact-stamp panel", () => {
     expect(await screen.findByText(/This document has 70 sentences/, {}, WAIT)).toBeTruthy();
     expect(asked).toEqual([]);
     await press("Check them");
-    expect((await screen.findByRole("alert", {}, WAIT)).textContent).toContain("didn't answer");
+    expect((await screen.findByRole("alert", {}, WAIT)).textContent).toMatch(/didn't answer\. .*busy/);
     const sofar = asked.length;
     await new Promise((done) => setTimeout(done, 3_000));
     expect(asked).toHaveLength(sofar);

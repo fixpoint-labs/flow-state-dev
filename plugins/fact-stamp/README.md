@@ -20,7 +20,7 @@ It works on documents kept by the **Artifacts** plugin, so install that one firs
 2. Watch **Facts** at the right. Press a fact in the document to see the sentence behind it.
 3. Press **Edit**, change a number, and save. The fact turns red, with a way back.
 
-The same list is in the **Facts** tab beside the conversation a document came from.
+The same list is in the **Facts** tab beside the conversation a document came from. There, a fact opens in a sheet next to the tab.
 
 ## Good to know
 

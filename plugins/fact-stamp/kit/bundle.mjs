@@ -8,7 +8,7 @@ import { defineFlow, defineView, handler as handler2 } from "@flow-state-dev/cor
 import { z as z3 } from "zod";
 
 // ../../plugins/fact-stamp/ui/text.ts
-var LONGEST = { claim: 240, passage: 400, why: 240 };
+var LONGEST = { claim: 240, passage: 400, why: 240, name: 500, address: 8e3 };
 var SHORTEST = 15;
 var Refused = class extends Error {
 };
@@ -407,7 +407,7 @@ async function change(ctx, document, next) {
 var forScreens = (sheet2) => ({ ...sheet2, added: sheet2.added.map((one) => ({ ...one, text: "" })) });
 
 // ../../plugins/fact-stamp/kit/check.ts
-var material = source.extend({ text: z2.string().max(MOST.source) });
+var material = source.extend({ title: z2.string().max(LONGEST.name), at: z2.string().max(LONGEST.address), text: z2.string().max(MOST.source) });
 var checkInput = z2.object({
   document: z2.string().min(1).max(100),
   /** The version `content` is of. */
@@ -520,14 +520,15 @@ ${inert(around)}
 
 <passage>${inert(words)}</passage>`
 });
-var silent = z2.object({ silent: z2.literal(true) });
-var answered = (block, inputSchema) => sequencer({ name: `${block.name}-or-silence`, inputSchema }).step(block).rescue([{ block: handler({ name: `${block.name}-silent`, inputSchema: z2.unknown(), outputSchema: silent, execute: () => ({ silent: true }) }) }]);
+var silent = z2.object({ silent: z2.string() });
+var reasonOf = (error) => String(error?.message ?? "It gave no reason.").slice(0, 300);
+var answered = (block, inputSchema) => sequencer({ name: `${block.name}-or-silence`, inputSchema }).step(block).rescue([{ block: handler({ name: `${block.name}-silent`, inputSchema: z2.unknown(), outputSchema: silent, execute: (error) => ({ silent: reasonOf(error) }) }) }]);
 var findings = z2.array(z2.union([found, silent]));
 var same = (name, schema) => handler({ name, inputSchema: schema, outputSchema: schema, execute: (input) => input });
 var prove2 = handler({
   name: "fact-stamp-prove",
   inputSchema: z2.object({ job, found: findings }),
-  outputSchema: z2.object({ job, settled: z2.array(z2.string()), silent: z2.boolean(), claims: z2.array(claimed), questions: z2.array(question) }),
+  outputSchema: z2.object({ job, settled: z2.array(z2.string()), silent: z2.string().nullable(), claims: z2.array(claimed), questions: z2.array(question) }),
   execute: ({ job: it, found: answers }) => {
     const claims = [];
     const settled = [];
@@ -537,7 +538,7 @@ var prove2 = handler({
       claims.push(...proved(it.content, asked, materials, answer2.facts));
       settled.push(...asked.map((one) => one.key));
     });
-    return { job: it, settled, silent: answers.some((one) => "silent" in one), claims, questions: claims.flatMap((claim) => claim.evidence.map((one) => ({ says: claim.says, context: claim.context, evidence: one, model: it.judge.model }))) };
+    return { job: it, settled, silent: answers.flatMap((one) => "silent" in one ? [one.silent] : [])[0] ?? null, claims, questions: claims.flatMap((claim) => claim.evidence.map((one) => ({ says: claim.says, context: claim.context, evidence: one, model: it.judge.model }))) };
   }
 });
 var land = handler({
@@ -548,12 +549,18 @@ var land = handler({
   execute: async ({ proved: { job: it, settled, silent: lost, claims }, rulings }, ctx) => {
     let at = 0;
     const undecided = /* @__PURE__ */ new Set();
+    let why;
     const facts = claims.flatMap((claim) => {
       const its = rulings.slice(at, at += claim.evidence.length);
-      if (its.some((one) => "silent" in one)) return undecided.add(claim.sentence), [];
+      const without = its.find((one) => "silent" in one);
+      if (without !== void 0) {
+        why ??= without.silent;
+        undecided.add(claim.sentence);
+        return [];
+      }
       return [settle(claim, its)];
     });
-    const trouble = lost ? "The model that reads the document didn't answer." : undecided.size > 0 ? "The model that decides didn't answer for some facts." : null;
+    const trouble = lost !== null ? `The model that reads the document didn't answer. ${lost}` : why !== void 0 ? `The model that decides didn't answer for some facts. ${why}` : null;
     await change(ctx, it.document, (now) => landed(now, it.by, { n: it.n, content: it.content, settled: settled.filter((key) => !undecided.has(key)), facts: facts.filter((fact2) => !undecided.has(fact2.sentence)), tried: it.tried, judge: it.judge, trouble }));
     return { done: true };
   }
@@ -577,7 +584,7 @@ var changing = async (ctx, document, next) => {
 };
 var actions = [
   handler2({ name: "keep", inputSchema: z3.object({ document: id, fact: id, note: z3.string().max(1e3).nullable() }), outputSchema: answer, resources, execute: (input, ctx) => changing(ctx, input.document, (now) => keep(now, input.fact, input.note)) }),
-  handler2({ name: "addSource", inputSchema: z3.object({ document: id, id, name: z3.string().max(200), text: z3.string() }), outputSchema: answer, resources, execute: (input, ctx) => changing(ctx, input.document, (now) => addSource(now, input)) }),
+  handler2({ name: "addSource", inputSchema: z3.object({ document: id, id, name: z3.string().max(200), text: z3.string().max(2e5) }), outputSchema: answer, resources, execute: (input, ctx) => changing(ctx, input.document, (now) => addSource(now, input)) }),
   handler2({ name: "removeSource", inputSchema: z3.object({ document: id, id }), outputSchema: answer, resources, execute: (input, ctx) => changing(ctx, input.document, (now) => removeSource(now, input.id)) })
 ];
 var sheet = defineView({
@@ -588,7 +595,7 @@ var sheet = defineView({
 var createFlow = () => defineFlow({ kind: "fact-stamp", actions: { check: { inputSchema: checkInput, block: check }, ...Object.fromEntries(actions.map((block) => [block.name, { inputSchema: block.inputSchema, block }])) }, views: { sheet } })({ id: "fact-stamp" });
 
 // ../../plugins/fact-stamp/kit/index.ts
-var WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs" } };
+var WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs", sheets: "workstation.sheets" } };
 var ARTIFACTS = { kitName: "artifacts", slots: { beside: "artifacts.beside" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
@@ -596,7 +603,8 @@ var index_default = defineKit({
   requires: [WORKSTATION, ARTIFACTS],
   contributes: () => ({
     [ARTIFACTS.slots.beside]: { "fact-stamp": { title: "Facts", kind: "document", entry: ui("beside.tsx") } },
-    [WORKSTATION.slots.panelTabs]: { "fact-stamp": { title: "Facts", icon: "search", entry: ui("conversation-tab.tsx") } }
+    [WORKSTATION.slots.panelTabs]: { "fact-stamp": { title: "Facts", icon: "search", entry: ui("conversation-tab.tsx") } },
+    [WORKSTATION.slots.sheets]: { "fact-stamp/fact": { title: "Fact", entry: ui("fact-sheet.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

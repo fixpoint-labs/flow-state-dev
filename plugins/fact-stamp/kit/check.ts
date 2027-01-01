@@ -12,7 +12,7 @@ import { LONGEST, readable, type Material } from "../ui/text";
 import { pickStamper } from "./models";
 import { change, resources, source } from "./store";
 
-const material = source.extend({ text: z.string().max(MOST.source) });
+const material = source.extend({ title: z.string().max(LONGEST.name), at: z.string().max(LONGEST.address), text: z.string().max(MOST.source) });
 export const checkInput = z.object({
   document: z.string().min(1).max(100),
   /** The version `content` is of. */
@@ -132,11 +132,13 @@ For "contradicts", also give the swaps that put the claim right. In each, "wrong
 });
 
 /** A model that didn't answer costs its own part of the check, not the rest. */
-const silent = z.object({ silent: z.literal(true) });
+const silent = z.object({ silent: z.string() });
+/** What the model's provider said of it, such as that no key is set. */
+const reasonOf = (error: unknown): string => String((error as { message?: unknown } | null)?.message ?? "It gave no reason.").slice(0, 300);
 const answered = <T extends { name: string }>(block: T, inputSchema: z.ZodTypeAny) =>
   sequencer({ name: `${block.name}-or-silence`, inputSchema })
     .step(block as never)
-    .rescue([{ block: handler({ name: `${block.name}-silent`, inputSchema: z.unknown(), outputSchema: silent, execute: () => ({ silent: true as const }) }) }]) as never;
+    .rescue([{ block: handler({ name: `${block.name}-silent`, inputSchema: z.unknown(), outputSchema: silent, execute: (error) => ({ silent: reasonOf(error) }) }) }]) as never;
 
 const findings = z.array(z.union([found, silent]));
 const same = <T extends z.ZodTypeAny>(name: string, schema: T) => handler({ name, inputSchema: schema, outputSchema: schema, execute: (input) => input as never });
@@ -144,7 +146,7 @@ const same = <T extends z.ZodTypeAny>(name: string, schema: T) => handler({ name
 const prove = handler({
   name: "fact-stamp-prove",
   inputSchema: z.object({ job, found: findings }),
-  outputSchema: z.object({ job, settled: z.array(z.string()), silent: z.boolean(), claims: z.array(claimed), questions: z.array(question) }),
+  outputSchema: z.object({ job, settled: z.array(z.string()), silent: z.string().nullable(), claims: z.array(claimed), questions: z.array(question) }),
   execute: ({ job: it, found: answers }) => {
     const claims: Claimed[] = [];
     const settled: string[] = [];
@@ -154,7 +156,7 @@ const prove = handler({
       claims.push(...(proved(it.content, asked as Sentence[], materials, (answer as Found).facts) as Claimed[]));
       settled.push(...asked.map((one) => one.key));
     });
-    return { job: it, settled, silent: answers.some((one) => "silent" in one), claims, questions: claims.flatMap((claim) => claim.evidence.map((one) => ({ says: claim.says, context: claim.context, evidence: one, model: it.judge.model }))) };
+    return { job: it, settled, silent: answers.flatMap((one) => ("silent" in one ? [one.silent] : []))[0] ?? null, claims, questions: claims.flatMap((claim) => claim.evidence.map((one) => ({ says: claim.says, context: claim.context, evidence: one, model: it.judge.model }))) };
   },
 });
 
@@ -166,12 +168,18 @@ const land = handler({
   execute: async ({ proved: { job: it, settled, silent: lost, claims }, rulings }, ctx) => {
     let at = 0;
     const undecided = new Set<string>();
+    let why: string | undefined;
     const facts = claims.flatMap((claim) => {
       const its = rulings.slice(at, (at += claim.evidence.length));
-      if (its.some((one) => "silent" in one)) return undecided.add(claim.sentence), [];
+      const without = its.find((one) => "silent" in one) as { silent: string } | undefined;
+      if (without !== undefined) {
+        why ??= without.silent;
+        undecided.add(claim.sentence);
+        return [];
+      }
       return [settle(claim, its as z.infer<typeof ruling>[])];
     });
-    const trouble = lost ? "The model that reads the document didn't answer." : undecided.size > 0 ? "The model that decides didn't answer for some facts." : null;
+    const trouble = lost !== null ? `The model that reads the document didn't answer. ${lost}` : why !== undefined ? `The model that decides didn't answer for some facts. ${why}` : null;
     await change(ctx, it.document, (now: Sheet) => landed(now, it.by, { n: it.n, content: it.content, settled: settled.filter((key) => !undecided.has(key)), facts: facts.filter((fact) => !undecided.has(fact.sentence)), tried: it.tried, judge: it.judge, trouble }));
     return { done: true as const };
   },

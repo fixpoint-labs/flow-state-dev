@@ -1,16 +1,17 @@
 /** The facts of the document a conversation is about, in the panel beside it (`workstation.panelTabs`). */
-import { useMemo, useState } from "react";
+import { type ComponentType, type ReactNode, useMemo, useState } from "react";
 import { Button, Loading, Problem, Screen, useLive } from "@flow-state-dev/workstation/plugin-ui";
-import { type Document, useNewest } from "./api";
+import { useDocument } from "./api";
 import { Panel } from "./panel";
 
 interface TabProps {
   readonly sessionId: string;
   readonly openPage: (key: string, item?: string) => void;
+  readonly SheetItem: ComponentType<{ sheet: string; item: string; children: ReactNode }>;
 }
 type Listed = { readonly id: string; readonly title: string; readonly kind: string; readonly sample: boolean; readonly sessions: readonly string[] };
 
-export default function ConversationTab({ sessionId, openPage }: TabProps) {
+export default function ConversationTab({ sessionId, openPage, SheetItem }: TabProps) {
   const { value, failed, refresh } = useLive<{ artifacts: readonly Listed[] }>("artifacts", "list");
   // A task filed here runs in a conversation of its own, and what it made belongs here too.
   const { value: tasks } = useLive<readonly { run?: { sessionId?: string } | null }[]>("workforce-roster", "conversationBoard", { sessionId });
@@ -42,13 +43,12 @@ export default function ConversationTab({ sessionId, openPage }: TabProps) {
         )}
         <Button onClick={() => openPage("artifacts", chosen.id)}>Open the document</Button>
       </div>
-      <Tracked key={chosen.id} id={chosen.id} title={chosen.title} />
+      <Tracked key={chosen.id} id={chosen.id} title={chosen.title} Item={SheetItem} />
     </Screen>
   );
 }
 
-function Tracked({ id, title }: { id: string; title: string }) {
-  const { value } = useLive<{ artifact: Document | null }>("artifacts", "one", { id });
-  const content = useNewest(value?.artifact);
-  return value?.artifact == null || content === undefined ? <Loading /> : <Panel document={value.artifact} content={content} title={<h3>Facts in {title}</h3>} />;
+function Tracked({ id, title, Item }: { id: string; title: string; Item: TabProps["SheetItem"] }) {
+  const { document, content } = useDocument(id);
+  return document == null || content === undefined ? <Loading /> : <Panel document={document} content={content} Item={Item} title={<h3>Facts in {title}</h3>} />;
 }

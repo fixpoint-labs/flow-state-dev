@@ -72,9 +72,7 @@
   background: var(--wash);
 }
 .fs-fact > button {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  gap: var(--s2);
+  display: block;
   width: 100%;
   padding: 6px var(--s2);
   border: 0;
@@ -89,28 +87,35 @@
 .fs-fact > button:hover {
   background: var(--wash2);
 }
-.fs-fact svg {
+.fs-line {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--s2);
+  line-height: 1.4;
+}
+.fs-line svg {
   width: 14px;
   height: 14px;
   margin-top: 3px;
   color: var(--ink3);
 }
-.fs-fact[data-kind="backed"] svg {
+[data-kind="backed"] > * > .fs-line svg {
   color: var(--fs-ok);
 }
-.fs-fact[data-kind="disputed"] svg {
+[data-kind="disputed"] > * > .fs-line svg {
   color: var(--fs-no);
 }
-.fs-fact[data-kind="none"] svg {
+[data-kind="none"] > * > .fs-line svg {
   color: var(--fs-none);
 }
-.fs-fact > button > span {
+.fs-line > span {
   display: flex;
   flex-direction: column;
 }
 .fs-says {
   overflow-wrap: anywhere;
 }
+.fs-card .fs-says,
 .fs-fact:not([data-open]) .fs-says {
   display: -webkit-box;
   overflow: hidden;
@@ -159,6 +164,19 @@
   background: color-mix(in srgb, var(--fs-ok) 18%, transparent);
   font-weight: 600;
   text-decoration: none;
+}
+
+/* A fact in the tab is Workstation's card, and opens in a sheet */
+.fs-card + .fs-card {
+  margin-top: var(--s2);
+}
+.fs-root ul:has(> .fs-card) {
+  margin: 0;
+}
+.fs-one .fs-details {
+  padding: 0;
+  font-size: 14px;
+  animation: none;
 }
 
 /* Where they came from */

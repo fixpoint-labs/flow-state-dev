@@ -4,7 +4,7 @@ import { viewRef, type Client } from "@flow-state-dev/client";
 import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
 import { due, EMPTY, MOST, type Edition, type Fact, putRight, type Sheet, somethingNew, working } from "./facts";
-import { diff, type Material, readable, siteOf } from "./text";
+import { diff, LONGEST, type Material, readable, siteOf } from "./text";
 
 /** A document as the Artifacts plugin keeps it: the part of it read here. */
 export interface Document {
@@ -83,7 +83,7 @@ function within(all: readonly Material[]): Material[] {
     if (text.trim().length < 12 || seen.has(key) || text.length > room) return [];
     seen.add(key);
     room -= text.length;
-    return [{ ...one, text }];
+    return [{ ...one, title: one.title.slice(0, LONGEST.name), at: one.at.slice(0, LONGEST.address), text }];
   }).slice(0, 400);
 }
 
@@ -118,8 +118,13 @@ export function useEditions(document: Document, wanted: boolean): readonly Editi
   }, [client, newest, wanted]);
   return editions;
 }
+/** A document by its id, kept current, with the text of its newest version. `document` is null once it is gone. */
+export function useDocument(id: string) {
+  const { value, failed, refresh } = useLive<{ artifact: Document | null }>("artifacts", "one", { id });
+  return { document: value?.artifact, content: useNewest(value?.artifact), failed, refresh };
+}
 /** The text of the newest version of `document`. */
-export function useNewest(document: Document | null | undefined): string | undefined {
+function useNewest(document: Document | null | undefined): string | undefined {
   const client = useClient();
   const key = document?.versions.at(-1)!.key;
   const [read, setRead] = useState<{ key: string; text: string }>();
@@ -142,6 +147,29 @@ export function useNames(): (id: string) => string {
   return useCallback((id) => (id === "" ? "you" : (team?.find((one) => one.id === id)?.name ?? "a teammate")), [team]);
 }
 
+/** What is known of the newest version of `document`, and what the user can change in it. It checks nothing by itself. */
+export function useSheet(document: Document, content: string) {
+  const run = useRun("fact-stamp");
+  const save = useRun("artifacts");
+  const live = useLive<Sheet>("fact-stamp", "sheet", { document: document.id });
+  const [answered, setAnswered] = useState<{ sheet: Sheet; over: Sheet | undefined }>();
+  // An answer counts until the next read.
+  const sheet = answered !== undefined && answered.over === live.value ? answered.sheet : live.value;
+  const change = async (action: string, input: Record<string, unknown>) => {
+    const { sheet: after, refused } = await run<{ sheet?: Sheet; refused?: string }>(action, { document: document.id, ...input });
+    if (refused !== undefined) throw new Error(refused);
+    setAnswered({ sheet: after!, over: live.value });
+    live.refresh();
+  };
+  const keep = (fact: Fact, note: string | null) => change("keep", { fact: fact.id, note });
+  /** Save a version that says what the sources say. */
+  const correct = async (facts: readonly Fact[]) => {
+    const done = await save<{ ok: boolean; said?: string }>("save", { artifact: document.id, newest: document.versions.at(-1)!.n, title: "", kind: "document", content: putRight(content, facts), note: noteFor(facts), by: "", session: "", reply: "" });
+    if (!done.ok) throw new Error(done.said ?? "It wasn't saved.");
+  };
+  return { sheet, live, change, keep, correct };
+}
+
 /**
  * The facts of the newest version of `document`, kept current: while this is on screen, a version
  * not looked at yet is checked by itself, one part at a time.
@@ -149,13 +177,9 @@ export function useNames(): (id: string) => string {
 export function useFacts(document: Document, content: string) {
   const client = useClient();
   const run = useRun("fact-stamp");
-  const save = useRun("artifacts");
   const team = useTeam();
-  const live = useLive<Sheet>("fact-stamp", "sheet", { document: document.id });
+  const { sheet, live, change, keep, correct } = useSheet(document, content);
   const newest = document.versions.at(-1)!;
-  const [answered, setAnswered] = useState<{ sheet: Sheet; over: Sheet | undefined }>();
-  // An answer counts until the next read.
-  const sheet = answered !== undefined && answered.over === live.value ? answered.sheet : live.value;
 
   const sessions = [...new Set(document.versions.map((one) => one.session).filter((one) => one !== ""))].reverse().slice(0, 6).join(" ");
   const [materials, setMaterials] = useState<readonly Material[]>();
@@ -205,12 +229,6 @@ export function useFacts(document: Document, content: string) {
     if (goes) void next.current();
   }, [goes]);
 
-  const change = async (action: string, input: Record<string, unknown>) => {
-    const { sheet: after, refused } = await run<{ sheet?: Sheet; refused?: string }>(action, { document: document.id, ...input });
-    if (refused !== undefined) throw new Error(refused);
-    setAnswered({ sheet: after!, over: live.value });
-    live.refresh();
-  };
   return {
     sheet: sheet ?? EMPTY,
     materials: materials ?? [],
@@ -228,14 +246,10 @@ export function useFacts(document: Document, content: string) {
       setRound((n) => n + 1);
       return check();
     },
-    keep: (fact: Fact, note: string | null) => change("keep", { fact: fact.id, note }),
+    keep,
     addSource: (name: string, text: string) => change("addSource", { id: newId("source"), name, text }),
     removeSource: (id: string) => change("removeSource", { id }),
-    /** Save a version that says what the sources say. */
-    correct: async (facts: readonly Fact[]) => {
-      const done = await save<{ ok: boolean; said?: string }>("save", { artifact: document.id, newest: newest.n, title: "", kind: "document", content: putRight(content, facts), note: noteFor(facts), by: "", session: "", reply: "" });
-      if (!done.ok) throw new Error(done.said ?? "It wasn't saved.");
-    },
+    correct,
   };
 }
 export type Facts = ReturnType<typeof useFacts>;

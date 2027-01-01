@@ -1,5 +1,5 @@
 /** The facts of a document: what needs a look, where the rest came from, and what the user can do about each. */
-import { type FormEvent, Fragment, type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
+import { type ComponentType, type FormEvent, Fragment, type ReactNode, type RefObject, useMemo, useRef, useState } from "react";
 import { Announce, Button, Loading, Problem, Screen, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { type Document, type Facts, useEditions, useFacts, useNames } from "./api";
 import { cameIn, type Fact, inShort, type Kind, type Passage, placed, toReview, withSources } from "./facts";
@@ -23,11 +23,13 @@ export interface PanelProps {
   readonly drawn?: RefObject<HTMLElement | null>;
   /** Write a request to Maker for the user to send. */
   readonly ask?: (text: string) => void;
+  /** Workstation's card for an item of a tab, which opens a fact beside the tab. Without it, a fact opens in the list. */
+  readonly Item?: ComponentType<{ sheet: string; item: string; children: ReactNode }>;
   /** Over the facts, in place of their name. */
   readonly title?: ReactNode;
 }
 
-export function Panel({ document, content, drawn, ask, title }: PanelProps) {
+export function Panel({ document, content, drawn, ask, Item, title }: PanelProps) {
   const facts = useFacts(document, content);
   const { sheet, busy, left } = facts;
   const here = useMemo(() => placed(sheet.facts, content).map((one) => one.fact), [sheet.facts, content]);
@@ -71,7 +73,13 @@ export function Panel({ document, content, drawn, ask, title }: PanelProps) {
       setSaving(false);
     }
   };
-  const row = (fact: Fact) => (
+  const row = (fact: Fact) => Item !== undefined ? (
+    <li key={fact.id} className="fs-card" data-kind={lookOf(fact)}>
+      <Item sheet={FACT_SHEET} item={itemOf(document.id, fact.id)}>
+        <Line fact={fact} />
+      </Item>
+    </li>
+  ) : (
     <Row
       key={fact.id}
       fact={fact}
@@ -199,6 +207,25 @@ function Quote({ words, source }: Passage) {
   );
 }
 
+/** The sheet of one fact, and what names a fact there. */
+const FACT_SHEET = "fact-stamp/fact";
+const itemOf = (document: string, fact: string): string => `${document}/${fact}`;
+export const lookOf = ({ kept, kind }: Fact): string => (kept === null ? kind : "kept");
+
+/** A fact in a list: how it stands, its words, and what is wrong when something is. */
+export function Line({ fact }: { fact: Fact }) {
+  const { kind, passage } = fact;
+  return (
+    <span className="fs-line">
+      <Mark kind={kind} />
+      <span>
+        <span className="fs-says">{readable(fact.says).words}</span>
+        {!toReview(fact) ? null : <span className="fs-quiet">{kind === "none" ? "No source" : `${passage!.source.how === "you" ? "You said" : `${siteOf(passage!.source)} says`} otherwise`}</span>}
+      </span>
+    </span>
+  );
+}
+
 interface RowProps {
   readonly fact: Fact;
   readonly document: Document;
@@ -210,23 +237,19 @@ interface RowProps {
   readonly onAsk?: (text: string) => void;
 }
 function Row({ fact, open, ...rest }: RowProps) {
-  const { kind, kept, passage } = fact;
-  const words = readable(fact.says).words;
   return (
-    <li className="fs-fact" data-fact={fact.id} data-kind={kept === null ? kind : "kept"} data-open={open || undefined}>
+    <li className="fs-fact" data-fact={fact.id} data-kind={lookOf(fact)} data-open={open || undefined}>
       <button type="button" aria-expanded={open} onClick={rest.onToggle}>
-        <Mark kind={kind} />
-        <span>
-          <span className="fs-says">{words}</span>
-          {!toReview(fact) ? null : <span className="fs-quiet">{kind === "none" ? "No source" : `${passage!.source.how === "you" ? "You said" : `${siteOf(passage!.source)} says`} otherwise`}</span>}
-        </span>
+        <Line fact={fact} />
       </button>
-      {open ? <Details fact={fact} words={words} {...rest} /> : null}
+      {open ? <Details fact={fact} {...rest} /> : null}
     </li>
   );
 }
 
-function Details({ fact, words, document, saving, onCorrect, onKeep, onAsk }: Omit<RowProps, "open" | "onToggle"> & { words: string }) {
+/** Why a fact stands as it does, and what the user can do about it. */
+export function Details({ fact, document, saving, onCorrect, onKeep, onAsk }: Omit<RowProps, "open" | "onToggle">) {
+  const words = readable(fact.says).words;
   const { kind, kept, passage, other, wording, why } = fact;
   const names = useNames();
   const editions = useEditions(document, true);
