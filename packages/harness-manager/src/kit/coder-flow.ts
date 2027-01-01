@@ -76,6 +76,7 @@ import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } 
 import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings, type RunRecordState } from "../run-record";
 import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
+import { modelForComplexity, withDefaultModels, type ModelsByHarness } from "./coder-models";
 import { codingTaskInput, harnessOfWorker, isPlanHarness, modeProblem, trustedCodingInput, type CodingTaskInput } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
@@ -116,6 +117,13 @@ export interface CoderFlowOptions {
    * every run works in a worktree, and a review asks where its work goes.
    */
   destination?: WorkDestination;
+  /**
+   * The models a harness's tasks run on when they name none, by harness id: a
+   * `default`, and a `simple` and a `complex` one for the tasks filed with that
+   * `complexity`. What is left out runs the `default`, and that left out runs
+   * the harness's own. An id that isn't a filled harness's is refused at start.
+   */
+  models?: ModelsByHarness;
   /** The commands a run that changed files must pass in its worktree, and how long they may take together. */
   checks?: { readonly commands: readonly string[]; readonly timeoutMs?: number };
   /**
@@ -441,17 +449,18 @@ export function codingDrainBudgetMs(
  * The coding worker flow over `harnesses`, as a `workerFlow(…)` entry for
  * workforce's `workerFlows` slot.
  *
- * @param harnesses Every harness the app filled, by id.
+ * @param filled Every harness the app filled, by id.
  * @param readiness The agents' readiness: `refusal` is asked before each task starts.
  * @throws When no harness is filled, the modes don't resolve (`codingModes`),
  *   or `worker` declares a setting or action the flow already has.
  */
 export function coderWorkerFlow(
   options: CoderFlowOptions,
-  harnesses: Readonly<Record<string, Harness>>,
+  filled: Readonly<Record<string, Harness>>,
   readiness: Pick<HarnessReadinessRead, "refusal">,
 ) {
   const refusal = (harness: string) => readiness.refusal(harness);
+  const harnesses = withDefaultModels(filled, options.models);
   const ids = Object.keys(harnesses);
   if (ids.length === 0) throw new Error(`${CODER_FLOW}: no harness is filled; fill the harness kit's \`harnesses\` slot.`);
   const resolved = codingModes(options);
@@ -560,8 +569,8 @@ export function coderWorkerFlow(
       type Ctx = BlockContext;
       /**
        * The run settings a task runs with when its run record froze none: its worker's harness
-       * (`harnessOfWorker`), and the model is the task's own, then that harness's `defaultModel`
-       * (`null` when it declares none). A run on a plan harness is a plan run. The review mode is the
+       * (`harnessOfWorker`), and the model is the task's own, then the app's for its `complexity`, then that harness's
+       * `defaultModel` (`null` when it declares none). A run on a plan harness is a plan run. The review mode is the
        * worker's, with the kit's `review` a floor: a worker can turn it on, never off, so a worker
        * anyone can hire never settles a change no user saw.
        */
@@ -572,7 +581,7 @@ export function coderWorkerFlow(
         }
         return {
           harness,
-          model: (input.model as FrozenRunSettings["model"] | undefined) ?? harnesses[harness]?.defaultModel ?? null,
+          model: (input.model as FrozenRunSettings["model"] | undefined) ?? modelForComplexity(options.models?.[harness], input.complexity) ?? harnesses[harness]?.defaultModel ?? null,
           plan: planHarnesses.has(harness),
           review: options.review === true || worker.config.review === true,
           mode: modeOfTask(input, resolved),
@@ -773,7 +782,7 @@ export function coderWorkerFlow(
             onTaskReceived: workerTaskEntry({
               name: `${CODER_FLOW}-work`,
               block: trusted(`${CODER_FLOW}-work-read`, byHarness(`${CODER_FLOW}-by-harness`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true)),
-              // What a coding task takes: its mode, issue and model, and,
+              // What a coding task takes: its mode, issue, complexity and model, and,
               // with `project`, a project to work in, refused at filing when it has none.
               inputSchema: declaration,
             }),

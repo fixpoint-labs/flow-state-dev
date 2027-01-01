@@ -50,7 +50,7 @@ function listsModel(listed: readonly HarnessModelInfo[], model: HarnessModel): b
 }
 
 /** `harness`'s model list, waited for a bounded time and never thrown: a list that fails says why. */
-function readModels(harness: Harness, signal?: AbortSignal): Promise<HarnessModelList> {
+export function readModels(harness: Harness, signal?: AbortSignal): Promise<HarnessModelList> {
   if (harness.models === undefined) return Promise.resolve({ status: "failed", reason: `harness ${harness.id} lists no models` });
   return untilStopped(withTimeout(harness.models(signal === undefined ? undefined : { signal }), NETWORK_CALL_TIMEOUT_MS, `${harness.id}'s model list`), signal).catch(
     (error: unknown) => {

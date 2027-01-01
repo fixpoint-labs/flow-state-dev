@@ -161,7 +161,7 @@ export async function openWorkstation(options: WorkstationOptions) {
         retiredSettings: ["harness", { name: "model", drops: namesGateway }],
         model: options.model,
         catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search({ outsideText }), fetch: fetch({ outsideText }) },
-        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, ...sessionMixins, ...(coding.on ? [codersMixin(() => installation, destination)] : [codingOffMixin(coding)])],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, ...sessionMixins, ...(coding.on ? [codersMixin(() => installation, destination, options.codingModels)] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
@@ -172,7 +172,7 @@ export async function openWorkstation(options: WorkstationOptions) {
     harnesses({
       ...(coding.on ? { workspace } : {}),
       review: true,
-      destination,
+      destination, models: options.codingModels,
       checks,
       // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
       ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),
