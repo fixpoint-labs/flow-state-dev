@@ -1,9 +1,9 @@
 /** The Prototype Wall plugin in the real Workstation host: what is packed, a round from a conversation, changes, mixes, and what a prototype may hold. Its screens: `example-prototype-wall-ui.test.tsx`. */
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { codeResources } from "../../../plugins/prototype-wall/kit/store";
 import { boxed, heard } from "../../../plugins/prototype-wall/ui/frame";
 import { apply, decision, type Edit, handOver, headline, type Idea, NO_WALL, needsFrom, PATIENCE, place, Refused, STUCK, type Wall, writersOf, wrongWithCode } from "../../../plugins/prototype-wall/ui/rules";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -281,8 +281,8 @@ describe("prototype-wall plugin", () => {
 describe("prototype-wall rules", () => {
   // Walls people already have are kept under these names, so a changed one opens an empty wall.
   it("stores the wall and its code under the plugin's own name", () => {
-    expect(codeResources.prototypeWall.ref).toBe("prototype-wall/wall");
-    expect(codeResources.prototypeCode.pattern).toBe("prototype-wall/code/*");
+    const packed = readFileSync(new URL("../../../plugins/prototype-wall/kit/bundle.mjs", import.meta.url), "utf8");
+    expect([...packed.matchAll(/defineResource(?:Collection)?\(\{ (?:ref|pattern): "([^"]+)"/g)].map(([, name]) => name)).toEqual(["prototype-wall/wall", "prototype-wall/code/*"]);
   });
 
   const begin = (count = 3): Wall =>
