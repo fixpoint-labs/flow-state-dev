@@ -7,7 +7,7 @@ import type { TaskSignalKind } from "@flow-state-dev/ui/components/task-signals.
 import { taskStanding, taskStatus, waitsOnPullRequest, type TaskStanding } from "./task";
 
 /** The words a task's standing has. */
-export type TaskWord = "waiting on you" | "PR open" | "quiet" | "queued" | "idle" | "failed" | "running" | "done" | "cancelled";
+export type TaskWord = "waiting on you" | "Waiting on PR" | "quiet" | "queued" | "idle" | "failed" | "running" | "done" | "cancelled";
 
 /** A task's word, the class that colours it as text, and the classes of its pill. */
 export interface TaskPresentation {
