@@ -1,7 +1,7 @@
 /** One issue in full, in the sheet beside Linear Assistant's panel (`workstation.sheets`). */
 import { Loading, type WorkstationSheetProps } from "@flow-state-dev/workstation/plugin-ui";
 import type { IssueValue } from "./api";
-import { Issue, Pin, Status } from "./cards";
+import { Issue, Status } from "./cards";
 import { Panel, useAsked } from "./panel";
 
 export default function IssueSheet({ item }: WorkstationSheetProps) {
