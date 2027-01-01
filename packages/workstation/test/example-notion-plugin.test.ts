@@ -112,22 +112,22 @@ describe("notion plugin", () => {
   it("shows what is replaced and by what before it changes a page, then does it once and lists it", async () => {
     const args = { page_id: LAUNCH, command: "update_content", content_updates: [{ old_str: "<b>March 3</b>", new_str: "<b>March 10</b>\u202e" }] };
     const { host, message } = await change("update-page", args);
-    expect(message).toBe("Change this page in Notion?\n\n```text\nLaunch plan\nPart of its text\n\nReplace:\n<b>March 3</b>\n\nWith:\n<b>March 10</b>\\u{202e}\n```");
+    expect(message).toBe(`Change this page in Notion?\n\n\`\`\`text\nLaunch plan\n${url(LAUNCH)}?pvs=204\nPart of its text\n\nReplace:\n<b>March 3</b>\n\nWith:\n<b>March 10</b>\\u{202e}\n\`\`\``);
     expect(writes()).toEqual([{ tool: "notion-update-page", args }]);
     expect((await host.shown()).changes).toMatchObject([{ tool: "notion-update-page", title: "Launch plan", url: expect.stringContaining(LAUNCH), outcome: "done", approved: true, by: WORKER, lines: ["Part of its text"] }]);
   });
 
   it("shows a property from what to what, and that replacing a page loses its text", async () => {
     const task = notion.pages.find((page) => page.properties !== undefined)!;
-    expect((await change("update-page", { page_id: task.id, command: "update_properties", properties: { Status: "Done" } }, "reject")).message).toContain("Write the help pages\nIts properties\nStatus: In progress → Done\n");
-    expect((await change("update-page", { page_id: LAUNCH, command: "replace_content", new_str: "Short." }, "reject")).message).toContain("Launch plan\nReplaces all of its text, which is lost\n\nShort.\n");
+    expect((await change("update-page", { page_id: task.id, command: "update_properties", properties: { Status: "Done" } }, "reject")).message).toContain(`Write the help pages\n${url(task.id)}?pvs=204\nIts properties\nStatus: In progress → Done\n`);
+    expect((await change("update-page", { page_id: LAUNCH, command: "replace_content", new_str: "Short." }, "reject")).message).toContain(`Launch plan\n${url(LAUNCH)}?pvs=204\nReplaces all of its text, which is lost\n\nShort.\n`);
     expect(writes()).toEqual([]);
   });
 
   it("creates a page, and says where it goes and who can see it", async () => {
     const page = { properties: { title: "Retro" }, content: "What went well\n```\ncode\n```" };
     const inside = await change("create-pages", { pages: [page], parent: { page_id: LAUNCH } });
-    expect(inside.message).toBe("Create this page in Notion?\n\n````text\nIn: Launch plan\n\nRetro\n\nWhat went well\n```\ncode\n```\n````");
+    expect(inside.message).toBe(`Create this page in Notion?\n\n\`\`\`\`text\nIn: Launch plan\n${url(LAUNCH)}?pvs=204\n\nRetro\n\nWhat went well\n\`\`\`\ncode\n\`\`\`\n\`\`\`\``);
     expect((await inside.host.shown()).changes).toMatchObject([{ title: "Retro", url: url(notion.pages.at(-1)!.id), outcome: "done" }]);
     notion.calls.length = 0;
     expect((await change("create-pages", { pages: [page, page], creation_mode: "draft" }, "reject")).message).toContain("Create these 2 pages in Notion?\n\n````text\nIn: only you can see it\n");
@@ -136,7 +136,7 @@ describe("notion plugin", () => {
   it("posts a comment whole, and posts nothing on a no", async () => {
     const args = { page_id: LAUNCH, markdown: "Kim, is **March 3** fixed?" };
     const no = await change("create-comment", args, "reject");
-    expect(no.message).toBe("Post this comment in Notion?\n\n```text\nLaunch plan\n\nKim, is **March 3** fixed?\n```");
+    expect(no.message).toBe(`Post this comment in Notion?\n\n\`\`\`text\nLaunch plan\n${url(LAUNCH)}?pvs=204\n\nKim, is **March 3** fixed?\n\`\`\``);
     expect([writes(), (await no.host.shown()).changes]).toEqual([[], []]);
     await change("create-comment", args);
     expect(notion.pages[0]!.comments).toEqual(["Is the date fixed?", args.markdown]);

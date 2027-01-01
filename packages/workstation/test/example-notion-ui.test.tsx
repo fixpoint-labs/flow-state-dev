@@ -97,6 +97,16 @@ describe("notion panel", () => {
     expect(document.body.textContent).not.toMatch(/<\/?\w/);
   });
 
+  it.each(["\r\n", "\r", "\u2028", "\u2029"])("draws a page whose lines end in %j", async (end) => {
+    const page = notion.pages.find((one) => one.id === LAUNCH)!;
+    page.text = ["## Plan", "- First", "```", "code", "```", "Last"].join(end);
+    await (await open()).show("sheet-page.tsx", { item: LAUNCH });
+    expect((await screen.findByRole("heading", { level: 4 }, soon)).textContent).toBe("Plan");
+    expect(screen.getByText("First")).toBeTruthy();
+    expect(screen.getByText("code").tagName).toBe("PRE");
+    expect(screen.getByText("Last").tagName).toBe("P");
+  });
+
   it("draws a database's rows in the sheet", async () => {
     await (await open()).show("sheet-page.tsx", { item: TASKS });
     expect(await screen.findByRole("link", { name: "Write the help pages" }, soon)).toBeTruthy();

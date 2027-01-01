@@ -12,6 +12,9 @@ const visible = (text: string) => text.replace(/[^\P{C}\n\t\u200d]/gu, (char) =>
 const words = (value: unknown) => visible(value === null || value === undefined || value === "" ? "none" : typeof value === "string" ? value : JSON.stringify(value)).replace(/\n/g, "\\n");
 const heading = (name: string) => name[0]!.toUpperCase() + name.slice(1).replaceAll("_", " ");
 
+/** Which page: its title, which another can have too, and its address, which none can. */
+const which = (page: Opened) => `${words(page.title)}\n${words(page.url || page.id)}`;
+
 const COMMANDS: Record<string, string> = {
   update_properties: "Its properties",
   update_content: "Part of its text",
@@ -33,12 +36,14 @@ async function createCard(notion: MCPManager, args: Args, signal?: AbortSignal) 
   const pages = ((args.pages ?? []) as Args[]).map(newPage);
   const parent = args.parent as Args | undefined;
   const inside = parent?.page_id ?? parent?.database_id;
-  const where = parent === undefined ? "only you can see it" : inside !== undefined ? words((await pageOf(notion, String(inside), signal)).title) : words(parent);
-  const lines = [`In: ${where}`, ...rest(args, ["pages", "parent", "creation_mode"])];
+  const into = inside === undefined ? undefined : await pageOf(notion, String(inside), signal);
+  const where = parent === undefined ? "only you can see it" : into === undefined ? words(parent) : words(into.title);
+  const others = rest(args, ["pages", "parent", "creation_mode"]);
+  const lines = [`In: ${where}`, ...others];
   // A database gives the title another name, so it is among the properties there.
   const body = pages.map((page) => [page.title, ...page.lines, ...(page.text === undefined ? [] : ["", visible(page.text)])].join("\n")).join("\n\n———\n\n");
   const title = pages.length === 1 ? pages[0]!.title : `${pages[0]?.title ?? "Nothing"} and ${pages.length - 1} more`;
-  return { ask: pages.length === 1 ? "Create this page in Notion?" : `Create these ${pages.length} pages in Notion?`, title, url: null, lines: [...lines, ...(pages.length === 1 ? pages[0]!.lines : [])], body: [...lines, "", body].join("\n") };
+  return { ask: pages.length === 1 ? "Create this page in Notion?" : `Create these ${pages.length} pages in Notion?`, title, url: null, lines: [...lines, ...(pages.length === 1 ? pages[0]!.lines : [])], body: [`In: ${into === undefined ? where : which(into)}`, ...others, "", body].join("\n") };
 }
 
 function updateCard(page: Opened, args: Args) {
@@ -54,12 +59,12 @@ function updateCard(page: Opened, args: Args) {
   ];
   const edits = ((args.content_updates ?? []) as Args[]).map((one) => `Replace${one.replace_all_matches === true ? " everywhere" : ""}:\n${visible(String(one.old_str))}\n\nWith:\n${visible(String(one.new_str)) || "(nothing)"}`);
   const texts = [args.content, args.new_str].flatMap((text) => (typeof text === "string" ? [visible(text)] : []));
-  return { ask: "Change this page in Notion?", lines, body: [words(page.title), ...lines, ...[...edits, ...texts].flatMap((text) => ["", text])].join("\n") };
+  return { ask: "Change this page in Notion?", lines, body: [which(page), ...lines, ...[...edits, ...texts].flatMap((text) => ["", text])].join("\n") };
 }
 
 function commentCard(page: Opened, args: Args) {
   const lines = rest(args, ["page_id", "markdown"]);
-  return { ask: "Post this comment in Notion?", lines, body: [words(page.title), ...lines, ...(args.markdown === undefined ? [] : ["", visible(String(args.markdown))])].join("\n") };
+  return { ask: "Post this comment in Notion?", lines, body: [which(page), ...lines, ...(args.markdown === undefined ? [] : ["", visible(String(args.markdown))])].join("\n") };
 }
 
 /** @throws When the page can't be read, or the change would delete pages: nothing is sent then. */

@@ -81,7 +81,7 @@ function Line({ line }: { line: string }) {
 export function Markdown({ text }: { text: string }) {
   return (
     <div className="ntn-md">
-      {text.split(/^(```[\s\S]*?^```.*$)/m).map((part, i) => {
+      {text.replace(/\r\n?|[\u2028\u2029]/g, "\n").split(/^(```[\s\S]*?^```.*$)/m).map((part, i) => {
         // Code is shown as it was written.
         if (part.startsWith("```")) return <pre key={i}>{part.replace(/^```.*\n?/, "").replace(/\n?```.*$/, "")}</pre>;
         // The lines of one table go together.

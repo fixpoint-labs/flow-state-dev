@@ -7,13 +7,13 @@ Ask about anything in your Notion, and approve what is written there. Notion Ass
 ## Set it up
 
 1. Pack the plugin, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/notion --out /tmp`
-2. In Workstation, open **Plugins**, add `/tmp/notion-1.0.0.fsd-plugin` and approve it. An older Workstation, whose connectors can't sign in, can't run it.
+2. In Workstation, open **Plugins**, add `/tmp/notion-1.0.1.fsd-plugin` and approve it. An older Workstation, whose connectors can't sign in, can't run it.
 3. Open **Plugins**, then **Notion**, and press **Sign in to Notion**. Notion's own page opens, where you pick the workspace. There is no key to make, and it works on every Notion plan.
 4. Open **Notion Assistant**, on the left under From plugins, and ask it to find a page.
 
 ## What it can do
 
-It searches pages and databases, reads them with their comments, and queries a database's rows without asking. It creates pages, changes them or comments on them only after you approve it, unless you turned that off. It has no tool that deletes, moves or shares, and it refuses a change that would delete the pages inside a page.
+It searches pages and databases, reads them with their comments, and queries a database's rows without asking. It creates pages, changes them or comments on them only after you approve it, with the page's title and address in front of you, unless you turned that off. It has no tool that deletes, moves or shares, and it refuses a change that would delete the pages inside a page.
 
 It works in Notion as you: it sees what you can see there, and what it writes carries your name. On a free or Plus plan Notion limits some of its tools, such as sorting a search by date.
 

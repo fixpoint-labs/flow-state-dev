@@ -191,6 +191,8 @@ import { defineConnector } from "@flow-state-dev/tools/connectors";
 var visible = (text) => text.replace(/[^\P{C}\n\t\u200d]/gu, (char) => `\\u{${char.codePointAt(0).toString(16)}}`);
 var words = (value) => visible(value === null || value === void 0 || value === "" ? "none" : typeof value === "string" ? value : JSON.stringify(value)).replace(/\n/g, "\\n");
 var heading = (name) => name[0].toUpperCase() + name.slice(1).replaceAll("_", " ");
+var which = (page) => `${words(page.title)}
+${words(page.url || page.id)}`;
 var COMMANDS = {
   update_properties: "Its properties",
   update_content: "Part of its text",
@@ -207,11 +209,13 @@ async function createCard(notion, args, signal) {
   const pages = (args.pages ?? []).map(newPage);
   const parent = args.parent;
   const inside = parent?.page_id ?? parent?.database_id;
-  const where = parent === void 0 ? "only you can see it" : inside !== void 0 ? words((await pageOf(notion, String(inside), signal)).title) : words(parent);
-  const lines = [`In: ${where}`, ...rest(args, ["pages", "parent", "creation_mode"])];
+  const into = inside === void 0 ? void 0 : await pageOf(notion, String(inside), signal);
+  const where = parent === void 0 ? "only you can see it" : into === void 0 ? words(parent) : words(into.title);
+  const others = rest(args, ["pages", "parent", "creation_mode"]);
+  const lines = [`In: ${where}`, ...others];
   const body = pages.map((page) => [page.title, ...page.lines, ...page.text === void 0 ? [] : ["", visible(page.text)]].join("\n")).join("\n\n\u2014\u2014\u2014\n\n");
   const title = pages.length === 1 ? pages[0].title : `${pages[0]?.title ?? "Nothing"} and ${pages.length - 1} more`;
-  return { ask: pages.length === 1 ? "Create this page in Notion?" : `Create these ${pages.length} pages in Notion?`, title, url: null, lines: [...lines, ...pages.length === 1 ? pages[0].lines : []], body: [...lines, "", body].join("\n") };
+  return { ask: pages.length === 1 ? "Create this page in Notion?" : `Create these ${pages.length} pages in Notion?`, title, url: null, lines: [...lines, ...pages.length === 1 ? pages[0].lines : []], body: [`In: ${into === void 0 ? where : which(into)}`, ...others, "", body].join("\n") };
 }
 function updateCard(page, args) {
   const was = new Map(page.properties);
@@ -230,11 +234,11 @@ ${visible(String(one.old_str))}
 With:
 ${visible(String(one.new_str)) || "(nothing)"}`);
   const texts = [args.content, args.new_str].flatMap((text) => typeof text === "string" ? [visible(text)] : []);
-  return { ask: "Change this page in Notion?", lines, body: [words(page.title), ...lines, ...[...edits, ...texts].flatMap((text) => ["", text])].join("\n") };
+  return { ask: "Change this page in Notion?", lines, body: [which(page), ...lines, ...[...edits, ...texts].flatMap((text) => ["", text])].join("\n") };
 }
 function commentCard(page, args) {
   const lines = rest(args, ["page_id", "markdown"]);
-  return { ask: "Post this comment in Notion?", lines, body: [words(page.title), ...lines, ...args.markdown === void 0 ? [] : ["", visible(String(args.markdown))]].join("\n") };
+  return { ask: "Post this comment in Notion?", lines, body: [which(page), ...lines, ...args.markdown === void 0 ? [] : ["", visible(String(args.markdown))]].join("\n") };
 }
 async function cardOf(notion, tool, args, signal) {
   if (args.allow_deleting_content === true) throw new Error("Deleting the pages inside a page is left to the user, in Notion. Nothing was sent.");

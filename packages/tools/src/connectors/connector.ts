@@ -185,9 +185,10 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
   /** With a key, the one connection everyone shares. With a sign-in, one for each user, as that user. */
   const shared = server === undefined || signIn ? undefined : linkTo(server);
   const perUser = new Map<string, Link>();
+  const userOf = (ctx: BlockContext) => JSON.stringify([ctx.org?.identity.id, ctx.user.identity.id]);
   const linkFor = (ctx: BlockContext): Link | undefined => {
     if (!signIn || server === undefined) return shared;
-    const user = JSON.stringify([ctx.org?.identity.id, ctx.user.identity.id]);
+    const user = userOf(ctx);
     let link = perUser.get(user);
     if (link === undefined) {
       const account = signInOf(name, title, server.url);
@@ -211,11 +212,14 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
     if (signedOut(ctx)) return `You aren't signed in to ${title}.`;
     return (await link.connect(after)) ?? link;
   };
-  /** The user's own account. A connection made before it changed is closed, so the next is made as it is now. */
+  /** The user's own account. A connection is for one sign-in: once that changed it is let go and closed, and the next is made anew. */
   const withAccount = async <T>(ctx: BlockContext, act: (account: ServiceSignIn) => Promise<T>, changes = true): Promise<T> => {
     const link = linkOf(ctx)!;
     const result = await act(link.account!);
-    if (changes) await link.close();
+    if (changes) {
+      if (perUser.get(userOf(ctx)) === link) perUser.delete(userOf(ctx));
+      await link.close();
+    }
     return result;
   };
 
