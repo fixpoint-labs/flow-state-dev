@@ -26,7 +26,7 @@ export const webPage = (html: string, title: string): string =>
 
 // --- Word. A .docx is a zip of a few XML files.
 
-const xml = (text: string) => quoted(text.replace(/[^\t\n\u0020-\uFFFD\u{10000}-\u{10FFFF}]/gu, "")).replace(/>/g, "&gt;");
+const xml = (text: string) => quoted(text.replace(/[^\t\n\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, "")).replace(/>/g, "&gt;");
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
