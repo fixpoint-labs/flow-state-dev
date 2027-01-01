@@ -57,7 +57,7 @@ It comes down to work in progress: restarting by itself would stop it.
 | **Because** | A file carries a name and nothing that proves where it was built. It could be a trial or someone's own build, and nothing could tell it was changed |
 | **Locks in** | Automatic updates follow copies that came from the folder, and only those |
 
-"On by default" therefore starts at the first install or update from the folder. *Update all* does every installed plugin in one approval and one restart.
+"On by default" therefore starts at the first install or update from the folder. *Update all* does every installed plugin in one approval and one restart, except a file copy with a higher version than the folder's. That one has its own button.
 
 ![What happens to a plugin installed from a file? One click and then automatic, chosen, beside automatic by name. Decides it: a trial or own build under the same name. Price: one press of Update all. Flips if files carry proof of where they were built](figures/d3-files.svg)
 
@@ -69,7 +69,9 @@ It comes down to a trial build under the same name: matching by name would overw
 - **Replacing a changed copy** is an install like any other: you approve it, the card says it replaces your changes, and automatic updates are on again afterwards.
 - **Your own "off" stays off**, through updates, turning the plugin off and on, replacing it, and a failed restart. So does where a copy came from. Both sit in one record per plugin beside its enable, which also takes in today's `broken` list. Removing the plugin removes its record.
 - **A copy follows the checkout it was installed from**, recorded by its path. Your own plugins are shared by every checkout on the machine, so otherwise a worktree's unmerged version would reach them all.
-- **Never to an older version.** Checking out an old branch changes nothing. The same version with other files is not an update; the CI check is what stops that from merging.
+- **Never to an older version by itself.** Checking out an old branch changes nothing. For a copy from the folder, the same version with other files is not an update; the CI check is what stops that from merging.
+- **A build number marks a trial file, never a folder version.** While a pull request is open, each file sent for trying is the version it will merge as, plus a number: `1.0.0+1`, then `1.0.0+2`. It isn't part of the order, so those two count as the same version. The folder's `1.0.0` is the finished one, and a copy of `1.0.0+2` is offered it. The CI check refuses a build number in `plugins/`.
+- **A copy from a file is offered the folder's version whatever the numbers say.** Trial versions ran ahead: one may be `2.1.2` when the plugin merges as `1.0.0`. Its row shows both (*From a file, 2.1.2 · the folder has 1.0.0*) with *Switch to 1.0.0*. Several wait together for one approval and one restart. After that it follows the folder, so `1.0.1` arrives by itself. Settings and data stay, as in any install.
 - **A plugin that is off isn't updated by itself.** Its row offers the version, which is also how a plugin that broke a start gets its fix.
 - **An update that breaks the start turns that plugin off**, with the reason on its row, as FIX-3515 does for any plugin. The old version isn't restored, which keeps FIX-3227's "Enables, not trees". Off plugins aren't updated by themselves, so a bad version isn't tried twice.
 - **The start that recovers from a failed restart installs no updates.** If that restart had updated plugins, they come back off, even when something else caused the failure. Their rows say so, and *Update all* turns them on again in one approval.
@@ -88,6 +90,7 @@ It comes down to a trial build under the same name: matching by name would overw
 | Plugins from a `plugins/` folder in the project Workstation is opened on | That is another project's code, trusted by nobody here |
 | Restoring the old version when an update breaks the start | It needs the old files kept, a mark that outlives the put-back, and a fresh process, because the running one has the new code cached. Turning the plugin off is the rule today, and the next version fixes it |
 | A picture and the README on Discover | Needs new image and text reading, and neither committed plugin ships a picture. Icon, name and description are enough to choose |
+| A build number as a prerelease, `1.0.0-build.2` | It would order by itself, but a plugin that needs `>=1.0.0` of another refuses it. Run with the installer's `semver`: `1.0.0+2` passes |
 | A separate Discover entry on the left rail | Jake asked for it inside the Plugins section |
 
 ## Settled
@@ -113,5 +116,7 @@ It comes down to a trial build under the same name: matching by name would overw
 - **Draft** — framed as the folder being both the catalog and the source of updates, over the existing installer and its enable record.
 - **Analysis** — a copy follows one checkout, because all of a person's checkouts share one plugin folder. An update was to be undone when the start fails.
 - **Review** — the undo is dropped: it couldn't work on the restart and load paths we have, and turning the plugin off is already the rule. One module and one record replace several. Any change to a plugin's libraries, an install script, and loading files from the project always ask. Codex's pass made plain that the stops read declarations and aren't a sandbox. The picture and README are cut.
+
+- **Version reset** — Jake, 2027-01-01: versions of unmerged plugins start over, and a new file from the same pull request gets a build number. So a copy from a file can be ahead of the folder, and can move to it.
 
 **Open: none.**

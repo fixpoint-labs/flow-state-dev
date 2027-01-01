@@ -40,7 +40,7 @@ The check reads the words each plugin's running page draws, never the version nu
 |---|---|
 | **Goal check** | `goals/app-kit/plugins-follow-the-checkout/` · no model · headless browser · run by the implementer at completion, verdict in the implementation PR |
 | **Signal** | `plain-updated`: its page draws the new version's words. `changed-kept`: a copy changed by an applied Plugin Builder draft still draws its own. `switched-off-kept`: so does one with *Update automatically* off. `asks-first`: the one whose new version adds a key draws the old words, and its row names the key. `found`: a plugin that the pull added is on Discover. `broken-goes-off`: with an update whose code throws at start, Workstation is up, that plugin is off, and its row says why |
-| **Input** | Small plugins in a scratch clone, named to the host by an in-process override, each below the pulled version, or *never older* would hide a miss. Other names and words must pass too. Package tests cover the real choice of folder, and each other stop: changed libraries, an install script, `flowState.workingRoot`, and a copy installed from a file. One more covers a recovery start: it installs no updates, and a plugin the failed restart updated is off and not marked *Changed here*. Each must fail with its rule removed |
+| **Input** | Small plugins in a scratch clone, named to the host by an in-process override, each below the pulled version, or *never older* would hide a miss. Other names and words must pass too. Package tests cover the real choice of folder, and each other stop: changed libraries, an install script, `flowState.workingRoot`, and a copy installed from a file. Two more start from a file copy at `1.0.0+2` and at `2.1.2` with `1.0.0` in the folder: neither changes by itself, both are offered `1.0.0`, and after the switch `1.0.1` goes in by itself. One more covers a recovery start: it installs no updates, and a plugin the failed restart updated is off and not marked *Changed here*. Each must fail with its rule removed |
 | **Anti-game** | Don't assert on the enable record, the listing or the version shown. All three can be right while the old code runs |
 | **Control that must fail** | `GOAL_CONTROL=update-anything` must fail `changed-kept`, `switched-off-kept` and `asks-first`. Today's `main` must fail `found`. `broken-goes-off` must fail when the update's code doesn't throw |
 
@@ -58,7 +58,7 @@ There is no index to keep: *Discover* is the folder, read when the page asks: ea
 + "version": "1.6.0",
 ```
 
-A new CI check fails a pull request that changes a plugin's shipped files without raising its version, or leaves its built `kit/bundle.mjs` behind its source. Without that, a forgotten version is an update nobody gets.
+A new CI check fails a pull request that changes a plugin's shipped files without raising its version, gives it a build number, or leaves its built `kit/bundle.mjs` behind its source. Without that, a forgotten version is an update nobody gets.
 
 **Docs:** extend `apps/docs/docs/reference/plugins.md` (*The Plugins screen*, *Enabling and loading*) and the plugin section of the Workstation starter page (`catalog/starters/teammates.md`), at release. `docs/architecture/kits.md` and `docs/objectives.md` change with the code. No new page.
 
