@@ -283,7 +283,7 @@ var toldSchema = z.object({ refused: z.string().optional() });
 
 // ../../plugins/group-chat/kit/store.ts
 var chatResources = {
-  groupChats: defineResourceCollection({ pattern: "group-chats/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: chatSchema })
+  groupChats: defineResourceCollection({ pattern: "group-chat/chats/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: chatSchema })
 };
 var chatOf = ({ state }) => chatSchema.parse(state);
 var chatsOf = (ctx) => ctx.resources.groupChats;

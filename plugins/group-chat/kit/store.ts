@@ -6,7 +6,7 @@ import { type Chat, Refused } from "../ui/rules";
 import { chatSchema } from "./schema";
 
 export const chatResources = {
-  groupChats: defineResourceCollection({ pattern: "group-chats/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: chatSchema }),
+  groupChats: defineResourceCollection({ pattern: "group-chat/chats/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: chatSchema }),
 } as const;
 
 /** A chat as it is stored. One kept by an earlier version gets what that version had no field for. */
