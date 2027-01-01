@@ -6,7 +6,8 @@
  *
  * - nothing fed: the options as the host set them.
  * - `read-only`: the `Read`/`Grep`/`Glob` tools ceiling in `dontAsk`, the
- *   strict empty MCP set, no setting sources, every hook off.
+ *   strict MCP set of the host's vouched read tools alone (empty with none),
+ *   no setting sources, every hook off.
  * - `contained`: the containment sandbox on the run's folder alone
  *   ({@link claudeCodeContainmentSandbox}, failing rather than running
  *   unsandboxed; a wider `allowWrite` the host set is dropped), no tool that
@@ -71,7 +72,7 @@ const FILE_WRITES: Record<string, "file_path" | "notebook_path"> = {
   NotebookEdit: "notebook_path",
 };
 
-/** What the block's MCP set comes to with nothing relayed, for a read-only run. */
+/** What the block's MCP set comes to for a read-only run: the host's vouched read tools, or none. */
 export type StrictMcpOptions = Pick<ClaudeCodeQueryOptions, "mcpServers" | "strictMcpConfig" | "settings">;
 
 /**
@@ -80,7 +81,8 @@ export type StrictMcpOptions = Pick<ClaudeCodeQueryOptions, "mcpServers" | "stri
  * @param level The level the run was fed; `undefined` for none.
  * @param built The options the block built for the run.
  * @param root The run's working directory, its real path. A contained run needs one.
- * @param noMcp The strict, empty MCP set over the host's settings, for a read-only run.
+ * @param noMcp The strict MCP set over the host's settings, for a read-only run: its vouched read tools, or none.
+ * @param readToolNames The names a read-only run calls those tools by, allowed without asking beside the reading tools.
  * @throws For a contained run with no folder to contain it in.
  */
 export function claudeCodeAccessOptions(
@@ -88,6 +90,7 @@ export function claudeCodeAccessOptions(
   built: ClaudeCodeQueryOptions,
   root: string | undefined,
   noMcp: () => StrictMcpOptions,
+  readToolNames: readonly string[] = [],
 ): ClaudeCodeQueryOptions {
   switch (level) {
     case undefined:
@@ -99,7 +102,7 @@ export function claudeCodeAccessOptions(
         ...built,
         ...mcp,
         tools: [...READ_ONLY_TOOLS],
-        allowedTools: [...READ_ONLY_TOOLS],
+        allowedTools: [...READ_ONLY_TOOLS, ...readToolNames],
         permissionMode: "dontAsk",
         settingSources: [],
         settings: { ...mcp.settings, disableAllHooks: true },

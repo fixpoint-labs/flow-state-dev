@@ -7,6 +7,7 @@
  */
 import type { utility } from "@flow-state-dev/core";
 import { gitHubAccountEnv, harnessEnv, type GitHubAccount } from "@flow-state-dev/core/harness";
+import { githubReadTools, type GitHubReadToolsOptions } from "./github-read-tools";
 
 /**
  * The coding agents as `account`, or as the operator when there is none:
@@ -22,8 +23,10 @@ import { gitHubAccountEnv, harnessEnv, type GitHubAccount } from "@flow-state-de
  * does; with `codexSandbox` it writes only its checkout, its git directories and temp folders. `outsideText` checks what each reads
  * from outside by itself, but for Codex's and Cursor's own web tools, which their runs are told. Claude Code thinks at high effort unless the
  * task's model names another. Each agent runs on its own key when one is set, else on its own sign-in.
+ * With `githubReads`, Claude Code's read-only runs (its plan runs) can read GitHub's REST API through one GET-only tool on that
+ * token (`./github-read-tools`); the token stays in the server. Codex and Cursor runs have no such tool.
  */
-export async function codingAgents(account: GitHubAccount | undefined, pass: readonly string[] = [], options: { claudeUserSettings?: boolean; codexSandbox?: boolean; outsideText?: utility.OutsideTextCheck } = {}) {
+export async function codingAgents(account: GitHubAccount | undefined, pass: readonly string[] = [], options: { claudeUserSettings?: boolean; codexSandbox?: boolean; githubReads?: GitHubReadToolsOptions; outsideText?: utility.OutsideTextCheck } = {}) {
   const [{ claudeCodeHarness, claudeCodeStateRemover }, { codexHarness }, { cursorHarness, cursorStateRemover }] = await Promise.all([
     import("@flow-state-dev/claude-code"),
     import("@flow-state-dev/codex"),
@@ -32,11 +35,12 @@ export async function codingAgents(account: GitHubAccount | undefined, pass: rea
   const handed = harnessEnv({ pass });
   const extraEnv = { ...handed, ...(account === undefined ? {} : gitHubAccountEnv(account)) };
   const runAs = Object.keys(extraEnv).length === 0 ? {} : { extraEnv };
+  const reads = options.githubReads === undefined ? {} : { readTools: githubReadTools(options.githubReads) };
   const checked = options.outsideText === undefined ? {} : { outsideText: options.outsideText };
   return {
     passed: pass.map((name) => ({ name, set: name in handed })),
     workspace: { onRemoved: [cursorStateRemover(), claudeCodeStateRemover()], ...(account === undefined ? {} : { pullRequestsAs: { token: account.token } }) },
     github: account === undefined ? {} : { agentToken: account.token },
-    harnesses: () => [claudeCodeHarness({ extraAllowedTools: ["Grep", "Glob", "Skill"], effort: "high", ...(options.claudeUserSettings === true ? { userSettings: true } : {}), ...checked, ...runAs }), codexHarness({ thread: { approvalPolicy: "never", ...(options.codexSandbox === true ? {} : { sandboxMode: "danger-full-access" }) }, recordPlan: true, ...checked, ...runAs }), cursorHarness({ model: "composer-2.5", recordPlan: true, ...checked, ...runAs })],
+    harnesses: () => [claudeCodeHarness({ extraAllowedTools: ["Grep", "Glob", "Skill"], effort: "high", ...(options.claudeUserSettings === true ? { userSettings: true } : {}), ...reads, ...checked, ...runAs }), codexHarness({ thread: { approvalPolicy: "never", ...(options.codexSandbox === true ? {} : { sandboxMode: "danger-full-access" }) }, recordPlan: true, ...checked, ...runAs }), cursorHarness({ model: "composer-2.5", recordPlan: true, ...checked, ...runAs })],
   };
 }

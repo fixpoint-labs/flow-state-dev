@@ -353,6 +353,15 @@ export interface ClaudeCodeAgentOptions {
   mcpTools?:
     | ClaudeCodeMcpTools
     | ((ctx: HarnessCallbackContext) => ClaudeCodeMcpTools | Promise<ClaudeCodeMcpTools>);
+  /**
+   * Tools the host vouches change nothing outside the run (a read of an
+   * outside service on a credential the host holds), served like `mcpTools`
+   * to a `read-only` run only, which drops every other tool. The host is the
+   * judge of "reads only"; nothing here checks a tool's effect. Any other run
+   * has a shell and is handed `mcpTools` alone. Absent: a read-only run has
+   * the three reading tools and nothing else.
+   */
+  readTools?: ClaudeCodeMcpTools;
   /** Mixins installed on the block, forwarded to `handler()`'s `uses`. */
   uses?: UsesSlot;
   /**
@@ -715,6 +724,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     env,
     sandbox,
     mcpTools,
+    readTools,
     uses,
     hooks,
     outsideText,
@@ -960,11 +970,8 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       try {
         // Resolved late and raced against the signal (`resolveMcpTools`). A
         // read-only run relays no MCP tools, so nothing is connected.
-        handedTools = readOnly
-          ? undefined
-          : typeof mcpTools === "function"
-            ? await resolveMcpTools(mcpTools, ctx)
-            : mcpTools;
+        // A read-only run keeps only the tools the host vouched for (`readTools`).
+        handedTools = readOnly ? readTools : typeof mcpTools === "function" ? await resolveMcpTools(mcpTools, ctx) : mcpTools;
         if (handedTools !== undefined) {
           Object.assign(queryOptions, mcpQueryOptions(handedTools, runSettings));
           // With `mcpTools` set, the relayed tools are allowed without asking.
@@ -974,7 +981,13 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           handedServers = new Set(Object.keys(handedTools));
         }
         // The level's limits, over everything the block built (`./access`).
-        queryOptions = claudeCodeAccessOptions(level, queryOptions, workingDirectory, () => mcpQueryOptions({}, runSettings));
+        queryOptions = claudeCodeAccessOptions(
+          level,
+          queryOptions,
+          workingDirectory,
+          () => mcpQueryOptions(readTools ?? {}, runSettings),
+          readTools === undefined ? [] : relayedToolNames(readTools),
+        );
         try {
           // The loop is RACED against the block's signal, not awaited: the
           // vendor's stream may not close promptly on abort, which would bound

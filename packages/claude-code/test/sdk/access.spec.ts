@@ -79,6 +79,40 @@ describe("a read-only Claude Code run", () => {
     expect(relayed).toBe(0);
   });
 
+  // A read-only run has no shell and no fetch, so a host that wants it to read an outside
+  // service has to vouch for one tool set. Nothing else the host relays gets through.
+  describe("with read tools the host vouched for", () => {
+    const readTools = {
+      github: { tools: [{ name: "readGitHub", inputSchema: { type: "object" }, call: async () => ({}) }] },
+    };
+    const writeTools = { other: { tools: [{ name: "poke", inputSchema: { type: "object" }, call: async () => ({}) }] } };
+
+    it("serves them and allows them without asking, beside the reading tools", async () => {
+      const options = await optionsFor("read-only", { ...KIT, readTools });
+      expect(Object.keys(options.mcpServers ?? {})).toEqual(["github"]);
+      expect(options.strictMcpConfig).toBe(true);
+      expect(options.tools).toEqual(["Read", "Grep", "Glob"]);
+      expect(options.allowedTools).toEqual(["Read", "Grep", "Glob", "mcp__github__readGitHub"]);
+      expect(options.permissionMode).toBe("dontAsk");
+    });
+
+    it("still drops every other tool the host relays", async () => {
+      const options = await optionsFor("read-only", { ...KIT, readTools, mcpTools: writeTools });
+      expect(Object.keys(options.mcpServers ?? {})).toEqual(["github"]);
+      expect(options.allowedTools).not.toContain("mcp__other__poke");
+    });
+
+    it("leaves a run that isn't read-only with the host's tools alone: it has a shell of its own", async () => {
+      const options = await optionsFor("full", { ...KIT, readTools, mcpTools: writeTools });
+      expect(Object.keys(options.mcpServers ?? {})).toEqual(["other"]);
+      expect((await optionsFor("full", { ...KIT, readTools })).mcpServers).toBeUndefined();
+    });
+
+    it("a read-only run with none is as before: no MCP server", async () => {
+      expect((await optionsFor("read-only", { ...KIT, mcpTools: writeTools })).mcpServers).toEqual({});
+    });
+  });
+
   it("the block lists every level, and so does the harness's", async () => {
     expect(claudeCodeAgent({}).enforcesAccess).toEqual(["read-only", "contained", "full"]);
     const feeds = { cwd: () => "/tmp/run", worktree: () => "/tmp/run", resume: () => null, onSession: () => {}, onUsage: () => {}, access: () => "read-only" as const };
