@@ -3,11 +3,11 @@
  * user set for it. A tool the server marks as reading runs by itself, any other asks the user first,
  * and the user can change that for each one, or turn it off.
  */
-import { Validator, type Schema, type SchemaDraft } from "@cfworker/json-schema";
 import { defineMixin, FlowError, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
 import { logicalBlockIdOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import { createMcpManager, getMcpToolMeta, MCP_TOOL_META, type MCPManager, type MCPTransportConfig } from "../mcp";
+import { misfit } from "./misfit";
 import { answered, waitOnUser, askedName, chosenPermission, connectorResources, endCall, freshRecordOf, recordOf, type ConnectorRecord, type ToolPermission } from "./permissions";
 
 type Args = Record<string, unknown>;
@@ -111,24 +111,6 @@ function callIdOf(ctx: BlockContext): string {
   const id = logicalBlockIdOf(ctx);
   if (id === undefined) throw refusal("This call can't be told from another, so nothing was sent.");
   return id;
-}
-
-/**
- * What is wrong with `args` by the JSON Schema the model was given, or undefined. The `additionalProperties`
- * at its top is the MCP client's own, not the service's, so it isn't held against a call. Nor is a `format`, such
- * as `uuid`, which JSON Schema leaves as a note by default: a connector's own `run` may take a wider one. A schema
- * that can't be checked refuses nothing: the service has the last word.
- */
-function misfit(schema: Args | undefined, args: Args): string | undefined {
-  if (schema === undefined) return undefined;
-  const { additionalProperties: _client, ...own } = schema;
-  const draft: SchemaDraft = /draft-0?([47])\b/.exec(String(own.$schema))?.[1] as SchemaDraft | undefined ?? (String(own.$schema).includes("2019-09") ? "2019-09" : "2020-12");
-  try {
-    const { valid, errors } = new Validator(JSON.parse(JSON.stringify(own, (key, value: unknown) => (key === "format" && typeof value === "string" ? undefined : value))) as Schema, draft, false).validate(args);
-    return valid ? undefined : errors.slice(0, 10).map(({ instanceLocation, error }) => `- ${instanceLocation}: ${error}`).join("\n");
-  } catch {
-    return undefined;
-  }
 }
 
 /** How long a failed connection is left alone by the turns that want its tools: each step of a turn asks for them. */
