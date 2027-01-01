@@ -823,15 +823,15 @@ describe("my-work screens", () => {
 
     /** The browser's own storage, as much of it as the page uses, kept over a reload. */
     const browserKeeps = () => {
-      const rows = new Map<string, { key: string; user: string; at: number; text: string }>();
+      const kept = new Map<string, { key: string; user: string; at: number; text: string }>();
       const answer = (result: unknown) => {
         const request = { result } as { result: unknown; onsuccess?: () => void };
         setTimeout(() => request.onsuccess?.());
         return request;
       };
-      const store = { getAll: () => answer([...rows.values()]), put: (row: { key: string; user: string; at: number; text: string }) => rows.set(row.key, row), clear: () => rows.clear() };
+      const store = { getAll: () => answer([...kept.values()]), put: (entry: { key: string; user: string; at: number; text: string }) => kept.set(entry.key, entry), clear: () => kept.clear() };
       vi.stubGlobal("indexedDB", { open: () => answer({ transaction: () => ({ objectStore: () => store }) }) });
-      return rows;
+      return kept;
     };
     /** What is still waiting to be kept is, as on a reload. */
     const close = async (page: { unmount: () => void }) => {
@@ -877,7 +877,7 @@ describe("my-work screens", () => {
     }, 90_000);
 
     it("doesn't say after a long break that what was at work then has stopped responding", async () => {
-      const rows = browserKeeps();
+      const kept = browserKeeps();
       const working = gate();
       const { app, show } = await open(
         teamModel(async ({ last, steps }) => {
@@ -891,7 +891,7 @@ describe("my-work screens", () => {
       await close(page);
       // An hour goes by with the app closed. Workstation goes on with the task meanwhile.
       const hourOlder = (text: string) => text.replace(/"(updatedAt|startedAt|createdAt)":(\d+)/g, (_, name: string, at: string) => `"${name}":${Number(at) - 3_600_000}`);
-      for (const [key, row] of rows) rows.set(key, { ...row, at: row.at - 3_600_000, text: hourOlder(row.text) });
+      for (const [key, entry] of kept) kept.set(key, { ...entry, at: entry.at - 3_600_000, text: hourOlder(entry.text) });
       const { through, letGo } = holding(app.fetcher, () => true);
       show(through);
       await aMoment();
@@ -919,23 +919,23 @@ describe("my-work screens", () => {
     }, 40_000);
 
     it("starts from nothing for another user, and when the last try to open on what was kept failed", async () => {
-      const rows = browserKeeps();
+      const kept = browserKeeps();
       const { app, show, Opened } = await open();
       const page = show();
       await screen.findByRole("heading", { name: "All clear" }, later);
       await close(page);
-      const kept = new Map(rows);
-      expect(kept.size).toBeGreaterThan(0);
+      const before = new Map(kept);
+      expect(before.size).toBeGreaterThan(0);
       const { through } = holding(app.fetcher, () => true);
 
       const bobs = render(<FlowProvider userId="bob" baseUrl="" fetcher={through}><Opened /></FlowProvider>);
       await aMoment();
       expect(sketch()).toBeTruthy();
       // Nor does it stay in the browser.
-      expect(rows.size).toBe(0);
+      expect(kept.size).toBe(0);
       bobs.unmount();
 
-      for (const [key, row] of kept) rows.set(key, { ...row, text: "{" });
+      for (const [key, entry] of before) kept.set(key, { ...entry, text: "{" });
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       const broken = show(through);
       await expect((async () => aMoment())()).rejects.toThrow();

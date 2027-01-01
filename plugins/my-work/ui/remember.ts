@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
 
 const NAME = "my-work";
-const ROWS = "last";
+const ENTRIES = "last";
 /** Raise it when what is kept changes its shape: what an older version kept is then dropped. */
 const SHAPE = 1;
 const OLD = 8 * 24 * 60 * 60_000;
@@ -18,7 +18,7 @@ const EVERY = 2_000;
 /** Set while the page is first drawn from what was kept. Still there the next time, that failed: then nothing is used. */
 const OPENING = "my-work.opening";
 
-interface Row {
+interface Entry {
   readonly key: string;
   readonly user: string;
   /** When it was read. */
@@ -29,7 +29,7 @@ interface Row {
 interface Memory {
   ready: boolean;
   readonly loaded: Promise<void>;
-  rows: ReadonlyMap<string, Row>;
+  entries: ReadonlyMap<string, Entry>;
   readonly put: (key: string, text: () => string) => void;
 }
 const memories = new WeakMap<Client, Memory>();
@@ -39,12 +39,12 @@ const asked = <T>(request: IDBRequest<T>) =>
     request.onsuccess = () => done(request.result);
     request.onerror = () => failed(request.error);
   });
-function openRows(): Promise<IDBDatabase> {
+async function openEntries(): Promise<IDBDatabase> {
   const request = indexedDB.open(NAME, SHAPE);
   request.onupgradeneeded = () => {
     const db = request.result;
-    if (db.objectStoreNames.contains(ROWS)) db.deleteObjectStore(ROWS);
-    db.createObjectStore(ROWS, { keyPath: "key" });
+    if (db.objectStoreNames.contains(ENTRIES)) db.deleteObjectStore(ENTRIES);
+    db.createObjectStore(ENTRIES, { keyPath: "key" });
   };
   return asked(request).then((db) => {
     // A newer version in another window may change it.
@@ -52,38 +52,39 @@ function openRows(): Promise<IDBDatabase> {
     return db;
   });
 }
-const rowsOf = (db: IDBDatabase, mode: IDBTransactionMode) => db.transaction(ROWS, mode).objectStore(ROWS);
+const entriesOf = (db: IDBDatabase, mode: IDBTransactionMode) => db.transaction(ENTRIES, mode).objectStore(ENTRIES);
 
 function memoryOf(client: Client): Memory {
   const had = memories.get(client);
   if (had !== undefined) return had;
   const user = client.userId;
-  const opened = typeof indexedDB === "undefined" ? undefined : openRows();
+  const opened = typeof indexedDB === "undefined" ? undefined : openEntries();
   const waiting = new Map<string, () => string>();
   const written = new Map<string, string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const write = async () => {
     clearTimeout(timer);
     timer = undefined;
-    const now = [...waiting].map(([key, text]): Row => ({ key, user, at: Date.now(), text: text() })).filter(({ key, text }) => written.get(key) !== text);
+    const now = [...waiting].map(([key, text]): Entry => ({ key, user, at: Date.now(), text: text() })).filter(({ key, text }) => written.get(key) !== text);
     waiting.clear();
     if (now.length === 0) return;
-    const rows = rowsOf((await opened)!, "readwrite");
-    for (const row of now) {
-      rows.put(row);
-      written.set(row.key, row.text);
+    const db = (await opened)!;
+    // Each by itself, so one there is no room for doesn't take the others with it.
+    for (const entry of now) {
+      entriesOf(db, "readwrite").put(entry);
+      written.set(entry.key, entry.text);
     }
   };
   // No room, or a private window: the page works the same without.
   const save = () => void write().catch(() => {});
   const load = async () => {
     const db = await opened!;
-    const all = (await asked(rowsOf(db, "readonly").getAll())) as Row[];
-    const fits = localStorage.getItem(OPENING) === null && all.every((row) => row.user === user) && all.some((row) => row.at > Date.now() - OLD);
-    if (!fits) return void (all.length > 0 && rowsOf(db, "readwrite").clear());
+    const all = (await asked(entriesOf(db, "readonly").getAll())) as Entry[];
+    const fits = localStorage.getItem(OPENING) === null && all.every((entry) => entry.user === user) && all.some((entry) => entry.at > Date.now() - OLD);
+    if (!fits) return void (all.length > 0 && entriesOf(db, "readwrite").clear());
     if (memory.ready) return;
     localStorage.setItem(OPENING, "1");
-    memory.rows = new Map(all.map((row) => [row.key, row]));
+    memory.entries = new Map(all.map((entry) => [entry.key, entry]));
   };
   const memory: Memory = {
     ready: opened === undefined,
@@ -93,7 +94,7 @@ function memoryOf(client: Client): Memory {
         : Promise.race([load().catch(() => {}), new Promise<void>((done) => setTimeout(done, PATIENCE))]).then(() => {
             memory.ready = true;
           }),
-    rows: new Map(),
+    entries: new Map(),
     put: (key, text) => {
       if (opened === undefined) return;
       waiting.set(key, text);
@@ -126,4 +127,4 @@ export function useRemembered(client: Client): boolean {
 }
 export const remember = (client: Client, key: string, text: () => string) => memoryOf(client).put(key, text);
 /** What was kept under `key`, and when it was read. */
-export const remembered = (client: Client, key: string): { readonly text: string; readonly at: number } | undefined => memoryOf(client).rows.get(key);
+export const remembered = (client: Client, key: string): { readonly text: string; readonly at: number } | undefined => memoryOf(client).entries.get(key);
