@@ -38,7 +38,7 @@ const KEPT = 30;
 
 export const coderResources = {
   ...templateResources,
-  artifactOrders: defineResource({ scope: "user", flowIsolation: false, stateSchema: ordersSchema, default: { orders: [] } as z.infer<typeof ordersSchema> }),
+  artifactOrders: defineResource({ ref: "artifacts/orders", scope: "user", flowIsolation: false, stateSchema: ordersSchema, default: { orders: [] } as z.infer<typeof ordersSchema> }),
 } as const;
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifactOrders: { readonly state: { readonly orders: readonly Order[] } } }).artifactOrders;
 const changeOrders = (ctx: BlockContext, next: (now: readonly Order[]) => readonly Order[]) =>
