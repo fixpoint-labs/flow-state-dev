@@ -72,8 +72,8 @@ function Files({ refresh }: { refresh: () => void }) {
       const captures: FileCapture[] = [];
       const unread: string[] = [];
       for (const file of files) {
-        const text = await file.text();
         try {
+          const text = await file.text();
           if (/\.json$/i.test(file.name)) captures.push(...fromInbox(text).filter((one) => one.text.trim() !== "" && one.text.length <= LONGEST.text));
           else {
             const note = fromMarkdown(file.name, text);

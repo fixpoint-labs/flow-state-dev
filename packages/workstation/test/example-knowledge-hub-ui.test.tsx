@@ -47,9 +47,12 @@ describe("knowledge-hub screens", () => {
     fireEvent.click(list().getByRole("button", { name: /^Inbox/ }));
     fireEvent.change(await main().findByRole("textbox", { name: "Something to keep" }), { target: { value: "A real **thought**" } });
     fireEvent.click(main().getByRole("button", { name: "Keep" }));
+    // Typing goes on while it is being kept.
+    fireEvent.change(main().getByRole("textbox", { name: "Something to keep" }), { target: { value: "A real **thought** and more" } });
     expect((await main().findByText("thought", { selector: "strong" })).tagName).toBe("STRONG");
     await expect.poll(() => main().queryByText("Sample.")).toBeNull();
     expect(await show(app)).toMatchObject({ waits: 1, notes: [], sample: false });
+    expect((main().getByRole("textbox", { name: "Something to keep" }) as HTMLTextAreaElement).value).toBe(" and more");
   });
 
   it("files the inbox and leads to the note, with the words it came from", async () => {

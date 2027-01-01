@@ -105,6 +105,8 @@ async function edit(ctx: BlockContext, input: Edit): Promise<Outcome> {
     }
     case "confirmNote":
       await changeNote(ctx, input.id, (one) => ({ ...one, confirmed: true }));
+      // Its topic was named with the team's words in sight, so it is placed again among the user's.
+      await changeChart(ctx, (chart) => ({ ...chart, placed: Object.fromEntries(Object.entries(chart.placed).filter(([key]) => key !== input.id)) }));
       return {};
     case "keepApart": {
       const pair = pairOf(input.id, input.other);
@@ -120,6 +122,7 @@ async function edit(ctx: BlockContext, input: Edit): Promise<Outcome> {
       return {};
     }
     case "handWork":
+      if (input.taskId === undefined && !readDesk(ctx).work.some((one) => one.id === input.id && one.state !== "handed")) throw new Refused("That is handed over already, or isn’t here any more.");
       // First where its task will be, then, once it is filed, which it is. It can have ended by then.
       return work((one) => {
         if (input.taskId === undefined) return { ...one, who: input.who, session: input.session, task: null, state: "handed" };
@@ -229,7 +232,6 @@ const views = {
     async (_input, ctx) => {
       const [captures, notes, heard] = await Promise.all([capturesOf(ctx), notesOf(ctx), heardOf(ctx)]);
       const { team, ...desk } = readDesk(ctx);
-      const own = new Set(captures.filter(isOwn).map((one) => one.id));
       const chart = readChart(ctx);
       const now = Date.now();
       const waiting = newest(captures.filter((one) => one.state === "waiting"));
@@ -247,7 +249,7 @@ const views = {
         waiting: waiting.slice(0, SHOWN.waiting),
         waits: waiting.length,
         aside: newest(captures.filter((one) => one.state === "aside")).slice(0, SHOWN.aside),
-        notes: notes.map((one) => headOf(one, isYours(one, own))).sort((a, b) => b.changed - a.changed),
+        notes: notes.map((one) => headOf(one, isYours(one))).sort((a, b) => b.changed - a.changed),
         sample: captures.some((one) => one.sample) || notes.some((one) => one.sample),
       };
     },

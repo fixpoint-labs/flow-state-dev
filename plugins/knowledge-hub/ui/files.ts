@@ -48,7 +48,7 @@ export function fromMarkdown(name: string, file: string): FileNote {
     else if (pair !== null) {
       key = pair[1]!.toLowerCase();
       const list = /^\[(.*)\]$/.exec(pair[2]!.trim());
-      facts.set(key, list === null ? bare(pair[2]!) : list[1]!.split(",").map(bare).filter((one) => one !== ""));
+      facts.set(key, list === null ? bare(pair[2]!) : (list[1]!.match(/\s*"(?:\\.|[^"\\])*"\s*(?=,|$)|\s*'(?:''|[^'])*'\s*(?=,|$)|[^,]+/g) ?? []).map(bare).filter((one) => one !== ""));
     }
   }
   const said = (name: string) => [facts.get(name) ?? ""].flat().join(" ").trim();

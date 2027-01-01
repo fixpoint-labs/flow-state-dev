@@ -7,7 +7,7 @@ A living wiki of what you decide, want and learn. It fills itself as you work, e
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/knowledge-hub --out /tmp`
-2. In Workstation, open **Plugins** on the left rail, press **Install plugin**, choose `/tmp/knowledge-hub-2.0.0.fsd-plugin`, then **Approve and restart**.
+2. In Workstation, open **Plugins** on the left rail, press **Install plugin**, choose `/tmp/knowledge-hub-2.0.1.fsd-plugin`, then **Approve and restart**.
 3. Press **Knowledge Hub** on the left rail, then **Show me a sample**, and open **Map**. The first thing you keep takes the sample's place.
 
 ## What it does
@@ -23,7 +23,8 @@ A living wiki of what you decide, want and learn. It fills itself as you work, e
 ## What it trusts
 
 - Text on a web page can reach a teammate's answer, and from there the hub. So each exchange is judged alone, and one that tries to steer whoever reads it is set aside, where you can see it.
-- A note made only from what teammates or programs said is marked, and its title isn't given to the team until you press **It's right** or something you said joins it. Nothing a teammate said becomes something to do.
+- What you said and what teammates or programs said are sorted and mapped apart. A note or topic that got its name from theirs isn't named to the team, also when something of yours joins it, until you edit the note or press **It's right**. Nothing a teammate said becomes something to do.
+- A reply you keep with the button counts as yours, because you chose it.
 - Tasks and turns that Workstation marks as started by someone outside your team aren't listened to.
 - An exchange with what looks like a password or a key is never kept or sent to be judged. This goes by common patterns, so it can miss one.
 - What a plugin's page sends to a teammate on your behalf counts as said by you, because Workstation doesn't tell the two apart.
@@ -32,8 +33,8 @@ A living wiki of what you decide, want and learn. It fills itself as you work, e
 ## What it costs
 
 - **Listening** asks Workstation's evaluation model (`typesafe-ai/jev`), when it is on in your list of models and there is a Vercel AI Gateway key. Otherwise it asks your model for small jobs. It asks once for each exchange, at most 200 a day, with up to 8,000 characters of each side. Short and trivial exchanges are dropped first, by code.
-- **Filing** uses your team's model: once to sort up to 40 captures, and once for each note it changes. It gets those captures, short lines about up to 60 notes, your teammates' names and descriptions, and the text of each note it changes.
-- **The map** uses your model for synthesis: one call for each 60 new or changed notes, with titles and short descriptions only.
+- **Filing** uses your team's model: once to sort up to 40 captures, once more when both you and your team left some, and once for each note it changes. It gets those captures, short lines about up to 60 notes, your teammates' names and descriptions, and the text of each note it changes.
+- **The map** uses your model for synthesis: one call for each 60 new or changed notes, yours and your team's apart, with titles and short descriptions only.
 - **Each teammate's turn** is longer by the list of topics, at most about 3,000 characters.
 - Listening and the list can each be turned off in **Settings**. With filing set to "Only when I ask", the map waits for you too.
 

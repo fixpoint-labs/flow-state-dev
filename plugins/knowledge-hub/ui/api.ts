@@ -187,7 +187,8 @@ export function useHandOver() {
     async (work: Work, who: string) => {
       const held = await holder(client, who);
       // Before the task is filed, so that its result finds the work however soon it comes.
-      await run("edit", { do: "handWork", id: work.id, who, session: held.session });
+      const { refused } = await run<{ refused?: string }>("edit", { do: "handWork", id: work.id, who, session: held.session });
+      if (refused !== undefined) throw new Error(refused);
       let taskId: string;
       try {
         taskId = await fileTask(client, held, work, who);

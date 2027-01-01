@@ -58,7 +58,7 @@ export interface Note {
   readonly version: number;
   /** Earlier versions, oldest first. */
   readonly past: readonly Past[];
-  /** The user said that it is right. */
+  /** The user stands behind its name: it was made from their words alone, or they said that it is right. */
   readonly confirmed: boolean;
   readonly sample: boolean;
 }
@@ -147,8 +147,8 @@ export const headOf = ({ body: _body, past: _past, confirmed: _confirmed, source
 
 /** Whether a capture is the user's own word, and not what a teammate or a program said. */
 export const isOwn = (one: Pick<Capture, "by">): boolean => one.by === "you" || one.by === "reply" || one.by === "heard";
-/** Whether a user stands behind a note: they wrote in it, said so, or some of it came from them. `own` holds the captures that did. */
-export const isYours = (note: Pick<Note, "by" | "past" | "sources" | "confirmed">, own: ReadonlySet<string>): boolean => note.confirmed || touched(note) || note.sources.some((id) => own.has(id));
+/** Whether the user stands behind its name, line and tags. One thing of theirs among its sources isn't enough: a name that a web page or a teammate led to stays that. */
+export const isYours = (note: Pick<Note, "by" | "past" | "confirmed">): boolean => note.confirmed || touched(note);
 /** Whether the user wrote any version of it. */
 export const touched = (note: Pick<Note, "by" | "past">): boolean => note.by === "you" || note.past.some((one) => one.by === "you");
 
@@ -255,6 +255,8 @@ export interface Topic {
   readonly id: string;
   readonly name: string;
   readonly notes: readonly string[];
+  /** It was named from notes the user stands behind, and nothing else. Only then is the team told its name. */
+  readonly own: boolean;
 }
 export interface Link {
   readonly a: string;
@@ -280,12 +282,12 @@ export const EMPTY_CHART: Chart = { at: 0, drawing: null, topics: [], links: [],
 export const isDrawing = (chart: Chart, now: number): boolean => chart.drawing !== null && now - chart.drawing < CUT_OFF;
 export const pairOf = (a: string, b: string): string => [a, b].sort().join("|");
 
-/** The notes to place next: those new or changed since they were placed, and the ones around them that share their words. */
-export function toPlace(notes: readonly Note[], chart: Chart): { readonly fresh: Note[]; readonly around: Note[]; readonly left: number } {
+/** Which of `notes` to place next: those new or changed since they were placed, and the ones in `all` around them that share their words. */
+export function toPlace(notes: readonly Note[], chart: Chart, all = notes): { readonly fresh: Note[]; readonly around: Note[]; readonly left: number } {
   const changed = notes.filter((one) => chart.placed[one.id] !== one.version).sort((a, b) => a.changed - b.changed);
   const fresh = changed.slice(0, MOST.mapped);
   const ids = new Set(fresh.map((one) => one.id));
-  const others = notes.filter((one) => !ids.has(one.id));
+  const others = all.filter((one) => !ids.has(one.id));
   const near = new Map<string, Note>();
   // Each note's nearest come first, so that one with many words doesn't crowd out the others' neighbours.
   const nearest = fresh.map((one) => findNotes(others, `${one.title} ${one.about} ${one.tags.join(" ")}`).slice(0, 8));
@@ -298,23 +300,31 @@ export interface Drawn {
   readonly links: readonly { readonly a: number; readonly b: number; readonly why: string }[];
   readonly twins: readonly { readonly a: number; readonly b: number; readonly why: string }[];
 }
-/** The chart with a model's answer in it, once everything it made up is out. `listed` are the notes it saw, the first `fresh` of them to be placed. */
-export function charted(chart: Chart, drawn: Drawn, listed: readonly Note[], fresh: number, notes: readonly Note[], now: number, newId: () => string): Chart {
+/** What a mapping model was shown: the topics, by id, the notes, the first `fresh` of them to be placed, and whether the user stands behind all of it. */
+export interface Shown {
+  readonly topics: readonly string[];
+  readonly listed: readonly Note[];
+  readonly fresh: number;
+  readonly own: boolean;
+}
+/** The chart with a model's answer in it, once everything it made up is out. */
+export function charted(chart: Chart, drawn: Drawn, { topics: known, listed, fresh, own }: Shown, notes: readonly Note[], now: number, newId: () => string): Chart {
   const there = new Set(notes.map((one) => one.id));
   const topics = chart.topics.map((one) => ({ ...one, notes: one.notes.filter((id) => there.has(id)) }));
   const moved = new Map<string, string>();
   for (const { note, topic, name } of drawn.places) {
     const id = listed[note - 1]?.id;
     const title = oneLine(name, LONGEST.topicName);
-    if (id === undefined || !there.has(id) || moved.has(id)) continue;
-    let home = topics[topic - 1] ?? topics.find((one) => title !== "" && sameTitle(one.name, title));
+    // What the team said moves no note of the user's.
+    if (id === undefined || !there.has(id) || moved.has(id) || (!own && note > fresh)) continue;
+    let home = topics.find((one) => one.id === known[topic - 1]) ?? topics.find((one) => title !== "" && sameTitle(one.name, title));
     if (home === undefined) {
       if (title === "" || topics.length >= MOST.topics) continue;
-      topics.push((home = { id: newId(), name: title, notes: [] }));
+      topics.push((home = { id: newId(), name: title, notes: [], own }));
     }
     moved.set(id, home.id);
   }
-  const placed = topics.map((one) => ({ ...one, notes: [...one.notes.filter((id) => !moved.has(id)), ...[...moved].filter(([, to]) => to === one.id).map(([id]) => id)] })).filter((one) => one.notes.length > 0);
+  const placed = topics.map((one) => ({ ...one, notes: [...one.notes.filter((id) => !moved.has(id)), ...[...moved].filter(([, to]) => to === one.id).map(([id]) => id)], own: one.own || (own && [...moved.values()].includes(one.id)) })).filter((one) => one.notes.length > 0);
   const pairs = (given: Drawn["links"]): Link[] => {
     const found = new Map<string, Link>();
     for (const { a, b, why } of given) {
@@ -363,16 +373,16 @@ export function around(id: string, notes: readonly Pick<Note, "id" | "links">[],
 /** A name as it may stand in what every teammate reads: one short line, with nothing that could end its quotes or its block. */
 const plainName = (text: string, most: number): string => oneLine(inert(text).replace(/["“”`]/g, "'"), most);
 /**
- * What every teammate is told of the hub: its topics, and the titles in each. Only notes a user stands
- * behind are named. The others, made from what teammates and programs said alone, are counted, so that a
- * text planted in a web page can't reach the whole team as a title.
+ * What every teammate is told of the hub: its topics, and the titles in each. Only what the user stands
+ * behind is named. Notes and topics that got their name with a teammate's or a program's words in sight
+ * are only counted, so that a text planted in a web page can't reach the whole team as a name.
  */
-export function overviewOf(notes: readonly Note[], topics: readonly Topic[], own: ReadonlySet<string>): string {
+export function overviewOf(notes: readonly Note[], topics: readonly Topic[]): string {
   const real = notes.filter((one) => !one.sample).sort((a, b) => b.changed - a.changed);
   if (real.length === 0) return "";
-  const home = new Map(topics.flatMap((topic) => topic.notes.map((id) => [id, topic.name] as const)));
+  const home = new Map(topics.filter((topic) => topic.own).flatMap((topic) => topic.notes.map((id) => [id, topic.name] as const)));
   const groups = new Map<string, string[]>();
-  for (const note of real) if (isYours(note, own)) groups.set(home.get(note.id) ?? "", [...(groups.get(home.get(note.id) ?? "") ?? []), plainName(note.title, 80)]);
+  for (const note of real) if (isYours(note)) groups.set(home.get(note.id) ?? "", [...(groups.get(home.get(note.id) ?? "") ?? []), plainName(note.title, 80)]);
   const lines: string[] = [];
   let named = 0;
   let letters = 0;
@@ -453,7 +463,7 @@ export function planned(sorted: Sorted, batch: readonly string[], listed: readon
       fresh: known === undefined,
       title: known?.title ?? twin?.title ?? title,
       type: known?.type ?? twin?.type ?? (isType(one.type) ? one.type : "topic"),
-      about: oneLine(one.about, LONGEST.about) || (known?.about ?? ""),
+      about: oneLine(one.about, LONGEST.about) || (twin?.about ?? known?.about ?? ""),
       tags: tagsOf([...(known?.tags ?? []), ...(twin?.tags ?? []), ...one.tags]),
       captures: [...new Set([...(twin?.captures ?? []), ...captures])],
       related: [...new Set([...(twin?.related ?? []), ...one.related])],

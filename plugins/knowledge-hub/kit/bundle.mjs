@@ -31,7 +31,7 @@ var sameTitle = (a, b) => plainWords(a) === plainWords(b);
 var plainWords = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 var headOf = ({ body: _body, past: _past, confirmed: _confirmed, sources, ...head }, yours) => ({ ...head, sources: sources.length, yours });
 var isOwn = (one) => one.by === "you" || one.by === "reply" || one.by === "heard";
-var isYours = (note, own2) => note.confirmed || touched(note) || note.sources.some((id2) => own2.has(id2));
+var isYours = (note) => note.confirmed || touched(note);
 var touched = (note) => note.by === "you" || note.past.some((one) => one.by === "you");
 function revised(note, next, by2, now) {
   const says = { ...note, ...next };
@@ -83,32 +83,32 @@ var lookedMore = (looked, now, seen, kept2) => looked.day === dayOf(now) ? { ...
 var EMPTY_CHART = { at: 0, drawing: null, topics: [], links: [], twins: [], apart: [], placed: {}, trouble: "" };
 var isDrawing = (chart, now) => chart.drawing !== null && now - chart.drawing < CUT_OFF;
 var pairOf = (a, b) => [a, b].sort().join("|");
-function toPlace(notes, chart) {
+function toPlace(notes, chart, all = notes) {
   const changed = notes.filter((one) => chart.placed[one.id] !== one.version).sort((a, b) => a.changed - b.changed);
   const fresh = changed.slice(0, MOST.mapped);
   const ids = new Set(fresh.map((one) => one.id));
-  const others = notes.filter((one) => !ids.has(one.id));
+  const others = all.filter((one) => !ids.has(one.id));
   const near = /* @__PURE__ */ new Map();
   const nearest = fresh.map((one) => findNotes(others, `${one.title} ${one.about} ${one.tags.join(" ")}`).slice(0, 8));
   for (let rank = 0; rank < 8; rank += 1) for (const list of nearest) if (list[rank] !== void 0 && near.size < MOST.around) near.set(list[rank].id, list[rank]);
   return { fresh, around: [...near.values()], left: changed.length - fresh.length };
 }
-function charted(chart, drawn, listed, fresh, notes, now, newId) {
+function charted(chart, drawn, { topics: known, listed, fresh, own: own2 }, notes, now, newId) {
   const there = new Set(notes.map((one) => one.id));
   const topics = chart.topics.map((one) => ({ ...one, notes: one.notes.filter((id2) => there.has(id2)) }));
   const moved = /* @__PURE__ */ new Map();
   for (const { note, topic, name } of drawn.places) {
     const id2 = listed[note - 1]?.id;
     const title = oneLine(name, LONGEST.topicName);
-    if (id2 === void 0 || !there.has(id2) || moved.has(id2)) continue;
-    let home = topics[topic - 1] ?? topics.find((one) => title !== "" && sameTitle(one.name, title));
+    if (id2 === void 0 || !there.has(id2) || moved.has(id2) || !own2 && note > fresh) continue;
+    let home = topics.find((one) => one.id === known[topic - 1]) ?? topics.find((one) => title !== "" && sameTitle(one.name, title));
     if (home === void 0) {
       if (title === "" || topics.length >= MOST.topics) continue;
-      topics.push(home = { id: newId(), name: title, notes: [] });
+      topics.push(home = { id: newId(), name: title, notes: [], own: own2 });
     }
     moved.set(id2, home.id);
   }
-  const placed = topics.map((one) => ({ ...one, notes: [...one.notes.filter((id2) => !moved.has(id2)), ...[...moved].filter(([, to]) => to === one.id).map(([id2]) => id2)] })).filter((one) => one.notes.length > 0);
+  const placed = topics.map((one) => ({ ...one, notes: [...one.notes.filter((id2) => !moved.has(id2)), ...[...moved].filter(([, to]) => to === one.id).map(([id2]) => id2)], own: one.own || own2 && [...moved.values()].includes(one.id) })).filter((one) => one.notes.length > 0);
   const pairs = (given) => {
     const found2 = /* @__PURE__ */ new Map();
     for (const { a, b, why } of given) {
@@ -151,12 +151,12 @@ function around(id2, notes, links) {
   return [...found2].filter(([other]) => notes.some((one) => one.id === other)).map(([other, why]) => ({ id: other, why }));
 }
 var plainName = (text, most) => oneLine(inert(text).replace(/["“”`]/g, "'"), most);
-function overviewOf(notes, topics, own2) {
+function overviewOf(notes, topics) {
   const real = notes.filter((one) => !one.sample).sort((a, b) => b.changed - a.changed);
   if (real.length === 0) return "";
-  const home = new Map(topics.flatMap((topic) => topic.notes.map((id2) => [id2, topic.name])));
+  const home = new Map(topics.filter((topic) => topic.own).flatMap((topic) => topic.notes.map((id2) => [id2, topic.name])));
   const groups = /* @__PURE__ */ new Map();
-  for (const note of real) if (isYours(note, own2)) groups.set(home.get(note.id) ?? "", [...groups.get(home.get(note.id) ?? "") ?? [], plainName(note.title, 80)]);
+  for (const note of real) if (isYours(note)) groups.set(home.get(note.id) ?? "", [...groups.get(home.get(note.id) ?? "") ?? [], plainName(note.title, 80)]);
   const lines = [];
   let named2 = 0;
   let letters = 0;
@@ -207,7 +207,7 @@ function planned(sorted, batch, listed, team, heads, newId) {
       fresh: known === void 0,
       title: known?.title ?? twin?.title ?? title,
       type: known?.type ?? twin?.type ?? (isType(one.type) ? one.type : "topic"),
-      about: oneLine(one.about, LONGEST.about) || (known?.about ?? ""),
+      about: oneLine(one.about, LONGEST.about) || (twin?.about ?? known?.about ?? ""),
       tags: tagsOf([...known?.tags ?? [], ...twin?.tags ?? [], ...one.tags]),
       captures: [.../* @__PURE__ */ new Set([...twin?.captures ?? [], ...captures])],
       related: [.../* @__PURE__ */ new Set([...twin?.related ?? [], ...one.related])]
@@ -312,9 +312,9 @@ function sample(now) {
     last: { at: Math.round(now - 1 * DAY), captures: 2, aside: 0, notes: [{ id: "sample-n1", title: "Pricing", fresh: false }], work: 1, trouble: "" },
     chart: {
       topics: [
-        { id: "sample-t1", name: "Pilot", notes: ["sample-n4", "sample-n2", "sample-n7", "sample-n8"] },
-        { id: "sample-t2", name: "Product", notes: ["sample-n3", "sample-n5", "sample-n6"] },
-        { id: "sample-t3", name: "Money", notes: ["sample-n1", "sample-n9"] }
+        { id: "sample-t1", name: "Pilot", notes: ["sample-n4", "sample-n2", "sample-n7", "sample-n8"], own: true },
+        { id: "sample-t2", name: "Product", notes: ["sample-n3", "sample-n5", "sample-n6"], own: true },
+        { id: "sample-t3", name: "Money", notes: ["sample-n1", "sample-n9"], own: true }
       ],
       links: [
         { a: "sample-n2", b: "sample-n3", why: "Lena's paper waiting list is where this began" },
@@ -408,7 +408,7 @@ var linkSchema = z.object({ a: z.string(), b: z.string(), why: z.string() });
 var chartSchema = z.object({
   at: z.number(),
   drawing: z.number().nullable().default(null),
-  topics: z.array(z.object({ id, name: z.string(), notes: z.array(z.string()) })),
+  topics: z.array(z.object({ id, name: z.string(), notes: z.array(z.string()), own: z.boolean().default(false) })),
   links: z.array(linkSchema),
   twins: z.array(linkSchema),
   apart: z.array(z.string()),
@@ -444,10 +444,10 @@ var update = (ref, next) => retryOnConflict(() => updateStateWith(ref, next));
 var changeDesk = (ctx, next) => update(held(ctx).knowledgeHubDesk, next);
 var changeChart = (ctx, next) => update(held(ctx).knowledgeHubChart, (now) => (now = next(now), { state: now, result: now }));
 async function settle(ctx) {
-  const [captures, notes] = await Promise.all([capturesOf(ctx), notesOf(ctx)]);
+  const notes = await notesOf(ctx);
   const ids = new Set(notes.map((one) => one.id));
   const chart = await changeChart(ctx, (now) => pruned(now, ids));
-  const text = readDesk(ctx).tell ? overviewOf(notes, chart.topics, new Set(captures.filter(isOwn).map((one) => one.id))) : "";
+  const text = readDesk(ctx).tell ? overviewOf(notes, chart.topics) : "";
   if (text !== readOverview(ctx)) await update(held(ctx).knowledgeHubOverview, () => ({ state: { text }, result: null }));
 }
 async function changeNote(ctx, key, next) {
@@ -644,9 +644,10 @@ var look = sequencer({ name: "lookAtWhatWasHeard", inputSchema: z2.unknown() }).
 // ../../plugins/knowledge-hub/kit/filing.ts
 var TEAM_MODEL = "intent/chat";
 var REWRITTEN = 12e3;
-var jobSchema = z3.object({ note: z3.string(), fresh: z3.boolean(), title: z3.string(), type: typeSchema, about: z3.string(), tags: z3.array(z3.string()), captures: z3.array(z3.string()), related: z3.array(z3.string()), began: z3.number() });
+var jobSchema = z3.object({ note: z3.string(), fresh: z3.boolean(), title: z3.string(), type: typeSchema, about: z3.string(), tags: z3.array(z3.string()), captures: z3.array(z3.string()), related: z3.array(z3.string()), own: z3.boolean() });
 var doneSchema = z3.object({ note: z3.string(), title: z3.string(), fresh: z3.boolean(), captures: z3.array(z3.string()), ok: z3.boolean(), why: z3.string().optional() });
-var begunSchema = z3.object({ began: z3.number(), batch: z3.array(z3.string()), listed: z3.array(z3.string()), team: z3.array(z3.string()), text: z3.string() });
+var lotSchema = z3.object({ own: z3.boolean(), batch: z3.array(z3.string()), listed: z3.array(z3.string()), text: z3.string() });
+var begunSchema = z3.object({ began: z3.number(), lots: z3.array(lotSchema), team: z3.array(z3.string()) });
 var filedSchema = z3.object({ filed: z3.number(), left: z3.number(), refused: z3.string().optional() });
 var fileInput = z3.object({ by: z3.enum(["user", "schedule"]) });
 var attr = (text) => inert(text).replace(/["\n]/g, " ");
@@ -667,29 +668,34 @@ var begin = handler2({
   execute: async ({ by: by2 }, ctx) => {
     const now = Date.now();
     if (by2 === "schedule" && !isDue(readDesk(ctx), now)) return { begun: null };
-    const batch = batchOf(await capturesOf(ctx));
-    if (batch.length === 0) {
+    const captures = await capturesOf(ctx);
+    const batches = [true, false].map((own2) => ({ own: own2, batch: batchOf(captures.filter((one) => isOwn(one) === own2)) })).filter(({ batch }) => batch.length > 0);
+    if (batches.length === 0) {
       if (by2 === "schedule") await changeDesk(ctx, (desk) => ({ state: { ...desk, ran: now }, result: null }));
       return { begun: null };
     }
     const mine = await changeDesk(ctx, (desk) => isFiling(desk, now) ? { state: desk, result: false } : { state: { ...desk, filing: now, ran: now }, result: true });
     if (!mine) return { begun: null, refused: "The inbox is being filed already." };
     const notes = (await notesOf(ctx)).filter((one) => !one.sample);
-    const listed = nearby(notes, batch);
     const { team } = readDesk(ctx);
-    const titles = new Map(notes.map((one) => [one.id, one.title]));
-    const text = [
-      `<notes>
+    const lots = batches.map(({ own: own2, batch }) => {
+      const known = own2 ? notes.filter(isYours) : notes;
+      const listed = nearby(known, batch);
+      const titles = new Map(known.map((one) => [one.id, one.title]));
+      const text = [
+        `<notes>
 ${listed.map((one, i) => `${i + 1}. [${one.type}] ${inert(one.title)}${one.about === "" ? "" : `: ${inert(one.about)}`}${one.tags.length === 0 ? "" : ` (${inert(one.tags.join(", "))})`}`).join("\n") || "None yet."}
 </notes>`,
-      `<team>
+        `<team>
 ${team.map((one, i) => `${i + 1}. ${inert(one.name)}: ${inert(one.description).replace(/\s+/g, " ")}`).join("\n") || "Nobody."}
 </team>`,
-      `<captures>
+        `<captures>
 ${batch.map((one, i) => quoted(one, i + 1, (id2) => titles.get(id2))).join("\n\n")}
 </captures>`
-    ].join("\n\n");
-    return { begun: { began: now, batch: batch.map((one) => one.id), listed: listed.map((one) => one.id), team: team.map((one) => one.id), text } };
+      ].join("\n\n");
+      return { own: own2, batch: batch.map((one) => one.id), listed: listed.map((one) => one.id), text };
+    });
+    return { begun: { began: now, lots, team: team.map((one) => one.id) } };
   }
 });
 var sortedSchema = z3.object({
@@ -716,7 +722,7 @@ var sortedSchema = z3.object({
 });
 var sort = generator2({
   name: "sortCaptures",
-  inputSchema: begunSchema,
+  inputSchema: lotSchema,
   outputSchema: sortedSchema,
   itemVisibility: { client: false, history: false },
   model: TEAM_MODEL,
@@ -737,28 +743,41 @@ var sort = generator2({
   ].join("\n"),
   user: (input2) => input2.text
 });
+var unsorted = handler2({ name: "leaveLot", inputSchema: z3.unknown(), outputSchema: z3.null(), execute: () => null });
+var sortLot = sequencer2({ name: "sortLot", inputSchema: lotSchema }).step(sort).rescue([{ block: unsorted }]);
 var plan = handler2({
   name: "planFiling",
-  inputSchema: sortedSchema,
+  inputSchema: z3.array(sortedSchema.nullable()),
   parentInputSchema: begunSchema,
   outputSchema: z3.array(jobSchema),
   resources,
   execute: async (sorted, ctx) => {
-    const { began, batch, listed, team } = ctx.parent.input;
+    const { began, lots, team } = ctx.parent.input;
+    if (sorted.every((one) => one === null)) throw new Error("No model answered.");
     const notes = await notesOf(ctx);
-    const found2 = planned(sorted, batch, listed, team, notes.filter((one) => !one.sample), () => `n-${crypto.randomUUID()}`);
-    const own2 = new Set((await Promise.all(batch.map((key) => captureOf(ctx, key)))).flatMap((one) => one !== void 0 && isOwn(one) ? [one.id] : []));
-    const work = found2.work.filter((one) => one.captures.some((capture) => own2.has(capture)));
-    const fresh = found2.jobs.filter((job) => job.fresh).length;
+    const jobs = /* @__PURE__ */ new Map();
+    const found2 = { work: [], errands: [], aside: [] };
+    for (const [i, { own: own2, batch, listed }] of lots.entries()) {
+      if (sorted[i] == null) continue;
+      const plan2 = planned(sorted[i], batch, listed, team, [...notes.filter((one) => !one.sample), ...[...jobs.values()].filter((job) => job.fresh).map((job) => ({ ...job, id: job.note }))], () => `n-${crypto.randomUUID()}`);
+      for (const job of plan2.jobs) {
+        const first = jobs.get(job.note);
+        jobs.set(job.note, first === void 0 ? { ...job, tags: [...job.tags], captures: [...job.captures], related: [...job.related], own: own2 } : { ...first, captures: [...first.captures, ...job.captures] });
+      }
+      found2.aside.push(...plan2.aside);
+      if (own2) found2.work.push(...plan2.work);
+      else found2.errands.push(...plan2.work.flatMap((one) => one.captures));
+    }
+    const { work } = found2;
+    const fresh = [...jobs.values()].filter((job) => job.fresh).length;
     if (notes.length + fresh > MOST.notes) throw new Refused(`The hub holds ${MOST.notes.toLocaleString("en")} notes. Delete some first.`);
     if (work.length > 0)
       await changeDesk(ctx, (desk) => ({ state: { ...desk, work: withWork(desk.work, work.map((one) => ({ ...one, id: `w-${crypto.randomUUID()}`, at: began, state: "open", task: null, sample: false }))) }, result: null }));
-    const inNote = new Set(found2.jobs.flatMap((job) => job.captures));
+    const inNote = new Set([...jobs.values()].flatMap((job) => job.captures));
     for (const { capture, why } of found2.aside) await changeCapture(ctx, capture, (now) => now.state === "waiting" ? { ...now, state: "aside", why } : now);
     for (const capture of new Set(work.flatMap((one) => one.captures))) if (!inNote.has(capture)) await changeCapture(ctx, capture, (now) => now.state === "waiting" ? { ...now, state: "filed" } : now);
-    const wanted = new Set(work.flatMap((one) => one.captures));
-    for (const capture of new Set(found2.work.flatMap((one) => one.captures))) if (!inNote.has(capture) && !wanted.has(capture)) await changeCapture(ctx, capture, (now) => now.state === "waiting" ? { ...now, state: "aside", why: "Something to do that a teammate brought up, and not you." } : now);
-    return found2.jobs.map((job) => ({ ...job, tags: [...job.tags], captures: [...job.captures], related: [...job.related], began }));
+    for (const capture of new Set(found2.errands)) if (!inNote.has(capture)) await changeCapture(ctx, capture, (now) => now.state === "waiting" ? { ...now, state: "aside", why: "Something to do that a teammate brought up, and not you." } : now);
+    return [...jobs.values()];
   }
 });
 var drawnUp = z3.object({ job: jobSchema, version: z3.number(), long: z3.boolean(), fresh: z3.array(z3.string()), text: z3.string() });
@@ -821,7 +840,7 @@ var keepNote = handler2({
       const body = said.body === void 0 || said.body.length > LONGEST.body ? "" : said.body;
       if (job.fresh) {
         if (body.trim() === "") throw new Refused("The model wrote nothing.");
-        const note = { id: job.note, title: job.title, type: job.type, about: job.about, tags: job.tags, body: body.trim(), links: job.related, sources: captures.map((one) => one.id), made: now, changed: now, by: "librarian", version: 1, past: [], confirmed: false, sample: false };
+        const note = { id: job.note, title: job.title, type: job.type, about: job.about, tags: job.tags, body: body.trim(), links: job.related, sources: captures.map((one) => one.id), made: now, changed: now, by: "librarian", version: 1, past: [], confirmed: job.own, sample: false };
         await putNote(ctx, note);
       } else
         await changeNote(ctx, job.note, (note) => {
@@ -830,8 +849,8 @@ var keepNote = handler2({
           return revised(
             note,
             {
-              about: job.about,
-              tags: job.tags,
+              // What the team said goes in the text, and never in the line and tags of a note the user stands behind.
+              ...note.version === version && (job.own || !isYours(note)) ? { about: job.about, tags: job.tags } : {},
               body: text,
               links: [.../* @__PURE__ */ new Set([...note.links, ...job.related])],
               sources: [.../* @__PURE__ */ new Set([...note.sources, ...captures.map((one) => one.id)])]
@@ -869,7 +888,8 @@ var end = handler2({
   outputSchema: filedSchema,
   resources,
   execute: async (jobs, ctx) => {
-    const { began, batch } = ctx.parent.input;
+    const { began, lots } = ctx.parent.input;
+    const batch = lots.flatMap((lot) => lot.batch);
     const failed = new Set(jobs.filter((job) => !job.ok).flatMap((job) => job.captures));
     for (const capture of new Set(jobs.filter((job) => job.ok).flatMap((job) => job.captures))) if (!failed.has(capture)) await changeCapture(ctx, capture, (now) => now.state === "waiting" ? { ...now, state: "filed" } : now);
     await settle(ctx);
@@ -903,7 +923,7 @@ var stopped = handler2({
     return finish(ctx, { at: Date.now(), captures: 0, aside: 0, notes: [], work: 0, trouble: `${said} Everything still waits in the inbox.` }, left);
   }
 });
-var fileBatch = sequencer2({ name: "fileBatch", inputSchema: begunSchema }).step(sort).step(plan).forEach(fileNote, { maxConcurrency: 4 }).step(end).rescue([{ block: stopped }]);
+var fileBatch = sequencer2({ name: "fileBatch", inputSchema: begunSchema }).forEach((begun) => begun.lots, sortLot, { maxConcurrency: 2 }).step(plan).forEach(fileNote, { maxConcurrency: 4 }).step(end).rescue([{ block: stopped }]);
 var notNow = handler2({
   name: "notNow",
   inputSchema: z3.object({ begun: z3.null(), refused: z3.string().optional() }),
@@ -928,47 +948,55 @@ async function joinNotes(ctx, id2, other, by2) {
   await changeNote(ctx, into.id, (one) => {
     const body = [one.body, `## ${from.title}`, from.body].filter((part) => part.trim() !== "").join("\n\n");
     if (body.length > LONGEST.body) throw new Refused("Together these notes are too long for one.");
-    return revised(one, { body, tags: tagsOf([...one.tags, ...from.tags]), sources: [.../* @__PURE__ */ new Set([...one.sources, ...from.sources])], links: [.../* @__PURE__ */ new Set([...one.links, ...from.links])].filter((link) => link !== from.id && link !== one.id) }, by2, Date.now());
+    return revised(one, { body, tags: isYours(one) && !isYours(from) ? one.tags : tagsOf([...one.tags, ...from.tags]), sources: [.../* @__PURE__ */ new Set([...one.sources, ...from.sources])], links: [.../* @__PURE__ */ new Set([...one.links, ...from.links])].filter((link) => link !== from.id && link !== one.id) }, by2, Date.now());
   });
   await release(ctx, from, into.id);
   await dropNote(ctx, from.id);
 }
 var drawInput = z4.object({ by: z4.enum(["user", "schedule"]) });
 var drawnSchema = z4.object({ placed: z4.number(), left: z4.number(), refused: z4.string().optional() });
-var listedSchema = z4.object({ listed: z4.array(z4.object({ id: z4.string(), version: z4.number() })), fresh: z4.number(), left: z4.number(), text: z4.string() });
+var lotSchema2 = z4.object({ own: z4.boolean(), topics: z4.array(z4.string()), listed: z4.array(z4.object({ id: z4.string(), version: z4.number() })), fresh: z4.number(), text: z4.string() });
+var begunSchema2 = z4.object({ lots: z4.array(lotSchema2), left: z4.number() });
 var DAY2 = 24 * 60 * 6e4;
 var DUE = DAY2 - 5 * 6e4;
 var begin2 = handler3({
   name: "beginMap",
   inputSchema: drawInput,
-  outputSchema: z4.object({ begun: listedSchema.nullable(), refused: z4.string().optional() }),
+  outputSchema: z4.object({ begun: begunSchema2.nullable(), refused: z4.string().optional() }),
   resources,
   execute: async ({ by: by2 }, ctx) => {
     const now = Date.now();
     if (by2 === "schedule" && (readDesk(ctx).auto === "off" || now - readChart(ctx).at < DUE)) return { begun: null };
     const notes = (await notesOf(ctx)).filter((one) => !one.sample);
-    const { fresh, around: around2, left } = toPlace(notes, readChart(ctx));
-    if (fresh.length === 0) return { begun: null, refused: notes.length === 0 ? "There are no notes yet." : "Every note is on the map." };
+    const lots = [true, false].flatMap((own2) => {
+      const of = notes.filter((one) => isYours(one) === own2);
+      const next = toPlace(of, readChart(ctx), own2 ? of : notes);
+      return next.fresh.length === 0 ? [] : [{ own: own2, ...next }];
+    });
+    if (lots.length === 0) return { begun: null, refused: notes.length === 0 ? "There are no notes yet." : "Every note is on the map." };
     let mine = false;
     const chart = await changeChart(ctx, (one) => (mine = !isDrawing(one, now), mine ? { ...one, drawing: now } : one));
     if (!mine) return { begun: null, refused: "The map is being drawn already." };
-    const listed = [...fresh, ...around2];
-    const line2 = (one, i) => {
-      const topic = chart.topics.findIndex((each) => each.notes.includes(one.id));
-      return `${i + 1}. [${one.type}] ${inert(one.title)}${one.about === "" ? "" : `: ${inert(one.about)}`}${one.tags.length === 0 ? "" : ` (${inert(one.tags.join(", "))})`}${topic < 0 ? "" : ` {topic ${topic + 1}}`}`;
-    };
-    const text = [
-      `<topics>
-${chart.topics.map((one, i) => `${i + 1}. ${inert(one.name)} (${one.notes.length})`).join("\n") || "None yet."}
+    const drawnUp2 = lots.map(({ own: own2, fresh, around: around2 }) => {
+      const topics = chart.topics.filter((one) => one.own || !own2);
+      const line2 = (one, i) => {
+        const topic = topics.findIndex((each) => each.notes.includes(one.id));
+        return `${i + 1}. [${one.type}] ${inert(one.title)}${one.about === "" ? "" : `: ${inert(one.about)}`}${one.tags.length === 0 ? "" : ` (${inert(one.tags.join(", "))})`}${topic < 0 ? "" : ` {topic ${topic + 1}}`}`;
+      };
+      const text = [
+        `<topics>
+${topics.map((one, i) => `${i + 1}. ${inert(one.name)} (${one.notes.length})`).join("\n") || "None yet."}
 </topics>`,
-      `<new-notes>
+        `<new-notes>
 ${fresh.map(line2).join("\n")}
 </new-notes>`,
-      `<notes-around>
+        `<notes-around>
 ${around2.map((one, i) => line2(one, fresh.length + i)).join("\n") || "None."}
 </notes-around>`
-    ].join("\n\n");
-    return { begun: { listed: listed.map(({ id: id2, version }) => ({ id: id2, version })), fresh: fresh.length, left, text } };
+      ].join("\n\n");
+      return { own: own2, topics: topics.map((one) => one.id), listed: [...fresh, ...around2].map(({ id: id2, version }) => ({ id: id2, version })), fresh: fresh.length, text };
+    });
+    return { begun: { lots: drawnUp2, left: lots.reduce((sum, one) => sum + one.left, 0) } };
   }
 });
 var pair = (why) => z4.array(z4.object({ a: z4.number().describe("The number of one note."), b: z4.number().describe("The number of the other."), why: z4.string().describe(why) }));
@@ -979,7 +1007,7 @@ var mapSchema = z4.object({
 });
 var drawMap = generator3({
   name: "drawMap",
-  inputSchema: listedSchema,
+  inputSchema: lotSchema2,
   outputSchema: mapSchema,
   itemVisibility: { client: false, history: false },
   model: "intent/synthesize",
@@ -994,25 +1022,37 @@ var drawMap = generator3({
   ].join("\n"),
   user: (input2) => input2.text
 });
+var undrawn = handler3({ name: "leaveNotes", inputSchema: z4.unknown(), outputSchema: z4.null(), execute: () => null });
+var drawLot = sequencer3({ name: "drawLot", inputSchema: lotSchema2 }).step(drawMap).rescue([{ block: undrawn }]);
 var JOINS = 5;
 var keepMap = handler3({
   name: "keepMap",
-  inputSchema: mapSchema,
-  parentInputSchema: listedSchema,
+  inputSchema: z4.array(mapSchema.nullable()),
+  parentInputSchema: begunSchema2,
   outputSchema: drawnSchema,
   resources,
   execute: async (drawn, ctx) => {
-    const { listed, fresh, left } = ctx.parent.input;
+    const { lots, left } = ctx.parent.input;
+    if (drawn.every((one) => one === null)) throw new Error("No model answered.");
     const notes = (await notesOf(ctx)).filter((one) => !one.sample);
-    const seen = listed.map(({ id: id2, version }) => ({ ...notes.find((one) => one.id === id2) ?? { id: id2 }, version }));
+    const seen = (listed) => listed.map(({ id: id2, version }) => ({ ...notes.find((one) => one.id === id2) ?? { id: id2 }, version }));
+    let placed = 0;
     const now = Date.now();
-    const chart = await changeChart(ctx, (one) => ({ ...charted(one, drawn, seen, fresh, notes, now, () => `t-${crypto.randomUUID()}`), at: left > 0 ? 0 : now }));
-    const own2 = new Set((await capturesOf(ctx)).filter(isOwn).map((one) => one.id));
+    const chart = await changeChart(ctx, (before) => {
+      placed = 0;
+      let next = before;
+      for (const [i, lot] of lots.entries()) {
+        if (drawn[i] == null) continue;
+        next = charted(next, drawn[i], { ...lot, listed: seen(lot.listed) }, notes, now, () => `t-${crypto.randomUUID()}`);
+        placed += lot.fresh;
+      }
+      return { ...next, at: left > 0 ? 0 : now };
+    });
     const gone = /* @__PURE__ */ new Set();
     for (const { a, b } of chart.twins) {
       const [one, two] = [notes.find((note) => note.id === a), notes.find((note) => note.id === b)];
       if (gone.size === JOINS || one === void 0 || two === void 0 || gone.has(a) || gone.has(b)) continue;
-      if (touched(one) || touched(two) || isYours(one, own2) !== isYours(two, own2)) continue;
+      if (touched(one) || touched(two) || isYours(one) !== isYours(two)) continue;
       const [from, into] = one.body.length > two.body.length ? [two, one] : [one, two];
       try {
         await joinNotes(ctx, from.id, into.id, "librarian");
@@ -1022,22 +1062,22 @@ var keepMap = handler3({
       }
     }
     await settle(ctx);
-    return { placed: fresh, left };
+    return { placed, left };
   }
 });
+var TROUBLE = "The model didn\u2019t answer, so the map is as it was.";
 var stopped2 = handler3({
   name: "stopMap",
   inputSchema: z4.unknown(),
   outputSchema: drawnSchema,
   resources,
   execute: async (_error, ctx) => {
-    const trouble = "The model didn\u2019t answer, so the map is as it was.";
-    await changeChart(ctx, (one) => ({ ...one, drawing: null, trouble }));
-    return { placed: 0, left: 0, refused: trouble };
+    await changeChart(ctx, (one) => ({ ...one, drawing: null, trouble: TROUBLE }));
+    return { placed: 0, left: 0, refused: TROUBLE };
   }
 });
 var notNow2 = handler3({ name: "noMapNow", inputSchema: z4.object({ refused: z4.string().optional() }).passthrough(), outputSchema: drawnSchema, execute: ({ refused }) => ({ placed: 0, left: 0, ...refused === void 0 ? {} : { refused } }) });
-var draw = sequencer3({ name: "map", inputSchema: drawInput }).step(begin2).stepIf((one) => one.begun !== null, (one) => one.begun, sequencer3({ name: "drawWhole", inputSchema: listedSchema }).step(drawMap).step(keepMap).rescue([{ block: stopped2 }])).stepIf((one) => "begun" in one, (one) => one, notNow2);
+var draw = sequencer3({ name: "map", inputSchema: drawInput }).step(begin2).stepIf((one) => one.begun !== null, (one) => one.begun, sequencer3({ name: "drawWhole", inputSchema: begunSchema2 }).forEach((begun) => begun.lots, drawLot, { maxConcurrency: 2 }).step(keepMap).rescue([{ block: stopped2 }])).stepIf((one) => "begun" in one, (one) => one, notNow2);
 
 // ../../plugins/knowledge-hub/kit/outside.ts
 import { createHash } from "node:crypto";
@@ -1069,7 +1109,7 @@ async function answered(ctx, question) {
       const named2 = (id2) => inert(all.find((note) => note.id === id2).title);
       const beside = around(one.id, all, links).slice(0, 6).map(({ id: id2, why }) => `${named2(id2)}${why === "" ? "" : ` (${inert(why)})`}`);
       const others = one.sources.some((source) => !own2.has(source));
-      const from = !isYours(one, own2) ? "the team or a program" : others ? "the user, with what the team or a program added" : "the user";
+      const from = !isYours(one) ? `the team or a program${one.sources.some((source) => own2.has(source)) ? ", with what the user said" : ""}` : others ? "the user, with what the team or a program added" : "the user";
       return `<note title="${inert(one.title).replace(/"/g, "'")}" type="${one.type}" from="${from}" changed="${dayOf(one.changed)}">
 ${inert(body)}
 ${beside.length === 0 ? "" : `<related>${beside.join("; ")}</related>
@@ -1263,6 +1303,7 @@ async function edit(ctx, input2) {
     }
     case "confirmNote":
       await changeNote(ctx, input2.id, (one) => ({ ...one, confirmed: true }));
+      await changeChart(ctx, (chart) => ({ ...chart, placed: Object.fromEntries(Object.entries(chart.placed).filter(([key]) => key !== input2.id)) }));
       return {};
     case "keepApart": {
       const pair2 = pairOf(input2.id, input2.other);
@@ -1278,6 +1319,7 @@ async function edit(ctx, input2) {
       return {};
     }
     case "handWork":
+      if (input2.taskId === void 0 && !readDesk(ctx).work.some((one) => one.id === input2.id && one.state !== "handed")) throw new Refused("That is handed over already, or isn\u2019t here any more.");
       return work((one) => {
         if (input2.taskId === void 0) return { ...one, who: input2.who, session: input2.session, task: null, state: "handed" };
         return one.session !== input2.session || one.state === "open" ? one : { ...one, task: { sessionId: input2.session, taskId: input2.taskId } };
@@ -1373,7 +1415,6 @@ var views = {
     async (_input, ctx) => {
       const [captures, notes, heard] = await Promise.all([capturesOf(ctx), notesOf(ctx), heardOf(ctx)]);
       const { team, ...desk } = readDesk(ctx);
-      const own2 = new Set(captures.filter(isOwn).map((one) => one.id));
       const chart = readChart(ctx);
       const now = Date.now();
       const waiting = newest(captures.filter((one) => one.state === "waiting"));
@@ -1391,7 +1432,7 @@ var views = {
         waiting: waiting.slice(0, SHOWN.waiting),
         waits: waiting.length,
         aside: newest(captures.filter((one) => one.state === "aside")).slice(0, SHOWN.aside),
-        notes: notes.map((one) => headOf(one, isYours(one, own2))).sort((a, b) => b.changed - a.changed),
+        notes: notes.map((one) => headOf(one, isYours(one))).sort((a, b) => b.changed - a.changed),
         sample: captures.some((one) => one.sample) || notes.some((one) => one.sample)
       };
     }

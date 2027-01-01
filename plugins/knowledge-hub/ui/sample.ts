@@ -44,9 +44,9 @@ export function sample(now: number): { captures: Capture[]; notes: Note[]; work:
     last: { at: Math.round(now - 1 * DAY), captures: 2, aside: 0, notes: [{ id: "sample-n1", title: "Pricing", fresh: false }], work: 1, trouble: "" },
     chart: {
       topics: [
-        { id: "sample-t1", name: "Pilot", notes: ["sample-n4", "sample-n2", "sample-n7", "sample-n8"] },
-        { id: "sample-t2", name: "Product", notes: ["sample-n3", "sample-n5", "sample-n6"] },
-        { id: "sample-t3", name: "Money", notes: ["sample-n1", "sample-n9"] },
+        { id: "sample-t1", name: "Pilot", notes: ["sample-n4", "sample-n2", "sample-n7", "sample-n8"], own: true },
+        { id: "sample-t2", name: "Product", notes: ["sample-n3", "sample-n5", "sample-n6"], own: true },
+        { id: "sample-t3", name: "Money", notes: ["sample-n1", "sample-n9"], own: true },
       ],
       links: [
         { a: "sample-n2", b: "sample-n3", why: "Lena's paper waiting list is where this began" },

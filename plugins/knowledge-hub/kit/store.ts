@@ -3,7 +3,7 @@ import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Capture, type Chart, type Desk, EMPTY_CHART, EMPTY_DESK, type Heard, HOW_OFTEN, isOwn, KINDS, LONGEST, MOST, type Note, oneLine, overviewOf, pruned, Refused, TYPES } from "../ui/rules";
+import { type Capture, type Chart, type Desk, EMPTY_CHART, EMPTY_DESK, type Heard, HOW_OFTEN, KINDS, LONGEST, MOST, type Note, oneLine, overviewOf, pruned, Refused, TYPES } from "../ui/rules";
 
 export const id = z.string().min(1).max(200);
 export const kindSchema = z.enum(KINDS);
@@ -74,7 +74,7 @@ const linkSchema = z.object({ a: z.string(), b: z.string(), why: z.string() });
 export const chartSchema = z.object({
   at: z.number(),
   drawing: z.number().nullable().default(null),
-  topics: z.array(z.object({ id, name: z.string(), notes: z.array(z.string()) })),
+  topics: z.array(z.object({ id, name: z.string(), notes: z.array(z.string()), own: z.boolean().default(false) })),
   links: z.array(linkSchema),
   twins: z.array(linkSchema),
   apart: z.array(z.string()),
@@ -129,10 +129,10 @@ export const changeDesk = <R>(ctx: BlockContext, next: (now: Desk) => { state: D
 export const changeChart = (ctx: BlockContext, next: (now: Chart) => Chart): Promise<Chart> => update(held(ctx).knowledgeHubChart, (now) => ((now = next(now)), { state: now, result: now }));
 /** Once the notes changed: the map loses what is gone, and the team's overview says what holds now. */
 export async function settle(ctx: BlockContext): Promise<void> {
-  const [captures, notes] = await Promise.all([capturesOf(ctx), notesOf(ctx)]);
+  const notes = await notesOf(ctx);
   const ids = new Set(notes.map((one) => one.id));
   const chart = await changeChart(ctx, (now) => pruned(now, ids));
-  const text = readDesk(ctx).tell ? overviewOf(notes, chart.topics, new Set(captures.filter(isOwn).map((one) => one.id))) : "";
+  const text = readDesk(ctx).tell ? overviewOf(notes, chart.topics) : "";
   if (text !== readOverview(ctx)) await update(held(ctx).knowledgeHubOverview, () => ({ state: { text }, result: null }));
 }
 export async function changeNote(ctx: BlockContext, key: string, next: (now: Note) => Note): Promise<Note> {

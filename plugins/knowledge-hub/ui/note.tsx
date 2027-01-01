@@ -51,7 +51,7 @@ export function NoteView({ id }: { id: string }) {
       </header>
       {yours ? null : (
         <p className="kh-team">
-          <span>This comes from your team’s work alone. They can look it up, and it isn’t named among what the hub covers until you say it’s right.</span>
+          <span>This began with what your team found or said. They can look it up, and it isn’t named among what the hub covers until you say it’s right.</span>
           <Button disabled={busy} onClick={() => void act("edit", { do: "confirmNote", id: note.id })}>
             It’s right
           </Button>

@@ -30,7 +30,7 @@ export async function answered(ctx: BlockContext, question: string): Promise<str
       const named = (id: string) => inert(all.find((note) => note.id === id)!.title);
       const beside = around(one.id, all, links).slice(0, 6).map(({ id, why }) => `${named(id)}${why === "" ? "" : ` (${inert(why)})`}`);
       const others = one.sources.some((source) => !own.has(source));
-      const from = !isYours(one, own) ? "the team or a program" : others ? "the user, with what the team or a program added" : "the user";
+      const from = !isYours(one) ? `the team or a program${one.sources.some((source) => own.has(source)) ? ", with what the user said" : ""}` : others ? "the user, with what the team or a program added" : "the user";
       return `<note title="${inert(one.title).replace(/"/g, "'")}" type="${one.type}" from="${from}" changed="${dayOf(one.changed)}">\n${inert(body)}\n${beside.length === 0 ? "" : `<related>${beside.join("; ")}</related>\n`}</note>`;
     }),
     ...(captures.length === 0 ? [] : [`Not filed yet:\n${captures.slice(0, CAPTURES).map((one) => `<capture from="${isOwn(one) ? "the user" : inert(one.name).replace(/"/g, "'")}" day="${dayOf(one.at)}">${inert(oneLine(one.text, 600))}</capture>`).join("\n")}`]),

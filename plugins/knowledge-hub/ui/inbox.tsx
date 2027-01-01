@@ -1,5 +1,5 @@
 /** The inbox: a place to put something down, what waits to be filed, and the filing itself. */
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { Announce, Button, errorText, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { ago, useDraft, useFile, useHubPage } from "./api";
 import { CaptureCard } from "./capture";
@@ -8,12 +8,16 @@ import { HOW_OFTEN, type HowOften, inShort, LONGEST, many } from "./rules";
 function Write() {
   const { act, busy } = useHubPage();
   const [text, setText, clear] = useDraft("capture", "");
+  const now = useRef(text);
+  now.current = text;
   const keep = async (event?: FormEvent) => {
     event?.preventDefault();
     if (text.trim() === "" || busy) return;
     if (await act("keep", { id: newId("c"), text: text.trim(), by: "you" })) {
-      setText("");
-      clear();
+      // What was typed while it was being kept stays.
+      const more = now.current.startsWith(text) ? now.current.slice(text.length) : now.current;
+      setText(more);
+      if (more === "") clear();
     }
   };
   return (
