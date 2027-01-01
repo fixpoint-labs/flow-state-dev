@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, type LucideIcon } from "lucide-react";
+import { BanIcon, BookOpenIcon, BrainIcon, CircleAlertIcon, ClockIcon, GitPullRequestIcon, GlobeIcon, HourglassIcon, ListChecksIcon, ListTodoIcon, MessageSquareTextIcon, PanelRightCloseIcon, PencilIcon, RepeatIcon, SearchIcon, ShieldCheckIcon, TerminalIcon, WrenchIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { UiFill } from "@flow-state-dev/app/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
@@ -33,6 +33,8 @@ import { useFillLinks } from "./fill-links";
 import type { WorkstationPanelTabProps } from "./fill-props";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { WORKSTATION_KIT, usePluginFills } from "../lib/plugin-fills";
+import { useSidebarLook } from "../lib/sidebar-look";
+import { workTypeOf, type WorkType } from "../lib/work-type";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, openPullRequestsByTask, teammatePullRequests } from "../lib/pull-requests";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -74,6 +76,21 @@ const PANEL_COUNTED: Record<PanelTab, string> = { tasks: "active", "pull-request
 
 /** Each panel tab's icon, beside its name: drawn in the tab's own text colour, and hidden from its accessible name. */
 const PANEL_ICONS: Record<PanelTab, LucideIcon> = { tasks: ListChecksIcon, "pull-requests": GitPullRequestIcon, routines: RepeatIcon };
+
+/** The icon a compact card has for the work its run is doing. */
+const WORK_ICONS: Record<WorkType, LucideIcon> = {
+  thinking: BrainIcon,
+  command: TerminalIcon,
+  edit: PencilIcon,
+  read: BookOpenIcon,
+  search: SearchIcon,
+  fetch: GlobeIcon,
+  plan: ListTodoIcon,
+  tool: WrenchIcon,
+  check: ShieldCheckIcon,
+  start: HourglassIcon,
+  message: MessageSquareTextIcon,
+};
 
 /** The `workstation` kit's slot a plugin adds a tab of this panel with (`kit.mts`). */
 const PLUGIN_TABS = "panelTabs";
@@ -173,7 +190,9 @@ function botState(task: CodingBoardTask, section: Section): BotStatus {
  * active one's clock on this attempt, with a line saying what it is doing now,
  * and *Long-running* once it has been open a day; an ended one's age. An idle
  * card is doing nothing, so it has no clock, no activity line and no
- * *Long-running*: only what it waits on, when the row says. Then
+ * *Long-running*: only what it waits on, when the row says. With compact tasks chosen in Settings
+ * (`sidebar-look`) a card is its title, its time and its pull requests, with an icon for the work its
+ * run is doing; pointing at it shows the rest. Then
  * what this conversation's coding tasks spent. *Routines*: each clock routine
  * it files and event routine it hears, with when it next runs or what it
  * follows, and *Paused* on a paused one.
@@ -224,6 +243,7 @@ export function TeammatePanel({
   const now = useNow(1_000, !stale);
   // Sectioned on the cards' own tick: a run whose lease lapses leaves Running as its card stops saying working.
   const groups = useMemo(() => groupTasks(tasks, cleared, now, stale), [tasks, cleared, now, stale]);
+  const compact = useSidebarLook().tasks === "compact";
   // Each section open or closed, kept per teammate; and the ones showing all their cards, for this visit only.
   const [isOpen, toggleSection] = useOpenSections(worker.id, SECTION_DEFAULTS);
   const [showingAll, setShowingAll] = useState<ReadonlySet<Section>>(new Set());
@@ -307,12 +327,14 @@ export function TeammatePanel({
     // An idle one's line is only what it waits on, when the row says; never its last run's activity.
     const doing = idle ? waitsOnLine(t) || undefined : !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t, now, stale);
     const prs = openPullRequests.get(t.id) ?? [];
+    const mark = compact ? compactMark(status, section, doing, signal?.kind === "quiet") : undefined;
     return (
       <li key={t.id} className="relative">
         <PanelCard
           open={t.id === openTask}
           label={coding ? taskLabel(line, runs) : line}
           data={{ "data-task": status }}
+          tip={compact ? { label: coding ? t.title : line, hint: [words?.text, doing].filter(Boolean).join(" · "), note: [...meta, ...(long ? ["Long-running"] : [])].join(" · ") } : undefined}
           onClick={() => onOpen({ kind: "task", sessionId, taskId: t.id })}
           anchor={<TaskAnchor sessionId={sessionId} taskId={t.id} />}
           // A stale feed greys the whole card: STALE_CLASS only reaches descendants.
@@ -328,24 +350,37 @@ export function TeammatePanel({
                 <Avatar look={lookOf(workerOf(t))} size="sm" state={botState(t, section)} />
               </span>
             )}
-            <span className="mr-auto line-clamp-2 text-sm leading-snug font-medium" title={line}>
+            <span className="mr-auto line-clamp-2 text-sm leading-snug font-medium" title={compact ? undefined : line}>
               {coding ? t.title : line}
             </span>
-            {elapsed === undefined ? null : (
-              <span className={cn("shrink-0 pt-px font-mono text-xs tabular-nums", active && signal?.kind !== "idle" ? "text-brand" : "text-text-3")} data-elapsed>
-                {elapsed}
+            <span className="flex shrink-0 flex-col items-end gap-1">
+              <span className="flex items-center gap-1.5">
+                {mark === undefined ? null : <mark.Icon aria-hidden data-work={mark.work} className={cn("size-3.5 shrink-0", mark.tone)} />}
+                {elapsed === undefined ? null : (
+                  <span className={cn("pt-px font-mono text-xs tabular-nums", active && signal?.kind !== "idle" ? "text-brand" : "text-text-3")} data-elapsed>
+                    {elapsed}
+                  </span>
+                )}
               </span>
-            )}
+              {/* A compact card's pull request badges go under its time, beside a two-line title: their space, kept by the same words. */}
+              {compact && prs.length > 0 ? (
+                <span aria-hidden className="invisible flex gap-1.5 font-mono text-xs leading-4">
+                  {prs.map((pr) => (
+                    <span key={`${pr.repository ?? ""}#${pr.number}`} className="px-1.5">{`#${pr.number}`}</span>
+                  ))}
+                </span>
+              ) : null}
+            </span>
           </span>
           {/* What it is doing now, on one fixed-height line, so the list never jumps as the line changes. */}
           {/* An idle card draws the line only when it names what the task waits on. */}
-          {active || doing !== undefined ? (
+          {!compact && (active || doing !== undefined) ? (
             <span className="-mt-1 block h-4 truncate text-xs leading-4 text-text-3" data-now={active ? "" : undefined} data-waits-on={idle ? "" : undefined} title={doing}>
               {doing}
             </span>
           ) : null}
           {/* A done or idle card is one line: what it was and how long it took. What it ran on and spent is in its sheet. */}
-          {slim ? null : (
+          {slim || compact ? null : (
             <span className="flex min-w-0 items-center gap-2 text-xs text-text-3">
               {meta.length > 0 ? <span className="min-w-0 truncate font-mono">{meta.join(" · ")}</span> : null}
               <span className="ml-auto flex shrink-0 items-center gap-2">
@@ -363,10 +398,10 @@ export function TeammatePanel({
             </span>
           )}
           {/* A line kept for the pull request badges, drawn over it below: a link can't sit inside the card's button. */}
-          {prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
+          {!compact && prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
         </PanelCard>
         {prs.length > 0 ? (
-          <span className={cn("absolute right-3 bottom-2.5 left-3 flex h-4 items-center gap-1.5 overflow-hidden", stale && STALE_CLASS)} data-task-pull-requests>
+          <span className={cn("absolute right-3 bottom-2.5 flex h-4 items-center gap-1.5 overflow-hidden", !compact && "left-3", stale && STALE_CLASS)} data-task-pull-requests>
             {prs.map((pr) => (
               <PullRequestBadge key={`${pr.repository ?? ""}#${pr.number}`} pr={pr} />
             ))}
@@ -412,6 +447,7 @@ export function TeammatePanel({
             <section aria-label="Tasks" className="flex flex-col gap-3">
               <CodingSpend tasks={tasks.filter((t) => isCoding(workerOf(t)))} />
               {tasks.length === 0 ? <p className="text-xs text-text-3">{`${name} hasn't started any tasks yet.`}</p> : null}
+              <RailTips>
               {SECTIONS.map(({ id, label }) => {
                 const all = groups[id];
                 if (all.length === 0) return null;
@@ -458,6 +494,7 @@ export function TeammatePanel({
                   </PanelSection>
                 );
               })}
+              </RailTips>
             </section>
           ) : null}
           {panelTab === "routines" ? (
@@ -665,6 +702,22 @@ function CodingSpend({ tasks }: { tasks: readonly CodingBoardTask[] }) {
       </span>
     </p>
   );
+}
+
+/**
+ * A compact card's one icon, in place of its words: the work a running task is doing (`doing`, its now line), red once
+ * it has gone quiet; how a failed or cancelled one ended. One waiting on you has its section's dot, and an idle
+ * or completed one nothing more to say.
+ */
+function compactMark(status: ReturnType<typeof taskStatus>, section: Section, doing: string | undefined, quiet: boolean): { work: WorkType | "quiet" | "failed" | "cancelled"; Icon: LucideIcon; tone: string } | undefined {
+  if (section === "running") {
+    if (quiet) return { work: "quiet", Icon: CircleAlertIcon, tone: "text-danger" };
+    const work = workTypeOf(doing ?? "");
+    return { work, Icon: WORK_ICONS[work], tone: "text-text-3" };
+  }
+  if (status === "failed") return { work: status, Icon: XIcon, tone: "text-destructive" };
+  if (status === "cancelled") return { work: status, Icon: BanIcon, tone: "text-text-3" };
+  return undefined;
 }
 
 /**
