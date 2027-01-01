@@ -255,6 +255,7 @@ await goal("workstation-lab › one task screen", { model: "n/a (scripted)", iss
     check("stops", ended?.status === "cancelled", `"${stopped.title}" reads ${ended?.status} after Stop`);
     await page.waitForTimeout(1_000);
     equal("still", await appMoved(page), 0, `how far the app moved when "${stopped.title}" was stopped, in pixels`);
+    await page.context().close();
   })
   .leg("c", "Ask for changes runs the task once more, holding the words", async ({ row, file, rested, open, press, runsOf, until, check, equal, evidence }) => {
     const task = await file("A pull request to change", fixture.tasks[0], {});
@@ -305,6 +306,7 @@ await goal("workstation-lab › one task screen", { model: "n/a (scripted)", iss
       // The board takes a dead server's task back once its lease ran out, two minutes after its last sign of life.
       await until(() => runsOf(task.token), (runs) => runs.length > before, { ms: 180_000 });
       await page.waitForTimeout(3_000);
+      equal("still", await appMoved(page), 0, `${about}: how far the app moved after ${button}, in pixels`);
       const runs = runsOf(task.token);
       equal("once", runs.length, before + 1, `${about}: the runs the task had`);
       check("words", runs[before]?.prompt.includes(fixture.again) === true, `${about}: the next run was handed ${JSON.stringify(runs[before]?.prompt.slice(-600))}`);

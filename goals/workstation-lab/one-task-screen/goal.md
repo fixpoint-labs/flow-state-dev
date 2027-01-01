@@ -31,7 +31,7 @@ are real. `goals/lib/github-stub` stands in for GitHub over a real bare reposito
   changed (**d:remote**).
 - **e** A run that failed offers *Try again*. One whose server was killed is taken back by the board
   once its lease runs out, and takes words by *Send* until then. Each is followed by one run
-  (**e:once**) holding the words typed (**e:words**).
+  (**e:once**) holding the words typed (**e:words**), and the app itself stays where it is (**e:still**).
 - **f** With two plugins filling `resultSections`, one of which throws, the other's section shows for
   the task (**f:beside**), and *Accept* still ends it (**f:button**).
 
@@ -69,3 +69,4 @@ log, and a task's end from the board, never from what the sheet says about them.
 | 2026-12-30 | same | n/a | FAIL (expected, `no-fence`) | f:button, with the reads *Accept*, no button and no sheet; f:beside too |
 | 2027-01-01 | main at `a11edb186`, with b:still added | n/a | FAIL | b:still, a real fault: *Accept* pushed the app up 77px and *Stop* 102px. The sheet going back to its top scrolled the app's frame, which a plugin section's hidden text had made taller than the window |
 | 2027-01-01 | same, with the frame clipped | n/a | PASS | Legs b and f |
+| 2027-01-01 | same, with e:still added | n/a | FAIL without the clipped frame, PASS with it | Legs b and e. Without it, *Try again* and *Send* each pushed the app up 77px |
