@@ -48,10 +48,10 @@ interface Bench {
   readonly compare: (pair: Pair | undefined) => void;
   /** Puts words in the box for Maker and the keyboard behind them. */
   readonly ask: (text: string) => void;
-  /** Brings a tab up, also when the side was put away. */
-  readonly bring: (tab: string) => void;
   /** Where the panels beside the artifact are drawn, by their tab. */
   readonly places: Places;
+  /** Opens a tab beside the artifact. */
+  readonly turn: (tab: string) => void;
   /** Shows the conversation, or puts it away. */
   readonly toggle: ReactNode;
 }
@@ -83,13 +83,13 @@ export function Viewer({ id, session, version: wanted, ...props }: ViewerProps) 
     if (open) localStorage.removeItem(SIDE);
     else localStorage.setItem(SIDE, "closed");
   };
-  const bring = (key: string) => {
+  const turn = (to: string) => {
     show(true);
     setOver(true);
-    setTab(key);
+    setTab(to);
   };
   const ask = (text: string) => {
-    bring(CHAT);
+    turn(CHAT);
     setAsked(({ n }) => ({ text, n: n + 1 }));
   };
   const around = (children: ReactNode) =>
@@ -133,7 +133,7 @@ export function Viewer({ id, session, version: wanted, ...props }: ViewerProps) 
       </Button>
     </>
   );
-  const bench: Bench = { picked, pick, pair, compare, ask, bring, places, toggle };
+  const bench: Bench = { picked, pick, pair, compare, ask, turn, places, toggle };
   return around(
     <div className="af-wide" data-side={side ? "open" : "closed"} data-over={over || undefined}>
       <div className="af-work">
@@ -673,7 +673,7 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
             versions,
           )
         : null}
-      {artifact.sample || content === undefined ? null : <Beside places={added} artifact={artifact} version={version.n} content={content} drawn={body} ask={ask} onShow={bench.bring} />}
+      {artifact.sample || content === undefined ? null : <Beside places={added} artifact={artifact} version={version.n} content={content} drawn={body} ask={ask} onShow={bench.turn} />}
     </>
   );
 }

@@ -8,7 +8,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
-import { addPlugin, checkPlugin, enablePlugin, grantTrust, packPlugin, pluginKits, readEnables, sharePlugin } from "../src/host/index";
+import { listPlugins } from "../src/admin/plugins";
+import { addPlugin, checkPlugin, disablePlugin, enablePlugin, grantTrust, packPlugin, pluginIcons, pluginKits, readEnables, sharePlugin } from "../src/host/index";
 import { pluginFiles } from "../src/host/plugins/pack";
 import { clone } from "../src/host/plugins/fetch-tree";
 import { useSandbox } from "./helpers";
@@ -122,6 +123,35 @@ describe("package.json, as the walk's gate asks about it", () => {
     const unknownKey = plugin({}, { flowState: { workstation: ">=1" } });
     expect((await checkPlugin({ name: "release-notes", path: unknownKey, scope: "folder" })).reason).toMatch(/"workstation" is not a flowState key/);
     expect((await checkPlugin({ name: "other", path: plugin() , scope: "folder" })).reason).toMatch(/names "release-notes", not its folder's "other"/);
+  });
+
+  // FIX-3508: the app groups plugins by category, so a misspelled one is refused rather than filed under Other.
+  it.each([
+    ["one the app knows", "connectors", undefined],
+    ["none", undefined, undefined],
+    ["one it doesn't", "conectors", /category/],
+  ])("reads the category a plugin names: %s", async (_what, category, refusal) => {
+    const answer = await checkPlugin({ name: "release-notes", path: plugin({}, { flowState: { ...(category === undefined ? {} : { category }) } }), scope: "folder" });
+    if (refusal === undefined) expect(answer.fills).toBe(true);
+    else expect(answer).toMatchObject({ fills: false, reason: expect.stringMatching(refusal) });
+  });
+
+  // FIX-3266: a plugin has the person paste a key into a labelled box, so the variable it names must be a key's.
+  it.each([
+    ["a key by its own name", [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example/v1" }, { name: "NOTES_TOKEN" }], undefined],
+    ["a variable that isn't a key", [{ name: "WORKSTATION_CHECKS" }], /ends in _KEY, _TOKEN or _SECRET/],
+    ["one no key file may set", [{ name: "GIT_TOKEN" }], /no key file may set this variable/],
+    ["the secret a host's schedule is let in with", [{ name: "CRON_SECRET" }], /the host uses this variable for itself/],
+    ["the secret a host's pushes are let in with", [{ name: "FSD_PUSH_SECRET" }], /the host uses this variable for itself/],
+    ["a title that reorders the line it is shown in", [{ name: "NOTES_API_KEY", title: "Notes\u202eIAnepO" }], /no control or invisible characters/],
+    ["a title that starts a line of its own", [{ name: "NOTES_API_KEY", title: "Notes\nOpenAI" }], /no control or invisible characters/],
+    ["the same key twice", [{ name: "NOTES_API_KEY" }, { name: "NOTES_API_KEY" }], /a key is named once/],
+    ["an address that isn't https", [{ name: "NOTES_API_KEY", sentTo: "http://api.notes.example" }], /sent to an https address/],
+    ["a value beside the name", [{ name: "NOTES_API_KEY", value: "abc" }], /value/],
+  ])("reads the keys a plugin asks for: %s", async (_what, keys, refusal) => {
+    const answer = await checkPlugin({ name: "release-notes", path: plugin({}, { flowState: { keys } }), scope: "folder" });
+    if (refusal === undefined) expect(answer.fills).toBe(true);
+    else expect(answer).toMatchObject({ fills: false, reason: expect.stringMatching(refusal) });
   });
 });
 
@@ -773,6 +803,45 @@ describe("pluginKits", () => {
     expect(kits.map((kit) => [kit.name, kit.kit.kitName])).toEqual([["release-notes", "release-notes"]]);
     box.plant(join(folder, "plugins/release-notes"), { "kit/bundle.mjs": "throw new Error('tampered code ran');" });
     expect(await pluginKits(sources)).toEqual([]);
+  });
+});
+
+// A person who finds a plugin off must learn that the app did it and why, until they turn it on or remove it.
+describe("a plugin a start turned off", () => {
+  it("is listed with why, which goes once it is enabled again, or turned off by hand", async () => {
+    await grantTrust(box.root, []);
+    const from = { workingRoot: box.root, trust: { trusted: true } };
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
+    const { hash } = (await readEnables(join(box.root, ".flow-state")))["release-notes"]!;
+    await disablePlugin(from, "folder", "release-notes", "no export named moved");
+    const [off] = await listPlugins(from);
+    expect(off).toMatchObject({ state: "refused", broken: true, problem: "Turned off, because the app couldn't start with it: no export named moved" });
+    expect(off!.enabled).toBeUndefined();
+
+    await enablePlugin(from, "folder", "release-notes", hash);
+    expect((await listPlugins(from))[0]).toMatchObject({ state: "ready", problem: null });
+    await disablePlugin(from, "folder", "release-notes");
+    expect((await listPlugins(from))[0]!.broken).toBeUndefined();
+
+    await disablePlugin(from, "folder", "release-notes", "again");
+    await disablePlugin(from, "folder", "release-notes");
+    expect((await listPlugins(from))[0]!.broken).toBeUndefined();
+  });
+});
+
+describe("pluginIcons", () => {
+  it("reads the icon of a plugin the gate passes, one with no kit too, and none once its files change", async () => {
+    hostLibraries();
+    await grantTrust(box.root, []);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    const { file } = await packPlugin(plugin({ "icon.svg": svg }, { flowState: { icon: "icon.svg" } }), join(box.root, "out"));
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
+    const folder = join(box.root, ".flow-state");
+    const sources = { scopes: [{ path: folder, scope: "folder" as const }], trusted: () => true, enables: readEnables, plugin: checkPlugin };
+    expect(await pluginIcons(sources)).toEqual({ "release-notes": `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}` });
+    box.plant(join(folder, "plugins/release-notes"), { "icon.svg": `${svg} ` });
+    expect(await pluginIcons(sources)).toEqual({});
   });
 });
 

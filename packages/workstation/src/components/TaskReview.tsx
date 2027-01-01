@@ -1,62 +1,29 @@
 /**
- * A coding task's review, as its popup draws it while the run waits on you:
- * the run's report (the registry's
- * `RunReportView`, full: what changed, each check, what is worth knowing
- * beyond the change and any other section the run wrote), the files and the
- * original request; and, at the popup's foot, the note ({@link ReviewNote}:
- * **Done** while empty, **Request changes** once it has words) beside each way
- * to land the server offers (**Open pull request**, **Merge locally**). A branch with a pull
- * request already open from it offers **Push to PR #N** and a **View PR #N**
- * link instead: its work goes there, never onto a second one. When that pull
- * request already holds the work (the run pushed it), or has commits the
- * branch lacks, the review offers no way to land: the foot says so, links it,
- * and **Done** leads. Done on a task with a pull request waits for it to
- * merge; **Close task now** completes it at once.
+ * What a coding task came back with, as its sheet draws it, wherever the work
+ * went: the run's report (the registry's `RunReportView`, full: what changed,
+ * each check, what is worth knowing beyond the change and any other section
+ * the run wrote), the screens it changed, before and after, its files and its
+ * commits.
  *
- * The report is the review's `report`, read by harness-manager's
- * `reviewDetail`; nothing here reads the answer's Markdown. An answer without
- * the report's headings shows whole as What changed. The checks the harness
- * ran (`review.checks`) are drawn first in the report's Checks. The screens
- * the run changed, before and after (`review.screenshots`), follow the
- * report, every pair of them, changed ones first.
+ * It reads one shape, harness-manager's `ReviewDetail`: the review a run
+ * waits on you with, or the result the board keeps with the task
+ * (`shownResult`). Nothing here reads the answer's Markdown. An answer without
+ * the report's headings shows whole as What changed.
  *
  * A failed or not-done check, and each note, offers a next step: a check's
- * puts a request in the compose box, for Request changes; a note's asks the
- * worker that filed the task to follow up. Nothing is sent from the body.
+ * puts a request in the sheet's box, for Ask for changes; a note's asks the
+ * worker that filed the task to follow up. Nothing is sent from here.
  */
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import type { ReviewDetail } from "@flow-state-dev/harness-manager/browser";
-import { ChevronRightIcon } from "lucide-react";
-import { pullRequestLabel, safePullRequestUrl } from "../lib/pull-requests";
+import { Fragment, type ReactNode } from "react";
+import type { CodingBoardTask, ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { cn } from "../lib/utils";
-import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
-import { LandFailure, landLabel, orderedLands, roundCount, shortBranch, type ReviewAnswer, type ReviewLand } from "@flow-state-dev/ui/components/review-hold.tsx";
+import { roundCount } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { CommitTimeline } from "./CommitTimeline";
-import { PullRequestLink } from "./PullRequestLink";
 import { RunChanges, type RunChangesPatch } from "@flow-state-dev/ui/components/run-changes.tsx";
 import { RunScreenshots, type ReadScreenshot } from "@flow-state-dev/ui/components/run-screenshots.tsx";
-import { isOpenCheck, ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "@flow-state-dev/ui/components/run-report.tsx";
-import { errorText } from "@flow-state-dev/core/helpers";
-
-/** How a check ended, in the words and order its counts are told: a failure first. */
-const CHECK_WORDS: readonly (readonly [ReportCheckState, string])[] = [
-  ["failed", "failed"],
-  ["passed", "passed"],
-  ["pre-existing", "pre-existing"],
-  ["not done", "not done"],
-  ["skipped", "skipped"],
-  ["reported", "reported"],
-];
-
-/**
- * The check lines counted by how they ended, failure first, as `[state, "2 passed"]`; a state with none is
- * left out. The feed card tells the checks from it.
- */
-export function checkCounts(lines: readonly Pick<ReportCheckLine, "state">[]): [ReportCheckState, string][] {
-  return CHECK_WORDS.map(([state, words]): [ReportCheckState, number, string] => [state, lines.filter((line) => line.state === state).length, words])
-    .filter(([, n]) => n > 0)
-    .map(([state, n, words]) => [state, `${n} ${words}`]);
-}
+import { ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine } from "@flow-state-dev/ui/components/run-report.tsx";
+import { checkRequest, Fold } from "./task-parts";
+import type { RunChangesAnswer } from "./use-run-changes";
 
 /** A section's small upper-case heading. */
 function Section({ label, aside, children }: { label: string; aside?: ReactNode; children: ReactNode }) {
@@ -71,81 +38,40 @@ function Section({ label, aside, children }: { label: string; aside?: ReactNode;
   );
 }
 
-/** A folded block: a chevron that turns as it opens, the same look as the Files block's. Exported for the popup's steps. */
-export function Fold({ label, children, ...data }: { label: ReactNode; children: ReactNode } & Record<`data-${string}`, boolean | undefined>) {
-  return (
-    <details {...data} className="group rounded-lg border border-border bg-card">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3.5 py-2.5 text-sm text-text-2 hover:text-foreground [&::-webkit-details-marker]:hidden">
-        <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
-        {label}
-      </summary>
-      <div className="border-t border-border px-3.5 py-3">{children}</div>
-    </details>
-  );
-}
-
-/** A suggested change: `label` on its chip, `text` the request a click puts in the compose box. */
-interface SuggestedRequest {
-  /** Short plain words: no Markdown, no parentheticals, at most {@link LABEL_MAX} characters. */
-  label: string;
-  /** The whole request, the check's details included. */
-  text: string;
-}
-
-const LABEL_MAX = 40;
-
 /**
- * A check's title as a chip's few plain words: Markdown marks and links dropped, parentheticals cut (unless that
- * leaves nothing), one line, cut at a word to fit {@link LABEL_MAX} with the verb in front. A run writes its check titles; a chip shows
- * none of what the title carries beyond the check's name.
+ * What a task's latest finished run came back with, as one shape: its review while it waits on one, else the result
+ * the board keeps with the task, with the files and commits `changes` read from its checkout. A coding task
+ * the board keeps no result for has its answer alone. `undefined` before a run finished.
  */
-const chipLabel = (verb: string, title: string) => {
-  const plain = title
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/(\*\*|~~)(.+?)\1/g, "$2")
-    .replace(/[`*]/g, "");
-  let name = plain;
-  // Inner asides first, until none is left, so a nested one leaves no stray bracket.
-  for (let cut = ""; cut !== name; ) [cut, name] = [name, name.replace(/\s*[(\[][^()[\]]*[)\]]/g, "")];
-  name = name.replace(/\s+/g, " ").trim();
-  // A title that was all aside keeps its words rather than leave a bare verb.
-  if (name === "") name = plain.replace(/\s+/g, " ").trim();
-  const label = `${verb} ${name}`.trim();
-  if (label.length <= LABEL_MAX) return label;
-  const cut = label.slice(0, LABEL_MAX - 1);
-  const at = cut.lastIndexOf(" ");
-  return `${(at > verb.length ? cut.slice(0, at) : cut).trimEnd()}…`;
-};
-
-/**
- * A failed or not-done check's suggested change: a short label for its chip, the whole request for the compose box.
- * Only the label is stripped; `text` keeps the check's words as the run wrote them, for the run to read back.
- */
-const checkRequest = (line: ReportCheckLine): SuggestedRequest => {
-  const words = (line.detail === null ? line.title : `${line.title} (${line.detail})`).replace(/`/g, "");
-  const failed = line.state === "failed";
-  return { label: chipLabel(failed ? "Fix" : "Do", line.title), text: failed ? `Fix the failing check: ${words}` : `Do this check: ${words}` };
-};
-
-/** Whether the note already asks for `request`, as a line of its own (a longer request holding it doesn't count; an edited line no longer does). Chips hide on it, appendRequest skips on it. */
-const holdsRequest = (words: string, request: string) => words.split("\n").some((line) => line.trim() === request);
-
-/** A request added to the compose box, once: on its own line under what is there, or alone in an empty box. Chips and the body's Request fix both add this way. */
-export const appendRequest = (words: string, request: string) => (holdsRequest(words, request) ? words : words.trim() === "" ? request : `${words.trimEnd()}\n${request}`);
-
-/**
- * A run's report in a card, compact: the registry's `RunReportView` over the `report` harness-manager read
- * (the board's task, a review), the checks the harness ran first in it; with no report, the answer as compact
- * Markdown. Nothing for neither.
- */
-export function CompactReport({ report, checks, answer }: { report: ReviewDetail["report"]; checks?: ReviewDetail["checks"]; answer: string | null | undefined }) {
-  if (report != null) return <RunReportView report={report} checks={checks ?? null} density="compact" />;
-  return answer ? <MarkdownText compact text={answer} /> : null;
+export function shownResult(
+  task: Pick<CodingBoardTask, "result" | "detail" | "report">,
+  review: ReviewDetail | undefined,
+  changes: RunChangesAnswer | undefined,
+): ReviewDetail | undefined {
+  if (review !== undefined) return review;
+  const kept = task.result ?? (task.detail?.answer == null ? null : { answer: task.detail.answer, report: task.report, branch: null, checks: null, screenshots: null });
+  if (kept === null) return undefined;
+  const diff = changes?.diff?.verified ? changes.diff : null;
+  const commits = changes?.commits?.verified ? changes.commits : null;
+  return {
+    branch: kept.branch,
+    commits: commits?.count ?? null,
+    subjects: commits?.subjects ?? [],
+    log: commits?.log ?? null,
+    checks: kept.checks,
+    screenshots: kept.screenshots,
+    answer: kept.answer,
+    report: kept.report,
+    files: diff?.files ?? null,
+    fileCount: diff?.fileCount ?? null,
+    added: diff?.added ?? null,
+    removed: diff?.removed ?? null,
+  };
 }
 
 /**
- * The review's body: verdict, the run's report, Files and the original
- * request. `onDraft` puts words in the compose box; `onFollowUp` asks the
+ * The result: the run's report, its screenshots, Files and its commits.
+ * `onDraft` puts words in the sheet's box; `onFollowUp` asks the
  * task's filer to follow up on a note. Either absent: no button.
  * `loadPatch` reads one changed file's diff, so a file in Files opens to it;
  * absent, the files list their lines and don't open. `filesOpen` starts the
@@ -191,7 +117,7 @@ export function ReviewBody({
           <RunScreenshots screenshots={review.screenshots} {...(readImage ? { readImage } : {})} />
         </Section>
       ) : null}
-      {/* Files, then the commits and the original request, folded: one group, closer together than the sections above. */}
+      {/* Files, then the commits, folded: one group, closer together than the sections above. */}
       <div className="flex flex-col gap-2 empty:hidden">
         {review.files != null || review.fileCount != null ? (
           // A round on a branch with earlier commits: the files are the whole branch's, and say so beside the round's commits.
@@ -213,11 +139,6 @@ export function ReviewBody({
             label={round === null ? `${review.commits ?? subjects.length} commit${(review.commits ?? subjects.length) === 1 ? "" : "s"}` : roundCount(round, review.commits)}
           >
             <CommitTimeline commits={log} />
-          </Fold>
-        ) : null}
-        {review.goal ? (
-          <Fold data-review-goal label="Original request">
-            <MarkdownText compact text={review.goal} />
           </Fold>
         ) : null}
       </div>
@@ -257,34 +178,15 @@ export function ReviewSkeleton() {
   );
 }
 
-/** A pull request's link in the popup's own words. */
-const PULL_REQUEST_LINK = "inline-flex items-center gap-0.5 font-medium text-brand underline-offset-2 hover:underline";
-
-/**
- * A coding task's line under the title, its parts "·"-joined: what it ran on, what it spent, the
- * current attempt's time so far (waits included) and, while its run waits for review, its commits and
- * branch; then each pull request, a link once its github.com address is known. `on` is "Claude Code ·
- * claude-opus-5-5"; `tokens` is "1.3M tokens". `loading`: the review is still being read, so a placeholder holds
- * the place of its commits and branch. Nothing to say: no line.
- */
-export function RunMeta({
-  review,
-  loading = false,
-  on,
-  tokens,
-  total,
-  pullRequests,
-}: {
-  review?: ReviewDetail;
-  loading?: boolean;
+/** A coding task's line under the title, its parts "·"-joined: what it ran on, what it spent, and the current attempt's time so far (waits included). Nothing to say: no line. */
+export function RunMeta({ on, tokens, total }: {
+  /** "Claude Code · claude-opus-5-5" */
   on?: string;
+  /** "1.3M tokens" */
   tokens?: string;
-  /** The current attempt's time so far, waits included ("2d 3h"). */
+  /** "2d 3h" */
   total?: string;
-  pullRequests?: ReadonlyArray<{ number: number; url: string | null }>;
 }) {
-  const prs = pullRequests ?? review?.pullRequests ?? [];
-  const commits = review?.commits == null ? null : `${review.commits} commit${review.commits === 1 ? "" : "s"}`;
   const parts: ReactNode[] = [
     on === undefined ? null : (
       <span key="on" data-harness>
@@ -297,22 +199,6 @@ export function RunMeta({
         {total}
       </span>
     ),
-    loading && review === undefined ? <span key="loading" aria-hidden data-run-meta-loading className="inline-block h-3 w-40 animate-pulse rounded bg-muted" /> : null,
-    commits === null ? null : (
-      <span key="commits" data-review-commit-count>
-        {commits}
-      </span>
-    ),
-    review == null || review.branch === null ? null : (
-      <span key="branch" title={review.branch} data-review-branch>
-        {shortBranch(review.branch)}
-      </span>
-    ),
-    ...prs.map((pr) => (
-      <PullRequestLink key={pr.number} url={pr.url} arrow data-meta-pull-request linkClassName={PULL_REQUEST_LINK}>
-        #{pr.number}
-      </PullRequestLink>
-    )),
   ].filter((part) => part !== null);
   if (parts.length === 0) return null;
   return (
@@ -324,410 +210,5 @@ export function RunMeta({
         </Fragment>
       ))}
     </div>
-  );
-}
-
-/**
- * Each way to land, as the footer's buttons say it: onto the pull request the work is already on, "Push update";
- * onto one open from the branch, the registry's "Push to PR #N".
- */
-const landButton = (land: ReviewLand, review: Pick<ReviewDetail, "openPullRequest" | "pullRequest"> | undefined): string =>
-  land === "pull-request" && review?.pullRequest != null && review.openPullRequest?.url === review.pullRequest.url
-    ? "Push update"
-    : land === "pull-request" && review?.openPullRequest == null
-      ? "Open pull request"
-      : landLabel(land, review?.openPullRequest);
-
-/** What the primary button does, in a line under the buttons. Exported for its test. */
-export function landHint(
-  land: ReviewLand | null,
-  review: Pick<ReviewDetail, "branch" | "openPullRequest" | "openPullRequestTip" | "pullRequest" | "commits" | "awaitsPullRequests" | "pullRequests">,
-  open: number,
-): string {
-  const branch = review.branch === null ? "the run's branch" : shortBranch(review.branch);
-  const onto = review.openPullRequest ?? null;
-  const on = review.pullRequest ?? null;
-  // The server offers no push onto a pull request that already holds the work, or has commits the branch lacks.
-  const tip = land === null && onto !== null ? (review.openPullRequestTip ?? null) : null;
-  // What Done does beside a pull request: the server says whether it waits on it.
-  const doneThen = review.awaitsPullRequests === true ? "Done keeps the task open until it merges." : "Done completes the task.";
-  // The task's own pull request, when none is the branch's: the server waits on every one the task has.
-  const taskPr = on ?? (review.awaitsPullRequests === true ? (review.pullRequests?.at(-1) ?? null) : null);
-  const said =
-    land === null && on?.state === "merged"
-      ? `PR #${on.number} merged. Done completes the task.`
-      : land === null && review.commits === 0
-        ? "No changes. Done completes the task."
-        : tip === "pushed"
-          ? `Work is on PR #${onto!.number}; nothing is left to push. ${doneThen}`
-          : tip === "diverged"
-            ? `PR #${onto!.number} has commits ${branch} doesn't, so nothing is pushed to it. Request changes to reconcile them, or Done to leave the work where it is.`
-            : land === "pull-request"
-              ? onto !== null
-                ? `Pushes ${branch} to PR #${onto.number}, already open from it; no second PR is opened.`
-                : `Opens a PR from ${branch}, with the goal, commits and checks as its description.`
-              : land === "merge"
-                ? `Merges ${branch} into your checkout.`
-                : taskPr !== null && on?.state !== "closed"
-                  ? `Work is on PR #${taskPr.number}. ${doneThen}`
-                  : "Done completes the task; the branch stays as it is.";
-  return open === 0 ? said : `${said} ${open} check${open === 1 ? " is" : "s are"} still open.`;
-}
-
-/**
- * What a review offers, the one rule the popup's foot and the conversation's card both follow: the ways
- * to land in order (a failed one first, as Retry), the one that leads, whether Done leads (no way to
- * land), and how many checks are still failed or not done.
- */
-export function reviewChoices(review: ReviewDetail | undefined) {
-  const ordered = orderedLands(review?.lands ?? [], review?.landFailed ?? null);
-  const openLines = review === undefined ? [] : reportCheckLines(review.report ?? null, review.checks).filter(isOpenCheck);
-  // Each open check's suggested change, a failure first, for the note's chips.
-  const suggestions = [...openLines].sort((a, b) => Number(b.state === "failed") - Number(a.state === "failed")).map(checkRequest);
-  return { ordered, primary: ordered[0] ?? null, doneLeads: ordered.length === 0, open: openLines.length, suggestions };
-}
-
-/**
- * The note at a review's foot, popup and card alike: the box, a chip per open check's short label (a click adds its whole request
- * to the box, and a chip in the box hides; the box never starts filled), and one action: `done` while the box is empty, `send` once it has
- * words (Cmd/Ctrl+Enter too). `before` and `after` are the foot's other buttons, beside the action.
- */
-export function ReviewNote({ words, setWords, suggestions, pending, error, done, send: action, actionClass, label, placeholder, before, after }: {
-  words: string;
-  setWords: (words: string) => void;
-  suggestions: readonly SuggestedRequest[];
-  pending: boolean;
-  error: string | null;
-  /** The action on an empty box; `null` for none. */
-  done: { label: string; title?: string; accept: () => void } | null;
-  /** The action on a box with words. */
-  send: { label: string; words: (words: string) => void };
-  actionClass: string;
-  label: string;
-  placeholder?: string;
-  before?: ReactNode;
-  after?: ReactNode;
-}) {
-  const note = words.trim();
-  const chips = suggestions.filter((suggestion) => !holdsRequest(words, suggestion.text));
-  const send = () => {
-    if (note !== "") action.words(note);
-  };
-  return (
-    <div data-review-note className="flex flex-col gap-2">
-      <textarea
-        aria-label={label}
-        value={words}
-        rows={2}
-        disabled={pending}
-        onChange={(e) => setWords(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            send();
-          }
-        }}
-        {...(placeholder ? { placeholder } : {})}
-        className="w-full resize-none rounded-xl border border-border-strong bg-card px-3.5 py-3 text-sm placeholder:text-text-3 focus-visible:border-ring focus-visible:outline-none"
-      />
-      {chips.length === 0 ? null : (
-        <div role="group" aria-label="Suggested changes" className="flex flex-wrap gap-1.5">
-          {chips.map(({ label, text }, i) => (
-            <button
-              key={`${i}:${text}`}
-              type="button"
-              data-suggestion
-              disabled={pending}
-              title={text}
-              onClick={() => setWords(appendRequest(words, text))}
-              className="max-w-full truncate rounded-full border border-border-strong px-2.5 py-0.5 text-xs text-text-2 hover:bg-accent hover:text-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="flex-1" />
-        {before}
-        {note !== "" ? (
-          <button type="button" data-send disabled={pending} onClick={send} className={actionClass}>
-            {action.label}
-          </button>
-        ) : done === null ? null : (
-          <button type="button" data-done disabled={pending} {...(done.title ? { title: done.title } : {})} onClick={done.accept} className={actionClass}>
-            {done.label}
-          </button>
-        )}
-        {after}
-      </div>
-      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-    </div>
-  );
-}
-
-/**
- * The review's foot, pinned below the popup's scrolling body: the note
- * ({@link ReviewNote}: **Done** accepts without landing, **Request changes**
- * sends the words back) and the ways to land, each an accept carrying the
- * words as its note (the coding session reads it if landing fails). Where the server says Done waits on the work's open pull
- * request (`awaitsPullRequests`), **Close task now** completes it at once. A failed
- * landing shows why, and its way comes first, as **Retry**. A hold whose
- * review can't be read (not a coding run's, or not read yet) gets the same
- * foot with its prompt above the box: Done and Request changes, no ways to land.
- */
-export function ReviewFooter({
-  review,
-  prompt,
-  words,
-  setWords,
-  answer,
-  unanswerable,
-  holdId,
-  loading = false,
-}: {
-  /** The run's review; `undefined` while it is read, or when the hold has none to read. */
-  review: ReviewDetail | undefined;
-  /** The hold's own prompt, folded, for a hold with no review to read. */
-  prompt?: string;
-  /** The review is still being read: nothing answers it until it is on screen. */
-  loading?: boolean;
-  words: string;
-  setWords: (words: string) => void;
-  answer: (answer: ReviewAnswer) => Promise<void>;
-  unanswerable: string | null;
-  holdId: string | null;
-}) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState<string | null | undefined>(undefined);
-  // A new hold on the board starts a fresh foot, but not while a verdict is still landing.
-  const seenHold = useRef(holdId);
-  useEffect(() => {
-    if (seenHold.current === holdId) return;
-    seenHold.current = holdId;
-    if (pending) return;
-    setSent(undefined);
-    setError(null);
-  }, [holdId, pending]);
-  const failed = review?.landFailed ?? null;
-  // A review asked again after a landing failed is a new ask: its buttons come back.
-  const ask = holdId ?? failed?.message ?? null;
-  if (unanswerable !== null) {
-    return (
-      <p className="text-xs text-muted-foreground" data-review-unanswerable>
-        {unanswerable}
-      </p>
-    );
-  }
-  if (sent !== undefined && sent === ask) {
-    return (
-      <p role="status" className="text-xs text-muted-foreground">
-        Sent.
-      </p>
-    );
-  }
-  // Nothing answers a review still being read, or one whose answer is landing.
-  const busy = pending || loading;
-  const send = async (reply: ReviewAnswer) => {
-    if (busy) return;
-    setPending(true);
-    setError(null);
-    try {
-      await answer(reply);
-      setSent(ask);
-      setWords("");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "The answer didn't go through.");
-    } finally {
-      setPending(false);
-    }
-  };
-  const note = words.trim();
-  const accept = (land?: ReviewLand) => void send({ verdict: "accepted", ...(land ? { land } : {}), ...(land && note !== "" ? { words: note } : {}) });
-  const close = () => void send({ verdict: "accepted", close: true });
-  const { ordered, primary, open, suggestions } = reviewChoices(review);
-  const others = ordered.slice(1);
-  const label = (land: ReviewLand) => (failed?.land === land ? `Retry: ${landButton(land, review)}` : landButton(land, review));
-  const onto = review?.openPullRequest ?? null;
-  // The pull request the work is already on, with its state as read; else the one open from the branch.
-  const on = review?.pullRequest ?? null;
-  const linked = on ?? onto;
-  // Done waits on the task's pull requests until they merge or close; Close task now doesn't.
-  // Done waits on the PR only where the server says it does, and never on one that merged or closed.
-  // With no PR from the branch, it is the task's own (one the run opened on a branch it switched to, or an earlier run's).
-  const waitsOn = review?.awaitsPullRequests === true && on?.state !== "merged" && on?.state !== "closed" ? (linked ?? review?.pullRequests?.at(-1) ?? null) : null;
-  const done = linked === null && waitsOn === null && (review?.commits ?? 0) > 0 && ordered.length > 0 ? "Done (keep branch)" : "Done";
-  const primaryClass =
-    "h-9 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
-  // A disabled secondary keeps its border, so it still reads as a button; only its words dim.
-  const secondary = "h-9 rounded-md border border-border-strong px-3.5 text-sm font-medium hover:bg-accent disabled:cursor-not-allowed disabled:text-text-3 disabled:hover:bg-transparent focus-visible:outline-2 focus-visible:outline-ring";
-  return (
-    <section aria-label="Your review" data-review-footer className="flex flex-col gap-3 py-1">
-      {review === undefined && prompt ? (
-        <Fold data-review-prompt label="What the run asks">
-          <MarkdownText compact text={prompt} />
-        </Fold>
-      ) : null}
-      <LandFailure failed={failed} />
-      {(review?.landAttempts?.length ?? 0) > 1 ? (
-        <ol data-land-attempts className="list-decimal pl-4 text-xs text-muted-foreground">
-          {review!.landAttempts!.map((attempt, i) => (
-            <li key={i} title={attempt.message} className="line-clamp-2">
-              Try {i + 1}: {attempt.message}
-            </li>
-          ))}
-        </ol>
-      ) : null}
-      <ReviewNote
-        words={words}
-        setWords={setWords}
-        suggestions={suggestions}
-        pending={busy}
-        done={{ label: done, accept: () => accept() }}
-        error={error}
-        send={{ label: "Request changes", words: (note) => void send({ verdict: "revise", words: note }) }}
-        actionClass={primary === null ? primaryClass : secondary}
-        label="Note for the run"
-        placeholder={primary === null ? "What should change? Sent with Request changes" : "What should change, or a note the run reads if landing fails"}
-        before={others.map((land) => (
-          <button key={land} type="button" data-land={land} disabled={busy} onClick={() => accept(land)} className={secondary}>
-            {label(land)}
-          </button>
-        ))}
-        after={
-          primary === null ? null : (
-            <button type="button" data-land={primary} disabled={busy} onClick={() => accept(primary)} className={primaryClass}>
-              {label(primary)}
-            </button>
-          )
-        }
-      />
-      <p className="text-xs leading-relaxed text-text-3" data-land-hint>
-        {/* Done waits on the review being on screen: no verdict on work nobody has seen. Say so, so it doesn't look broken. */}
-        {loading ? <span data-review-loading>Loading the review…</span> : landHint(primary, review ?? { branch: null, commits: null }, open)}
-        {linked === null ? null : (
-          <>
-            {" "}
-            <PullRequestLink url={linked.url} arrow data-open-pull-request linkClassName={PULL_REQUEST_LINK}>
-              {on === null && safePullRequestUrl(linked.url) !== null ? `View PR #${linked.number}` : pullRequestLabel(linked.number, on?.state)}
-            </PullRequestLink>
-          </>
-        )}
-        {waitsOn === null ? null : (
-          <>
-            {" "}
-            <button
-              type="button"
-              disabled={busy}
-              onClick={close}
-              title={`Completes the task now, without waiting on PR #${waitsOn.number}. The PR stays as it is.`}
-              className="font-medium text-text-2 underline underline-offset-2 hover:text-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              Close task now
-            </button>
-          </>
-        )}
-      </p>
-    </section>
-  );
-}
-
-/**
- * The compose at the popup's foot while a task is open and nothing waits on
- * you: its words join the task's brief (the board's steer). Enter sends,
- * Shift+Enter starts a new line.
- */
-export function SteerCompose({
-  words,
-  setWords,
-  steer,
-  placeholder,
-  quickReplies,
-}: {
-  words: string;
-  setWords: (words: string) => void;
-  /** Resolves to the board's note when it kept the words but no turn started for them. */
-  steer: (message: string) => Promise<string | undefined>;
-  placeholder?: string;
-  /** Lines one press sends as they are, shown under the box. */
-  quickReplies?: readonly string[];
-}) {
-  const [pending, setPending] = useState(false);
-  const [said, setSaid] = useState<{ ok: boolean; text: string; note?: boolean } | null>(null);
-  const send = async (quick?: string) => {
-    const message = (quick ?? words).trim();
-    if (message === "" || pending) return;
-    setPending(true);
-    setSaid(null);
-    try {
-      const note = await steer(message);
-      // A quick reply leaves what was typed in the box.
-      if (quick === undefined) setWords("");
-      // Kept, but nothing runs on it yet: say so, rather than "sent".
-      setSaid(note === undefined ? { ok: true, text: "Sent to the task." } : { ok: true, text: note, note: true });
-    } catch (error) {
-      setSaid({ ok: false, text: errorText(error) });
-    } finally {
-      setPending(false);
-    }
-  };
-  return (
-    <section aria-label="Steer" className="flex flex-col gap-2 py-1">
-      {/* One line tall, as the composer: the box grows with what is typed, up to a limit, then scrolls. */}
-      <div className="flex items-end gap-2 rounded-xl border border-border-strong bg-card p-1.5 pl-2 focus-within:border-ring">
-        <textarea
-          aria-label="Steer this task"
-          data-testid="task-action-steer-input"
-          value={words}
-          rows={1}
-          disabled={pending}
-          placeholder={placeholder ?? "Steer this task: what to do differently, or what else it should know"}
-          onChange={(e) => setWords(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-          className="block field-sizing-content max-h-40 min-h-8 flex-1 resize-none overflow-y-auto bg-transparent px-1.5 py-1.5 text-sm leading-5 outline-none placeholder:text-text-3"
-        />
-        <button
-          type="button"
-          data-testid="task-action-steer"
-          aria-label={pending ? "Sending…" : "Send"}
-          title={pending ? "Sending…" : "Send"}
-          disabled={pending || words.trim() === ""}
-          onClick={() => void send()}
-          className="h-8 shrink-0 rounded-md bg-primary px-3 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        >
-          Send
-        </button>
-      </div>
-      {quickReplies === undefined || quickReplies.length === 0 ? null : (
-        <div aria-label="Quick replies" role="group" className="flex flex-wrap gap-1.5">
-          {quickReplies.map((reply) => (
-            <button
-              key={reply}
-              type="button"
-              disabled={pending}
-              onClick={() => void send(reply)}
-              className="rounded-full border border-border-strong px-2.5 py-0.5 text-xs text-text-2 hover:bg-accent hover:text-foreground disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              {reply}
-            </button>
-          ))}
-        </div>
-      )}
-      {said === null ? null : (
-        <p
-          role={said.ok ? "status" : "alert"}
-          data-testid={!said.ok ? "task-action-refusal" : said.note ? "task-action-note" : "task-action-outcome"}
-          className={cn("text-xs", !said.ok ? "text-destructive" : said.note ? "text-foreground" : "text-muted-foreground")}
-        >
-          {said.text}
-        </p>
-      )}
-    </section>
   );
 }

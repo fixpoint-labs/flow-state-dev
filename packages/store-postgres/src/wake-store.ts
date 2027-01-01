@@ -4,7 +4,7 @@
  * pass in its session clears it.
  *
  * One row per (tenant, session, entry, resolver identity). `owe` is one
- * upsert that keeps the earlier due time and the later `land_by` and bumps
+ * upsert that keeps the earlier due time, the later `land_by` and the first `origin`, and bumps
  * the version: a concurrent upsert on the same key waits on the first one's
  * row, then applies its own update to the committed row, so racing writers
  * leave one wake at the earliest due time with no transaction. `move` and
@@ -36,6 +36,7 @@ function toRecord(row: Record<string, unknown>): WakeRecord {
     dueAt: Number(row.due_at),
     landBy: Number(row.land_by),
     ...(row.resolved_by !== "" ? { resolvedBy: row.resolved_by as string } : {}),
+    ...(row.origin !== "" ? { origin: row.origin as WakeRecord["origin"] } : {}),
     version: Number(row.version),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at)
@@ -47,15 +48,16 @@ export function createPostgresWakeStore(executor: QueryExecutor): WakeStore {
     async owe(input: WakeInput): Promise<WakeRecord> {
       const now = Date.now();
       const result = await executor.query(
-        `INSERT INTO wakes (tenant_key, session_id, entry, flow_kind, user_id, org_id, due_at, land_by, resolved_by, version, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, 1, $9, $9)
+        `INSERT INTO wakes (tenant_key, session_id, entry, flow_kind, user_id, org_id, due_at, land_by, resolved_by, origin, version, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $10, $11, 1, $9, $9)
          ON CONFLICT (tenant_key, session_id, entry, resolved_by) DO UPDATE SET
            due_at = LEAST(wakes.due_at, EXCLUDED.due_at),
            land_by = GREATEST(wakes.land_by, EXCLUDED.land_by),
+           origin = CASE WHEN wakes.origin = '' THEN EXCLUDED.origin ELSE wakes.origin END,
            version = wakes.version + 1,
            updated_at = EXCLUDED.updated_at
          RETURNING *`,
-        [tenantKey(input), input.sessionId, input.entry, input.flowKind, input.userId, input.orgId, input.dueAt, input.landBy, now, resolverKey(input)]
+        [tenantKey(input), input.sessionId, input.entry, input.flowKind, input.userId, input.orgId, input.dueAt, input.landBy, now, resolverKey(input), input.origin ?? ""]
       );
       return toRecord(result.rows[0]!);
     },

@@ -30,7 +30,7 @@ import { platformDecisions } from "./platform.ts";
 import { pluginsAddress, restartRequest } from "./menu.ts";
 import { nodeFirstOnPath, serverCommand } from "./server-command.ts";
 import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
-import { memoryIn, rememberFolder, rememberPort } from "./memory.ts";
+import { memoryIn, rememberedFolder, rememberFolder, rememberPort } from "./memory.ts";
 import { PAGE_PACK, SHELL, type FirstRunStep } from "./shell.ts";
 import { withStartSecretHeader, type GrantedSecret } from "./start-secret.ts";
 import { pageOnOpen } from "./window-page.ts";
@@ -45,18 +45,13 @@ const BACKGROUND = { light: "#f7f5ef", dark: "#0c0b0a" };
 const platform = platformDecisions();
 // The window's own browser data stays where Electron puts it per OS, never in the team folder (D2).
 const memoryFile = () => join(app.getPath("userData"), "desktop.json");
+// macOS keeps the logs in the account's own ~/Library/Logs, whatever the app was started with. An app
+// started with a data folder of its own keeps them there.
+if (app.commandLine.hasSwitch("user-data-dir")) app.setAppLogsPath(join(app.getPath("userData"), "logs"));
 const logFile = () => join(app.getPath("logs"), "workstation.log");
 
 /** The Node and `flow-state` command the server runs on: the packaged app's own, or a checkout's. */
 const serverRun = () => serverCommand({ packaged: app.isPackaged, resources: process.resourcesPath, appRoot: APP_ROOT, control: GOAL_CONTROL, env: process.env, decisions: platform });
-
-/** Where the app kept it under its old name, "Teammates": read until this one has a file of its own. */
-const formerMemoryFile = () => join(app.getPath("appData"), "Teammates", "desktop.json");
-
-/** The folder this app opened last, or `undefined` before the first run finished. */
-function rememberedFolder(): string | undefined {
-  return memoryIn(memoryFile()).folder ?? memoryIn(formerMemoryFile()).folder;
-}
 
 /** `~` and `~/…` as the home folder. */
 const expand = (folder: string) => (folder === "~" ? homedir() : folder.startsWith("~/") ? join(homedir(), folder.slice(2)) : folder);
@@ -99,7 +94,7 @@ async function launch(): Promise<void> {
   for (const path of packsInArgv(process.argv.slice(1))) openPack(path);
   Menu.setApplicationMenu(Menu.buildFromTemplate(menu()));
   registerShell();
-  folder = rememberedFolder();
+  folder = rememberedFolder(app.getPath("userData"));
   showWindow();
   if (folder !== undefined) void runServer();
 }

@@ -181,6 +181,12 @@ export type RunActionOptions<
    * are isolated and never break the run.
    */
   onItem?: (item: OutputItem, kind: "added" | "updated" | "done") => void;
+  /**
+   * @internal Called as the AI SDK starts a `providerTools` entry it runs
+   * itself. No item says so until the step ends, so a job queue that must not
+   * run a tool twice listens here too.
+   */
+  onProviderToolStart?: () => void;
   // FIX-982.
   /**
    * Fired once this run's `activeRequests` entry has committed — the point the
