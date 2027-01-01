@@ -14,6 +14,8 @@
  *   previewed in the app kit's approval with the changes waiting: the full hash, each tree it pulls
  *   in, each library, and an install-script switch off until turned on. Its one Apply names the
  *   hashes shown and the scripts allowed, and makes exactly the changes listed.
+ * - **Several installs, one restart.** The server stages one pack at a time, so a waiting pack is
+ *   staged again right before its own Apply when another took its place, and never applied as anything the person wasn't shown.
  *
  * The server is stood in for at the client's fetch (`stub-server.ts`); the guarded flow's real
  * actions are `packages/app`'s admin tests'.
@@ -189,8 +191,8 @@ describe("the Plugins screen", () => {
   };
   const pickPack = async (name: string) => {
     fireEvent.click(await screen.findByRole("button", { name: "Install plugin" }, LOAD));
-    const dialog = await screen.findByRole("dialog", { name: "Install a plugin" });
-    fireEvent.change(within(dialog).getByLabelText("Plugin pack"), { target: { files: [new File([new Uint8Array(2048)], name)] } });
+    const dialog = await screen.findByRole("dialog", { name: "Install plugins" });
+    fireEvent.change(within(dialog).getByLabelText("Plugin packs"), { target: { files: [new File([new Uint8Array(2048)], name)] } });
     const approval = await waitFor(() => {
       const drawn = dialog.querySelector<HTMLElement>("[data-plugin-approval]");
       if (drawn === null) throw new Error("no approval drawn yet");
@@ -213,7 +215,7 @@ describe("the Plugins screen", () => {
     drawn(stand);
     const { dialog, approval } = await pickPack("decision-log-0.3.0.fsd-plugin");
     expect(uploads).toHaveLength(1);
-    expect(within(dialog).getByText("2 KB · opened just now")).toBeTruthy();
+    expect(within(dialog).getByText("decision-log-0.3.0.fsd-plugin · 2 KB")).toBeTruthy();
     // What the person approves: the whole hash, the pulled-in tree by its own hash and files, every library by name and version.
     expect(approval.querySelector('[data-change-kind="install"] [data-hash]')?.getAttribute("data-hash")).toBe("4b9e1c7a99");
     expect(approval.querySelector('[data-dependency="tally"] [data-hash]')?.getAttribute("data-hash")).toBe("7a7a7a7a7a");
@@ -258,14 +260,14 @@ describe("the Plugins screen", () => {
     await waitFor(() => expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["previewPlugin", "turnPluginOff", "applyPlugin", "restart"]), LOAD);
   });
 
-  it("forgets a previewed install when the dialog closes, so a reopen shows none and a later review makes none", async () => {
+  it("drops a previewed install on Discard, so a reopen shows none and a later review makes none", async () => {
     const { stand } = installing({ name: "standup", version: "0.1.0", files: ["package.json"], workingRootFiles: [], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin" }, { turnPluginOff: { ok: true } });
     drawn(stand);
     const { approval } = await pickPack("standup-0.1.0.fsd-plugin");
     fireEvent.click(within(approval).getByRole("button", { name: "Discard" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Install a plugin" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Install plugins" })).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Install plugin" }));
-    expect((await screen.findByRole("dialog", { name: "Install a plugin" })).querySelector("[data-plugin-approval]")).toBeNull();
+    expect((await screen.findByRole("dialog", { name: "Install plugins" })).querySelector("[data-plugin-approval]")).toBeNull();
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // The next review makes only what it lists.
@@ -273,6 +275,100 @@ describe("the Plugins screen", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Review and restart" }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Review and restart" })).getByRole("button", { name: "Approve and restart" }));
     await waitFor(() => expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["previewPlugin", "turnPluginOff", "restart"]), LOAD);
+  });
+
+  /** A stand-in that stages one pack at a time, as the server does: a preview answers the last one sent, and Apply takes only that one's hash. */
+  const oneSlot = (packs: Record<string, Record<string, unknown>>, answers: Record<string, unknown> = {}) => {
+    let slot = "";
+    const applied: string[] = [];
+    const stand = server({
+      settings: settings(FOLDER),
+      previewPlugin: () => (packs[slot]!.ok === false ? packs[slot] : { ok: true, version: "1.0.0", files: ["package.json"], workingRootFiles: [], hash: `hash-${slot}`, source: slot, replaces: {}, safeMode: true, ...packs[slot] }),
+      applyPlugin: (posted: Posted) => {
+        const { hash } = posted.body.input as { hash: string };
+        if (hash !== `hash-${slot}`) throw new Error(`The staged plugin changed: it is ${slot}, not ${hash}.`);
+        applied.push(slot);
+        return { ok: true };
+      },
+      ...answers,
+    });
+    const fetcher = stand.fetcher;
+    stand.fetcher = (async (url: string, init?: RequestInit) => {
+      if (!String(url).includes("app-admin-plugin-upload")) return fetcher(url, init);
+      slot = new URL(String(url), "http://x").searchParams.get("name")!;
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    return { stand, applied };
+  };
+  const pick = async (...names: string[]) => {
+    if (screen.queryByRole("dialog") === null) fireEvent.click(await screen.findByRole("button", { name: "Install plugin" }, LOAD));
+    const dialog = await screen.findByRole("dialog", { name: "Install plugins" });
+    fireEvent.change(within(dialog).getByLabelText("Plugin packs"), { target: { files: names.map((name) => new File(["x"], name)) } });
+    return dialog;
+  };
+  const shownChanges = (within: HTMLElement) => [...within.querySelectorAll("[data-change-kind]")].map((el) => `${el.getAttribute("data-change-kind")}:${el.getAttribute("data-plugin")}`);
+
+  it("installs several packs picked at once on one Approve, each as it was shown, then restarts once", async () => {
+    const { stand, applied } = oneSlot({
+      a: { name: "alpha" },
+      // Needs alpha, which comes in the same batch, and a plugin nothing brings.
+      b: { name: "beta", waiting: [{ name: "alpha", from: "file:../alpha", by: "beta" }, { name: "gamma", from: "file:../gamma", by: "beta" }] },
+    });
+    drawn(stand);
+    const dialog = await pick("a", "b");
+    await waitFor(() => expect(shownChanges(dialog)).toEqual(["install:alpha", "install:beta"]), LOAD);
+    expect([...dialog.querySelectorAll("[data-waiting]")].map((el) => el.getAttribute("data-waiting"))).toEqual(["gamma"]);
+    expect(applied).toEqual([]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve and restart" }));
+    await waitFor(() => expect(adminCalls(stand.posts).filter((call) => call.action === "restart")).toHaveLength(1), LOAD);
+    expect(applied).toEqual(["a", "b"]);
+  });
+
+  it("keeps a pack waiting when the dialog closes, so another joins it, and one can be taken out again", async () => {
+    const { stand, applied } = oneSlot({ a: { name: "alpha" }, b: { name: "artifacts", version: "0.9.0" }, c: { name: "gamma" } });
+    drawn(stand);
+    const dialog = await pick("a", "c");
+    await waitFor(() => expect(shownChanges(dialog)).toEqual(["install:alpha", "install:gamma"]), LOAD);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Don't install Gamma" }));
+    await waitFor(() => expect(shownChanges(dialog)).toEqual(["install:alpha"]));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText(/1 change waits/)).toBeTruthy();
+    const again = await pick("b");
+    await waitFor(() => expect(shownChanges(again)).toEqual(["install:alpha", "install:artifacts"]), LOAD);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // An installed plugin's update shows on its own row.
+    expect(drawnPlugin("artifacts").textContent).toContain("Installs on restart");
+    fireEvent.click(screen.getByRole("button", { name: "Review and restart" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Review and restart" })).getByRole("button", { name: "Approve and restart" }));
+    await waitFor(() => expect(applied).toEqual(["a", "b"]), LOAD);
+  });
+
+  it("names a pack that doesn't read, with why, and keeps the others", async () => {
+    const { stand } = oneSlot({ a: { name: "alpha" }, bad: { ok: false, reason: "package.json is missing." }, c: { name: "gamma" } });
+    drawn(stand);
+    const dialog = await pick("a", "bad", "c");
+    await waitFor(() => expect(shownChanges(dialog)).toEqual(["install:alpha", "install:gamma"]), LOAD);
+    expect(dialog.querySelector('[data-pack-unread="bad"]')?.textContent).toBe("bad wasn't added: package.json is missing.");
+  });
+
+  it("applies nothing that wasn't shown: a pack that now pulls in another tree stops there, and stays waiting", async () => {
+    const pulls = (hash: string) => [{ name: "tally", version: "2.0.0", hash, files: [], turnsOn: false, pulledInBy: ["beta"] }];
+    const packs: Record<string, Record<string, unknown>> = { a: { name: "alpha", dependencies: pulls("shown") }, b: { name: "beta", dependencies: pulls("shown") } };
+    const { stand, applied } = oneSlot(packs);
+    drawn(stand);
+    const dialog = await pick("a", "b");
+    await waitFor(() => expect(shownChanges(dialog)).toEqual(["install:alpha", "install:beta"]), LOAD);
+    // alpha's tally is in by then, so alpha no longer names it; beta's is a tree nobody saw.
+    packs.a = { name: "alpha" };
+    packs.b = { name: "beta", dependencies: pulls("unseen") };
+    fireEvent.click(within(dialog).getByRole("button", { name: "Approve and restart" }));
+    expect(await within(dialog).findByText(/beta now pulls in tally 2\.0\.0, which wasn't shown/, undefined, LOAD)).toBeTruthy();
+    expect(applied).toEqual(["a"]);
+    expect(adminCalls(stand.posts).find((call) => call.action === "applyPlugin")?.input).toEqual({ hash: "hash-a", scope: "folder" });
+    expect(shownChanges(dialog)).toEqual(["install:beta"]);
+    expect(adminCalls(stand.posts).some((call) => call.action === "restart")).toBe(false);
   });
 
   it("starts each plugin's settings from its own saved value: a field typed for one never carries into the next", async () => {
@@ -303,11 +399,13 @@ describe("the Plugins screen", () => {
       try {
         const stand = server({ settings: settings(FOLDER), previewPlugin: { ok: true, name: "standup", version: "0.1.0", files: ["package.json"], workingRootFiles: [], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin", replaces: {}, safeMode: true } });
         drawn(stand, { strict });
-        const dialog = await screen.findByRole("dialog", { name: "Install a plugin" }, LOAD);
+        const dialog = await screen.findByRole("dialog", { name: "Install plugins" }, LOAD);
         expect(await within(dialog).findByText(/Install standup 0\.1\.0/, undefined, LOAD)).toBeTruthy();
         expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
         expect(new URLSearchParams(window.location.search).get("screen")).toBe("plugins");
         expect(dialog.querySelector("[data-plugin-problem]")).toBeNull();
+        // Only the server holds it, and reading another pack would replace it there.
+        expect((within(dialog).getByRole("button", { name: "Add more packs" }) as HTMLButtonElement).disabled).toBe(true);
       } finally {
         window.history.replaceState(null, "", "/");
       }
