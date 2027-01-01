@@ -1,6 +1,6 @@
 {
   "name": "living-spec",
-  "version": "1.2.1",
+  "version": "1.0.0",
   "private": true,
   "description": "A list of requirements, each checked against the project's files, with the evidence.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
