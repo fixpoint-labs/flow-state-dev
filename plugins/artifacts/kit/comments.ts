@@ -16,7 +16,7 @@ export const talkSchema = z.object({
 });
 export const talkResources = {
   ...contentResources,
-  artifactComments: defineResourceCollection({ pattern: "artifact-comments/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: talkSchema }),
+  artifactComments: defineResourceCollection({ pattern: "artifacts/comments/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: talkSchema }),
 } as const;
 
 type Kept = { readonly state: Talk };

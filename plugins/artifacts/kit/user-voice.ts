@@ -10,7 +10,7 @@ import { answering, contentResources, read, readContent } from "./store";
 const quote = z.object({ before: z.string(), after: z.string() });
 export const userVoiceSchema = z.object({ rules: z.array(z.object({ id: z.string(), text: z.string(), on: z.boolean(), quotes: z.array(quote) })), dropped: z.array(z.string()) });
 export const userVoiceResources = {
-  artifactUserVoice: defineResource({ scope: "user", flowIsolation: false, stateSchema: userVoiceSchema, default: NO_USER_VOICE as z.infer<typeof userVoiceSchema> }),
+  artifactUserVoice: defineResource({ ref: "artifacts/user-voice", scope: "user", flowIsolation: false, stateSchema: userVoiceSchema, default: NO_USER_VOICE as z.infer<typeof userVoiceSchema> }),
 } as const;
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifactUserVoice: { readonly state: UserVoice } }).artifactUserVoice;
 export const readUserVoice = (ctx: BlockContext): UserVoice => refOf(ctx).state;

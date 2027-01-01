@@ -666,11 +666,11 @@ var artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.strin
 var makingSchema = z.object({ session: z.string(), at: z.number(), text: z.string(), kind: z.string(), template: z.string(), own: z.boolean() });
 var librarySchema = z.object({ artifacts: z.array(artifactSchema), making: z.array(makingSchema).optional() });
 var resources = {
-  artifacts: defineResource({ scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY })
+  artifacts: defineResource({ ref: "artifacts/library", scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY })
 };
 var contentResources = {
   ...resources,
-  artifactContent: defineResourceCollection({ pattern: "artifact-content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) })
+  artifactContent: defineResourceCollection({ pattern: "artifacts/content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) })
 };
 var refOf = (ctx) => ctx.resources.artifacts;
 var contentsOf = (ctx) => ctx.resources.artifactContent;
@@ -732,7 +732,7 @@ var templateSchema = z2.object({ id: z2.string(), name: z2.string(), use: z2.str
 var templatesSchema = z2.object({ templates: z2.array(templateSchema) });
 var templateResources = {
   ...contentResources,
-  artifactTemplates: defineResource2({ scope: "user", flowIsolation: false, stateSchema: templatesSchema, default: { templates: [] } })
+  artifactTemplates: defineResource2({ ref: "artifacts/templates", scope: "user", flowIsolation: false, stateSchema: templatesSchema, default: { templates: [] } })
 };
 var refOf2 = (ctx) => ctx.resources.artifactTemplates;
 var readTemplates = (ctx) => refOf2(ctx).state.templates;
@@ -926,7 +926,7 @@ import { z as z3 } from "zod";
 var quote = z3.object({ before: z3.string(), after: z3.string() });
 var userVoiceSchema = z3.object({ rules: z3.array(z3.object({ id: z3.string(), text: z3.string(), on: z3.boolean(), quotes: z3.array(quote) })), dropped: z3.array(z3.string()) });
 var userVoiceResources = {
-  artifactUserVoice: defineResource3({ scope: "user", flowIsolation: false, stateSchema: userVoiceSchema, default: NO_USER_VOICE })
+  artifactUserVoice: defineResource3({ ref: "artifacts/user-voice", scope: "user", flowIsolation: false, stateSchema: userVoiceSchema, default: NO_USER_VOICE })
 };
 var refOf3 = (ctx) => ctx.resources.artifactUserVoice;
 var readUserVoice = (ctx) => refOf3(ctx).state;
@@ -1063,7 +1063,7 @@ var KEPT = 30;
 var coderResources = {
   ...templateResources,
   ...userVoiceResources,
-  artifactOrders: defineResource4({ scope: "user", flowIsolation: false, stateSchema: ordersSchema, default: { orders: [] } })
+  artifactOrders: defineResource4({ ref: "artifacts/orders", scope: "user", flowIsolation: false, stateSchema: ordersSchema, default: { orders: [] } })
 };
 var refOf4 = (ctx) => ctx.resources.artifactOrders;
 var changeOrders = (ctx, next) => retryOnConflict4(
@@ -1467,7 +1467,7 @@ var talkSchema = z5.object({
 });
 var talkResources = {
   ...contentResources,
-  artifactComments: defineResourceCollection2({ pattern: "artifact-comments/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: talkSchema })
+  artifactComments: defineResourceCollection2({ pattern: "artifacts/comments/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: talkSchema })
 };
 var talksOf = (ctx) => ctx.resources.artifactComments;
 var readTalk = async (ctx, id4) => (await talksOf(ctx).getOptional(id4))?.state ?? NO_TALK;
