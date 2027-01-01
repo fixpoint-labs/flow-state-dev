@@ -158,6 +158,7 @@ export type ListChildSessionsOptions = {
 export type GetSessionStateOptions = {
   includeItems?: boolean;
   clientData?: string[];
+  /** Only these item types, `data:<dataType>` for the `data` items of one `dataType`. `offset`, `limit` and the total count only them. */
   itemTypes?: string[];
   offset?: number;
   limit?: number;

@@ -16,6 +16,7 @@
  * the base come from the task's run record, by the rule `readRunCommits`
  * documents, so the files a review's data lists are the files this reads.
  */
+import { existsSync } from "node:fs";
 import { defineView, handler, type DefinedMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { tasksInSession } from "@flow-state-dev/orchestration/internal";
@@ -111,12 +112,15 @@ export function harnessRunChangesView(options: HarnessRunChangesViewOptions) {
           : { taskId: row.id, diff: null, patch: { path: input.path, patch: "", truncated: false, lines: 0, verified }, commits: null };
       }
       // The cut the settle read against, re-guarded by the same rule: the recorded cut, or a tip the base came in from since.
-      const cut = await effectiveCut(record.workspacePath, record.baseCommit ?? null, record.effectiveCut ?? null);
-      const cwd = record.workspacePath;
+      // Once a finished run's worktree is removed, its commits are read on its branch, in the repository that keeps it.
+      const gone = !existsSync(record.workspacePath) && record.repository != null && record.branch != null;
+      const cwd = gone ? record.repository! : record.workspacePath;
+      const head = gone ? { head: `refs/heads/${record.branch}` } : {};
+      const cut = gone ? (record.effectiveCut ?? record.baseCommit ?? null) : await effectiveCut(cwd, record.baseCommit ?? null, record.effectiveCut ?? null);
       const baseRef = record.baseRef ?? null;
-      const read = await shared(JSON.stringify([cwd, baseRef, cut, at]), async () => ({
-        ...(await readRunChanges(cwd, baseRef, cut, at)),
-        commits: input.path === undefined ? await readRunCommits(cwd, baseRef, cut, { cut: record.baseCommit ?? null, log: true }) : null,
+      const read = await shared(JSON.stringify([cwd, baseRef, cut, at, head]), async () => ({
+        ...(await readRunChanges(cwd, baseRef, cut, { ...at, ...head })),
+        commits: input.path === undefined ? await readRunCommits(cwd, baseRef, cut, { cut: record.baseCommit ?? null, log: true, ...head }) : null,
       }));
       return { taskId: row.id, ...read };
     },

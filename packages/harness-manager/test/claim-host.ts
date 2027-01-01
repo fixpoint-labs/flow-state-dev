@@ -26,7 +26,7 @@ import { z } from "zod";
 import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
-import type { HarnessAccess, HarnessBlock, HarnessRunInput } from "@flow-state-dev/core/harness";
+import type { HarnessAccess, HarnessBlock, HarnessDeclinedCall, HarnessRunInput } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import {
   defineTaskCollection,
@@ -74,6 +74,8 @@ export interface HarnessStep {
   commits?: number;
   /** Write this question to the attempt's ask marker. */
   ask?: string;
+  /** Calls the harness refused itself that the run ended on, as a handle reports them. */
+  declined?: HarnessDeclinedCall[];
   /** The run's three-way stop word. Default `"finished"`. */
   outcome?: "finished" | "stopped-at-limit";
   /** Throw this message instead of returning a handle. */
@@ -160,6 +162,7 @@ function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlo
           finalMessage: step.answer === undefined ? "done" : step.answer,
           usage: null,
           cost: null,
+          ...(step.declined !== undefined ? { declined: step.declined } : {}),
         };
       },
     }), accepts === undefined ? {} : { accepts }, enforcesAccess.length > 0 ? { enforcesAccess } : {}) as unknown as HarnessBlock;

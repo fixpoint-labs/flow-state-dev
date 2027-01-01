@@ -207,7 +207,7 @@ mechanisms:
 
   # The app kit's plugins (@flow-state-dev/app/host, FIX-3173).
   - id: plugins
-    job: A folder that fills an app's slots, shared as one archive or a git repository. Its package.json names it, its version and the FSD range it runs on (its @flow-state-dev/core peer dependency), with FSD's own fields under flowState. addPlugin judges a source's shape before any process starts (an archive file, or an https or ssh git remote, or a staged tree the app's Apply or Turn on names by its hash), needs the folder scope trusted, fetches into a temp folder (a clone's objects capped at the plugin limit while they arrive, its files sized before checkout), resolves the plugins it needs (its peer dependencies that aren't host packages, each an npm range from the registry through workspace's fetchValidated, a Git address cloned at its ref from a public host with no host credentials, or a folder written file:../path that must already be installed; one copy per app, at the highest version every dependent accepts, ranges that share none and loops refused by name; resolveDependencies), shows the tree and its hash with every tree it pulls in on one allow, and on allow installs them under plugins/<name>/ and enables exactly those trees in one write, recording where each came from and who pulled a dependency in. packPlugin bundles the plugin's kit/ (bundleEntry), its plugin dependencies left as imports, and writes flowState.config from its configSchema; sharePlugin packs and names the git remote. checkPlugin is the walk's plugin answer (host range, required, needs), and pluginKits imports a bundled kit only for a plugin the walk's gate passes, an import of a dependency resolving to that dependency's kit, and fails the start for one whose flowState.config is not its kit's configSchema. This row covers addPlugin, resolveDependencies, packPlugin, sharePlugin, checkPlugin and pluginKits.
+    job: A folder that fills an app's slots, shared as one archive or a git repository. Its package.json names it, its version and the FSD range it runs on (its @flow-state-dev/core peer dependency), with FSD's own fields under flowState. addPlugin judges a source's shape before any process starts (an archive file, or an https or ssh git remote, or a staged tree the app's Apply or Turn on names by its hash), needs the folder scope trusted, fetches into a temp folder (a clone's objects capped at the plugin limit while they arrive, its files sized before checkout), resolves the plugins it needs (its peer dependencies that aren't host packages, each an npm range from the registry through workspace's fetchValidated, a Git address cloned at its ref from a public host with no host credentials, or a folder written file:../path that must already be installed; one copy per app, at the highest version every dependent accepts, ranges that share none and loops refused by name; resolveDependencies), shows the tree and its hash with every tree it pulls in on one allow, and on allow installs them under plugins/<name>/ and enables exactly those trees in one write, recording where each came from and who pulled a dependency in. packPlugin bundles the plugin's kit/ (bundleEntry), its plugin dependencies left as imports, and writes flowState.config from its configSchema; sharePlugin packs and names the git remote. checkPlugin is the walk's plugin answer (host range, required, needs), and pluginKits imports a bundled kit only for a plugin the walk's gate passes, an import of a dependency resolving to that dependency's kit, and fails the start for one whose flowState.config is not its kit's configSchema. startPlugins retries an app's start, turning off each plugin that stops it with the reason kept in the allow file, until the app is up; a failure that names no enabled plugin is rethrown. This row covers addPlugin, resolveDependencies, packPlugin, sharePlugin, checkPlugin, pluginKits and startPlugins.
     package: "@flow-state-dev/app"
     anchor: addPlugin
     file: packages/app/src/host/plugins/add.ts
@@ -637,6 +637,17 @@ mechanisms:
     status: canonical
     doc: packages/tools/README.md
 
+  - id: connector
+    job: An outside service's MCP server as one worker's tools, each held to what the user set for it (allow, ask first, off). `connectors` is its kit, `isConnector` the kit's check.
+    package: "@flow-state-dev/tools"
+    anchor: defineConnector
+    file: packages/tools/src/connectors/connector.ts
+    builtOn: [mcp-client, mixin]
+    overlaps:
+      - { id: mcp-client, relation: distinct-jobs, note: "mcp-client gives a generator a server's tools as they are; a connector adds the user's permission and approval per tool, and the view a settings page reads." }
+    status: canonical
+    doc: docs/architecture/kits.md
+
   # ── Orchestration ─────────────────────────────────────────────────────────
   - id: task
     job: One row of work on a board. Claim orders (fifo, priority) pick a pending row; the row carries status, attempts and holds. A hold keeps a row from being claimed, the filer's (status held) or the user's (`holds`, a question, a confirm, or a run's suspension mirrored). isClaimable is the one claim predicate over both.
@@ -788,15 +799,17 @@ mechanisms:
     status: canonical
     doc: specs/issues/FIX-3308/SPEC.md
 
-  - id: pull-request-workstream
-    job: "One workstream per pull request a coding task opens, reviewed to its merge: reviewed (the app's reviewer act on the current head), checksGreen (the head's required checks as a whole), merged; a push goes back to reviewed, three rounds, then the user picks one more round or stop. followPullRequest({ workstream }) opens it by key in the recording session with its own follow of the pull request; it steers the task only at the cap and with the answer, and a failed or cancelled task ends it. workstreamMessages is the workstreams kit's message entry for a Workforce app."
-    package: "@flow-state-dev/workforce"
-    anchor: pullRequestWorkstream
-    file: packages/workforce/src/service-flows/github/pull-request-workstream.ts
-    builtOn: [workstream, workforce]
-    overlaps: []
+  - id: work-item
+    job: One shared record per piece of work that lives somewhere else, such as a pull request, in the org. It outlives every task and session that works on it, is read from its source by a look, and closes only when its type's accept block says so. defineWorkItemType describes a kind of work, a kit adds it through the workItems kit's types slot, and openWorkItem makes or finds an item by key.
+    package: "@flow-state-dev/work-items"
+    anchor: defineWorkItemType
+    file: packages/work-items/src/type.ts
+    builtOn: [block, workforce]
+    overlaps:
+      - { id: workstream, relation: distinct-jobs, note: "A workstream runs work through milestones, and is one session's own: two sessions that open one key get two. A work item runs nothing: it is the one record of the work, whoever works on it." }
+      - { id: task-board, relation: distinct-jobs, note: "A task is work someone is asked to do, and ends when they finish. A work item is the thing the tasks are about, and ends when its source says so." }
     status: canonical
-    doc: specs/issues/FIX-3315/SPEC.md
+    doc: specs/issues/FIX-3481/SPEC.md
 
   # ── Workforce ─────────────────────────────────────────────────────────────
   - id: workforce
@@ -808,6 +821,16 @@ mechanisms:
     overlaps: []
     status: canonical
     doc: docs/architecture/workforce-default-worker-flow.md
+
+  - id: github
+    job: "GitHub for an app built on workforce, as a kit: `github({ provider })` beside `workforce(…)` puts GitHub's service flow in workforce's `flows` slot, which takes GitHub's webhook or polls, and delivers each event to the conversations that follow it. The same package holds what an app hands the other kits: the provider (`operatorGitHub`, `githubSubscriptionProvider`), the trusted reviewers (`githubTrustedReviewers`) and the follower of a coding run's pull request (`followPullRequest`). It adds the work item type `pull-request` to the `workItems` kit, which it requires: the one record of a pull request the follower opens, kept true to GitHub after the run's task is over. An app without it installs no GitHub code."
+    package: "@flow-state-dev/github"
+    anchor: github
+    file: packages/github/src/kit.ts
+    builtOn: [workforce, kit, work-item]
+    overlaps: []
+    status: canonical
+    doc: specs/issues/FIX-3482/SPEC.md
 
   - id: worker-loader
     job: Read the workforce folder in every folder in scope (WORKER.md, teams, skills, packages, resources, references, and the code fsdev gen registers), one slot per convention filled by the shared walk, each reader handed one file and a rejection failing the install, and assemble the fills into the records the workforce kit hires. Node-only.

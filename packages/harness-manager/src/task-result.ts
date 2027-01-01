@@ -30,7 +30,7 @@ const taskResultSchema = z.object({
   incarnationId: z.string().nullable().default(null),
   /** The attempt whose run finished. */
   attempt: z.number(),
-  /** The run's final message, cut as the task's output cuts it. */
+  /** The run's final message, whole, as the task's output carries it. */
   answer: z.string().nullable().default(null),
   /** The branch its commits are on; `null` when it has none. */
   branch: z.string().nullable().default(null),

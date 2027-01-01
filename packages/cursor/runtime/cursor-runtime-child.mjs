@@ -16,7 +16,19 @@
  *
  * argv[2] is the module to load the SDK from. The parent passes `@cursor/sdk`,
  * resolved from this file, which is where the version gate looked for it.
+ *
+ * argv[3], when there is one, is the home folder the SDK is told: `os.homedir()`
+ * alone, set before the SDK loads. The commands the SDK starts take `HOME` from
+ * the environment, which stays the user's (`src/outside-text.ts`).
  */
+import { syncBuiltinESMExports } from "node:module";
+import os from "node:os";
+
+const toldHome = process.argv[3];
+if (toldHome) {
+  os.homedir = () => toldHome;
+  syncBuiltinESMExports();
+}
 
 const sdkModule = process.argv[2] || "@cursor/sdk";
 

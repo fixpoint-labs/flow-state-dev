@@ -255,6 +255,9 @@ export interface ResolvedCodexClient {
   ): CodexThreadLike;
 }
 
+/** What one run asks of its client, laid over the client's own options. */
+export type CodexRunClientOptions = Pick<CodexClientOptions, "config" | "configOverrides" | "env">;
+
 /**
  * Host hook resolving the Codex client for a block invocation.
  *
@@ -268,11 +271,12 @@ export type ResolveCodexClient = (
    * What this run asks of the client, when it asks anything: its level's
    * config laid over the client's own (a contained run's /tmp exclusion), or
    * the run's own raw `--config` overrides added after the client's (the
-   * block's `runConfig`, such as a permission profile). Hand it to
+   * block's `runConfig`, such as a permission profile; the hook `outsideText`
+   * adds, with the address it calls in `env`). Hand it to
    * `createDefaultResolveCodexClient`: a client built any other way gets no
    * run. Absent, the client as it is.
    */
-  overrides?: Pick<CodexClientOptions, "config" | "configOverrides">,
+  overrides?: CodexRunClientOptions,
 ) => ResolvedCodexClient | Promise<ResolvedCodexClient>;
 
 // ---------------------------------------------------------------------------

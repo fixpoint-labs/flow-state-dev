@@ -20,6 +20,8 @@ export type TaskPress =
   | { do: "steer" }
   /** Words that answer its question. */
   | { do: "answer" }
+  /** A yes or a no to what it asks to do. */
+  | { do: "decide"; approved: boolean }
   /** A verdict on the review it waits on. */
   | { do: "verdict"; answer: ReviewAnswer }
   /** Open its pull request; nothing is sent. */
@@ -42,7 +44,7 @@ export interface TaskFootState {
   box: string | null;
   /** The button; `null` for none. */
   button: TaskButton | null;
-  /** The one other choice, beside a push the button tries: leave the work on its branch. */
+  /** The one other choice: beside a push the button tries, leave the work on its branch; beside a yes, the no. */
   other?: TaskButton;
   /** What the button does, or why there is none, in a line. */
   hint?: string;
@@ -115,6 +117,7 @@ export function taskButton(
   if (hold !== undefined && asked !== "other") {
     if (hold.unanswerable !== null) return { box: null, button: null, hint: hold.unanswerable };
     if (asked === "question") return { box: "Your answer", button: { label: "Answer", press: { do: "answer" }, off: !typed } };
+    if (asked === "approval") return { box: null, button: { label: "Approve", press: { do: "decide", approved: true } }, other: { label: "Don't", press: { do: "decide", approved: false } } };
     const box = "Ask for changes";
     const revise: TaskButton = { label: "Ask for changes", press: { do: "verdict", answer: { verdict: "revise", words: words.trim() } } };
     if (loading) return { box, button: { ...(typed ? revise : { label: "Accept", press: { do: "verdict", answer: KEEP } as const }), off: true }, hint: "Loading the review…" };
