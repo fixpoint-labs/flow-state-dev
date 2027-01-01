@@ -5,7 +5,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { EMPTY, stateSchema, type State } from "./schema";
 
 export const resources = {
-  linear: defineResource({ scope: "user", flowIsolation: false, stateSchema, default: EMPTY }),
+  linear: defineResource({ ref: "linear/state", scope: "user", flowIsolation: false, stateSchema, default: EMPTY }),
 } as const;
 
 type Ref = { readonly state: State };

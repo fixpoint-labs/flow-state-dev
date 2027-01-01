@@ -195,7 +195,7 @@ var MOST_PINS = 50;
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 var resources = {
-  linear: defineResource({ scope: "user", flowIsolation: false, stateSchema, default: EMPTY })
+  linear: defineResource({ ref: "linear/state", scope: "user", flowIsolation: false, stateSchema, default: EMPTY })
 };
 var refOf = (ctx) => ctx.resources.linear;
 var parse = (raw) => {
