@@ -454,13 +454,13 @@ import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z as z2 } from "zod";
 var listResources = {
-  musicStudioList: defineResource({ scope: "user", flowIsolation: false, stateSchema: listSchema, default: { songs: [] } })
+  musicStudioList: defineResource({ ref: "music-studio/list", scope: "user", flowIsolation: false, stateSchema: listSchema, default: { songs: [] } })
 };
 var resources = {
   ...listResources,
-  musicStudio: defineResourceCollection({ pattern: "music-studio/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: songSchema }),
+  musicStudio: defineResourceCollection({ pattern: "music-studio/songs/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: songSchema }),
   /** `<take>.audio`, and `<take>.words` where its maker said when each word is sung. The screens read them as files. */
-  musicStudioSound: defineResourceCollection({ pattern: "music-studio-sound/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z2.object({}), client: { content: { read: true } } })
+  musicStudioSound: defineResourceCollection({ pattern: "music-studio/sound/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z2.object({}), client: { content: { read: true } } })
 };
 var listOf = (ctx) => ctx.resources.musicStudioList;
 var recordsOf = (ctx) => ctx.resources.musicStudio;

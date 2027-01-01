@@ -8,13 +8,13 @@ import { listSchema, songSchema } from "./schema";
 import type { Sound } from "./sketch";
 
 export const listResources = {
-  musicStudioList: defineResource({ scope: "user", flowIsolation: false, stateSchema: listSchema, default: { songs: [] } as z.infer<typeof listSchema> }),
+  musicStudioList: defineResource({ ref: "music-studio/list", scope: "user", flowIsolation: false, stateSchema: listSchema, default: { songs: [] } as z.infer<typeof listSchema> }),
 } as const;
 export const resources = {
   ...listResources,
-  musicStudio: defineResourceCollection({ pattern: "music-studio/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: songSchema }),
+  musicStudio: defineResourceCollection({ pattern: "music-studio/songs/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: songSchema }),
   /** `<take>.audio`, and `<take>.words` where its maker said when each word is sung. The screens read them as files. */
-  musicStudioSound: defineResourceCollection({ pattern: "music-studio-sound/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({}), client: { content: { read: true } } }),
+  musicStudioSound: defineResourceCollection({ pattern: "music-studio/sound/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({}), client: { content: { read: true } } }),
 } as const;
 
 type List = { readonly songs: readonly Line[] };
