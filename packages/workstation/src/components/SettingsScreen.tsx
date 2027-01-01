@@ -326,7 +326,7 @@ function SettingsSections({ folder, inherited, context, onSaved, plugins, frame 
         ) : name === "pass" ? (
           <>
             <textarea {...common} rows={2} value={shown} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
-            <PassedKeys keys={context.pass} />
+            <PassedKeys keys={context.pass} codingOn={context.coding.on} />
           </>
         ) : (
           <input
@@ -561,15 +561,15 @@ function SettingRow({ label, hint, changed, wide = false, group = false, end = f
   );
 }
 
-/** The keys this server hands each coding run, as it started: by name, set on the server or not, never a value. */
-function PassedKeys({ keys }: { keys: Context["pass"] }) {
+/** The keys this server hands each coding run, as it started: by name, set on the server or not, never a value. With coding off, the same names and states, and nothing handed. */
+function PassedKeys({ keys, codingOn }: { keys: Context["pass"]; codingOn: boolean }) {
   return (
     <div data-passed-keys className="mt-2 flex flex-col gap-1 text-xs text-text-3">
       {keys.length === 0 ? (
-        <span>Coding runs are handed no keys now.</span>
+        <span>{codingOn ? "Coding runs are handed no keys now." : "Coding is off, so no coding run is handed a key."}</span>
       ) : (
         <>
-          <span>Handed to coding runs now; a change applies on a restart:</span>
+          <span>{codingOn ? "Handed to coding runs now; a change applies on a restart:" : "Coding is off, so no coding run is handed these now. A change applies on a restart:"}</span>
           <ul className="flex flex-col gap-1">
             {keys.map(({ name, set }) => (
               <li key={name} data-key={name} className="flex items-center gap-2">
