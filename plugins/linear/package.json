@@ -1,6 +1,6 @@
 {
   "name": "linear",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "private": true,
   "description": "Teammates read your Linear issues, and create, change or comment on them once you approve each change, or without asking where you allow it.",
   "files": [

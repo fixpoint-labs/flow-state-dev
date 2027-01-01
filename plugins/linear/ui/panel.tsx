@@ -1,9 +1,8 @@
 /** What the three tabs in Linear Assistant's panel share: their frame, and how to add the key. */
 import type { ReactNode } from "react";
-import { Loading, Problem, Screen, type WorkstationPanelTabProps } from "@flow-state-dev/workstation/plugin-ui";
+import { Loading, Problem, Screen, useAnswer, type WorkstationPanelTabProps } from "@flow-state-dev/workstation/plugin-ui";
 import { useShown, type Row, type Shown } from "./api";
 import { Again, clock, IssueWords, Pin } from "./cards";
-import { useAsk } from "./use-ask";
 import "./linear.css";
 
 /** A tab, once the plugin's own record is read. `needsKey`: it has nothing to show without one. */
@@ -36,7 +35,7 @@ function AddKey() {
 
 /** What the plugin's action answers, with how it is told: nothing read yet, a read that failed, and when it was read. `when`: read again once it changes. */
 export function useAsked<T>(action: string, input: Record<string, unknown>, when?: string) {
-  const { value, failed, busy, at, again } = useAsk<T>("linear", action, input, { when });
+  const { value, failed, busy, at, again } = useAnswer<T>("linear", action, input, { when });
   return {
     value,
     waiting: value === undefined && failed === undefined,
