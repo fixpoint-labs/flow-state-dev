@@ -412,6 +412,23 @@ describe("reading a text", () => {
     expect((await shown(app, "bob")).voice.rules).toEqual([]);
   });
 
+  it("knows the user's words when the model puts its own marks around them, and never others", async () => {
+    const quoted = (...quotes: string[]) => studied(NO_VOICE, { id: "w", text: "We found 2 bugs.\nRefunds go out today.\nShe said “no”." }, [{ rule: "A rule.", quotes, again: "" }]).rules[0]?.proofs.map((proof) => proof.after);
+    expect(quoted("> We found 2 bugs.")).toEqual(["We found 2 bugs."]);
+    expect(quoted("> We found 2 bugs.\n> Refunds go out today.")).toEqual(["We found 2 bugs. Refunds go out today."]);
+    expect(quoted("“We found 2 bugs.”", "> \"Refunds go out today.\"")).toEqual(["We found 2 bugs.", "Refunds go out today."]);
+    // Marks that are the user's own stay.
+    expect(quoted("She said “no”.")).toEqual(["She said “no”."]);
+    expect(quoted("> We found 3 bugs.")).toBeUndefined();
+    expect(placed("We have two.", [{ text: "Write numbers as figures." }], [{ rule: 1, sentence: "> We have two.", quote: "> We have two.", better: "> We have 2." }])).toEqual([{ at: 0, before: "We have two.", after: "We have 2.", rule: "Write numbers as figures." }]);
+  });
+
+  it("says when habits came back but none of their quotes are the user's words", async () => {
+    const app = await openPlugin(SLUG, { model: reader("Their writing:", { rules: [{ rule: "Made up.", quotes: ["Not there."], again: "" }, { rule: "Invented.", quotes: [], again: "" }] }).resolver });
+    expect((await act(app, "study", { text: TEXT })).output).toEqual({ added: 0, unproven: 2 });
+    expect((await shown(app)).voice.rules).toEqual([]);
+  });
+
   it("checks a text against the rules, and leaves them as they are", async () => {
     const { resolver, prompts } = reader("The text to check:", { suggestions: [{ rule: 1, sentence: "", quote: "two", better: "2" }, { rule: 1, sentence: "", quote: "nine", better: "9" }] });
     const app = await openPlugin(SLUG, { model: resolver });

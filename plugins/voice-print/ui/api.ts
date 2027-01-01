@@ -66,7 +66,7 @@ function useAskModel() {
 /** Learn from something the user wrote. Answers with how many rules were added; throws in words. */
 export function useStudy(refresh: () => void) {
   const ask = useAskModel();
-  return useCallback((text: string) => ask<{ added: number; left?: number }>("study", { text }).finally(refresh), [ask, refresh]);
+  return useCallback((text: string) => ask<{ added: number; left?: number; unproven?: number }>("study", { text }).finally(refresh), [ask, refresh]);
 }
 /** Check a text against the rules. Throws in words. */
 export function useCheck() {

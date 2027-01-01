@@ -242,13 +242,13 @@ export interface Habit {
   readonly quotes: readonly string[];
   readonly again: string;
 }
-/** The voice with what the user's own `text` shows. As with edits, a rule counts only with a passage that is really in it. `onFull` hears how many found no room. */
-export function studied(now: Voice, writing: { readonly id: string; readonly text: string }, found: readonly Habit[], onFull?: (left: number) => void): Voice {
+/** The voice with what the user's own `text` shows. As with edits, a rule counts only with a passage that is really in it. `onLeft` hears how many found no room, and how many had no such passage. */
+export function studied(now: Voice, writing: { readonly id: string; readonly text: string }, found: readonly Habit[], onLeft?: (left: number, unproven: number) => void): Voice {
   const proven = found.map((one) => {
-    const quotes = [...new Set(one.quotes.map(oneLine))].filter((quote) => passage(writing.text, quote) !== undefined);
+    const quotes = [...new Set(one.quotes.map((quote) => asWritten(writing.text, quote)).filter((quote) => passage(writing.text, quote) !== undefined).map(oneLine))];
     return { text: one.rule, again: one.again, proofs: quotes.slice(0, 3).map((quote, at): Proof => ({ from: "writing", draft: writing.id, title: "Your writing", edit: at, before: "", after: clip(quote, LONGEST.quote) })) };
   });
-  return hold(now, proven, MOST.perWriting, onFull);
+  return hold(now, proven, MOST.perWriting, (left) => onLeft?.(left, proven.filter((one) => one.proofs.length === 0).length));
 }
 
 /** A link or an address. No rule about wording needs one, and one a model wrote could send a teammate somewhere. */
@@ -291,6 +291,10 @@ function passage(text: string, quote: string, from = 0): { at: number; end: numb
   const match = found.exec(text);
   return match === null ? undefined : { at: match.index, end: match.index + match[0].length };
 }
+/** `quote` without the marks a model may put around it: "> " before each line, or quotation marks. */
+const bare = (quote: string): string => quote.replace(/^[^\S\n]*(?:>[^\S\n]*)+/gm, "").trim().replace(/^["“„«'‘]([\s\S]*)["”“»'’]$/, "$1");
+/** `quote` as it stands in `text`: bare only when it isn't there with its marks, which may be the user's own. */
+const asWritten = (text: string, quote: string): string => (passage(text, quote) === undefined && passage(text, bare(quote)) !== undefined ? bare(quote) : quote);
 
 /** A passage that goes against a rule, and how it would read by that rule. */
 export interface Suggestion {
@@ -348,7 +352,10 @@ export function placed(text: string, rules: readonly Pick<Rule, "text">[], found
   const allowed = ({ at, end }: Spot, better: string) => kept.every((one) => at >= one.end || one.at >= end || (at <= one.at && one.end <= end && passage(better, text.slice(one.at, one.end)) !== undefined));
   // One word alone may stand anywhere: only a longer passage is known as theirs.
   const theirs = (quote: string) => /\s/.test(quote.trim()) && own.some((words) => passage(words, quote) !== undefined);
-  const all = found.slice(0, MOST.suggestions);
+  const all = found.slice(0, MOST.suggestions).map((one) => {
+    const quote = asWritten(text, one.quote);
+    return { ...one, quote, sentence: asWritten(text, one.sentence), better: quote === one.quote ? one.better : bare(one.better) };
+  });
   for (const [n, { rule, sentence, quote, better }] of all.entries()) {
     const by = rules[rule - 1];
     if (by === undefined || oneLine(quote) === oneLine(better) || theirs(quote)) continue;

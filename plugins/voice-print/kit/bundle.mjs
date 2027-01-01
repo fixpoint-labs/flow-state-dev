@@ -81,9 +81,9 @@ function hunks(a, b) {
   for (const [at, hunk] of out.entries()) {
     const [x, y] = [hunk.a[0], hunk.b[0]];
     const first = (list, span) => list.slice(...pieces(list, span)[0] ?? [0, 0]);
-    const bare = [...first(a, hunk.a), ...first(b, hunk.b)];
+    const bare2 = [...first(a, hunk.a), ...first(b, hunk.b)];
     const free = x > (out[at - 1]?.a[1] ?? 0) && y > (out[at - 1]?.b[1] ?? 0);
-    if (free && bare.some((token) => !isBreak(token)) && !bare.some(isWord) && x < hunk.a[1] && y < hunk.b[1] && isWord(a[x - 1])) {
+    if (free && bare2.some((token) => !isBreak(token)) && !bare2.some(isWord) && x < hunk.a[1] && y < hunk.b[1] && isWord(a[x - 1])) {
       hunk.a = [x - 1, hunk.a[1]];
       hunk.b = [y - 1, hunk.b[1]];
     }
@@ -276,12 +276,12 @@ function learned(now, draft2, edits, found) {
   });
   return hold(now, proven, MOST.perDraft);
 }
-function studied(now, writing, found, onFull) {
+function studied(now, writing, found, onLeft) {
   const proven = found.map((one) => {
-    const quotes = [...new Set(one.quotes.map(oneLine))].filter((quote) => passage(writing.text, quote) !== void 0);
+    const quotes = [...new Set(one.quotes.map((quote) => asWritten(writing.text, quote)).filter((quote) => passage(writing.text, quote) !== void 0).map(oneLine))];
     return { text: one.rule, again: one.again, proofs: quotes.slice(0, 3).map((quote, at) => ({ from: "writing", draft: writing.id, title: "Your writing", edit: at, before: "", after: clip(quote, LONGEST.quote) })) };
   });
-  return hold(now, proven, MOST.perWriting, onFull);
+  return hold(now, proven, MOST.perWriting, (left) => onLeft?.(left, proven.filter((one) => one.proofs.length === 0).length));
 }
 var POINTS_OUT = /\b(?:https?:|www\.)|\S@\S/i;
 function hold(now, found, most, onFull) {
@@ -318,6 +318,8 @@ function passage(text2, quote, from = 0) {
   const match = found.exec(text2);
   return match === null ? void 0 : { at: match.index, end: match.index + match[0].length };
 }
+var bare = (quote) => quote.replace(/^[^\S\n]*(?:>[^\S\n]*)+/gm, "").trim().replace(/^["“„«'‘]([\s\S]*)["”“»'’]$/, "$1");
+var asWritten = (text2, quote) => passage(text2, quote) === void 0 && passage(text2, bare(quote)) !== void 0 ? bare(quote) : quote;
 var CODE = /^[^\S\n]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[^\S\n]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`/gm;
 var HANDS_OFF = [
   CODE,
@@ -346,7 +348,10 @@ function placed(text2, rules, found, own = [], onLeft) {
   const taken2 = ({ at, end }) => out.some((one) => at < one.at + one.before.length && one.at < end);
   const allowed2 = ({ at, end }, better) => kept2.every((one) => at >= one.end || one.at >= end || at <= one.at && one.end <= end && passage(better, text2.slice(one.at, one.end)) !== void 0);
   const theirs = (quote) => /\s/.test(quote.trim()) && own.some((words) => passage(words, quote) !== void 0);
-  const all = found.slice(0, MOST.suggestions);
+  const all = found.slice(0, MOST.suggestions).map((one) => {
+    const quote = asWritten(text2, one.quote);
+    return { ...one, quote, sentence: asWritten(text2, one.sentence), better: quote === one.quote ? one.better : bare(one.better) };
+  });
   for (const [n, { rule, sentence, quote, better }] of all.entries()) {
     const by = rules[rule - 1];
     if (by === void 0 || oneLine(quote) === oneLine(better) || theirs(quote)) continue;
@@ -669,6 +674,8 @@ var done3 = z4.object({
   added: z4.number(),
   /** How many more it found, with no room for them. */
   left: z4.number().optional(),
+  /** How many it named without a passage that is in the text, when it added none. */
+  unproven: z4.number().optional(),
   problem: z4.string().optional()
 });
 var begin3 = handler3({
@@ -729,12 +736,13 @@ var store2 = handler3({
     const id2 = freshId("w");
     let more = 0;
     let left = 0;
+    let unproven = 0;
     await changeVoice(ctx, (now) => {
-      const next = now.cleared === cleared2 ? studied(now, { id: id2, text: text2 }, found.rules, (count) => left = count) : now;
+      const next = now.cleared === cleared2 ? studied(now, { id: id2, text: text2 }, found.rules, (full, lost4) => [left, unproven] = [full, lost4]) : now;
       more = next.rules.length - now.rules.length;
       return next;
     });
-    return left === 0 ? { added: more } : { added: more, left };
+    return { added: more, ...left > 0 ? { left } : {}, ...more === 0 && left === 0 && unproven > 0 ? { unproven } : {} };
   }
 });
 var lost3 = handler3({ name: "studyFailed", inputSchema: z4.unknown(), outputSchema: done3, execute: () => ({ added: 0, problem: "Your writing couldn't be read. Try again in a moment." }) });

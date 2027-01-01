@@ -16,7 +16,7 @@ const answer = z.object({
   ),
 });
 /** How many rules it added, or why it couldn't be read. */
-const done = z.object({ added: z.number(), /** How many more it found, with no room for them. */ left: z.number().optional(), problem: z.string().optional() });
+const done = z.object({ added: z.number(), /** How many more it found, with no room for them. */ left: z.number().optional(), /** How many it named without a passage that is in the text, when it added none. */ unproven: z.number().optional(), problem: z.string().optional() });
 
 const begin = handler({
   name: "beginStudy",
@@ -71,13 +71,14 @@ const store = handler({
     const id = freshId("w");
     let more = 0;
     let left = 0;
+    let unproven = 0;
     await changeVoice(ctx, (now) => {
       // Everything was deleted meanwhile: this teaches nothing any more.
-      const next = now.cleared === cleared ? studied(now, { id, text }, found.rules as Habit[], (count) => (left = count)) : now;
+      const next = now.cleared === cleared ? studied(now, { id, text }, found.rules as Habit[], (full, lost) => ([left, unproven] = [full, lost])) : now;
       more = next.rules.length - now.rules.length;
       return next;
     });
-    return left === 0 ? { added: more } : { added: more, left };
+    return { added: more, ...(left > 0 ? { left } : {}), ...(more === 0 && left === 0 && unproven > 0 ? { unproven } : {}) };
   },
 });
 const lost = handler({ name: "studyFailed", inputSchema: z.unknown(), outputSchema: done, execute: () => ({ added: 0, problem: "Your writing couldn't be read. Try again in a moment." }) });

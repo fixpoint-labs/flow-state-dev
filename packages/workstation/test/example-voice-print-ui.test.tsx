@@ -144,6 +144,17 @@ describe("voice-print screens", () => {
     expect(screen.getByRole("button", { name: "Accept “3”" })).toBeTruthy();
   }, 40_000);
 
+  it("says so, and keeps the text to try again, when the model didn't quote the user's words", async () => {
+    const { show } = await open(model([]).resolver);
+    show();
+    const field = (await screen.findByLabelText("Paste something you wrote")) as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "Nothing like it here." } });
+    fireEvent.click(screen.getByRole("button", { name: "Learn from it" }));
+    expect((await screen.findByRole("alert", {}, later)).textContent).toMatch(/didn’t quote your exact words.*try again/);
+    expect(field.value).toBe("Nothing like it here.");
+    expect(screen.queryByText("Nothing new came from it.")).toBeNull();
+  });
+
   it("adds a rule the user types, and says when it is there already", async () => {
     const { app, show } = await open();
     await act(app, "add", { text: "No greeting." });

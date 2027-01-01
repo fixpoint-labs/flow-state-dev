@@ -119,8 +119,8 @@ function NewRule({ act }: { act: Act }) {
   );
 }
 
-/** Reads a text and answers with how many rules it added, and how many had no room. Throws in words. */
-export type Study = (text: string) => Promise<{ readonly added: number; readonly left?: number }>;
+/** Reads a text and answers with how many rules it added, how many had no room, and how many quoted nothing in the text. Throws in words. */
+export type Study = (text: string) => Promise<{ readonly added: number; readonly left?: number; readonly unproven?: number }>;
 /** Paste something you wrote; its habits become rules. */
 export function FromWriting({ onStudy }: { onStudy: Study }) {
   const { text, busy = false, said } = writing.use();
@@ -130,10 +130,11 @@ export function FromWriting({ onStudy }: { onStudy: Study }) {
     if (busy || text.trim() === "") return;
     writing.set({ text, busy: true });
     try {
-      const { added, left = 0 } = await onStudy(text);
+      const { added, left = 0, unproven = 0 } = await onStudy(text);
       const more = `Added ${added === 1 ? "1 rule" : `${added} rules`}.`;
       // No room for some: the text stays, to read again once a rule is deleted.
       if (left > 0) writing.set({ text, said: { problem: true, words: `${added === 0 ? "" : `${more} `}${left === 1 ? "1 more rule" : `${left} more rules`} didn’t fit: ${MOST.rules} is the most it holds. Delete some, then learn from this again.` } });
+      else if (unproven > 0) writing.set({ text, said: { problem: true, words: `The model named ${unproven === 1 ? "1 habit" : `${unproven} habits`} but didn’t quote your exact words, so nothing was added. Your text is still here: press Learn from it to try again.` } });
       else writing.set({ text: "", said: { problem: false, words: added === 0 ? "Nothing new came from it." : more } });
     } catch (error) {
       writing.set({ text, said: { problem: true, words: errorText(error) } });

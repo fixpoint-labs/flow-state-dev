@@ -7,7 +7,7 @@ A style guide learned from your own writing, that your teammates follow in every
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/voice-print --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/voice-print-1.3.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/voice-print-1.3.1.fsd-plugin`, approve it and restart.
 3. Open **Voice Print** on the left. Paste an email or a memo you were happy with and press **Learn from it**. Each rule comes with the words of yours it was learned from. Press **Use all** for the ones you agree with.
 4. Open **Check a text**, paste something that is about to go out, and check it. Accept or skip each suggestion, then copy the text.
 5. Open **Drafts** and have something written. It follows your rules. Whatever you change in it teaches the next draft.
