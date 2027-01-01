@@ -1593,6 +1593,9 @@ importers:
       '@flow-state-dev/workforce':
         specifier: workspace:*
         version: link:../workforce
+      '@flow-state-dev/workspace':
+        specifier: workspace:*
+        version: link:../workspace
       zod:
         specifier: ^3.25.76
         version: 3.25.76
@@ -1603,6 +1606,9 @@ importers:
       '@flow-state-dev/engine':
         specifier: workspace:*
         version: link:../engine
+      '@flow-state-dev/testing':
+        specifier: workspace:*
+        version: link:../testing
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.13

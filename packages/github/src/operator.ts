@@ -12,6 +12,8 @@
  * With `agentToken`, a subscription's self is the coding agents' own account,
  * so the operator's comments on their pull requests are heard, and review
  * replies are written as that account, so their echo is dropped as its own.
+ * Its `readTools` let a worker read GitHub's API on the same token, for the
+ * same user, and change nothing (`./read-tools`).
  *
  * Node-only (`operatorGitHubToken` asks `gh`): the server entry exports it,
  * the browser entry doesn't.
@@ -22,6 +24,7 @@ import type { BlockContext, EvaluationModel } from "@flow-state-dev/core/types";
 import { redact } from "@flow-state-dev/workforce";
 import { GITHUB_REVIEWERS_SCREEN } from "@flow-state-dev/workforce/internal";
 import { githubSubscriptionProvider, type GitHubSubscriptionProvider } from "./provider";
+import { githubReadTools } from "./read-tools";
 import type { GitHubCall } from "./poll";
 import { reviewReplies, type ReviewReplies } from "./review-replies";
 import { githubTrustedReviewersScreen, type GitHubTrustedReviewers } from "./trusted-reviewers";
@@ -136,6 +139,8 @@ export interface OperatorGitHubOptions {
 export type OperatorGitHub = GitHubSubscriptionProvider & {
   /** The poster a coding run's review replies go through: hand it to `harnessManager({ replies })`. */
   readonly reviewReplies: ReviewReplies;
+  /** `readGitHub` and `readReviewConversations` (`./read-tools`), on the operator's token for the operator alone: put them in a worker's tool catalog. They only read. */
+  readonly readTools: ReturnType<typeof githubReadTools>;
 };
 
 /**
@@ -177,6 +182,11 @@ export function operatorGitHub(options: OperatorGitHubOptions): OperatorGitHub {
     ...github,
     ...(agents === undefined ? {} : { self: agents.self }),
     ...(outsideText === undefined ? {} : { outsideText }),
+    readTools: githubReadTools({
+      token: (ctx) => (reads(ctx) ? token : undefined),
+      ...(apiUrl === undefined ? {} : { apiUrl }),
+      ...(outsideText === undefined ? {} : { outsideText })
+    }),
     reviewReplies: reviewReplies({
       operator,
       token,
