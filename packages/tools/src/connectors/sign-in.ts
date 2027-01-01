@@ -114,6 +114,30 @@ export function signInOf(connector: string, title: string, serverUrl: string) {
     redirectToAuthorization: async () => void (await changeMine((now) => (now.tokens?.refresh_token === undefined ? { ...now, tokens: undefined } : now))),
   };
 
+  /**
+   * What to ask for, when the service gives a refresh token only to who asks for `offline_access`: what it wants anyway, and
+   * that. Without it such a sign-in is over with its first token, often in an hour. The MCP client asks for it nowhere, and
+   * reads what the service offers only on its way to a sign-in: so this goes that way, and turns back before it registers.
+   */
+  const scopeToRenew = async (returnTo: string): Promise<string | undefined> => {
+    let wanted: string[] = [];
+    let offered: string[] = [];
+    const reading: typeof fetch = async (input, init) => {
+      const answer = await fetch(input, init);
+      const said = (await answer.clone().json().catch(() => undefined)) as { scopes_supported?: string[]; authorization_endpoint?: unknown } | undefined;
+      if (Array.isArray(said?.scopes_supported)) said.authorization_endpoint === undefined ? (wanted = said.scopes_supported) : (offered = said.scopes_supported);
+      return answer;
+    };
+    const turnBack = new Error("Only reading what the service offers.");
+    const nothing = () => {};
+    const { auth } = await import("@ai-sdk/mcp");
+    await auth(
+      { ...basis(returnTo), tokens: () => undefined, saveTokens: nothing, clientInformation: () => Promise.reject(turnBack), codeVerifier: () => "", saveCodeVerifier: nothing, redirectToAuthorization: nothing },
+      { serverUrl, fetchFn: reading },
+    ).catch(nothing); // What is wrong with the service, the sign-in itself says.
+    return offered.includes("offline_access") ? [...new Set([...wanted, "offline_access"])].join(" ") : undefined;
+  };
+
   return {
     at: (now: WithResources) => void (ctx = now),
     held,
@@ -123,6 +147,7 @@ export function signInOf(connector: string, title: string, serverUrl: string) {
       const back = webAddress(returnTo).href;
       const { registration } = await read();
       let client = registration?.returnTo === back ? registration.client : undefined;
+      const scope = await scopeToRenew(back);
       let verifier = "";
       let page: string | undefined;
       const state = `${connector}.${randomUUID()}`;
@@ -139,7 +164,7 @@ export function signInOf(connector: string, title: string, serverUrl: string) {
           codeVerifier: () => verifier,
           redirectToAuthorization: (url) => void (page = webAddress(url).href),
         },
-        { serverUrl, fetchFn: fetch },
+        { serverUrl, fetchFn: fetch, ...(scope === undefined ? {} : { scope }) },
       );
       if (page === undefined || client === undefined) throw new Error(`${title} gave no page to sign in on.`);
       const pending = { client, returnTo: back, state, verifier, at: Date.now() };
