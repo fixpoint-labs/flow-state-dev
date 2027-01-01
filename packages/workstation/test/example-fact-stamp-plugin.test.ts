@@ -111,6 +111,20 @@ describe("fact-stamp plugin", () => {
     expect(await sheet()).toMatchObject({ facts: [], added: [] });
   });
 
+  it("lets a fact rest on several lines that stand together, and rules on them as one", async () => {
+    const log = ["- 10:40 order 8814 lost, the label printer jammed and the parcel never left the building", "- 10:41 order 8815 lost, the label printer jammed and the parcel never left the building", "- 10:43 order 8816 lost, the label printer jammed and the parcel never left the building", "- 10:50 order 8817 lost, the label printer jammed and the parcel never left the building", "- 10:55 order 8818 lost, the label printer jammed and the parcel never left the building"];
+    const ruled: string[] = [];
+    const { check } = await opened({
+      find: () => [{ sentence: 1, fact: "Five orders were lost", passages: [{ source: 1, words: log.join("\n") }] }],
+      rule: (_, passage) => (ruled.push(passage), { verdict: "supports", why: "Five orders are down as lost.", swaps: [] }),
+    });
+    const sheet = await check(1, "Five orders were lost.", { materials: [{ ...file, text: `# Log\n\n${log.join("\n")}\n- 11:00 printer fixed\n` }] });
+    expect(said(sheet)).toEqual([["Five orders were lost", "backed"]]);
+    expect(ruled).toHaveLength(1);
+    for (const order of ["8814", "8816", "8818"]) expect(ruled[0]).toContain(order);
+    expect(ruled[0]).not.toContain("printer fixed");
+  });
+
   it("shows both when two sources disagree", async () => {
     const you = { how: "you", title: "You, in the conversation", at: "", text: "Make the notice period 60 days." };
     const { check } = await opened({
