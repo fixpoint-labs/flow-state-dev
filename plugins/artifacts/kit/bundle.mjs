@@ -397,11 +397,11 @@ var versionSchema = z.object({ n: z.number(), key: z.string(), at: z.number(), b
 var artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean() });
 var librarySchema = z.object({ artifacts: z.array(artifactSchema) });
 var resources = {
-  artifacts: defineResource({ scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY })
+  artifacts: defineResource({ ref: "artifacts/library", scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY })
 };
 var contentResources = {
   ...resources,
-  artifactContent: defineResourceCollection({ pattern: "artifact-content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) })
+  artifactContent: defineResourceCollection({ pattern: "artifacts/content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) })
 };
 var refOf = (ctx) => ctx.resources.artifacts;
 var contentsOf = (ctx) => ctx.resources.artifactContent;
@@ -463,7 +463,7 @@ var templateSchema = z2.object({ id: z2.string(), name: z2.string(), use: z2.str
 var templatesSchema = z2.object({ templates: z2.array(templateSchema) });
 var templateResources = {
   ...contentResources,
-  artifactTemplates: defineResource2({ scope: "user", flowIsolation: false, stateSchema: templatesSchema, default: { templates: [] } })
+  artifactTemplates: defineResource2({ ref: "artifacts/templates", scope: "user", flowIsolation: false, stateSchema: templatesSchema, default: { templates: [] } })
 };
 var refOf2 = (ctx) => ctx.resources.artifactTemplates;
 var readTemplates = (ctx) => refOf2(ctx).state.templates;

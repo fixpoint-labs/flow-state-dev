@@ -11,12 +11,12 @@ const librarySchema = z.object({ artifacts: z.array(artifactSchema) });
 
 /** What a block that reads or changes the list declares. */
 export const resources = {
-  artifacts: defineResource({ scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY as z.infer<typeof librarySchema> }),
+  artifacts: defineResource({ ref: "artifacts/library", scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY as z.infer<typeof librarySchema> }),
 } as const;
 /** The same, with the versions' content. Read one version at a time. */
 export const contentResources = {
   ...resources,
-  artifactContent: defineResourceCollection({ pattern: "artifact-content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) }),
+  artifactContent: defineResourceCollection({ pattern: "artifacts/content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) }),
 } as const;
 
 type Contents = {
