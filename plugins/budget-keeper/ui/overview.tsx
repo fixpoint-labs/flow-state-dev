@@ -2,7 +2,7 @@
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button, Problem, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import type { Books, Task, Trying } from "./api";
-import { amountOf, byProvider, cheaperFor, type Cheaper, comparable, type Cost, csvOf, ELSEWHERE, headline, heldBack, heldUp, inForce, longNote, modelName, money, monthEnd, monthOf, overUnseen, percent, type Period, pickedSide, providerName, providerOf, sameModel, type ShownTry, type SourceCost, spanOf, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, whyNot } from "./rules";
+import { amountOf, byGateway, byProvider, cheaperFor, type Cheaper, comparable, type Cost, csvOf, ELSEWHERE, gatewayName, gatewayOf, headline, heldBack, heldUp, inForce, longNote, modelName, money, monthEnd, monthOf, namedCosts, overUnseen, type Part, percent, type Period, pickedSide, providerName, providerOf, sameModel, type ShownTry, type SourceCost, spanOf, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, unusedGateways, whyNot } from "./rules";
 
 /** Each period: its tab, how a total for it reads, how a saving does, and nothing in it. */
 const PERIODS: Readonly<Record<Period, { readonly label: string; readonly total: string; readonly saved: string; readonly none: string }>> = {
@@ -73,8 +73,8 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
 
   const download = () =>
     save(`team-costs-${slugOf(period)}`, [
-      ["Teammate", "Model or tool", "Provider", "Tokens read", "Tokens written", "Cost in USD"],
-      ...served.costs.flatMap((cost) => cost.sources.map((source) => [nameOf(cost.worker), source.id, providerName(providerOf(source)), source.silent ? null : source.input, source.silent ? null : source.output, source.usd])),
+      ["Teammate", "Model or tool", "Provider", "Gateway", "Tokens read", "Tokens written", "Cost in USD"],
+      ...served.costs.flatMap((cost) => cost.sources.map((source) => [nameOf(cost.worker), source.id, providerName(providerOf(source)), gatewayName(gatewayOf(source)), source.silent ? null : source.input, source.silent ? null : source.output, source.usd])),
     ]);
 
   return (
@@ -150,6 +150,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
         </div>
         <div className="bk-side">
           <Providers spend={served} budget={period === "month" ? shown.budget : null} />
+          <Gateways spend={served} budget={period === "month" ? shown.budget : null} />
           <Tasks books={books} period={period} openTask={books.sample ? undefined : openTask} />
           <Judged books={books} nameOf={nameOf} onOpen={(one) => onTry({ worker: one.worker, id: one.id, period })} />
           <PriceList books={books} act={act} busy={busy} />
@@ -188,19 +189,47 @@ function Total({ spend, period, nameOf }: { spend: Spend; period: Period; nameOf
   );
 }
 
-/** What went to each provider, by the models used, and how much of a month's budget that took. */
+/** What each provider's models took, whichever account paid, and how much of a month's budget that was. */
 function Providers({ spend, budget }: { spend: Spend; budget: number | null }) {
   if (spend.costs.length === 0) return null;
-  const all = byProvider(spend);
   return (
     <section aria-label="By provider">
       <h3>By provider</h3>
-      <ul className="bk-costs">
-        {all.map((one) => (
-          <li key={one.provider ?? ""} className="bk-cost bk-provider">
+      <Parts parts={byProvider(spend)} nameOf={providerName} madeOf={sourceName} budget={budget} />
+      <p className="bk-dim bk-small">Who makes the model, however it was reached.</p>
+    </section>
+  );
+}
+
+/** What went through each gateway and what through your own keys: whose bill it is on. */
+function Gateways({ spend, budget }: { spend: Spend; budget: number | null }) {
+  if (spend.costs.length === 0) return null;
+  const all = byGateway(spend);
+  const unused = unusedGateways(all).map(gatewayName);
+  return (
+    <section aria-label="By gateway">
+      <h3>By gateway</h3>
+      <Parts parts={all} nameOf={gatewayName} madeOf={(source) => (providerOf(source) === null ? sourceName(source) : providerName(providerOf(source)))} budget={budget} />
+      <p className="bk-dim bk-small">
+        What the calls went through, so whose bill they are on.
+        {unused.length === 0 ? "" : ` ${all.some((one) => one.of === null) ? "Nothing is recorded" : "Nothing went"} through ${unused.join(" or ")} in this period.`}
+        {all.some((one) => one.of === null) ? " Not recorded is mostly work from before Workstation kept this." : ""}
+      </p>
+    </section>
+  );
+}
+
+/** A spend's parts, each with what it is made of, its share and its cost. */
+function Parts<K extends string | null>({ parts, nameOf, madeOf, budget }: { parts: readonly Part<K>[]; nameOf: (of: K) => string; madeOf: (source: SourceCost) => string; budget: number | null }) {
+  return (
+    <ul className="bk-costs">
+      {parts.map((one) => {
+        const made = namedCosts(one.sources, madeOf);
+        return (
+          <li key={one.of ?? ""} className="bk-cost bk-provider">
             <span className="bk-who">
-              <span>{providerName(one.provider)}</span>
-              <span className="bk-dim">{one.used.map((source) => `${sourceName(source)}${one.used.length === 1 || source.usd === null ? "" : ` ${money(source.usd)}`}`).join(", ")}</span>
+              <span>{nameOf(one.of)}</span>
+              <span className="bk-dim">{made.map(({ name, usd }) => `${name}${made.length === 1 || usd === null ? "" : ` ${money(usd)}`}`).join(", ")}</span>
             </span>
             <span className="bk-share bk-num">
               <i aria-hidden>
@@ -214,10 +243,9 @@ function Providers({ spend, budget }: { spend: Spend; budget: number | null }) {
               {one.usd === null || budget === null ? null : <small className="bk-ofbudget">{percent(one.usd / budget)} of budget</small>}
             </span>
           </li>
-        ))}
-      </ul>
-      <p className="bk-dim bk-small">Whoever served the calls, so whose bill it is on: the model's maker, or a gateway such as OpenRouter.{all.some((one) => one.provider === null) ? " Not recorded is mostly work from before Workstation kept this." : ""}</p>
-    </section>
+        );
+      })}
+    </ul>
   );
 }
 

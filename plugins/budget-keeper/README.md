@@ -31,7 +31,8 @@ Workstation's server reads the list when you open **Models** and the last read i
 ## Where the numbers come from
 
 - **Today** and **Yesterday** are UTC days, since that is how Workstation records usage. In California a day here begins at 4:00 PM, or 5:00 PM in summer. The screen says which hours of your own time each one covers.
-- **By provider** adds up the same costs by whose bill they are on: the company that makes the model, when the call used your own key with it, or a gateway such as OpenRouter or the Vercel AI Gateway. This month, with a budget set, it also says how much of the budget each took. Claude Code counts under Anthropic and Codex under OpenAI. Usage from before Workstation kept the provider shows as **Not recorded**.
+- **By provider** adds up the same costs by the company that makes the model, however it was reached. This month, with a budget set, it also says how much of the budget each took. Claude Code counts under Anthropic and Codex under OpenAI.
+- **By gateway** adds them up by what the calls went through, so whose bill they are on: OpenRouter, the Vercel AI Gateway, your own keys with the companies, or a coding tool's own sign-in or key. It names a gateway that nothing went through. Usage from before Workstation kept this shows as **Not recorded**.
 - **Everything else** is what no teammate used: other plugins, and small jobs of the app's own. It counts from when Workstation began to record it.
 - **Tokens** are what Workstation recorded for each teammate, model and day, from before you added this too.
 - **Costs** are those tokens at list prices. The prices came from the AI Gateway's public list on the day shown on the screen. **Get today's prices** reads it again, and you can type a price of your own. Your bill can differ: repeated text is often cheaper to read, and some models cost more for very long prompts. The screen says so where it suggests one of those.

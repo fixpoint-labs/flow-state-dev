@@ -144,7 +144,8 @@ export const sameModel = (a: string, b: string): boolean => plainId(a) === plain
 /** A model's name as shown: `openai/gpt-6-luna` is "GPT 6 Luna". */
 export function modelName(model: string): string {
   // A setting of the app's, not a model: which one it ran on isn't recorded.
-  if (model.startsWith("intent/")) return `Workstation's ${model.slice(7)} model`;
+  const job = /^(?:[\w-]+:)?intent\/(.+)$/.exec(model)?.[1];
+  if (job !== undefined) return `Workstation's ${job} model`;
   const words = model.slice(model.lastIndexOf("/") + 1).replace(/-20\d{6}$/, "").split("-");
   const named = words[0]?.toLowerCase() === "claude" && words.length > 1 ? words.slice(1) : words;
   return named
@@ -292,39 +293,58 @@ export function spendOf(usage: readonly Usage[], prices: Prices): Spend {
 
 /** Who makes the models a coding tool runs, where it runs only theirs. */
 const TOOL_OF: Readonly<Record<string, string>> = { "claude-code": "anthropic", codex: "openai" };
-/** Who was paid: whoever served a model's calls, its maker or a gateway, or the maker behind a coding tool. `null` when Workstation didn't record it. */
-export const providerOf = ({ id, kind, provider }: Pick<SourceCost, "id" | "kind" | "provider">): string | null => (kind === "harness" ? (TOOL_OF[id] ?? id) : provider);
+/** Whose model it is, whichever account the call went through. A model named only by its job, such as `intent/utility`, has a known maker only on your own key. */
+export const providerOf = ({ id, kind, provider }: Pick<SourceCost, "id" | "kind" | "provider">): string | null => {
+  if (kind === "harness") return TOOL_OF[id] ?? id;
+  const [maker, name] = plainId(id).split("/");
+  return name === undefined || maker === "intent" ? (gatewayOf({ kind, provider }) === "own" ? provider : null) : maker!;
+};
+/** The gateways Workstation can ask, in the order it asks them. */
+const GATEWAYS = ["openrouter", "vercel"] as const;
+/** What a call went through: a gateway, your own key with the model's maker, or a coding tool's own sign-in or key. `null` when Workstation didn't record it. */
+export type Gateway = (typeof GATEWAYS)[number] | "own" | "tools" | null;
+export const gatewayOf = ({ kind, provider }: Pick<SourceCost, "kind" | "provider">): Gateway =>
+  kind === "harness" ? "tools" : provider === null ? null : (GATEWAYS.find((one) => one === provider) ?? "own");
+export const gatewayName = (id: Gateway): string => (id === "own" ? "Your own keys" : id === "tools" ? "Coding tools" : providerName(id));
 const PROVIDERS: Readonly<Record<string, string>> = {
   openai: "OpenAI", vercel: "Vercel AI Gateway", openrouter: "OpenRouter", deepseek: "DeepSeek", zai: "Z.ai", "z-ai": "Z.ai", minimax: "MiniMax", moonshotai: "Moonshot AI", xai: "xAI", "x-ai": "xAI", spacexai: "SpaceXAI", nvidia: "NVIDIA", stepfun: "StepFun",
 };
 export const providerName = (id: string | null): string =>
   id === null ? "Not recorded" : (PROVIDERS[id] ?? id.split(/[-_]/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" "));
 
-/** A spend, counted with who served it, by who was paid, dearest first. */
-export interface ProviderCost extends Tokens {
-  readonly provider: string | null;
+/** A part of a spend: what one provider's models took, or what went through one gateway. */
+export interface Part<K> extends Tokens {
+  readonly of: K;
   readonly usd: number | null;
   /** Part of it has no known cost. */
   readonly partial: boolean;
   readonly share: number | null;
   readonly part: string;
-  /** What it was used through, dearest first: each model or tool, and what that cost. */
-  readonly used: readonly { readonly id: string; readonly kind: SourceCost["kind"]; readonly usd: number | null }[];
+  readonly sources: readonly SourceCost[];
 }
-export function byProvider(spend: Spend): readonly ProviderCost[] {
-  const groups = new Map<string | null, SourceCost[]>();
-  for (const source of spend.costs.flatMap((cost) => cost.sources)) {
-    const provider = providerOf(source);
-    groups.set(provider, [...(groups.get(provider) ?? []), source]);
-  }
-  const bare = [...groups].map(([provider, sources]) => {
-    const used = sources
-      .filter((source, at) => sources.findIndex((other) => sameModel(other.id, source.id)) === at)
-      .map(({ id, kind }) => ({ id, kind, usd: sumOf(sources.filter((other) => sameModel(other.id, id)).map((other) => other.usd)) }))
-      .sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
-    return { provider, used, input: sources.reduce((sum, one) => sum + one.input, 0), output: sources.reduce((sum, one) => sum + one.output, 0), usd: sumOf(sources.map((one) => one.usd)), partial: sources.some(isPartial) };
-  });
+/** A spend in parts, by what `of` says of each source, dearest first. */
+function partsOf<K>(spend: Spend, of: (source: SourceCost) => K): readonly Part<K>[] {
+  const groups = new Map<K, SourceCost[]>();
+  for (const source of spend.costs.flatMap((cost) => cost.sources)) groups.set(of(source), [...(groups.get(of(source)) ?? []), source]);
+  const bare = [...groups].map(([of, sources]) => ({
+    of,
+    sources,
+    input: sources.reduce((sum, one) => sum + one.input, 0),
+    output: sources.reduce((sum, one) => sum + one.output, 0),
+    usd: sumOf(sources.map((one) => one.usd)),
+    partial: sources.some(isPartial),
+  }));
   return withShares(bare, spend);
+}
+/** By who makes the models. `spend` is counted with who served it. */
+export const byProvider = (spend: Spend) => partsOf(spend, providerOf);
+/** By what the calls went through, counted the same way. */
+export const byGateway = (spend: Spend) => partsOf(spend, gatewayOf);
+/** The gateways nothing went through. */
+export const unusedGateways = (parts: readonly Part<Gateway>[]): readonly Gateway[] => GATEWAYS.filter((id) => !parts.some((one) => one.of === id));
+/** What a part is made of, by the name `of` gives each source, dearest first. */
+export function namedCosts(sources: readonly SourceCost[], of: (source: SourceCost) => string): readonly { readonly name: string; readonly usd: number | null }[] {
+  return [...new Set(sources.map(of))].map((name) => ({ name, usd: sumOf(sources.filter((one) => of(one) === name).map((one) => one.usd)) })).sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
 }
 
 /** A source whose cost isn't all known, though it costs. */

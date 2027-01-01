@@ -114,17 +114,19 @@ describe("budget-keeper screens", () => {
     expect(await screen.findByText("Writer is all of your spend.")).toBeTruthy();
   });
 
-  it("shows today and yesterday apart, says which hours those are, and what each provider took of the budget", async () => {
+  it("shows today and yesterday apart, says which hours those are, and what each provider and gateway took of the budget", async () => {
     vi.stubEnv("TZ", "America/Los_Angeles");
     const { app, show } = await open();
     await work(app, WRITER);
     await (await app.client().flow(SLUG).send("edit", { edit: { do: "budget", usd: 1 } } as never, { sessionId: "budget" })).result();
     show();
     const providers = within(await screen.findByRole("region", { name: "By provider" }, later));
-    // The test's model names no account, as usage from before it was kept.
-    expect(providers.getByText("Not recorded")).toBeTruthy();
-    expect(providers.getByText(/Not recorded is mostly work from before/)).toBeTruthy();
     expect(providers.getByText("under 1% of budget")).toBeTruthy();
+    // The test's model names no account, as usage from before it was kept.
+    const gateways = within(screen.getByRole("region", { name: "By gateway" }));
+    expect(gateways.getByText("Not recorded")).toBeTruthy();
+    expect(gateways.getByText(/Nothing is recorded through OpenRouter or Vercel AI Gateway in this period\. Not recorded is mostly work from before/)).toBeTruthy();
+    expect(gateways.getByText("under 1% of budget")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Today" }));
     expect(screen.getByRole("heading", { level: 2 }).textContent).toMatch(/ today$/);
     expect(screen.getByText(/^Since \w+day (at )?[45]:00.PM, your time\. Workstation counts days in UTC\.$/)).toBeTruthy();
@@ -133,6 +135,7 @@ describe("budget-keeper screens", () => {
     expect(screen.getByRole("heading", { name: "Nothing yesterday" })).toBeTruthy();
     expect(screen.getByText(/^From \w+day .* to \w+day /)).toBeTruthy();
     expect(screen.queryByRole("region", { name: "By provider" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "By gateway" })).toBeNull();
   });
 
   it("compares models for a real teammate blind, switches it, and switches it back", async () => {

@@ -11,8 +11,8 @@ import { readPrices } from "../../../plugins/budget-keeper/kit/prices";
 import { factsOf, fitLine, fitOf, fitsFor, leads, outsideFits, workOf } from "../../../plugins/budget-keeper/ui/fit";
 import { LISTED } from "../../../plugins/budget-keeper/ui/listed";
 import {
-  amountOf, apply, begin, byProvider, cheaperFor, csvOf, cutOff, type DayUsage, daysThisMonth, type Edit, ELSEWHERE, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, longNote, LOST_AFTER, modelName, money, monthEnd, MOST_TRIES, overUnseen, percent, pickedSide, pricesOf, providerName, providerOf,
-  Refused, type Shown, shown, type Source, spanOf, spendOf, stateOf, taskCost, TRIES, type Usage, usageOver, verdictLine, verdictOf, whyNot, withTries,
+  amountOf, apply, begin, byGateway, byProvider, cheaperFor, csvOf, cutOff, type DayUsage, daysThisMonth, type Edit, ELSEWHERE, EMPTY, finish, gatewayName, gatewayOf, headline, heldBack, inForce, jobPrices, type Kept, longNote, LOST_AFTER, modelName, money, monthEnd, namedCosts, MOST_TRIES, overUnseen, percent, pickedSide, pricesOf, providerOf,
+  Refused, type Shown, shown, type Source, spanOf, spendOf, stateOf, taskCost, TRIES, type Usage, unusedGateways, usageOver, verdictLine, verdictOf, whyNot, withTries,
 } from "../../../plugins/budget-keeper/ui/rules";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -290,18 +290,29 @@ describe("days and providers", () => {
     expect(tokens(days, "week", at, here, true)).toEqual([["Ann", false, [10, 20, 40]]]);
   });
 
-  it("adds each provider up over the team, to the same total, and never guesses one that wasn't kept", () => {
+  it("adds the same spend up by who makes the model and by what it went through, and never guesses a gateway that wasn't kept", () => {
     const spend = spendOf(
-      [by("Ann", via("openai", model(DEAR, 1_000_000)), via("openrouter", model(DEAR, 1_000_000))), by("Bo", via("openrouter", model("x/mid", 1_000_000)), model(CHEAP, 10_000_000)), by("Cy", tool({ billing: "subscription", inputTokens: 5 }))],
+      [by("Ann", via("openai", model(DEAR, 1_000_000)), via("openrouter", model(DEAR, 1_000_000))), by("Bo", via("vercel", model("x/mid", 1_000_000)), model(CHEAP, 10_000_000)), by("Cy", tool({ billing: "subscription", inputTokens: 5 }))],
       prices,
     );
-    const all = byProvider(spend);
-    expect(all.map((one) => [providerName(one.provider), one.usd, one.part])).toEqual([["OpenRouter", 3, "50%"], ["OpenAI", 2, "33%"], ["Not recorded", 1, "17%"], ["Anthropic", null, ""]]);
-    expect(all[0]!.used).toEqual([{ id: DEAR, kind: "model", usd: 2 }, { id: "x/mid", kind: "model", usd: 1 }]);
-    expect(all.reduce((sum, one) => sum + (one.usd ?? 0), 0)).toBeCloseTo(spend.usd!);
+    const total = (parts: readonly { usd: number | null }[]) => parts.reduce((sum, one) => sum + (one.usd ?? 0), 0);
+    // OpenRouter and your own key reach the same maker, so the provider's part holds both.
+    const makers = byProvider(spend);
+    expect(makers.map((one) => [one.of, one.usd])).toEqual([["openai", 5], ["x", 1], ["anthropic", null]]);
     // A coding tool on a subscription has no price to look for.
-    expect(all[3]!.partial).toBe(false);
+    expect(makers[2]!.partial).toBe(false);
+    const gateways = byGateway(spend);
+    expect(gateways.map((one) => [gatewayName(one.of), one.usd])).toEqual([["Your own keys", 2], ["OpenRouter", 2], ["Not recorded", 1], ["Vercel AI Gateway", 1], ["Coding tools", null]]);
+    expect([total(makers), total(gateways)]).toEqual([spend.usd, spend.usd]);
+    expect(unusedGateways(gateways)).toEqual([]);
+    expect(unusedGateways(gateways.filter((one) => one.of !== "vercel"))).toEqual(["vercel"]);
+    expect(namedCosts(makers[0]!.sources, (one) => gatewayName(gatewayOf(one)))).toEqual([{ name: "Your own keys", usd: 2 }, { name: "OpenRouter", usd: 2 }, { name: "Not recorded", usd: 1 }]);
     expect(providerOf({ id: "cursor", kind: "harness", provider: null })).toBe("cursor");
+    // What stands in front of the maker isn't the maker. A job's setting names none, so only your own key tells.
+    expect(providerOf({ id: "fsd:openai/gpt-6-luna", kind: "model", provider: "openrouter" })).toBe("openai");
+    const job = { id: "fsd:intent/utility", kind: "model" } as const;
+    expect(["openrouter", "anthropic", null].map((provider) => providerOf({ ...job, provider }))).toEqual([null, "anthropic", null]);
+    expect(modelName(job.id)).toBe("Workstation's utility model");
   });
 
   it("takes the comparisons out of what no teammate did, so neither counts twice nor tells which model wrote more", () => {

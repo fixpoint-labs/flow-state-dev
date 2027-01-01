@@ -1,13 +1,13 @@
-// plugins/budget-keeper/kit/index.ts
+// ../../plugins/budget-keeper/kit/index.ts
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-// plugins/budget-keeper/kit/flow.ts
+// ../../plugins/budget-keeper/kit/flow.ts
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import { z as z4 } from "zod";
 
-// plugins/budget-keeper/ui/listed.ts
+// ../../plugins/budget-keeper/ui/listed.ts
 var LISTED = {
   on: "2026-12-23",
   prices: {
@@ -302,7 +302,7 @@ var LISTED = {
   }
 };
 
-// plugins/budget-keeper/ui/rules.ts
+// ../../plugins/budget-keeper/ui/rules.ts
 var EMPTY = { budget: null, told: null, own: {}, tries: [], spent: [], switches: [], version: 0 };
 var MOST_TRIES = 20;
 var LONGEST = { job: 12e3, answer: 12e3, instructions: 4e4 };
@@ -323,7 +323,8 @@ var daysThisMonth = (at) => new Date(at).getUTCDate();
 var plainId = (model3) => model3.toLowerCase().replace(/^[a-z-]+:(?=.*\/)/, "").replace(/\./g, "-").replace(/-20\d{6}$/, "");
 var sameModel = (a, b) => plainId(a) === plainId(b);
 function modelName(model3) {
-  if (model3.startsWith("intent/")) return `Workstation's ${model3.slice(7)} model`;
+  const job = /^(?:[\w-]+:)?intent\/(.+)$/.exec(model3)?.[1];
+  if (job !== void 0) return `Workstation's ${job} model`;
   const words = model3.slice(model3.lastIndexOf("/") + 1).replace(/-20\d{6}$/, "").split("-");
   const named = words[0]?.toLowerCase() === "claude" && words.length > 1 ? words.slice(1) : words;
   return named.map((word) => /^(gpt|glm)$/i.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)).join(" ").replace(/(\d) (\d)/g, "$1.$2");
@@ -561,10 +562,10 @@ function shown(now) {
   };
 }
 
-// plugins/budget-keeper/kit/catalog.ts
+// ../../plugins/budget-keeper/kit/catalog.ts
 import { z } from "zod";
 
-// plugins/budget-keeper/ui/fit.ts
+// ../../plugins/budget-keeper/ui/fit.ts
 var WORKS = [
   { id: "overall", label: "Overall", from: "aa", field: "intelligence_index" },
   { id: "coding", label: "Coding", from: "aa", field: "coding_agent_index" },
@@ -583,7 +584,7 @@ var WORKS = [
 ];
 var STALE = 24 * 60 * 6e4;
 
-// plugins/budget-keeper/kit/catalog.ts
+// ../../plugins/budget-keeper/kit/catalog.ts
 var LIST = "https://openrouter.ai/api/v1/models";
 var ABOUT = 400;
 var listed = z.object({ data: z.array(z.unknown()) });
@@ -635,7 +636,7 @@ async function fetchCatalog(at) {
   return readCatalog(await answer.json(), at);
 }
 
-// plugins/budget-keeper/kit/prices.ts
+// ../../plugins/budget-keeper/kit/prices.ts
 import { z as z2 } from "zod";
 var LIST2 = "https://ai-gateway.vercel.sh/v1/models";
 var amount = z2.coerce.number().finite().nonnegative();
@@ -664,7 +665,7 @@ async function fetchPrices(at) {
   return readPrices(await answer.json(), at);
 }
 
-// plugins/budget-keeper/kit/store.ts
+// ../../plugins/budget-keeper/kit/store.ts
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z as z3 } from "zod";
@@ -760,7 +761,7 @@ async function keep(ctx, change2) {
   return await retryOnConflict(() => updateStateWith(recordOf(ctx), once));
 }
 
-// plugins/budget-keeper/kit/flow.ts
+// ../../plugins/budget-keeper/kit/flow.ts
 var answered = z4.object({ shown: shownSchema, refused: z4.string().optional() });
 var editInput = z4.object({ edit: editSchema });
 var edit = handler({
@@ -912,7 +913,7 @@ var createFlow = () => defineFlow({
   views: { show, prices, catalog, days, waiting }
 })({ id: "budget-keeper" });
 
-// plugins/budget-keeper/kit/index.ts
+// ../../plugins/budget-keeper/kit/index.ts
 var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
