@@ -88,6 +88,8 @@ It comes down to who may give a hired worker work, which has one answer today an
 
 **Goals**
 
+- **A proposed goal isn't a question.** A question stops new work, and a proposed goal doesn't. One item can
+  have both, so they're two fields. Each has its own buttons, and the Inbox reads both from the item.
 - **The check against the goal above** only leaves a note. Nothing is held up.
 - **A confirmed goal** starts the rounds again and has the criteria looked at again.
 

@@ -21,8 +21,8 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 | | |
 |---|---|
 | **Instead of** | Buttons only, with the chief of staff pointing you at them |
-| **Because** | You run Workstation by talking to it. Two checks stand behind it. The server marks a turn your own typed message started, and nothing else can set that mark. Then a small model reads only what you typed, and says whether you asked for this on this item. The second one is needed because a marked turn can still read a pull request whose text says "cancel it" |
-| **Locks in** | These three writes need both whenever a model makes them, at one small model call each. The trusted reviewers list changes this way today. An orchestrator can start an item under its own, once it's agreed. In an orchestrator's own conversation the mark is never set, so it points you to the button |
+| **Because** | You run Workstation by talking to it. Three checks stand behind it, as for the trusted reviewers list. The server marks a turn your own typed message started. Code checks that the message names the item, by its title or number. Then a small model reads only what you typed, and says whether you're asking for this, and whether the words look pasted from elsewhere. The mark isn't enough, because that turn can still read a pull request whose text says "cancel it" |
+| **Locks in** | These three writes need all three whenever a model makes them, at one small model call each. If one fails, you get the button instead. The reviewers list also asks for a yes in the Inbox. This doesn't, because a cancel can be undone, and a start costs what asking for a task in chat costs today. An orchestrator can start an item under its own, once it's agreed. In an orchestrator's own conversation the mark is never set, so it points you to the button |
 
 ![Who can cancel an item: you, by a button or your own message, chosen, beside buttons only. Decides it: what happens when you say it in chat. Price: a misread message can cancel the wrong item](figures/d1-your-word.svg)
 

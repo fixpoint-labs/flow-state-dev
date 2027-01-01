@@ -113,7 +113,7 @@ Everything arrives through one door, and every turn starts by asking whether the
 | Already here | What this does with it |
 |---|---|
 | `workstreams` · its flow: rounds, act and judge routers, verdicts, config checks | **Moves and reworks.** The loop stays. What it saved in the session it now writes to the item |
-| `workstreams` · `workstream-progress`, `rollupWorkstreams`, `openWorkstream`, `defineWorkstream` | **Deletes,** with the package |
+| `workstreams` · everything else it exports | **Deletes,** with the package ([what replaces each](DECISIONS.md#the-move)) |
 | `task-board` · a dispatcher into another flow, `waitExternally`, `steer` | **Builds on.** Proven together in the [POC](poc/one-session/README.md) |
 | The item's listening session from [FIX-3481](../FIX-3481/SPEC.md) | **Extends.** It looks, as today, then passes the news on |
 | Workforce's `taskSettled` point | **Builds on.** A finished task that is for an item tells that item's listening session |
@@ -132,18 +132,18 @@ Everything arrives through one door, and every turn starts by asking whether the
 | **Adds** | A second session for each item somebody runs, and one more hop for each event |
 | **Leaves** | A question reaches the Inbox with [FIX-3539](../FIX-3539/SPEC.md). Until then it's only on the item |
 
-**Net: about even.** One flow and one board arrive, and one package goes.
+**Net: up.** One flow, one board, questions and filing arrive. One package goes, and its loop moves rather than doubles.
 
 ## Sign off
 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** proven with a test type, before either
 real one. If wrong: the loop needs changing once a pull request uses it.
 
-**[The debt](#whats-already-here-and-the-debt), about even.** If wrong: the move costs more than a fresh flow would.
+**[The debt](#whats-already-here-and-the-debt), net up.** If wrong: the move costs more than a fresh flow would.
 
 1. **[D1](DECISIONS.md#d1) · A question waits on the item, and the orchestrator keeps listening.** If wrong:
    you answer something that has just stopped mattering.
-2. **[D2](DECISIONS.md#d2) · A long-running item goes through several tasks, about one for every 20 events.**
+2. **[D2](DECISIONS.md#d2) · A long-running item goes through several tasks, about one for every 20 messages it's sent.**
    If wrong: finished orchestrator tasks pile up under a busy pull request.
 
 **Open: none.** Number 2 is the one you'll see.

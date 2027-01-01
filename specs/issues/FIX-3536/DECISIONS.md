@@ -77,8 +77,9 @@ It comes down to what a busy item costs as it goes on. [FIX-3539](../FIX-3539/SP
 
 - **The lead's own conversation files it,** and tells the item what came of it: filed, or refused and why. Today
   the caller only learns that the request was sent.
-- **Each line of the plan carries its state:** filing, filed or refused. Filing looks first for a task with the
-  same item and line, one request at a time, so sending it again files nothing twice.
+- **The tasks say what's filed,** and the plan keeps no copy of that. A line with no task gets one. Filing looks
+  first for a task with the same item and line, one request at a time, so sending it again files nothing twice.
+  Only a refusal and its reason are saved on the item, since no task exists to carry them.
 - **Messaging and cancelling** go the same way, to the task for that line.
 - **Its ending is a line in the lead's conversation** and a turn for the item. The lead's model isn't called.
 - **An ending nobody hears,** such as when that conversation is gone, is caught the next time anything wakes the
@@ -97,7 +98,17 @@ It comes down to what a busy item costs as it goes on. [FIX-3539](../FIX-3539/SP
 - **Messaging another orchestrator** goes to that item's listening session, as a request. With nobody there, it
   goes to the chief of staff, as one teammate's message to another.
 
+<a name="the-move"></a>
 **The move**
+
+| The old package's | Becomes |
+|---|---|
+| `workstreams`, the kit, and `WORKSTREAM_FLOW` | The work-items kit, and its `orchestrator` flow |
+| `defineWorkstream`, and the schemas for an act, a judge and an event | `defineWorkItemType`, and the same schemas beside it |
+| `openWorkstream`, `workstreamDispatchKey` | `openWorkItem`, and an item's type and key |
+| `workstreamProgress` with its key, pattern and history | The item itself |
+| `rollupWorkstreams`, `QUIET_AFTER_MS` | Nothing. [FIX-3539](../FIX-3539/SPEC.md)'s list takes over |
+
 
 - **The old kit's saved entries are left unread.** The released app never turned it on.
 - **Nothing forwards the old names.** The package was never published.

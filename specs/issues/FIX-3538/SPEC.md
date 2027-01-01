@@ -108,7 +108,7 @@ priority from P0 to P3, a file and a line.
 |---|---|
 | **Removes** | Two held branches, [#6797](https://github.com/fixpoint-labs/flow-state-dev/pull/6797) and [#6914](https://github.com/fixpoint-labs/flow-state-dev/pull/6914), which close once this is in |
 | **Adds** | A public shape for reviewers, which other people's plugins will depend on. One more poll for each repository you work in, where there's no webhook |
-| **Leaves** | A repository that none of your tasks has worked in isn't watched |
+| **Leaves** | A repository that nobody works in isn't watched, so its outside items go stale |
 
 **Net: up.** One slot, one plugin and the review itself. Two long-held branches go.
 

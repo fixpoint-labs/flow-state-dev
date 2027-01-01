@@ -84,18 +84,21 @@ new try.
 - **You do, once one of your coding tasks starts in it.** It's one subscription to the whole repository, in a
   small session of its own, using your GitHub access. GitHub's message arrives as the service, and is then
   handled as you, as for every follow today. So nothing has to read GitHub as nobody.
-- **It makes the missing item,** for nobody, and looks again at an outside item when something happens to it.
-  Items that are for somebody already hear for themselves, so it leaves those alone.
+- **It does two things.** It makes or refreshes items that are for nobody, and it tells your waiting items when
+  something opens, closes or reopens. Everything else about an item that's for somebody stays with its own follow.
+- **Two people in one repository means two follows.** Each reads GitHub with its own access and knows only its own
+  branches. One shared watch would need somebody's access to stand in for everyone's.
 - **If nobody in the org works there any more,** an outside item goes stale until somebody opens it.
 - **The build starts by proving this path** on the scripted GitHub: an outside pull request opens, gets its item,
   and closes. I've read the code for it and not run it.
 
 **Waiting**
 
-- **Whoever waits does the listening.** Linking *blocked by* makes the waiting item's own session follow the
-  blocker too, and the link's removal ends it. So a merge reaches it whoever the blocker belongs to.
-- **A blocker that isn't on GitHub,** such as an issue, tells your own waiting items when it closes. Somebody
-  else's item finds out on its next turn, or when its page is opened.
+- **A blocker that closes tells your own waiting items,** whatever its type. If it's a pull request that belongs
+  to somebody else, your follow of its repository hears the close, so a waiting item needs no second follow.
+  Linking to one in a repository you don't follow yet starts that follow.
+- **An issue that somebody else runs** can't wake your item when it closes. Your item finds out on its next turn,
+  or when its page is opened.
 
 - **A blocked one starts nothing new.** A review that's already running finishes.
 - **A blocker that merges** tells every orchestrator waiting on it. One that closes says so too, so they can

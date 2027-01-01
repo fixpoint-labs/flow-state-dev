@@ -7,7 +7,7 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **thinks of work before anyone starts it** | There's nowhere to put it but a task | Adds an item. It's *proposed* until its goal is agreed, then *defined*, *planned* and *in progress* |
-| **says "cancel that item" to the chief of staff** | Nothing can cancel an item | It's cancelled, because their own message asked for that item. The chief of staff can't do it unasked ([D1](DECISIONS.md#d1)) |
+| **says "cancel the login issue" to the chief of staff** | Nothing can cancel an item | It's cancelled, because their own message asked for that item. The chief of staff can't do it unasked ([D1](DECISIONS.md#d1)) |
 | **has a piece of work that waits on another** | Nothing records it | Links the two. Each one shows what it waits on and what waits on it |
 | **takes over from somebody else** | Two runs could both write | The first run's next write is refused, and it stops |
 | **reads a task a month later** | Its item is found by guessing from the pull request | The task says which item it was for, and which ones it opened |
@@ -120,7 +120,7 @@ limit that code sets and a model never sees.
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | Write functions for the table above | Flow actions alone | A run would hand each step to another session and wait for it ([epic D4](../../epics/FIX-3435/DECISIONS.md#d4)) |
-| A check that your message asks for this, on this item | The trusted reviewers tool's own check | The same two steps: the server's mark, then a small model reads what you typed ([D1](DECISIONS.md#d1)) |
+| A check that your message asks for this, on this item | The trusted reviewers tool's own check | The same checks: the server's mark, your message names it, and a small model says you asked and didn't paste it. There's no approval in the Inbox ([D1](DECISIONS.md#d1)) |
 | Four item tools | The task tools | A task is work given to somebody. These take a limit, and never file one |
 
 | The debt | |
