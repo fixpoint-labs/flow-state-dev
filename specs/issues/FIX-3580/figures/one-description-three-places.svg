@@ -1,0 +1,114 @@
+<svg viewBox="0 0 940 580" role="img" aria-label="Before and after. Before: a note sits in its plugin, and typing at pric in a message box offers nothing. After: the plugin describes its items once, as find, read and open, for records declared for people; internal records stop at that line. Three places read the description: the at list in any teammate's conversation, with Teammates and Notes groups; a Use in a conversation button on the note; and the quick switcher. The first two end in the same chip above the message, which opens the note."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+      .n-box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .hl { fill:var(--accent-soft); }
+    .chip { fill:var(--code-soft); stroke:var(--code); stroke-width:1.2; }
+    .arr { fill:none; stroke:var(--ink-3); stroke-width:1.4; }
+    .off { fill:none; stroke:var(--gone); stroke-width:1.4; stroke-dasharray:5 4; }
+    .tip { fill:var(--ink-3); }
+  </style>
+  <defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="tip" d="M0 0L8 4L0 8z"/></marker></defs>
+  <rect class="bg" x="0" y="0" width="940" height="580"/>
+  <g id="today">
+    <text class="t-lbl" x="16" y="26">TODAY</text>
+    <rect class="n-box" x="16" y="38" width="300" height="76" rx="5"/>
+    <text class="t-lbl" x="32" y="60">KNOWLEDGE HUB</text>
+    <text class="t-h c-lost" x="32" y="82">Pricing</text>
+    <text class="t-s" x="32" y="100">a note you filed</text>
+    <rect class="n-box" x="560" y="38" width="364" height="76" rx="5"/>
+    <text class="t-lbl" x="576" y="60">MESSAGE TO WRITER</text>
+    <text class="t-b" x="576" y="84">Draft the launch email from @pric</text>
+    <text class="t-s" x="576" y="102">nothing is offered, and the writer sees only these words</text>
+    <path class="off" d="M316 76H560"/>
+    <text class="t-s" x="378" y="68">no way across</text>
+  </g>
+    <line class="row" x1="16" y1="134" x2="924" y2="134"/>
+  <g id="plugin">
+    <text class="t-lbl" x="16" y="160">AFTER · THE PLUGIN SAYS IT ONCE</text>
+    <rect class="chosen" x="16" y="172" width="300" height="66" rx="5"/>
+    <text class="t-tag c-code" x="32" y="192">FOR PEOPLE</text>
+    <text class="t-b" x="32" y="212">Notes</text>
+    <text class="t-s" x="32" y="228">forPeople: true</text>
+    <rect class="lost" x="16" y="500" width="300" height="58" rx="5"/>
+    <text class="t-tag c-mute" x="32" y="520">INTERNAL, THE DEFAULT</text>
+    <text class="t-b" x="32" y="538">Index, memory, logs</text>
+    <text class="t-s" x="32" y="552">never offered</text>
+    <rect class="n-box" x="16" y="290" width="300" height="130" rx="5"/>
+    <text class="t-lbl" x="32" y="312">HOW ITS ITEMS ARE</text>
+    <text class="t-b" x="32" y="338">found</text>
+    <text class="t-s" x="100" y="338">by the words you type</text>
+    <text class="t-b" x="32" y="366">read</text>
+    <text class="t-s" x="100" y="366">as a title and text</text>
+    <text class="t-b" x="32" y="394">opened</text>
+    <text class="t-s" x="100" y="394">on the plugin’s own page</text>
+    <path class="arr" d="M166 238V286" marker-end="url(#a)"/>
+    <path class="off" d="M166 500V424"/>
+    <text class="t-s" x="178" y="466">turned off at start</text>
+  </g>
+  <g id="places">
+    <text class="t-lbl" x="400" y="160">THREE PLACES USE IT</text>
+    <rect class="n-box" x="400" y="172" width="524" height="128" rx="5"/>
+    <text class="t-lbl" x="416" y="194">@ IN ANY TEAMMATE’S CONVERSATION</text>
+    <text class="t-b" x="416" y="216">Draft the launch email from @pric</text>
+    <rect class="foot" x="416" y="228" width="220" height="60" rx="5"/>
+    <text class="t-lbl" x="428" y="244">NOTES</text>
+    <rect class="hl" x="424" y="250" width="204" height="18" rx="3"/>
+    <text class="t-b" x="432" y="263">Pricing</text>
+    <text class="t-s" x="432" y="281">Pricing history</text>
+    <rect class="foot" x="652" y="228" width="256" height="60" rx="5"/>
+    <text class="t-lbl" x="664" y="244">TEAMMATES</text>
+    <text class="t-s" x="664" y="264">Priya, Pricing analyst</text>
+    <rect class="n-box" x="400" y="314" width="254" height="62" rx="5"/>
+    <text class="t-lbl" x="416" y="336">ON THE NOTE ITSELF</text>
+    <rect class="ask" x="416" y="344" width="164" height="24" rx="4"/>
+    <text class="t-b" x="428" y="361">Use in a conversation</text>
+    <rect class="n-box" x="670" y="314" width="254" height="62" rx="5"/>
+    <text class="t-lbl" x="686" y="336">⌘K</text>
+    <text class="t-b" x="686" y="358">Pricing</text>
+    <text class="t-s" x="742" y="358">Notes</text>
+    <path class="arr" d="M316 340H356V236H396" marker-end="url(#a)"/>
+    <path class="arr" d="M316 355H396" marker-end="url(#a)"/>
+    <path class="arr" d="M316 404H797V380" marker-end="url(#a)"/>
+  </g>
+  <g id="chip">
+    <text class="t-lbl" x="500" y="444">WHAT THE TEAMMATE GETS</text>
+    <rect class="n-box" x="400" y="456" width="524" height="102" rx="5"/>
+    <rect class="chip" x="416" y="470" width="150" height="26" rx="13"/>
+    <text class="t-h c-code" x="432" y="488">Pricing</text>
+    <text class="t-s" x="494" y="488">Notes</text>
+    <text class="t-s" x="582" y="488">its whole text, as a file. Click to open the note</text>
+    <text class="t-b" x="416" y="524">Draft the launch email from @Pricing</text>
+    <text class="t-s" x="416" y="544">your words, unchanged</text>
+    <path class="arr" d="M478 376V452" marker-end="url(#a)"/>
+  </g>
+</svg>
