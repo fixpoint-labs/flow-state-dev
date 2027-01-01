@@ -17,7 +17,7 @@ export default defineKit({
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
     [WORKSTATION.slots.pages]: { "voice-print": { title: "Voice Print", icon: "pencil", waiting: "voice-print/waiting", entry: ui("main-page.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { "voice-print": { title: "Edit as mine", entry: ui("reply-button.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "voice-print": { title: "Edit as mine", icon: "pencil", entry: ui("reply-button.tsx") } },
   }),
   install: () => ({ flows: [createFlow()] }),
 });
