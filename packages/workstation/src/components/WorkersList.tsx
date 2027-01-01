@@ -546,11 +546,11 @@ function WorkerItem({
   }, [newest, onScreen, seen, onSeen]);
   const unread = main ? unreadIn(main.lines, seen) : 0;
 
-  // What waits on you in any of its sessions.
+  // What waits on you in any of its sessions, one it has in a group chat or a task included: its main conversation draws those.
   const inbox = useInbox();
   const all = useNeeds();
   const isIts = (id: string) => id === mainId || listed?.some((s) => s.id === id) === true;
-  const needs = (all ?? []).filter((need) => isIts(need.sessionId));
+  const needs = (all ?? []).filter((need) => need.worker === worker.id || isIts(need.sessionId));
   const waitsOnYou = (id: string) => needs.some((need) => need.sessionId === id);
 
   // The tasks of its main session, the one last open, and each with an open task: kept for the entry's life,

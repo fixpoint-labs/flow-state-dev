@@ -52,6 +52,12 @@ function mcpParts(toolName: string): [string, string] | undefined {
   return prefix === "mcp" && server !== undefined && tool.length > 0 ? [server, tool.join("__")] : undefined;
 }
 
+/** The MCP server a tool is called on, in words ("Linear"); undefined for a tool that isn't an MCP server's. */
+export function mcpServerOf(toolName: string): string | undefined {
+  const mcp = mcpParts(toolName);
+  return mcp === undefined ? undefined : titleCase(mcp[0]);
+}
+
 const SUBJECT_MAX = 80;
 
 /** A here-document's start at a given point, `<<'EOF'`, `<<-EOF` or `<< "EOF"`: the lines after it are the command's input, not more commands. */
@@ -200,6 +206,7 @@ const WORK_TOOLS: Record<string, (args: Fields, output: Fields | undefined) => s
   },
   updateTask: () => "Update a task",
   listTasks: () => "Look over the tasks",
+  showWaitingTask: () => "Show what waits on you",
   askUser: (args) => {
     const questions = Array.isArray(args.questions) ? args.questions : [];
     const first = asFields(questions[0]);

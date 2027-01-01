@@ -1442,7 +1442,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   const createTask = defineTool({
     name: named("createTask"),
     description: createTaskDescription,
-    // Passthrough, so a retired wait field or the old `questions` reaches `execute` to be refused by name.
+    // Passthrough, so a field it doesn't take reaches `execute` to be refused by name, not dropped.
     inputSchema: z.object(createTaskFields).passthrough(),
     outputSchema: z.union([
       z.object({ ok: z.literal(true), taskId: z.string(), status: z.literal("waiting").optional() }),
@@ -1469,6 +1469,17 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           error:
             'questions_renamed: createTask\'s questions is now askUser, one or more { kind: "question", prompt } or ' +
             'exactly one { kind: "approval", prompt }. Nothing was filed.',
+        };
+      }
+      // Anything else it doesn't take, most often a setting for the worker put beside `goal`: dropping it would
+      // file a task that does something other than what was asked.
+      const unknown = Object.keys(input).filter((field) => input[field] !== undefined && !(field in createTaskFields));
+      if (unknown.length > 0) {
+        return {
+          ok: false as const,
+          error:
+            `unknown_field: createTask takes no ${unknown.join(" or ")}. ` +
+            "What the worker itself takes goes inside input: { goal, input: { … } }. Nothing was filed.",
         };
       }
       // A follow-up takes the task's worker: another worker is another
