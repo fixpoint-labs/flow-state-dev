@@ -7,6 +7,10 @@
  * keeps them ink. In the conversation's notch a working ring wraps it, and
  * the running bot's antenna and eyes move (`styles.css`).
  *
+ * A teammate with a picture (its own, or its plugin's icon) shows that in
+ * place of the bot, whole and unchanged: a ring around it says running or needs
+ * you, and queued fades it inside the dashed outline.
+ *
  * The eleven faces (Pip, Tally, Bolt, Dot, Hex, Sprocket, Visor, Dome, Pod,
  * Telly, Chip) share one layout: an antenna at the top, the head, then the
  * shoulders, so the animations move the same parts on every face.
@@ -249,12 +253,26 @@ function tileStyle(look: Look, state: BotStatus): CSSProperties {
   } as CSSProperties;
 }
 
+/** The mark around a picture by state: a picture has no eyes or tile to say it with. */
+const PICTURE_STATE: Partial<Record<BotStatus, CSSProperties>> = {
+  running: { boxShadow: "0 0 0 2px var(--blue)" },
+  needs: { boxShadow: "0 0 0 2px var(--hl)" },
+  queued: { outline: "1.5px dashed var(--ink3)" },
+};
+
 /**
- * A teammate's bot on its tile. `state` says what it is doing (see the
+ * A teammate's bot, or its picture, on its tile. `state` says what it is doing (see the
  * module's note); without one it is drawn as done, eyes in ink.
  */
 export function Avatar({ look, size = "md", state = "done" }: { look: Look; size?: keyof typeof SIZES; state?: BotStatus }) {
   const s = SIZES[size];
+  if (look.picture !== undefined) {
+    return (
+      <span aria-hidden data-avatar="picture" data-state={state} style={PICTURE_STATE[state]} className={cn("inline-flex shrink-0 overflow-hidden", s.box)}>
+        <img src={look.picture} alt="" draggable={false} className={cn("size-full object-cover", state === "queued" && "opacity-50")} />
+      </span>
+    );
+  }
   return (
     <span
       aria-hidden

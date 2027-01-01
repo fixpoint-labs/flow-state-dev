@@ -18,6 +18,7 @@ import { taskSignal } from "@flow-state-dev/ui/components/task-signals.tsx";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
 import { AttentionDot } from "./marks";
+import { RAIL_ON } from "./RailTabs";
 import { RailTip, RailTips } from "./RailTip";
 import { PanelSection, panelSectionListId } from "./PanelSection";
 import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
@@ -535,7 +536,7 @@ export function TeammatePanel({
               }}
               className={cn(
                 "relative flex size-9 flex-col items-center justify-center rounded-md border border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                selected && !folded ? "border-border bg-card text-foreground shadow-(--shadow-card)" : "text-text-2 hover:bg-accent hover:text-foreground",
+                selected && !folded ? RAIL_ON : "text-text-2 hover:bg-accent hover:text-foreground",
               )}
             >
               {Icon === undefined ? (
@@ -544,7 +545,7 @@ export function TeammatePanel({
                 <Icon aria-hidden data-tab-icon={id} className="size-4 shrink-0" />
               )}
               {count > 0 ? (
-                <span aria-hidden className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-xs leading-none text-text-2 tabular-nums">
+                <span aria-hidden className={cn("absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-xs leading-none text-text-2 tabular-nums", selected && !folded && "bg-card text-foreground ring-2 ring-inspector")}>
                   {count}
                 </span>
               ) : null}

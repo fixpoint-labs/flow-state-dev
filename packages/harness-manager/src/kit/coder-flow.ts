@@ -35,7 +35,7 @@
  */
 import { defineFlow, FlowConfigRefusalError, handler, router, sequencer, type DeclaredResources } from "@flow-state-dev/core";
 import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, observedPullRequestsCollection, type PullRequestFollower } from "@flow-state-dev/core/harness";
-import { mergeDeclaredResources } from "@flow-state-dev/core/internal";
+import { mergeDeclaredResources, uncheckedReadsLine } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { assertDispatchEntrySupported } from "@flow-state-dev/orchestration/internal";
 import { taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
@@ -70,10 +70,13 @@ import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { readClosedPullRequest } from "../await-pull-requests";
 import { checkTaskModel } from "./model-check";
+import { DROP_SCREENSHOTS, dropScreenshotsEntry } from "./drop-screenshots";
+import { REMOVE_WORKTREES, removeWorktreesEntry } from "./remove-worktrees";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
-import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
+import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings, type RunRecordState } from "../run-record";
 import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
+import { chosenModel, requireFilled, type ModelsByHarness } from "./coder-models";
 import { codingTaskInput, harnessOfWorker, isPlanHarness, modeProblem, trustedCodingInput, type CodingTaskInput } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
@@ -114,6 +117,13 @@ export interface CoderFlowOptions {
    * every run works in a worktree, and a review asks where its work goes.
    */
   destination?: WorkDestination;
+  /**
+   * The models a harness's tasks run on when they name none, by harness id: a
+   * `default`, and a `simple` and a `complex` one for the tasks filed with that
+   * `complexity`. What is left out runs the `default`, and that left out runs
+   * the harness's own. An id that isn't a filled harness's is refused at start.
+   */
+  models?: ModelsByHarness;
   /** The commands a run that changed files must pass in its worktree, and how long they may take together. */
   checks?: { readonly commands: readonly string[]; readonly timeoutMs?: number };
   /**
@@ -130,6 +140,16 @@ export interface CoderFlowOptions {
   idleTimeoutMs?: number;
   /** A cap on one run's wall-clock time, however busy its harness is. Default 4 hours; `0` turns it off. */
   runTimeoutMs?: number;
+  /**
+   * Remove an ended task's worktree on `workspace` once `afterMs` passed
+   * since it and every follow-up of it ended, when its branch merged or has
+   * no commit of its own and nothing in it is uncommitted. Looked at each
+   * time one of the user's coding tasks ends. The branch and the coding
+   * agent's conversation are kept, so a retry, a follow-up or a message makes
+   * it again. A mode's own `workspace` is left alone. Absent: every worktree
+   * is kept.
+   */
+  removeWorktrees?: { readonly afterMs: number };
   /** What each run's branch starts with: the app's own name, such as `workstation/`. Default `fsd/`. */
   branchPrefix?: string;
   /**
@@ -141,7 +161,7 @@ export interface CoderFlowOptions {
    */
   onPullRequestRecorded?: (installation: WorkerInstallation) => PullRequestFollower;
   /**
-   * The poster a run's replies to review comments go through (workforce's
+   * The poster a run's replies to review comments go through (`@flow-state-dev/github`'s
    * `operatorGitHub(…).reviewReplies`): a run's brief names its reply folder,
    * and the drafts it writes there are posted, or refused with a line in its
    * session, when its turn ends. Absent: no folder is named and nothing is posted.
@@ -268,7 +288,7 @@ const DEFAULT_MODE: ModeSpec = {
   instructions: (run) =>
     codingBrief(run, {
       instructions: workerConfigOf(run.ctx).instructions as string | undefined,
-      terms: [
+      terms: run.folder !== undefined ? [] : [
         "Work in this directory only. If the task asks a question, read what you need, answer it in full, and change nothing. " +
           "If it asks for a change, commit what you change with git.",
       ],
@@ -283,10 +303,11 @@ const DEFAULT_MODE: ModeSpec = {
 function withChecks(mode: ModeSpec, options: Pick<CoderFlowOptions, "checks" | "project" | "screenshots">): ModeSpec {
   const commands: CommandCheckCommands<CompletionRunContext> | undefined =
     options.project === true ? projectChecks(runProjectLookup) : options.checks?.commands.length ? [...options.checks.commands] : undefined;
-  const shots: ScreenshotCommands<CompletionRunContext> | undefined = options.screenshots?.commands?.length ? [...options.screenshots.commands] : undefined;
+  const pictures = options.screenshots?.commands;
+  const shots: ScreenshotCommands<CompletionRunContext> | undefined = pictures?.length ? (run) => (run.folder !== undefined ? [] : [...pictures]) : undefined;
   if (commands === undefined && shots === undefined) return mode;
   const onChange: CommandCheckCommands<CompletionRunContext> = async (run) =>
-    commands === undefined || !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
+    commands === undefined || run.folder !== undefined || !(await runChangedFiles(run)) ? [] : typeof commands === "function" ? commands(run) : commands;
   return commandCheck(mode, {
     commands: onChange,
     timeoutMs: options.checks?.timeoutMs ?? CHECKS_TIMEOUT_MS,
@@ -326,6 +347,12 @@ export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project"
     defaultMode: resolved.defaultMode,
     modes: Object.fromEntries(Object.entries(resolved.modes).map(([name, mode]) => [name, { ...mode, spec: withChecks(mode.spec, { ...options, project: mode.project ?? options.project }) }])),
   };
+}
+
+// FIX-3452.
+/** `mode`, its brief ending with the line on what the run reads itself with nothing checking it. */
+function tellingUnchecked(mode: ModeSpec, reads: readonly string[]): ModeSpec {
+  return { ...mode, instructions: async (run) => `${await mode.instructions(run)}\n\n${uncheckedReadsLine(reads)}` };
 }
 
 /** The task {@link frozenRunSettingsFor} reads the frozen settings of. */
@@ -431,6 +458,7 @@ export function coderWorkerFlow(
   const refusal = (harness: string) => readiness.refusal(harness);
   const ids = Object.keys(harnesses);
   if (ids.length === 0) throw new Error(`${CODER_FLOW}: no harness is filled; fill the harness kit's \`harnesses\` slot.`);
+  requireFilled(options.models, ids);
   const resolved = codingModes(options);
   // Which harnesses are plan harnesses, read once off each value (its own level), never its id.
   const planHarnesses = new Set(ids.filter((id) => isPlanHarness(harnesses[id])));
@@ -474,7 +502,7 @@ export function coderWorkerFlow(
           name,
           ledgers: conversationLedgers,
           tenant: undefined,
-          mode: mode.spec,
+          mode: harness.readsUnchecked?.length ? tellingUnchecked(mode.spec, harness.readsUnchecked) : mode.spec,
           workspace,
           ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
           ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
@@ -505,6 +533,7 @@ export function coderWorkerFlow(
         return built;
       };
       const modeNames = Object.keys(resolved.modes);
+      const workspaceOf = (record: RunRecordState) => resolved.modes[record.frozenMode ?? resolved.defaultMode]?.workspace ?? options.workspace;
       /**
        * One harness's managers, by the mode each task runs. With one mode, its
        * manager is used as it is.
@@ -525,8 +554,8 @@ export function coderWorkerFlow(
           {
             manager: byMode(id, harness, false),
             reviewed: byMode(id, harness, true),
-            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, taskBoard: board, onSteered: startOwedSteerTurn }),
-            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, taskBoard: board }),
+            door: harnessSessionDoor({ name: `${CODER_FLOW}-${id}`, harness: harness.agent, taskBoard: board, workspaceOf, onSteered: startOwedSteerTurn }),
+            talk: harnessTalkTurn({ name: `${CODER_FLOW}-${id}-message`, harness: harness.agent, taskBoard: board, workspaceOf }),
           },
         ]),
       );
@@ -536,8 +565,8 @@ export function coderWorkerFlow(
       type Ctx = BlockContext;
       /**
        * The run settings a task runs with when its run record froze none: its worker's harness
-       * (`harnessOfWorker`), and the model is the task's own, then that harness's `defaultModel`
-       * (`null` when it declares none). A run on a plan harness is a plan run. The review mode is the
+       * (`harnessOfWorker`), and the model is the task's own, then the app's for its `complexity` or its `default`, then that harness's
+       * `defaultModel` (`null` when it declares none). A run on a plan harness is a plan run. The review mode is the
        * worker's, with the kit's `review` a floor: a worker can turn it on, never off, so a worker
        * anyone can hire never settles a change no user saw.
        */
@@ -548,7 +577,7 @@ export function coderWorkerFlow(
         }
         return {
           harness,
-          model: (input.model as FrozenRunSettings["model"] | undefined) ?? harnesses[harness]?.defaultModel ?? null,
+          model: (input.model as FrozenRunSettings["model"] | undefined) ?? chosenModel(options.models?.[harness], input.complexity) ?? harnesses[harness]?.defaultModel ?? null,
           plan: planHarnesses.has(harness),
           review: options.review === true || worker.config.review === true,
           mode: modeOfTask(input, resolved),
@@ -557,12 +586,12 @@ export function coderWorkerFlow(
       };
       /**
        * A first claim's settings with their model checked once against what the harness lists: a
-       * model it can't run is refused by name, and the harness's default frozen in its place.
+       * model it can't run is refused by name, and the app's default, or else the harness's own, frozen in its place.
        */
       const checkedSettings = async (settings: FrozenRunSettings, signal?: AbortSignal): Promise<FrozenRunSettings> => {
         const harness = harnesses[settings.harness];
         if (harness === undefined) return settings;
-        const checked = await checkTaskModel(harness, settings.model, signal);
+        const checked = await checkTaskModel(harness, settings.model, signal, options.models?.[settings.harness]?.default);
         return { ...settings, model: checked.model, modelRefused: checked.refused };
       };
       const frozenFor = (
@@ -704,12 +733,16 @@ export function coderWorkerFlow(
         },
         internal: {
           actions: {
+            [DROP_SCREENSHOTS]: dropScreenshotsEntry,
+            ...(options.removeWorktrees === undefined ? {} : { [REMOVE_WORKTREES]: removeWorktreesEntry(options.workspace, options.removeWorktrees.afterMs) }),
             onMessageReceived: messageReceivedEntry({
               installation,
               flowKind: CODER_FLOW,
               hears: "task-sessions",
               // The talk turn takes a finished task only, so what arrives while the task is open steers it.
               steersOpenTask: true,
+              // Its own pull request's subscription hears only trusted reviewers, and the checks.
+              hearsOutside: true,
               // The close of a pull request the session follows, heard through its subscription (the
               // routines' poll, or the webhook), is read once from GitHub and its state and title written to the
               // record, so one merged or closed after its task ended stops reading open. A task waiting on it
@@ -745,7 +778,7 @@ export function coderWorkerFlow(
             onTaskReceived: workerTaskEntry({
               name: `${CODER_FLOW}-work`,
               block: trusted(`${CODER_FLOW}-work-read`, byHarness(`${CODER_FLOW}-by-harness`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true)),
-              // What a coding task takes: its mode, issue and model, and,
+              // What a coding task takes: its mode, issue, complexity and model, and,
               // with `project`, a project to work in, refused at filing when it has none.
               inputSchema: declaration,
             }),

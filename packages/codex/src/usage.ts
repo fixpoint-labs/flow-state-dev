@@ -46,10 +46,16 @@ export async function findCodexProgram(
   options: { importSdk?: CodexSdkImporter } = {},
 ): Promise<CodexProgram> {
   // The default resolver reads nothing off the block context; there is no block here.
-  const client = (await createDefaultResolveCodexClient({ env }, options.importSdk)(undefined as never)) as {
-    exec?: { executablePath?: unknown; pathDirs?: unknown };
-  };
-  const exec = client.exec;
+  return programOf(await createDefaultResolveCodexClient({ env }, options.importSdk)(undefined as never));
+}
+
+/**
+ * The program `client` starts its runs with.
+ *
+ * @throws When it doesn't say, as a scripted client doesn't.
+ */
+export function programOf(client: object): CodexProgram {
+  const { exec } = client as { exec?: { executablePath?: unknown; pathDirs?: unknown } };
   if (typeof exec?.executablePath !== "string") throw new Error("the Codex SDK did not say where its program is");
   const pathDirs = Array.isArray(exec.pathDirs) ? exec.pathDirs.filter((d): d is string => typeof d === "string") : [];
   return { path: exec.executablePath, pathDirs };

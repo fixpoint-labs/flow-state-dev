@@ -2,7 +2,8 @@
 /**
  * What the lab works on and with, as a user-scope view the page reads with no
  * session: the working folder (if any), whether coding is on and why not, and the problem a coding run's checkout of it
- * would be refused with, the setup and checks a coding worktree runs, the model, the models a teammate may reply with and
+ * would be refused with, the setup and checks a coding worktree runs, the keys a coding run is handed (by name, set
+ * on the server or not), the model, the models a teammate may reply with and
  * where each one's calls would go (`describeModelRoute`: names only, never a key), each worker's
  * declared delegates, and the plugin each came with. The page draws its context strip and first-run lines
  * from it, through `appContextView` (`lab-context-ref.mts`); the host serves
@@ -11,7 +12,7 @@
  */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { describeModelRoute, type ModelRouteOptions } from "@flow-state-dev/core/models";
-import { checkGitHubToken, type OperatorGitHubTokenRead } from "@flow-state-dev/workforce";
+import { checkGitHubToken, type OperatorGitHubTokenRead } from "@flow-state-dev/github";
 import { z } from "zod";
 import { APP_CONTEXT_FLOW } from "./lab-context-ref.mts";
 
@@ -52,10 +53,14 @@ const appContextSchema = z.object({
   setup: z.string().nullable(),
   /** The commands a coding run's worktree must pass before its task is done (`WORKSTATION_CHECKS`). Display only, like `setup`. */
   checks: z.array(z.string()),
+  /** The server's variables every coding run is handed by name (`workstation.pass`), each with whether it is set on the server. Names only, never a value. */
+  pass: z.array(z.object({ name: z.string(), set: z.boolean() })),
   /** Each worker's declared delegates, by worker id: ids, or `"all"`. A worker with none is absent. */
   delegates: z.record(z.string(), z.union([z.literal("all"), z.array(z.string())])),
   /** The plugin each worker came with, by worker id. A worker from anywhere else is absent. */
   plugins: z.record(z.string(), z.string()),
+  /** The plugins this start turned off, by name, because the app couldn't start with them. Absent: none. */
+  pluginsTurnedOff: z.array(z.string()).optional(),
   /** The settings a `WORKSTATION_*` variable pins where Workstation was started, which the Settings screen can't change, each with the value it pins, as read. */
   pinned: z.array(z.object({ setting: z.string(), variable: z.string(), value: z.unknown() })).optional(),
 });

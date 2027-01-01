@@ -14,7 +14,8 @@
  * A model call that stalled past a limit on it is a `TimeoutError` too, read
  * off its cause chain by core's `modelStallOf`. A provider error reported
  * while a reply streams is read through the adapter's `ModelStreamError` to
- * its cause, and a fallback list's `AggregateError` through to its attempts.
+ * its cause, one the SDK gave up asking again through its `RetryError` to the
+ * last try, and a fallback list's `AggregateError` through to its attempts.
  *
  * Detection is structural (marker symbol + `name` tag + `statusCode`) rather
  * than `instanceof`, so it stays correct when the AI SDK arrives from a
@@ -22,7 +23,7 @@
  */
 import { ContextLengthError, FlowError } from "@flow-state-dev/core";
 import { stripAnsi } from "@flow-state-dev/core/helpers";
-import { contextLengthErrorFrom, isCutOffAnswer, modelStallOf } from "@flow-state-dev/core/internal";
+import { contextLengthErrorFrom, isCutOffAnswer, modelStallOf, moveOnFor } from "@flow-state-dev/core/internal";
 import {
   ProviderUnavailableError,
   RateLimitError,
@@ -59,7 +60,8 @@ type ProviderErrorKind = "rate_limit" | "context_length" | "timeout" | "unavaila
 /**
  * What kind of provider failure `error` is, read through what wraps it: the
  * adapter's `ModelStreamError` to its `cause` (a provider error reported while
- * a reply streams), and a fallback list's `AggregateError` to its attempts,
+ * a reply streams), the AI SDK's `RetryError` to its `lastError` (the provider
+ * refused every try), and a fallback list's `AggregateError` to its attempts,
  * which must all be the same kind of provider failure.
  */
 function providerErrorKind(error: unknown): ProviderErrorKind | undefined {
@@ -71,30 +73,31 @@ function providerErrorKind(error: unknown): ProviderErrorKind | undefined {
     const kinds = (error.errors as unknown[]).map(providerErrorKind);
     return kinds.length > 0 && kinds.every((kind) => kind !== undefined && kind === kinds[0]) ? kinds[0] : undefined;
   }
-  if (error.name === "ModelStreamError" && error.cause !== undefined) {
-    return providerErrorKind(error.cause);
-  }
+  if (error.name === "ModelStreamError") return providerErrorKind(error.cause);
+  if (error.name === "AI_RetryError") return providerErrorKind((error as { lastError?: unknown }).lastError);
 
   if (!isAiSdkError(error)) return undefined;
 
   const statusCode = getStatusCode(error);
-  if (statusCode === 429) return "rate_limit";
+  const busy = moveOnFor(error)?.kind === "busy";
+  // An account out of budget answers 429 as well, and asking again can't help it.
+  if (statusCode === 429) return busy ? "rate_limit" : undefined;
   // Context length is a 4xx that won't change on retry; check it before the
   // generic timeout/outage branches so a 400 isn't misread.
   if (contextLengthErrorFrom(error) !== undefined) return "context_length";
   if (statusCode === 408 || statusCode === 504 || TIMEOUT_PATTERN.test(stripAnsi(error.message))) {
     return "timeout";
   }
-  if (statusCode !== undefined && statusCode >= 500) return "unavailable";
-  return undefined;
+  return busy ? "unavailable" : undefined;
 }
 
 /**
  * Maps an AI SDK error to a typed framework error, preserving the original on
  * the `cause` chain. A model call that stalled past a limit is a
  * `TimeoutError` whatever wraps it. A provider error reported while a reply
- * streams (the adapter's `ModelStreamError`) is classified by its cause, and a
- * fallback list that failed on every model by its attempts. Returns
+ * streams (the adapter's `ModelStreamError`) is classified by its cause, one
+ * the SDK tried again and gave up on by its last try, and a fallback list that
+ * failed on every model by its attempts. Returns
  * `undefined` when the error doesn't match a known classification (callers
  * fall back to the generic `FlowError` path). The classified error keeps the
  * top-level error's message, with terminal colour codes removed, as

@@ -28,7 +28,7 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import { readCommitted, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { Task, TaskClaimIdentity, TaskStatus } from "../schema/task";
-import { isTerminalStatus } from "../schema/task-status";
+import { isTaskStatus, isTerminalStatus } from "../schema/task-status";
 import { assertTaskLedgerIndexes, TASK_CAUSE_INDEX, TASK_PARENT_INDEX, TASK_FOLLOW_UP_INDEX, TASK_PHASE_INDEX, TASK_RUN_SESSION_INDEX } from "./define-task-collection";
 import { PHASES_IN_PLAY } from "./phase";
 import type { TaskCollectionRef, TaskWriteDeclineReason } from "./types";
@@ -468,6 +468,10 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     async readCommitted(id) {
       const taskRef = mirror.get(id);
       if (taskRef === undefined) return readById(id);
+      // The refresh is an unchanged write, which a store checks against the task schema: a row
+      // stored under a status from before a rename fails it. Nothing moves such a row to a
+      // current status, so what the mirror holds is what is committed, and it is left as stored.
+      if (!isTaskStatus(taskRef.state.status)) return;
       await readCommitted(taskRef, () => undefined);
     },
 
@@ -513,6 +517,26 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
         inserted(task);
         noteFiled(task);
       }
+    },
+
+    // Decided on the row as stored, then deleted. There is no conditional delete across instances,
+    // and none is needed: nothing moves a row under an unknown status to a current one, so a field
+    // write (a label, metadata) landing between the read and the delete is removed with it.
+    async remove(id, refuse) {
+      await readById(id);
+      const taskRef = mirror.get(id);
+      if (taskRef === undefined) throw new Error(`[tasks] task "${id}" not found`);
+      // A plain read of the stored row, never a write: a write back re-checks the row against the
+      // task schema, which an old status fails.
+      const stored = await collection.getOptional(id);
+      // Removed since it was read: nothing left to remove.
+      if (stored === undefined || !hasTaskId(stored)) return undefined;
+      const task = stored.state;
+      const declined = refuse(task);
+      if (declined !== undefined) return { declined, status: task.status };
+      await collection.delete(id);
+      if (mirror.get(id) === taskRef) mirror.delete(id);
+      return { committed: true };
     },
 
     // No `retryBudget`: this backing counts retries but can't enforce a budget atomically across

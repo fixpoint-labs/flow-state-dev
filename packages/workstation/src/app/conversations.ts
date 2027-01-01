@@ -1,9 +1,9 @@
 /**
  * A worker's one conversation, read and driven only through the packages.
- * One follower per open conversation (`ConversationFollower`) reads its items
- * on react's `useSessionFeed`, its turns on workforce's session turns view
- * (running, stopped, retryable, and `historyStart`, where the worker's window
- * began), and the history summary's mark through `useResource` by session id;
+ * One follower per open conversation (`ConversationFollower`) reads the items that can be a
+ * line (never the board's records) on react's `useSessionFeed`, its turns on workforce's session
+ * turns view (running, stopped, retryable, and `historyStart`, where the worker's window began),
+ * and the history summary's mark through `useResource` by session id;
  * React's `conversationLines` turns the items and turns into lines. Every
  * screen on the conversation reads what it read (`useConversation`). Its
  * writes go through workforce's client (`useConversationCalls`): open it,
@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UploadRequest } from "@flow-state-dev/client";
 import type { FileContent } from "@flow-state-dev/core/items";
-import { conversationLines, useResource, useSessionFeed, useView, type ItemLine, type RendererRegistry } from "@flow-state-dev/react";
+import { conversationItemTypes, conversationLines, useResource, useSessionFeed, useView, type ItemLine, type RendererRegistry } from "@flow-state-dev/react";
 import { historySummaryResource, sessionTurnsViewRef } from "@flow-state-dev/workforce/browser";
 import { workstationRenderers } from "../components/lines";
 import { answeringOf, windowMarkOf, windowReadOf, type ConversationView } from "../lib/conversation";
@@ -28,7 +28,7 @@ const TURNS_LISTED = 50;
 /** Follows conversation `sessionId` for every screen on it, its lines decided with `renderers` (plugins' cards under Workstation's own on the page): render one per open conversation. Draws nothing. */
 export function ConversationFollower({ sessionId, renderers = workstationRenderers }: { sessionId: string; renderers?: RendererRegistry }): null {
   const { client, pollIntervalMs, conversations } = useAppClient();
-  const feed = useSessionFeed(sessionId, { client });
+  const feed = useSessionFeed(sessionId, { client, itemTypes: conversationItemTypes(renderers) });
   const turns = useView(sessionTurnsViewRef(), { sessionId }, { client, pollIntervalMs }).value;
   const summary = useResource(historySummaryResource, { sessionId, client, pollIntervalMs }).value;
   const stop = useSyncExternalStore(conversations.subscribe, () => conversations.stopOf(sessionId));

@@ -12,18 +12,20 @@
  * the card case fails; drop the popup's, and the popup case fails; drop the
  * panel's total, and the panel case fails.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
 import { TaskCard } from "../src/components/TaskCard";
 import { codingSpendLine } from "../src/components/TeammatePanel";
+import { setConversationLook } from "../src/lib/conversation-look";
 import { lookOf } from "../src/lib/looks";
 import { scriptedServer } from "./scripted-server";
 import { codingTask, stubServer, TestProvider, POPUP_READ } from "./stub-server";
 
 afterEach(() => {
   cleanup();
+  setConversationLook({ size: "line" });
   window.localStorage.clear();
   window.history.replaceState(null, "", "/");
 });
@@ -51,15 +53,18 @@ const ranOn = (id: string, harness: string, spend: CodingBoardTask["spend"]) =>
 const spendOn = (el: Element) => el.querySelector("[data-spend]")?.textContent ?? null;
 
 describe("a coding task's spend", () => {
-  it("shows on its line once its run reports: tokens and the vendor's charge", () => {
+  it("shows on its card once its run reports: tokens and the vendor's charge", () => {
+    setConversationLook({ size: "large" });
     const { container, rerender } = render(<TaskCard task={ranOn("t1", "codex", null)} coding nameOf={(id) => id} onOpen={() => {}} />);
     expect(spendOn(container)).toBeNull();
     rerender(<TaskCard task={ranOn("t1", "codex", CODEX)} coding nameOf={(id) => id} onOpen={() => {}} />);
     expect(spendOn(container)).toBe("14.7k tokens · $0.42");
   });
 
-  it("shows no dollar figure for a run billed by subscription", () => {
-    const { container } = render(<TaskCard task={ranOn("t1", "claude-code", CLAUDE)} coding nameOf={(id) => id} onOpen={() => {}} />);
+  it("shows no dollar figure for a run billed by subscription, on a line that opens to it", () => {
+    const { container } = render(<TestProvider><TaskCard task={ranOn("t1", "claude-code", CLAUDE)} coding nameOf={(id) => id} onOpen={() => {}} /></TestProvider>);
+    expect(spendOn(container)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: `Show details: ${TASK}, on Claude Code` }));
     expect(spendOn(container)).toBe("9.2k tokens");
   });
 

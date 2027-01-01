@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { utility } from "@flow-state-dev/core";
 import { fetchResultSchema } from "../fetch/types";
 
 // --- Provider enum ---
@@ -61,6 +62,12 @@ export interface CrawlConfig {
   keys?: {
     firecrawl?: string;
   };
+  /**
+   * Checks each page for attempts to misuse the model that reads it
+   * (`utility.outsideTextCheck`). A flagged one comes with a `warning`, and so
+   * does one that couldn't be checked; the user sees a line for each. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
 }
 
 // --- Provider adapter interface ---

@@ -106,6 +106,41 @@ const CUT_OFF = new Set(["failed", "aborted"]);
 /** Item types that draw nothing: a record for the log or the model, never a line. */
 const NO_LINE = new Set(["state_change", "resource_change", "suspension_resume", "continuation"]);
 
+/** Whether {@link conversationLines} reads each item type at all: every type is named, so a new one can't be left out. `data` goes by `dataType`. */
+const READS: Record<OutputItem["type"], boolean> = {
+  message: true,
+  reasoning: true,
+  tool_output: true,
+  container: true,
+  status: true,
+  source: true,
+  error: true,
+  suspension: true,
+  // Draws nothing itself, but says how its suspension was answered.
+  suspension_resume: true,
+  data: false,
+  state_change: false,
+  resource_change: false,
+  continuation: false
+};
+
+// FIX-3517.
+/**
+ * The item types {@link conversationLines} reads with `renderers`, for a
+ * session feed's `itemTypes`: what it can draw, and no record that draws
+ * nothing. A feed counts its history in items, so one that reads them all
+ * can open a busy conversation on a page with hardly a line in it.
+ *
+ *     const feed = useSessionFeed(sessionId, { itemTypes: conversationItemTypes(renderers) });
+ */
+export function conversationItemTypes(renderers: RendererRegistry): string[] {
+  return [
+    ...Object.entries(READS).flatMap(([type, reads]) => (reads && !((type === "status" || type === "source") && renderers[type] === false) ? [type] : [])),
+    // One turned off is read too: it can still stand for the tool call that wrote it.
+    ...Object.keys(renderers.data ?? {}).map((dataType) => `data:${dataType}`).sort()
+  ];
+}
+
 /**
  * Item types that a container renderer manages internally: plan state
  * snapshots and tool call outputs. These are suppressed from the main

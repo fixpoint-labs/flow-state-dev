@@ -16,6 +16,7 @@ export type {
   InferMixinSessionState,
   InferMixinTargets,
   PresetContextEntry,
+  DisabledTools,
   PresetDef,
   PresetOverrideFn,
   PresetOverrides,
