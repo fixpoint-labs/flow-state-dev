@@ -133,7 +133,7 @@
 }
 
 /* An issue's star */
-.lin-pin {
+.lin-card .lin-pin {
   flex: none;
   color: var(--ink4);
 }
@@ -142,7 +142,11 @@
 }
 .lin-card .lin-pin[aria-pressed="true"] {
   background: transparent;
-  color: var(--accent);
+  color: var(--blue);
+}
+/* The star ends the line here, and there is no room for both. */
+.lin-issue[data-pin="true"] > .lin-line > .lin-chevron {
+  display: none;
 }
 .lin-issue[data-pin="true"] {
   display: flex;

@@ -63,6 +63,7 @@ describe("linear panel", () => {
   it("pins an issue and unpins it, and the pin shows what Linear says now", async () => {
     const { app } = await show("recent");
     const pin = await screen.findByRole("button", { name: "Pin ENG-1" }, soon);
+    await vi.waitFor(() => expect(pin.hasAttribute("disabled")).toBe(false), soon);
     fireEvent.click(pin);
     await vi.waitFor(() => expect(pin.getAttribute("aria-pressed")).toBe("true"), soon);
     cleanup();
@@ -103,7 +104,7 @@ describe("linear panel", () => {
   });
 
   it("lists a change a teammate made, and reads the issues again once it is made", async () => {
-    const { app } = await show("recent", KEY, [callTool("mcp__linear__UpdateIssue", { issue: { type: "Issue", id: "ENG-1" }, title: "Cards fail" }), say("Done.")]);
+    const { app } = await show("recent", KEY, [callTool("mcp__linear__UpdateIssue", { issue: { id: linear.issues[0]!.id }, title: "Cards fail" }), say("Done.")]);
     await screen.findByText("Checkout fails on an expired card", undefined, soon);
     await app.client().flow("connectors").send("setPermission", { connector: "linear", tool: "UpdateIssue", permission: "allow" }, { sessionId: "run-permit" }).then((sent) => sent.result({ pollMs: 50 }));
     await messageTeammate(app.client(), "linear.assistant", "Rename ENG-1");

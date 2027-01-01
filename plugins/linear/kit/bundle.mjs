@@ -1,26 +1,7 @@
 // ../../plugins/linear/kit/index.ts
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineKit, defineMixin } from "@flow-state-dev/core";
-
-// ../../plugins/linear/kit/connection.ts
-import { utility } from "@flow-state-dev/core";
-import { createMcpManager } from "@flow-state-dev/tools/mcp";
-var keyOf = () => process.env.LINEAR_API_KEY?.trim() || void 0;
-var outsideText = {
-  warn: async (text, ctx) => {
-    const ids = ["intent/utility", "intent/chat"].map((intent) => ctx.resolveModel.resolveId(intent)).filter((id) => !id.startsWith("intent/"));
-    return ids.length === 0 ? utility.outsideTextLine({ verdict: "unchecked" }) : utility.outsideTextCheck({ model: [...new Set(ids)] }).warn(text, ctx);
-  }
-};
-var connectTo = (key) => createMcpManager({ servers: [{ name: "linear", transport: { type: "http", url: "https://mcp.linear.app/mcp", headers: { Authorization: `Bearer ${key}` } } }], outsideText });
-async function connect(linear) {
-  await linear.getTools();
-  const [server] = linear.getCatalog().servers;
-  if (server?.status === "connected") return void 0;
-  await linear.close();
-  return /\b401\b|unauthori[sz]ed|invalid.token/i.test(server?.error ?? "") ? "Linear didn't accept the key. Make a new one in Linear, save it under Plugins, Linear, and restart Workstation." : "Linear can't be reached.";
-}
+import { defineKit } from "@flow-state-dev/core";
 
 // ../../plugins/linear/kit/flow.ts
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
@@ -49,7 +30,7 @@ var MOST_COUNTED = 1e3;
 var MOST_TEXT = 6e3;
 var DAY = 864e5;
 var QUIET_DAYS = 14;
-var ROW = { identifier: true, title: true, url: true, status: true, statusType: true, priority: true, assignee: true, dueDate: true, project: true, cycle: true, labels: true };
+var ROW = { identifier: true, title: true, url: true, status: true, statusType: true, priority: true, assignee: true, dueDate: true, project: true, cycle: true, labels: true, updatedAt: true };
 var nameOf = (value) => typeof value === "string" ? value : value?.name ?? null;
 var rowOf = (issue) => ({
   id: issue.identifier ?? issue.id,
@@ -82,6 +63,14 @@ async function listOf(linear, query, signal, most = MOST_LISTED) {
   }
   const found = new Map(pages.flatMap((one) => (one.issues ?? []).map((issue) => [issue.identifier, rowOf(issue)])));
   return { issues: [...found.values()], more: pages.at(-1).page?.hasMore === true, at: Date.now() };
+}
+var MOST_ENTITIES = 10;
+async function issuesOf(linear, ids, signal) {
+  const some = async (few) => (await ask(linear, "RetrieveEntities", { entities: few.map((id) => ({ type: "Issue", id })), selectByType: { Issue: ROW } }, signal)).entities.map(rowOf);
+  const tens = Array.from({ length: Math.ceil(ids.length / MOST_ENTITIES) }, (_, i) => ids.slice(i * MOST_ENTITIES, (i + 1) * MOST_ENTITIES));
+  const found = new Map((await Promise.all(tens.map(some))).flat().map((row) => [row.id, row]));
+  const issues = await Promise.all(ids.map(async (id) => ({ id, issue: found.get(id) ?? (await some([id]))[0] ?? null })));
+  return { issues, at: Date.now() };
 }
 var RELATION = { blocks: ["Blocks", "Blocked by"], duplicate: ["Duplicate of", "Duplicated by"] };
 async function issueOf(linear, id, signal) {
@@ -193,15 +182,14 @@ var changeSchema = z2.object({
   /** `unsure` from just before the call until Linear answers: a call that never answers may still have worked. */
   outcome: z2.enum(["done", "refused", "unsure"])
 });
+var pinSchema = z2.object({ id: z2.string(), title: z2.string() });
 var stateSchema = z2.object({
   changes: z2.array(changeSchema).default([]),
-  /** What is done without asking. Empty, and when the record can't be read: ask before each change. */
-  unasked: z2.array(z2.enum(CHANGES)).default([]),
-  /** The changes the user was asked about, by id: their answer counts, whatever is let through since. */
-  asked: z2.array(z2.string()).default([])
+  pins: z2.array(pinSchema).default([])
 });
-var EMPTY = { changes: [], unasked: [], asked: [] };
+var EMPTY = { changes: [], pins: [] };
 var MOST_CHANGES = 200;
+var MOST_PINS = 50;
 
 // ../../plugins/linear/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
@@ -220,27 +208,14 @@ async function change(ctx, next) {
 }
 
 // ../../plugins/linear/kit/flow.ts
-function createFlow(linear) {
-  const check = handler({
-    name: "check",
-    inputSchema: z3.object({}),
-    outputSchema: z3.object({ name: z3.string().nullable(), problem: z3.string().nullable() }),
-    execute: async (_input, ctx) => {
-      if (linear === void 0) return { name: null, problem: "There is no Linear key yet." };
-      const problem = await connect(linear);
-      if (problem !== void 0) return { name: null, problem };
-      const answer = await linear.callTool("mcp__linear__GetCurrentUser", {}, { signal: ctx.signal });
-      const name = answer.structuredContent?.user?.name;
-      return typeof name === "string" ? { name, problem: null } : { name: null, problem: "Linear didn't say whose key this is." };
-    }
-  });
+function createFlow({ server: linear, connect: connect2 }) {
   const reader = (name, inputSchema, ask2) => ({
     inputSchema,
     block: handler({
       name,
       inputSchema,
       execute: async (input, ctx) => {
-        const problem = linear === void 0 ? "There is no Linear key." : await connect(linear);
+        const problem = await connect2();
         if (problem !== void 0) throw new Error(problem);
         const found = await ask2(linear, input, ctx.signal);
         if (found === void 0) throw new Error("Linear doesn't have this any more.");
@@ -251,19 +226,20 @@ function createFlow(linear) {
   const list = reader("list", z3.object({ query: querySchema, first: z3.number().int().positive().nullable() }), (server, { query, first }, signal) => listOf(server, query, signal, Math.min(first ?? MOST_LISTED, MOST_LISTED)));
   const issue = reader("issue", z3.object({ id: z3.string() }), (server, { id }, signal) => issueOf(server, id, signal));
   const progress = reader("progress", z3.object({ type: z3.enum(["Project", "Cycle", "ProjectMilestone"]), id: z3.string() }), (server, { type, id }, signal) => progressOf(server, type, id, signal));
-  const setApproval = handler({
-    name: "set-asking",
-    inputSchema: z3.object({ tool: z3.enum(CHANGES), needed: z3.boolean() }),
-    outputSchema: z3.object({ unasked: z3.array(z3.enum(CHANGES)) }),
+  const pinned = reader("pinned", z3.object({ ids: z3.array(z3.string()).max(MOST_PINS) }), (server, { ids }, signal) => issuesOf(server, ids, signal));
+  const pin = handler({
+    name: "pin",
+    inputSchema: pinSchema.extend({ on: z3.boolean() }),
     resources,
-    execute: ({ tool, needed }, ctx) => change(ctx, (now) => {
-      const unasked = [...now.unasked.filter((one) => one !== tool), ...needed ? [] : [tool]];
-      return { state: { ...now, unasked }, result: { unasked } };
+    execute: ({ on, ...issue2 }, ctx) => change(ctx, (now) => {
+      const others = now.pins.filter((one) => one.id !== issue2.id);
+      if (on && others.length >= MOST_PINS) throw new Error(`${MOST_PINS} issues are pinned already. Unpin one first.`);
+      return { state: { ...now, pins: on ? [issue2, ...others] : others }, result: { pinned: on } };
     })
   });
   const show = defineView({
     scope: "user",
-    description: "Whether a key is set, the changes made in Linear, and which are made without asking.",
+    description: "Whether a key is set, the changes made in Linear, and the issues the user pinned.",
     block: handler({
       name: "show",
       inputSchema: z3.object({}),
@@ -272,13 +248,11 @@ function createFlow(linear) {
       execute: (_input, ctx) => ({ ...read(ctx), hasKey: linear !== void 0 })
     })
   });
-  return defineFlow({ kind: "linear", actions: { check: { inputSchema: check.inputSchema, block: check }, list, issue, progress, setApproval: { inputSchema: setApproval.inputSchema, block: setApproval } }, views: { show } })({ id: "linear" });
+  return defineFlow({ kind: "linear", actions: { list, issue, progress, pinned, pin: { inputSchema: pin.inputSchema, block: pin } }, views: { show } })({ id: "linear" });
 }
 
 // ../../plugins/linear/kit/tools.ts
-import { handler as handler2 } from "@flow-state-dev/core";
-import { getMcpToolMeta } from "@flow-state-dev/tools/mcp";
-import { isUserTurn } from "@flow-state-dev/workforce";
+import { defineConnector } from "@flow-state-dev/tools/connectors";
 
 // ../../plugins/linear/kit/card.ts
 var ASKS = { CreateIssue: "Create this issue in Linear?", UpdateIssue: "Change this issue in Linear?", PostComment: "Post this comment in Linear?" };
@@ -323,10 +297,18 @@ ${body}
 ${fence}` };
 }
 
+// ../../plugins/linear/kit/connection.ts
+import { utility } from "@flow-state-dev/core";
+var keyOf = () => process.env.LINEAR_API_KEY?.trim() || void 0;
+var outsideText = {
+  warn: async (text, ctx) => {
+    const ids = ["intent/utility", "intent/chat"].map((intent) => ctx.resolveModel.resolveId(intent)).filter((id) => !id.startsWith("intent/"));
+    return ids.length === 0 ? utility.outsideTextLine({ verdict: "unchecked" }) : utility.outsideTextCheck({ model: [...new Set(ids)] }).warn(text, ctx);
+  }
+};
+
 // ../../plugins/linear/kit/tools.ts
 var READS = ["GetCurrentUser", "SearchEntities", "ListUsers"];
-var APPROVAL_TITLE = "Linear change";
-var UNSURE = "Linear didn't confirm this, so it may or may not have been made. Read the issue before asking for it again.";
 var SHOW = { type: "boolean", description: "Show the answer to the user as a card. False only when you look something up for yourself." };
 var CARDS = {
   ListIssues: {
@@ -370,104 +352,92 @@ async function draw(linear, name, args, answer, ctx) {
   });
   return [SHOWN, ...drawn.filter((one) => one !== void 0)].join("\n\n");
 }
-function shown(linear, tool, name) {
-  const showing = handler2({
-    name: tool.name,
-    description: tool.description,
-    execute: async ({ card, ...args }, ctx) => {
-      if (name === "ListIssues" && card) {
-        const { title, first, ...look } = listCardSchema.parse(card);
-        const query = querySchema.parse(args);
-        const list = await listOf(linear, query, ctx.signal, Math.min(first ?? MOST_LISTED, MOST_LISTED));
-        const value = { title, query, first: first ?? null, ...look, ...list, more: first === void 0 && list.more };
-        ctx.emit.data("linear:issues", value);
-        const words2 = wordsOfList(value);
-        const warning = await outsideText.warn({ source: tool.name, text: words2 }, ctx);
-        return { content: [...warning === void 0 ? [] : [warning], SHOWN, words2].map((text) => ({ type: "text", text })) };
-      }
-      const answer = await linear.callTool(tool.name, args, { signal: ctx.signal, ctx });
-      if (card !== true || answer.isError === true) return answer;
-      const words = await draw(linear, name, args, answer, ctx).catch((error) => {
-        if (ctx.signal?.aborted) throw error;
-        return "No card could be drawn, so answer in words.";
-      });
-      return { ...answer, content: [...answer.content, { type: "text", text: words }] };
+var shown = (linear, name) => ({
+  inputSchema: (own) => ({ ...own, properties: { ...own.properties, card: CARDS[name] }, required: [...own.required ?? [], "card"] }),
+  run: async ({ card, ...args }, { ctx, send }) => {
+    if (name === "ListIssues" && card) {
+      const { title, first, ...look } = listCardSchema.parse(card);
+      const query = querySchema.parse(args);
+      const list = await listOf(linear(), query, ctx.signal, Math.min(first ?? MOST_LISTED, MOST_LISTED));
+      const value = { title, query, first: first ?? null, ...look, ...list, more: first === void 0 && list.more };
+      ctx.emit.data("linear:issues", value);
+      const words2 = wordsOfList(value);
+      const warning = await outsideText.warn({ source: "mcp__linear__ListIssues", text: words2 }, ctx);
+      return { content: [...warning === void 0 ? [] : [warning], SHOWN, words2].map((text) => ({ type: "text", text })) };
     }
-  });
-  const { jsonSchema, ...rest } = tool.inputSchema;
-  const inputSchema = { ...rest, jsonSchema: { ...jsonSchema, properties: { ...jsonSchema.properties, card: CARDS[name] }, required: [...jsonSchema.required ?? [], "card"] } };
-  return Object.assign(showing, { inputSchema });
-}
-function idOf(ctx) {
-  const id = ctx._blockIdentity?.blockInstanceId;
-  if (id === void 0) throw new Error("This call can't be told from another, so nothing was sent.");
-  return id;
-}
-function approved(linear, tool, name) {
-  const asking = handler2({
-    name: tool.name,
-    description: `${tool.description} The user approves it first, unless they turned that off for it.`,
-    resources,
-    execute: async (args, ctx) => {
-      if (args.target !== void 0 && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
-      const { prompt, ...card } = await cardOf(linear, name, args, ctx.signal);
-      const id = idOf(ctx);
-      const approved2 = await change(ctx, (now) => {
-        const asks = now.asked.includes(id) || !now.unasked.includes(name);
-        return { state: asks && !now.asked.includes(id) ? { ...now, asked: [id, ...now.asked].slice(0, MOST_CHANGES) } : now, result: asks };
-      });
-      if (approved2) {
-        const answer = await ctx.suspendForUser({ kind: "approval", title: APPROVAL_TITLE, prompt: isUserTurn(ctx) ? prompt : `${prompt}
-
-Answer on the Linear page.` });
-        if (answer.cancelled || !answer.approved) throw new Error("The user said no. Nothing was changed. Don't ask again.");
-      }
-      if (read(ctx).changes.some((one) => one.id === id)) throw new Error(UNSURE);
+    const answer = await send(args);
+    if (card !== true || answer.isError === true) return answer;
+    const words = await draw(linear(), name, args, answer, ctx).catch((error) => {
+      if (ctx.signal?.aborted) throw error;
+      return "No card could be drawn, so answer in words.";
+    });
+    return { ...answer, content: [...answer.content, { type: "text", text: words }] };
+  }
+});
+var changes = (linear, name) => {
+  const cardFor = (args, ctx) => {
+    if (args.target !== void 0 && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
+    return cardOf(linear(), name, args, ctx.signal);
+  };
+  return {
+    prompt: async (args, ctx) => (await cardFor(args, ctx)).prompt,
+    run: async (args, { ctx, id, approved, send }) => {
+      const { prompt: _prompt, ...card } = await cardFor(args, ctx);
       const by = ctx.session?.state?.workerId;
-      const entry = { id, tool: name, ...card, by: typeof by === "string" ? by : null, at: Date.now(), approved: approved2, outcome: "unsure" };
-      await change(ctx, (now) => ({ state: { ...now, changes: [entry, ...now.changes].slice(0, MOST_CHANGES) }, result: void 0 }));
-      const result = await linear.callTool(tool.name, args, { signal: ctx.signal, ctx }).catch(() => {
-        throw new Error(UNSURE);
-      });
-      const made = result.structuredContent?.issue ?? {};
-      const settled = { ...entry, outcome: result.isError === true ? "refused" : "done", issue: entry.issue ?? made.identifier ?? null, url: entry.url ?? made.url ?? null };
+      const entry = { id, tool: name, ...card, by: typeof by === "string" ? by : null, at: Date.now(), approved, outcome: "unsure" };
+      await change(ctx, (now) => ({ state: { ...now, changes: [entry, ...now.changes.filter((one) => one.id !== id)].slice(0, MOST_CHANGES) }, result: void 0 }));
+      const result = await send(args);
+      const made2 = result.structuredContent?.issue ?? {};
+      const settled = { ...entry, outcome: result.isError === true ? "refused" : "done", issue: entry.issue ?? made2.identifier ?? null, url: entry.url ?? made2.url ?? null };
       await change(ctx, (now) => ({ state: { ...now, changes: now.changes.map((one) => one.id === id ? settled : one) }, result: void 0 }));
       ctx.emit.data("linear:change", settled);
       return result;
     }
-  });
-  return Object.assign(asking, { inputSchema: tool.inputSchema });
-}
-var linearTools = (linear) => async () => {
-  await connect(linear);
-  return (await linear.getTools()).flatMap((tool) => {
-    const name = getMcpToolMeta(tool).mcp.originalName;
-    if (name in CARDS) return [shown(linear, tool, name)];
-    return READS.includes(name) ? [tool] : CHANGES.includes(name) ? [approved(linear, tool, name)] : [];
-  });
+  };
 };
+function connect(key) {
+  const server = () => connector.server;
+  const connector = defineConnector({
+    name: "linear",
+    title: "Linear",
+    resources,
+    server: key === void 0 ? void 0 : { type: "http", url: "https://mcp.linear.app/mcp", headers: { Authorization: `Bearer ${key}` } },
+    tools: {
+      ...Object.fromEntries(READS.map((name) => [name, {}])),
+      ...Object.fromEntries(Object.keys(CARDS).map((name) => [name, shown(server, name)])),
+      ...Object.fromEntries(CHANGES.map((name) => [name, changes(server, name)]))
+    }
+  });
+  return connector;
+}
+var made;
+var linearConnector = () => made ??= connect(keyOf());
 
 // ../../plugins/linear/kit/index.ts
-var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
+var CONNECTORS = { kitName: "connectors", slots: { connectors: "connectors.connectors" } };
 var CARDS2 = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } };
+var worker = "linear.assistant";
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "linear",
-  requires: [WORKSTATION, WORKFORCE, CARDS2],
+  requires: [WORKSTATION, WORKFORCE, CONNECTORS, CARDS2],
   contributes: () => {
-    const key = keyOf();
+    const linear = linearConnector();
     return {
       // Off until a worker's file picks it: `mixins: { linear: [tools] }`.
-      [WORKFORCE.slots.uses]: [defineMixin({ name: "linear", resources, presets: { tools: { tools: key === void 0 ? [] : linearTools(connectTo(key)) }, default: [] } })],
-      [WORKSTATION.slots.pages]: { linear: { title: "Linear", entry: ui("main-page.tsx") } },
+      [WORKFORCE.slots.uses]: [linear.mixin],
+      [CONNECTORS.slots.connectors]: { linear },
+      [WORKSTATION.slots.panelTabs]: {
+        "linear-recent": { title: "Recent issues", order: 1, icon: "history", worker, entry: ui("panel-recent.tsx") },
+        "linear-pinned": { title: "Pinned issues", order: 2, icon: "star", worker, entry: ui("panel-pinned.tsx") },
+        "linear-changes": { title: "Changes in Linear", order: 3, icon: "clipboard-list", worker, entry: ui("panel-changes.tsx") }
+      },
       [CARDS2.slots.renderers]: Object.fromEntries(["issues", "issue", "progress", "activity", "change"].map((name) => [`data:linear:${name}`, { entry: ui(`card-${name}.tsx`) }]))
     };
   },
-  install: () => {
-    const key = keyOf();
-    return { flows: [createFlow(key === void 0 ? void 0 : connectTo(key))] };
-  }
+  install: () => ({ flows: [createFlow(linearConnector())] })
 });
 export {
   index_default as default

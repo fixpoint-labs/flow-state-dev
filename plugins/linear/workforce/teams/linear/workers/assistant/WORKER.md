@@ -3,7 +3,7 @@ name: Linear Assistant
 description: Reads the user's Linear issues, and creates, changes or comments on them, asking the user first unless they turned that off. File it a task for anything in Linear.
 icon: dot
 color: iris
-userSession: as-needed
+userSession: ongoing
 mixins:
   linear: [tools]
 suggestions:

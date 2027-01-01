@@ -2,7 +2,7 @@
 
 Ask for anything about your Linear issues, and approve its changes. Linear Assistant works with the issue tools of Linear's own MCP server, and Chief of Staff can hand it work.
 
-![Linear Assistant's panel: the issues assigned to you by the day they last changed, two of them pinned](screenshot.png)
+![Linear Assistant: an issue as a card in the conversation, and beside it the panel with three pinned issues](screenshot.png)
 
 ![A card in the conversation: the issues assigned to someone, grouped by priority, each on one line with its status at the end](screenshot-cards.png)
 
@@ -12,7 +12,7 @@ Ask for anything about your Linear issues, and approve its changes. Linear Assis
 2. Pack the plugin, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/linear --out /tmp`
 3. In Workstation, open **Plugins**, add `/tmp/linear-2.0.0.fsd-plugin` and approve it. An older Workstation, which has no connectors, refuses the file.
 4. Open **Plugins**, then **Linear**, add the key, and restart.
-5. Open **Linear Assistant**. Its panel on the right lists your issues. Ask it what's assigned to you.
+5. Open **Linear Assistant**, on the left under From plugins. Its panel on the right lists your issues. Ask it what's assigned to you.
 
 ## What it can do
 
