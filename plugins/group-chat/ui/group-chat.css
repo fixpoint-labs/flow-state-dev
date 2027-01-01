@@ -149,9 +149,52 @@
   box-shadow: var(--shadow-card);
 }
 
+/* When things were said */
+.gc-day {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  color: var(--ink3);
+  font: 500 12px/1 var(--font-mono, monospace);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.gc-day::before,
+.gc-day::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+.gc-time {
+  flex: none;
+  color: var(--ink3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.gc-time[data-timed],
+:is(.gc-sent, .gc-spoken, .gc-asked):hover .gc-time {
+  opacity: 1;
+}
+.gc-asked .gc-time {
+  margin-left: 4px;
+}
+.gc-spoken small + .gc-time::before {
+  margin-right: var(--s2);
+  content: "·";
+}
+
 /* Lines */
+.gc-sent {
+  display: flex;
+  align-items: last baseline;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
 .gc-mine {
-  align-self: flex-end;
   max-width: min(85%, 60ch);
   padding: 9px 14px;
   border-radius: 14px;
@@ -180,6 +223,9 @@
   align-items: baseline;
   gap: var(--s2);
   font-size: 13px;
+}
+.gc-spoken header strong {
+  overflow-wrap: break-word;
 }
 .gc-spoken header small {
   color: var(--ink3);

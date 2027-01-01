@@ -1,7 +1,7 @@
 /** One chat: its people, what was said, who is answering, and the message box. */
 import { useClient, useJumpToLatest, useSessionFeed } from "@flow-state-dev/react";
 import { Announce, Button, errorText, Loading, Problem, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { deleteChat, FLOW, inChat, type Team, useAct } from "./api";
 import { Composer } from "./composer";
 import { entriesOf, type Entry, Line } from "./lines";
@@ -9,12 +9,14 @@ import { Dots, Faces, listed } from "./parts";
 import { PeoplePicker, wrongWith } from "./people";
 import { answering, type Chat, type Group, isNew, tagOf, type Turn, whoAt } from "./rules";
 import { Speaker } from "./speaker";
+import { whens } from "./when";
 
 export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Chat; team: Team; refresh: () => void; onGone: () => void; openTask: WorkstationPageProps["openTask"] }) {
   const client = useClient();
   const act = useAct(chat.id);
   const feed = useSessionFeed(chat.id);
   const entries = useMemo(() => entriesOf(feed?.items ?? []), [feed?.items]);
+  const when = useMemo(() => whens(entries.map(({ at }) => at!)), [entries]);
   const scroll = useJumpToLatest({ resetKey: chat.id, follow: true });
   const [problem, setProblem] = useState<string>();
   const [panel, setPanel] = useState(false);
@@ -86,7 +88,10 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
           {feed?.hasEarlier ? <Button look="quiet" onClick={() => void feed.loadEarlier()}>Show earlier messages</Button> : null}
           {feed?.error ? <Problem onRetry={feed.retry}>This chat couldn't be read.</Problem> : feed?.items === undefined ? <Loading label="Loading this chat" /> : null}
           {entries.map((entry, i) => (
-            <Line key={entry.id} entry={entry} of={of} people={people} mine={scroll.mine(entry.id)} last={i === entries.length - 1} onAsk={askable(entry, i) ? (worker) => void doing("ask", { worker }) : undefined} onTask={openTask} />
+            <Fragment key={entry.id}>
+              {when[i]!.day === undefined ? null : <div className="gc-day" role="separator" aria-label={when[i]!.day}>{when[i]!.day}</div>}
+              <Line entry={entry} timed={when[i]!.timed} of={of} people={people} mine={scroll.mine(entry.id)} last={i === entries.length - 1} onAsk={askable(entry, i) ? (worker) => void doing("ask", { worker }) : undefined} onTask={openTask} />
+            </Fragment>
           ))}
           {speaking.map((turn) => (
             <Speaker key={turn.message} turn={turn} who={of(turn.worker)} named={(teammate) => of(whoAt(chat.people, teammate, tagOf(turn.worker))).name} onSaid={over} />

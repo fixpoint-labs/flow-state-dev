@@ -1,6 +1,7 @@
 /** The rules of a group chat, without a host: whose turn it is, when it stops, and who a line calls. */
 import { describe, expect, it } from "vitest";
 import { added, ask, answering, begin, calledIn, type Chat, checkGroup, choose, goOn, heard, LONGEST, MOST_PEOPLE, next, Refused, say, setPeople, spokeSince, stop, titleOf, TURNS, USER, whoAt } from "../../../plugins/group-chat/ui/rules";
+import { whens } from "../../../plugins/group-chat/ui/when";
 import { chatSchema } from "../../../plugins/group-chat/kit/schema";
 
 const PEOPLE = ["a", "b", "c"];
@@ -174,5 +175,21 @@ describe("group chat rules", () => {
     expect(calledIn("(@team.writer)", people)).toEqual(["team.writer"]);
     expect(calledIn("mail me at jo@writer or @writers, Writer", people)).toEqual([]);
     expect(calledIn("What do you think, @everyone?", people)).toEqual(people.map(({ id }) => id));
+  });
+});
+
+describe("when things were said", () => {
+  const at = (day: number, hour: number, minute: number, second = 0) => new Date(2027, 0, day, hour, minute, second).getTime();
+  const NOW = at(4, 12, 0);
+
+  it("gives a time only where a minute or more passed since the line before", () => {
+    const times = [at(4, 9, 0), at(4, 9, 0, 59), at(4, 9, 1, 58), at(4, 9, 2, 58), at(4, 9, 3, 10)];
+    expect(whens(times, NOW).map(({ timed }) => timed)).toEqual([true, false, false, true, false]);
+  });
+
+  it("names a day where it starts, and times the first line of it however close the last one was", () => {
+    const shown = whens([at(1, 23, 59, 50), at(3, 23, 59, 50), at(4, 0, 0, 5), at(4, 0, 0, 10)], NOW);
+    expect(shown.map(({ day }) => day)).toEqual([expect.stringMatching(/1/), "Yesterday", "Today", undefined]);
+    expect(shown.map(({ timed }) => timed)).toEqual([true, true, true, false]);
   });
 });

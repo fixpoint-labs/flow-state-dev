@@ -93,6 +93,28 @@ describe("group-chat screens", () => {
     fireEvent.click(await within(await screen.findByRole("list", { name: "Tasks started" }, SLOW)).findByRole("button", { name: /^Count the requests/ }));
   }, 60_000);
 
+  it("says when a line was written once a minute or more has passed, and leaves quick ones be", async () => {
+    const real = Date.now;
+    let later = 0;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => real() + later);
+    try {
+      await draw({ choose: once(WRITER), answer: () => "Noted." });
+      await start("Is it ready?");
+      await said("Writer", "Noted.");
+      const timed = () => [...screen.getByRole("log").querySelectorAll("time[data-timed]")].map((time) => time.parentElement!.textContent);
+      // The day starts with the first line, so that one has its time. The answer came right after it.
+      expect(screen.getByRole("separator", { name: "Today" })).toBeTruthy();
+      expect(timed()).toEqual([expect.stringContaining("Is it ready?")]);
+      later = 5 * 60_000;
+      type("@Writer, and now?");
+      enter();
+      await waitFor(async () => expect(await said("Writer", "Noted.")).toHaveLength(2), SLOW);
+      expect(timed()).toEqual([expect.stringContaining("Is it ready?"), expect.stringContaining("and now?")]);
+    } finally {
+      clock.mockRestore();
+    }
+  }, 60_000);
+
   it("starts a chat with two teammates picked, and shows who was asked, why, and each answer under its name", async () => {
     await draw({ choose: once(RESEARCHER, WRITER), answer: (who) => `The view of ${who}.` });
     // Before there is a chat: what one looks like, marked as such.
@@ -108,7 +130,7 @@ describe("group-chat screens", () => {
     await said("Researcher", "The view of Researcher.");
     await said("Writer", "The view of Writer.");
     const log = within(screen.getByRole("log"));
-    expect(log.getByText(/^Asked/).textContent).toBe("Asked Researcher (knows it) and Writer (knows it).");
+    expect(log.getByText(/^Asked/).textContent).toMatch(/^Asked Researcher \(knows it\) and Writer \(knows it\)\. \d/);
     // Once each, though each was also on the screen while it was being written.
     expect(log.getAllByRole("article").map((line) => line.getAttribute("aria-label"))).toEqual(["Researcher", "Writer"]);
     expect(await within(screen.getByRole("navigation")).findByText(/^Writer: The view of Writer\.$/, {}, SLOW)).toBeTruthy();
