@@ -78,6 +78,25 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     vi.unstubAllEnvs();
   });
 
+  // The gateways list `claude-sonnet-5.6`, and Anthropic answers only `claude-sonnet-5-6`.
+  // A model name copied from a gateway's list must work whether or not the app sets an order.
+  it("asks Anthropic for a version in Anthropic's spelling, with an order or without one", async () => {
+    for (const routeOrder of [["direct", "openrouter", "vercel"], undefined]) {
+      const { calls, options } = accounts();
+      await createModelResolver({ ...options, routeOrder })(dotted(SONNET)).generate({ messages });
+      expect(calls).toEqual(["anthropic claude-sonnet-5-6"]);
+    }
+  });
+
+  it("leaves the other dots in a model id alone, such as Bedrock's", async () => {
+    const id = "us.anthropic.claude-sonnet-4-5-20250929-v1";
+    for (const routeOrder of [["direct"], undefined]) {
+      const { calls, options } = accounts();
+      await createModelResolver({ ...options, routeOrder })(`anthropic/${id}`).generate({ messages });
+      expect(calls).toEqual([`anthropic ${id}`]);
+    }
+  });
+
   it("asks the maker's own key first, and says nothing when it answers", async () => {
     const { calls, options } = accounts();
     const result = await createModelResolver(options)(SONNET).generate({ messages });
