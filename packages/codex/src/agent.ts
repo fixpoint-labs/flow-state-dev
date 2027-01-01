@@ -88,6 +88,18 @@ import {
 } from "./types";
 import { errorText } from "@flow-state-dev/core/helpers";
 
+/** What a run used so far plus one more turn's: Codex reports each turn's tokens on their own, and a run can hold several. */
+function addUsage(sofar: CodexRunUsage | null, turn: CodexRunUsage | null): CodexRunUsage | null {
+  if (sofar === null || turn === null) return turn ?? sofar;
+  return {
+    inputTokens: sofar.inputTokens + turn.inputTokens,
+    cachedInputTokens: sofar.cachedInputTokens + turn.cachedInputTokens,
+    cacheWriteInputTokens: sofar.cacheWriteInputTokens + turn.cacheWriteInputTokens,
+    outputTokens: sofar.outputTokens + turn.outputTokens,
+    reasoningOutputTokens: sofar.reasoningOutputTokens + turn.reasoningOutputTokens,
+  };
+}
+
 /** The name Codex's usage is kept under, as its usage reader's record is. */
 const CODEX_HARNESS = "codex";
 
@@ -541,7 +553,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
                 }
                 if (event.kind === "turn_completed") {
                   outcome = "finished";
-                  usage = event.usage;
+                  usage = addUsage(usage, event.usage);
                   reportSpend();
                 }
                 if (event.kind === "turn_failed") {

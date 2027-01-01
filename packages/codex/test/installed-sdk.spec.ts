@@ -116,7 +116,7 @@ describe("the installed SDK against the pinned wire", () => {
     });
     const { output } = await testBlock(block, { input: { prompt: "continue" } });
 
-    expect(log()).toMatch(/ARGV: exec --experimental-json .*resume thr_saved_42$/m);
+    expect(log()).toMatch(/ARGV: exec --experimental-json .*resume -- thr_saved_42$/m);
     expect((output as CodexAgentHandle).sessionId).toBe("thr_saved_42");
   });
 
