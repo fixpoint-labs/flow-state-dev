@@ -15,7 +15,7 @@
 
 ## The goal, and how we'll know it's met
 
-**Someone can hand a thing they keep in a plugin to any teammate, by typing @ and part of its name, from the thing itself, or after finding it with ⌘K, and the teammate has its full text. Only things declared for people are offered.**
+**Someone can hand a thing they keep in a plugin to any teammate, by typing @ and part of its name or from the thing itself, and the teammate has its full text. ⌘K finds the thing and opens it, and the way to hand it over is there. Only things declared for people are offered.**
 
 | Is it the right goal? | |
 |---|---|
@@ -38,7 +38,7 @@ The check reads what the model was sent, not what the page shows.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/a-plugin-item-goes-to-a-teammate/` · scripted model · headless browser · run by the implementer at completion, verdict in the implementation PR |
-| **Signal** | `teammate-has-it`: typing narrows the list, and the model's request holds the picked item's full text under its title, and no text of an item that wasn't picked. Once for an ordinary teammate, once for a coding agent. `opens-again`: after a reload the chip opens a page showing that item's text. `from-the-item`: `teammate-has-it` through *Use in a conversation*, into another conversation and into a new one. `found-by-switcher`: ⌘K lists the item by name, and picking it shows its text. `internal-stays-out`: a plugin whose `find` or `read` uses a resource not declared for people is off after the start, with that reason on its row, and the same plugin with the line added is on and offers its items |
+| **Signal** | `teammate-has-it`: typing narrows the list, and the model's request holds the picked item's full text under its title, and no text of an item that wasn't picked. Once for an ordinary teammate, once for a coding agent. `opens-again`: after a reload the chip opens a page showing that item's text. `from-the-item`: `teammate-has-it` through *Use in a conversation*, into another conversation and into a new one. `found-by-switcher`: ⌘K lists the item by name, and picking it opens its page, showing its text. It attaches nothing. `internal-stays-out`: a plugin whose `find` or `read` uses a resource not declared for people is off after the start, with that reason on its row, and the same plugin with the line added is on and offers its items |
 | **Input** | A scratch plugin with titles and text made up per run, one title holding a `/`, and a second of another shape (title in one record, text in another, as Artifacts stores them). Knowledge Hub and Artifacts run the same check on a real note and a real artifact in their own pull requests, and the issue closes only then |
 | **Anti-game** | Don't assert on the chip or the words in the box. Both can be right while the teammate gets nothing. Workstation's code may not name either plugin or its views |
 | **Control that must fail** | `GOAL_CONTROL=name-only` must fail `teammate-has-it` and `from-the-item`. `GOAL_CONTROL=skip-declaration`, which turns the check at start off, must fail `internal-stays-out`. Today's `main` must fail the first four where each looks for the item, not because the plugin doesn't load |
@@ -47,7 +47,7 @@ The check reads what the model was sent, not what the page shows.
 
 ![A message box before and after. Before: typing at-sign and part of a name does nothing, and the note stays in its plugin. After: a list under Teammates, Notes and Artifacts, the picked note as a chip above the text, and the same items reached from a button on the note and from the quick switcher](figures/one-description-three-places.svg)
 
-The plugin describes its items once, on the left. The three places on the right all read that, and all end in the same chip.
+The plugin describes its items once, on the left. The three places on the right all read that. @ and the button end in the same chip; ⌘K opens the item.
 
 What a plugin author writes:
 
@@ -78,15 +78,17 @@ What a plugin author writes:
 
 ```mermaid
 flowchart LR
-  F["@, button or ⌘K"] -->|"words"| V["the plugin's find view"]
-  V -->|"picked id"| R["the plugin's read view"]
+  F["typing after @, or in ⌘K"] -->|"words"| V["the plugin's find view"]
+  V -->|"picked in ⌘K"| O["its page opens"]
+  V -->|"picked after @"| R["the plugin's read view"]
+  B["Use in a conversation, on that page"] -->|"its id"| R
   R -->|"title and text"| U["uploaded as a text file, with where it came from"]
   U --> M["the message"]
   M -->|"the file's text"| T["the teammate"]
   M -->|"where it came from"| C["the chip, which opens it"]
 ```
 
-From the upload on, it is the attachment path that exists. In ⌘K, picking opens the item instead, as picking a page does.
+From the upload on, it is the attachment path that exists. Picking in ⌘K sends nothing: it opens the item, as picking a page does.
 
 ## What stays as it is
 
@@ -130,7 +132,7 @@ From the upload on, it is the attachment path that exists. In ⌘K, picking open
 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** people hand items to teammates; teammates don't mention items themselves, and group chats come later. If wrong: answers still name notes in plain words, with nothing to click.
 
-**[The debt](#whats-already-here-and-the-debt), up slightly:** one more slot, and one more word on a resource definition. If wrong: plugin authors have one more thing to know.
+**[The debt](#whats-already-here-and-the-debt), up slightly:** one more slot, one more word on a resource definition, and a source on a message's file. To offer its items, a plugin writes one fill, two views, that word and the shared button. If wrong: plugin authors have that much more to learn.
 
 1. **[D1](DECISIONS.md#d1) · A mentioned item goes along as a copy, not as a live link.** If wrong: a teammate works from a note you have since changed.
 2. **[D2](DECISIONS.md#d2) · A resource is internal unless it says it is for people.** If wrong: something useful stays out of @ until its author adds one line.

@@ -87,12 +87,12 @@ The declaration says what may be offered. It doesn't offer anything by itself: t
 6. **Ergonomics** — one line on the resource, one fill, two views, one button.
 7. **Concerns** — all folded: group chats can't carry a file, so they are out; the slot isn't a UI slot; the check at start runs after flows are known; the source must survive the send.
 
-A blind check of the goal widened it from @ alone to all three ways, and made the signals fail for a list that attaches everything or a plugin that never starts.
+A blind check of the goal widened it from @ alone to all three places, and made the signals fail for a list that attaches everything or a plugin that never starts.
 
 ## How it got here
 
 - **Draft** — framed as one description per plugin, used in three places, over the attachments that exist. Jake picked all three parts on 2027-01-01, then asked for resources to say whether they are for people.
 - **Analysis** — group chats left the scope, because a file belongs to one conversation.
-- **Review** — the check at start reads what the two views use, not a list the plugin writes, because a list can leave something out. File copies move to one function.
+- **Review** — the check at start reads what the two views use, not a list the plugin writes, because a list can leave something out. File copies move to one function. ⌘K is said to open an item, never to send one.
 
 **Open: none.**
