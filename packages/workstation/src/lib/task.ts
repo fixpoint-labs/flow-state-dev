@@ -31,7 +31,7 @@ export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "
 /**
  * Its run opened pull requests and waits on them to merge or close: the
  * board's `pullRequests`, filled only while that wait is open and unanswered.
- * The panel, the card and the popup all read *PR open* from this one fact.
+ * The panel, the card and the popup all read *Waiting on PR* from this one fact.
  */
 export const waitsOnPullRequest = (task: Pick<CodingBoardTask, "status" | "pullRequests">): boolean =>
   task.status === "waiting" && task.pullRequests.length > 0;

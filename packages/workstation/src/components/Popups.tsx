@@ -16,7 +16,7 @@ import {
 import { coderLabel, useDelegates } from "../lib/coders";
 import { takesTasks } from "../lib/roster";
 import { imageReader } from "../lib/files";
-import { pullRequestsOf } from "../lib/pull-requests";
+import { workedOnBy } from "../lib/pull-requests";
 import { runPatchReader } from "../lib/run-patch";
 import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, isStuck, modelOf, startsOnYes, taskStanding, taskStatus, workerOf } from "../lib/task";
 import { useCopy } from "../lib/use-copy";
@@ -305,8 +305,8 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
   const waiting = task === undefined ? undefined : waitsFor(task);
   const status = task === undefined ? undefined : taskStatus(task);
   const pullRequestOpen = task !== undefined && waitsOnPullRequest(task);
-  // The task's pull requests, each from its run session's record, which the board's row carries: the place line links them.
-  const pullRequests = task === undefined ? [] : pullRequestsOf(task);
+  // The pull requests it worked on, from its run session's record, which the board's row carries: the place line's badges.
+  const pullRequests = task === undefined ? [] : workedOnBy(task);
   // The compose box's words, kept per task: Back can move the popup to another, and a send that ends after
   // the move clears only its own task's words.
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
@@ -339,7 +339,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
       : waiting === "question" || (task !== undefined && startsOnYes(task))
         ? { label: <span data-needs-you>Waiting on you</span>, tone: "info" }
         : pullRequestOpen
-          ? { label: "PR open", tone: "success", icon: <GitPullRequestArrowIcon aria-hidden /> }
+          ? { label: "Waiting on PR", tone: "neutral", icon: <GitPullRequestArrowIcon aria-hidden /> }
           : { label: stuck ? "stopped partway" : status, tone: "neutral" };
   const hold = task === undefined ? undefined : holdOf(task);
   // What to go on with once it ended: another coder for one that failed, its filer for one that is done.
@@ -453,7 +453,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
           <Lead key={`${task.id}:${hold?.id ?? status}`} on={!working}>
             <TaskGoal goal={task.goal} />
           </Lead>
-          <TaskPlace task={task} review={review} refusal={refusal} branch={result?.branch ?? null} pullRequests={pullRequests}>
+          <TaskPlace key={task.id} task={task} review={review} refusal={refusal} branch={result?.branch ?? null} pullRequests={pullRequests}>
             {/* Whether anything checks the pull request it waits on, and when it last did; unsaid until the routines are read. */}
             {pullRequestOpen && follows !== undefined ? (
               <p data-step="pull-request-check" className="font-mono text-xs text-text-3">
