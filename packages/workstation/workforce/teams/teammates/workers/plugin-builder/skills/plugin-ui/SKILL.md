@@ -86,7 +86,7 @@ export function useAddNote(onDone?: () => void) {
   teammate's tool makes mid-turn shows. `value` is `undefined` until the first read: draw `<Loading />`.
   `failed` says why the last read failed, in words, while `value` keeps the last answer. A screen
   opened again starts from the last answer it had and reads anew behind it, so the first `value` can
-  be an old one: show it, but start nothing by itself on it.
+  be an old one. Show it, but wait for `answered` before the screen starts work by itself on it.
 - `useRun(flow)` gives `run(action, input)`, which resolves with the action's answer and rejects with
   its reason: show it with `<Problem>{errorText(error)}</Problem>`. After it, call the view's
   `refresh`, so the change shows at once.

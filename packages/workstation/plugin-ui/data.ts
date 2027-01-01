@@ -36,7 +36,8 @@ function keep(client: Client, key: string, value: unknown): void {
 /**
  * The view `name` of flow `flow`, kept current. `value` keeps the last answer, also while the screen
  * is closed: opened again, it starts from that one and reads anew behind it. `failed` says why the
- * last read failed, while it is out of date. `answered` is false until there is an answer or a failure.
+ * last read failed, while it is out of date. `answered` is false until a read since the screen opened
+ * lands or fails, so until then `value` is from before: wait for it to start work on what was read.
  * `enabled: false` reads nothing, and `every` is the milliseconds between reads (2,000).
  */
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}, { enabled = true, every = 2_000 }: { enabled?: boolean; every?: number } = {}) {
@@ -47,7 +48,7 @@ export function useLive<T>(flow: string, name: string, input: Record<string, unk
     if (read !== undefined) keep(client, key, read);
   }, [client, key, read]);
   const value = (read !== undefined || !enabled ? read : answers.get(client)?.get(key)) as T | undefined;
-  return { value, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: value !== undefined || failure !== undefined, refresh };
+  return { value, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: read !== undefined || failure !== undefined, refresh };
 }
 
 /** Run an action of flow `flow`: resolves with its answer once it finished, and rejects with its reason. */

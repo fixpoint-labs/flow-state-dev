@@ -54,7 +54,8 @@ function Notes() {
   const add = (text: string) => run<{ count: number }>("add", { text }).then(({ count }) => (setSaid(`Kept ${count}`), refresh()), (error) => setSaid(errorText(error)));
   return (
     <Screen accent="teal">
-      <p>{answered ? `Notes: ${value?.join(", ")}` : "Waiting"}</p>
+      <p>{value === undefined ? "Waiting" : `Notes: ${value.join(", ")}`}</p>
+      <p>{answered ? "Read" : "Not read yet"}</p>
       <p>{failed ?? "In date"}</p>
       <p>{said}</p>
       <Button onClick={() => void add("milk")}>Add</Button>
@@ -138,8 +139,10 @@ describe("a screen opened again", () => {
     press("Notes tab");
     // No read has answered yet.
     expect(screen.getByText("Notes: milk")).toBeTruthy();
+    expect(screen.getByText("Not read yet")).toBeTruthy();
     release();
     expect(await screen.findByText("Notes: milk, eggs")).toBeTruthy();
+    expect(screen.getByText("Read")).toBeTruthy();
   });
 
   it("says so when what it held can't be read anew", async () => {
