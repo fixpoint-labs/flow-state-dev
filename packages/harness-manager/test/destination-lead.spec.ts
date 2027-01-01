@@ -23,6 +23,14 @@ describe("where a worktree run's commits go", () => {
     expect(lead).toContain("never that nothing is pushed");
   });
 
+  // The title a reviewer sees is the run's to write: it knows what changed; the task's words are what was asked.
+  it("asks a run whose work may open a pull request for that pull request's title, and says its report is the description", () => {
+    const lead = destinationLead(worktree).join("\n");
+    expect(lead).toContain("Open your last message with a line `Title: …`");
+    expect(lead).toContain("your report becomes its description");
+    expect(destinationLead({ ...worktree, landOn: "local-branch" }).join("\n")).not.toContain("Title:");
+  });
+
   it("stays quiet on where they go for a run started on a pull request: its brief names it", () => {
     const lead = destinationLead({ ...worktree, pullRequest: { number: 12 } as never }, 12).join("\n");
     expect(lead).not.toContain("#12");

@@ -171,7 +171,7 @@ import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { HARNESS_USAGE } from "./usage-keys";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
-import { pullRequestText } from "./pull-request-text";
+import { pullRequestText, readPullRequestTemplate } from "./pull-request-text";
 import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { dropEndedTasksScreenshots, dropTaskScreenshots, keepTaskResult, TASK_RESULTS, taskResultCollection, type TaskResultAt } from "./task-result";
@@ -3767,7 +3767,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ? await host.land(target, { kind: "merge" })
             : await host.land(target, {
                 kind: "pull-request",
-                ...pullRequestText(state, decision, accepted),
+                ...pullRequestText(state, decision, accepted, {
+                  answer: decision.output.answer,
+                  // The repository's own format, as the run's checkout has it; none read is a plain body.
+                  template: await readPullRequestTemplate(state.workspacePath).catch(() => null),
+                }),
                 ...(onlyExisting ? { onlyExisting: true } : {}),
               });
         return { landed };
@@ -4744,7 +4748,9 @@ export function destinationLead(
         ? ""
         : " Don't push or open a pull request yourself: when you finish, your commits are pushed for you to " +
           (landed === null ? "this task's pull request if one is open" : `this task's pull request #${landed} if it is still open`) +
-          ", and otherwise one is opened from your commits. Say that when you report, never that nothing is pushed.";
+          ", and otherwise one is opened from your commits. Say that when you report, never that nothing is pushed. " +
+          "Open your last message with a line `Title: …`, the title a reviewer should see for that pull request, under 72 characters; " +
+          "your report becomes its description.";
   return [`Commit only the files you changed, by name: a tool may have rewritten its own files here as you started.${goes}`];
 }
 
