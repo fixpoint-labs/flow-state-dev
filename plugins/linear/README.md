@@ -10,7 +10,7 @@ Ask for anything about your Linear issues, and approve its changes. Linear Assis
 
 1. In Linear, open **Settings**, then **Security & access**, and make a personal API key. You can limit it to some teams, or to reading.
 2. Pack the plugin, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/linear --out /tmp`
-3. In Workstation, open **Plugins**, add `/tmp/linear-2.1.0.fsd-plugin` and approve it. An older Workstation, which has no connectors, refuses the file.
+3. In Workstation, open **Plugins**, add `/tmp/linear-1.0.0.fsd-plugin` and approve it. An older Workstation, which has no connectors, refuses the file.
 4. Open **Plugins**, then **Linear**, add the key, and restart.
 5. Open **Linear Assistant**, on the left under From plugins. Its panel on the right lists your issues. Ask it what's assigned to you.
 
