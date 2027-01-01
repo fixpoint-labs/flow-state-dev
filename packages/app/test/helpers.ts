@@ -5,6 +5,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { create } from "tar";
 import { afterEach, beforeEach, vi } from "vitest";
 
 export interface Sandbox {
@@ -39,4 +40,28 @@ export function useSandbox(): Sandbox {
     rmSync(top, { recursive: true, force: true });
   });
   return box;
+}
+
+/**
+ * Build a gzipped archive of `entries` (paths under `cwd`) with the `tar` library the host reads them with,
+ * never the machine's own `tar`: BSD tar on macOS has no `--transform` and writes `._*` files into the archive.
+ * `rename` rewrites an entry's stored path (keeping `..`), to make the archive a hostile one.
+ */
+export async function makeArchive(file: string, cwd: string, entries: readonly string[], rename?: Record<string, string>): Promise<void> {
+  await create(
+    {
+      gzip: true,
+      file,
+      cwd,
+      portable: true,
+      ...(rename && {
+        preservePaths: true,
+        onWriteEntry: (entry) => {
+          const to = rename[entry.path];
+          if (to !== undefined) entry.path = to;
+        },
+      }),
+    },
+    [...entries],
+  );
 }
