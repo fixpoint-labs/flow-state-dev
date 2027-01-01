@@ -351,7 +351,8 @@ describe("ux-studio screens", () => {
     expect(screen.getByRole("button", { name: "Take out Sketch.png" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Send to UX Studio" }));
     expect(await screen.findByText("The first one.", {}, { timeout: 20_000 })).toBeTruthy();
-    expect((await box()).value).toBe("");
+    // The answer can be on screen a moment before the box hears that its message went.
+    await waitFor(async () => expect((await box()).value).toBe(""), { timeout: 10_000 });
     expect(screen.queryByRole("button", { name: "Take out Sketch.png" })).toBeNull();
     expect((await read(client, one!.id))!.given.map((picture) => picture.label)).toEqual(["Sketch"]);
     expect(asked[0]!.pictures).toBe(2);
