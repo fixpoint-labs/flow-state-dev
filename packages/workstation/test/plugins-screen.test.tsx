@@ -221,6 +221,16 @@ describe("the Plugins screen", () => {
     expect(window.location.search).toBe("?worker=lead");
   });
 
+  it("asks again for a connection that is still down", async () => {
+    let asked = 0;
+    let status = "connecting";
+    const stand = signInServer(() => status, { connect: () => (++asked === 2 && (status = "connected"), { problem: null }) });
+    drawn(stand);
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Connectors" }, LOAD)).findByText("Notes Service"));
+    await screen.findByRole("region", { name: "Only read" }, { timeout: 10_000 });
+    expect(asked).toBe(2);
+  });
+
   it("says so when the person stopped the sign-in, and sends nothing", async () => {
     window.history.replaceState(null, "", `/?error=access_denied&state=${STATE}`);
     const stand = signInServer(() => "signed-out");
