@@ -155,7 +155,8 @@ const split = useSplit("notes");
   conversation of their own, put a `<ChatSpeaker working lines />` in `children`, with `busy` and
   `onStop`. Who answers next is your plugin's to decide.
 - `Split` shows both sides from 900px wide, and one at a time below that. `split.showSide()` brings the
-  chat up from a button on the page. It fills the `Screen` it is put straight into.
+  chat up from a button on the page. Put it straight into the `Screen`, which it fills.
+  An element of yours around that `Screen` needs `height: 100%`.
 
 ## Lists in a panel tab
 

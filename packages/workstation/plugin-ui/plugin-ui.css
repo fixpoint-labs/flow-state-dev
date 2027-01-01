@@ -248,11 +248,7 @@
 }
 
 /* A plugin's content, and something beside it. */
-/* It fills the page's height, out to its edges, whatever the plugin's other screens leave around them. */
-:has(> .wsp-root > .wsp-split) {
-  height: 100%;
-  min-height: 0;
-}
+/* It fills the height its `Screen` is given, out to its edges, whatever the plugin's other screens leave around them. */
 .wsp-root.wsp-root:has(> .wsp-split) {
   flex: 1;
   width: 100%;

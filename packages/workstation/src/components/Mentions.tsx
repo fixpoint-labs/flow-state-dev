@@ -13,7 +13,7 @@ export interface Mentioned {
 }
 
 /** The word after the `@` the cursor is at the end of. */
-export const typedAfterAt = (before: string): string | undefined => /(?:^|[\s(])@([^@\n]{0,40})$/.exec(before)?.[1];
+const typedAfterAt = (before: string): string | undefined => /(?:^|[\s(])@([^@\n]{0,40})$/.exec(before)?.[1];
 
 /** The list for `box`, and what the box hands it. Offers nobody while `people` is absent. */
 export function useMentions(people: readonly Mentioned[] | undefined, box: RefObject<HTMLTextAreaElement | null>, text: string, setText: (text: string) => void) {
