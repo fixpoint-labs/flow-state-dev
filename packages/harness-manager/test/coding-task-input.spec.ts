@@ -318,7 +318,7 @@ describe("a task stored under an earlier shape", () => {
     });
     expect(await app.tool("updateTask_tasks", { id: taskId, status: "queued" })).toMatchObject({ ok: true });
     let task = (await app.stored(taskId)) as Stored;
-    // Run to its end, or until a run that started waits on a person (a review of its changes).
+    // Run to its end, or until a run that started waits on the user (a review of its changes).
     const settled = (task: Stored) => ["done", "failed", "cancelled"].includes(task.status) || (task.status === "waiting" && (task.attempts ?? 0) > 0);
     for (let n = 0; n < 500 && !settled(task); n++) {
       await new Promise((r) => setTimeout(r, 20));
