@@ -55,9 +55,9 @@ const run = (requestId: string) => ({ sessionId: "run_s", requestId, attempt: 1,
 const ROOT = codingTask({ id: "task_a", title: "Rename the flag", assignee: "coder", status: "done", run: run("q_a"), requests: ["q_a0", "q_a"], detail: { answer: ROUND_TWO, answerCut: false } });
 const FOLLOW = codingTask({ id: "task_b", title: "Document the flag", assignee: "coder", status: "done", run: run("q_b"), requests: ["q_b"], detail: { answer: FOLLOW_UP, answerCut: false } });
 
-function openTask(taskId: string, tasks: CodingBoardTask[] = [ROOT, FOLLOW]) {
+function openTask(taskId: string, tasks: CodingBoardTask[] = [ROOT, FOLLOW], session: unknown[] = SESSION) {
   const onOpen = vi.fn<(next: Popup) => void>();
-  const server = stubServer({ board: { wks: tasks }, items: { run_s: SESSION } });
+  const server = stubServer({ board: { wks: tasks }, items: { run_s: session } });
   render(
     <TestProvider client={server.client}>
       <PopupView popup={{ kind: "task", sessionId: "wks", taskId }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} onClose={() => {}} onOpen={onOpen} />
@@ -91,6 +91,23 @@ describe("a task's popup reads its own requests", () => {
     for (const text of ["first attempt", "Round one", "Round two", "Round 1 report"]) expect(popup.textContent).not.toContain(text);
     fireEvent.click(within(popup.querySelector<HTMLElement>("[data-earlier-task]")!).getByRole("button"));
     expect(onOpen).toHaveBeenCalledWith({ kind: "task", sessionId: "wks", taskId: "task_a" });
+  });
+});
+
+describe("a run that used a sub-agent", () => {
+  it("draws the run's steps, with the sub-agent's marker among them", async () => {
+    // As a Claude Code run writes it: a container that names no component, then the sub-agent's own steps, owned by it.
+    const agent = "q_c:agent:subagent:t1";
+    const session = [
+      said("c1", "q_c", "Looking around first."),
+      item("c2", "q_c", { type: "container", blockName: "Explore", label: "Sub-agent: Explore", provenance: { blockName: "Explore", blockInstanceId: agent, phase: "main" } }),
+      { ...tool("c3", "q_c"), ownedBy: agent },
+      said("c4", "q_c", "The sub-agent is back."),
+    ];
+    const task = codingTask({ id: "task_c", title: "Look around", assignee: "coder", status: "done", run: run("q_c"), requests: ["q_c"] });
+    const { popup } = openTask("task_c", [task], session);
+    await within(popup).findByText("Looking around first.");
+    await within(popup).findByText("The sub-agent is back.");
   });
 });
 

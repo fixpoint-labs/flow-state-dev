@@ -20,9 +20,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ConversationNotch } from "../src/components/ConversationNotch";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 import { lookOf } from "../src/lib/looks";
-import { statusOf, type StatusInputs } from "../src/lib/status";
+import { needsOf, statusOf, type StatusInputs } from "../src/lib/status";
 import { rosterEntry } from "./scripted-server";
-import { codingTask, hold, POPUP_READ, stubServer, TestProvider, lookById } from "./stub-server";
+import { codingTask, hold, inboxOfBoard, POPUP_READ, stubServer, TestProvider, lookById } from "./stub-server";
 
 afterEach(() => {
   cleanup();
@@ -37,7 +37,7 @@ const waiting = (id: string, startedAgo: number): CodingBoardTask =>
   codingTask({ id, assignee: "chief", title: `Task ${id}`, status: "running", asks: [hold("review", PROMPT, { id: `review-${id}`, taskId: id })], startedAt: NOW - startedAgo * MIN });
 const TWO_WAITING = [waiting("w1", 1), waiting("w2", 2)];
 
-const inputs = (over: Partial<StatusInputs> = {}): StatusInputs => ({ activity: { running: false, lastActiveAt: NOW - MIN }, lines: [], tasks: TWO_WAITING, now: NOW, ...over });
+const inputs = (over: Partial<StatusInputs> = {}): StatusInputs => ({ activity: { running: false, lastActiveAt: NOW - MIN }, needs: needsOf(inboxOfBoard({ s1: TWO_WAITING })), lines: [], tasks: TWO_WAITING, now: NOW, ...over });
 const status = (over?: Partial<StatusInputs>) => statusOf(inputs(over), (id) => id, () => false);
 
 describe("the status line with two tasks waiting on you", () => {

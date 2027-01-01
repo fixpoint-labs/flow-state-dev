@@ -1,5 +1,5 @@
 import { providerNames, type GatewayConfig } from "./types";
-import { modelKey, routesInOrder } from "./model-list";
+import { modelKey, NOT_ALLOWED, routesInOrder } from "./model-list";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 // ---------------------------------------------------------------------------
@@ -248,8 +248,6 @@ export interface ModelRouteOptions {
   allow?: readonly string[];
 }
 
-/** What a call for a model the app doesn't allow is passed over with. */
-export const NOT_ALLOWED = "not allowed in this app";
 
 /**
  * Where a model string would go with no resolver configuration, from the keys

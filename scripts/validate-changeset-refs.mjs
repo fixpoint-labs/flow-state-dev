@@ -21,14 +21,14 @@
  * (`pnpm changeset --empty`) release nothing and are skipped.
  *
  * A well-formed id can still be the wrong one, so a fragment this PR ADDS must
- * cite at least one of this PR's own issue ids, read from its branch name and
- * title — never its description, which is where a PR names its neighbours (a
+ * cite at least one of this PR's own issue ids, read from its branch name (under
+ * one of our Linear team keys only) and title — never its description, which is where a PR names its neighbours (a
  * wrong id once passed green that way). An EDITED fragment is usually someone
  * else's release note, so it keeps the presence check only. When the branch and
  * title name no id there is nothing to match against, and the match is skipped.
  *
  * Because the title is an input, CI runs this in its own workflow that also
- * triggers on PR edits (`.github/workflows/changeset-refs.yml`).
+ * triggers on PR edits (`.github/workflows/pr-checks.yml`).
  *
  * Cases, each exercised in `packages/core/test/changeset-refs-check.test.ts`:
  *
@@ -45,6 +45,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { LINEAR_KEYS } from "./linear-keys.mjs";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 
@@ -58,11 +59,13 @@ const ISSUE_REFS = /\b[A-Z]{2,6}-\d+\b/g;
 const SUFFIXED_REF = /\b([A-Z]{2,6}-\d+)[a-z]\b/;
 
 /**
- * An id in a branch name: any case, and the number must end at a separator, so
- * a random suffix such as `project-thread-8ra0ke` is not read as `THREAD-8`.
- * One trailing letter is a sub-PR (`lab-138a`) and is dropped.
+ * An id in a branch name: one of our Linear team keys in any case, and the
+ * number must end at a separator. Branches end in a random suffix, so any other
+ * word before it reads as an issue that doesn't exist: `read-npm-49269d` is not
+ * `NPM-49269`, and `project-thread-8ra0ke` is not `THREAD-8`. One trailing
+ * letter is a sub-PR (`lab-138a`) and is dropped.
  */
-const BRANCH_ID = /(?<![A-Za-z])([A-Za-z]{2,6})-(\d+)[a-z]?(?![0-9A-Za-z])/g;
+const BRANCH_ID = new RegExp(`(?<![A-Za-z])(${LINEAR_KEYS.join("|")})-(\\d+)[a-z]?(?![0-9A-Za-z])`, "gi");
 
 /** An id in a PR title, with a sub-PR letter dropped: `(LAB-138a)` is LAB-138. */
 const TITLE_ID = /\b([A-Z]{2,6})-(\d+)[a-z]?\b/g;

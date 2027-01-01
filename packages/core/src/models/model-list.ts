@@ -7,6 +7,9 @@
  * the two gateways' own.
  */
 
+/** What a call for a model the app doesn't allow is passed over with: the reason on the answer, and the words a refusal uses. */
+export const NOT_ALLOWED = "not allowed in this app";
+
 /** One model on {@link MODEL_LIST}. */
 export interface ListedModel {
   /** The model string: its maker, then the model (`anthropic/claude-sonnet-5-6`). */

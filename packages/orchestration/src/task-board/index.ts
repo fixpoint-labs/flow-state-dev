@@ -1061,6 +1061,7 @@ function resolveCollectionBinding<
                 collectionId,
                 ledger: definedCollection,
                 session,
+                held: true,
               }),
           }
         : {}),

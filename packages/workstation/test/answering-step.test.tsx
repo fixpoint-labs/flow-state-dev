@@ -100,7 +100,7 @@ describe("the answering line's step", () => {
     const view = render(<TestProvider><Follower /><Conversation worker={worker} sessionId="s1" nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} onFire={async () => {}} onOpen={() => {}} /></TestProvider>);
     const line = () => view.container.querySelector("[data-chat-activity]");
     expect(line()?.textContent).toBe("Lead · reading a file");
-    expect(view.container.querySelector("details")?.open).toBe(true);
+    expect(view.container.querySelector("details")?.open).toBe(false);
     expect(view.container.querySelector("[data-step=tools] li")?.textContent).toContain("Read");
 
     act(() => show({ ...initial, lines: steps(parked("read", "r1", "readProjectSource")) }));
