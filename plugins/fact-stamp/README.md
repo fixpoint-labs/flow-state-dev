@@ -4,7 +4,7 @@ You and a teammate write a proposal, a brief or a report. It goes through five v
 
 ![A pilot proposal with its facts beside it: one says 60 days where the call notes say 30](screenshot.png)
 
-It works on documents kept by the **Artifacts** plugin, so install that one first (1.11.0 or newer).
+It works on documents kept by the **Artifacts** plugin, so install that one first.
 
 ## What it does
 

@@ -10,7 +10,7 @@ interface BesideProps {
   readonly content: string;
   readonly drawn: RefObject<HTMLElement | null>;
   readonly ask: (text: string) => void;
-  /** Bring this panel up when another tab stands in its place. Artifacts has it since 1.16.5. */
+  /** Bring this panel up when another tab stands in its place. An Artifacts that shows the panels one under the other has none. */
   readonly show?: () => void;
 }
 
