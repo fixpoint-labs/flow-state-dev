@@ -12,7 +12,7 @@ A living wiki of what you decide, want and learn. It fills itself as you work, e
 
 ## What it does
 
-- **Listens.** When a turn in a conversation or a task ends, it is written down. Once an hour a model is asked about each by itself: is any of this worth finding again in a month? Most isn't, and is forgotten. What you said and what a teammate said are kept apart. You can also write something down, or keep a reply with the button under it.
+- **Listens.** When a turn in a conversation or a task ends, it is written down. Once an hour a model is asked about each by itself: is any of this worth finding again in a month? Most isn't, and is forgotten. What you said and what a teammate said are kept apart. You can also write something down, or keep a reply with the button on it.
 - **Files.** Once a day, every hour, or when you press **File now**, the Librarian reads what was kept, adds to the notes there are, starts new ones, and sets aside what nobody will look up again, with the reason. What you said and what a teammate passed on of it go in one note. What couldn't be filed keeps waiting.
 - **Tells your team what it covers.** Each teammate starts with a short list of topics and note titles, and asks the Librarian (`knowledge-hub.librarian`) for the rest. It answers with the notes that fit, whose word each is, and what they lead to, with no model. **Settings** shows the exact text they get.
 - **Draws the map.** Once a day, or when you press **Update now**, new and changed notes are put under topics and linked, with a few words on why. Two notes on one subject are joined when the Librarian wrote both. When you wrote in either, you are asked.

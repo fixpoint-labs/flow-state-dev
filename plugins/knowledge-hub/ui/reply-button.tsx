@@ -1,4 +1,4 @@
-/** The button under a teammate's reply (`workstation.replyButtons`): keep the reply, or open what became of it. */
+/** The button on a teammate's reply (`workstation.replyButtons`): keep the reply, or open what became of it. */
 import { useState } from "react";
 import { errorText, useRun, useTeam, type WorkstationReplyButtonProps } from "@flow-state-dev/workstation/plugin-ui";
 import { PAGE, useKept } from "./api";

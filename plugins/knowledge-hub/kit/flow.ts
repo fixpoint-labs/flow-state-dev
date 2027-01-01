@@ -267,7 +267,7 @@ const views = {
     const { at, topics, links, twins, trouble } = readChart(ctx);
     return { at, topics, links, twins, trouble };
   }),
-  kept: view("kept", "Which replies are in the hub, for the button under each.", nothing, z.object({ replies: z.record(z.string(), z.array(z.string())) }), async (_input, ctx) => ({
+  kept: view("kept", "Which replies are in the hub, for the button on each.", nothing, z.object({ replies: z.record(z.string(), z.array(z.string())) }), async (_input, ctx) => ({
     replies: Object.fromEntries((await capturesOf(ctx)).filter((one) => one.by === "reply").map((one) => [one.id, [...one.notes]])),
   })),
   everything: view("everything", "Every note whole, for a file.", nothing, z.object({ notes: z.array(noteSchema.omit({ past: true, confirmed: true })) }), async (_input, ctx) => ({ notes: (await notesOf(ctx)).filter((one) => !one.sample).map(({ past: _past, confirmed: _confirmed, ...one }) => one) })),

@@ -1,4 +1,4 @@
-/** Knowledge Hub: its page with a list of its own beside it, a button under each reply, the flow behind them, and a teammate that keeps things and looks them up. It hears conversations and tasks end, and tells every teammate what the hub covers. It adds no tool to anyone. */
+/** Knowledge Hub: its page with a list of its own beside it, a button on each reply, the flow behind them, and a teammate that keeps things and looks them up. It hears conversations and tasks end, and tells every teammate what the hub covers. It adds no tool to anyone. */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
@@ -21,7 +21,7 @@ export default defineKit({
   contributes: () => ({
     [WORKSTATION.slots.pages]: { "knowledge-hub": { ...TAB, entry: ui("main-page.tsx") } },
     [WORKSTATION.slots.sidebars]: { "knowledge-hub": { ...TAB, waiting: "knowledge-hub/needsYouCount", opens: "knowledge-hub", entry: ui("main-list.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { "knowledge-hub": { title: "Keep in Knowledge Hub", entry: ui("reply-button.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "knowledge-hub": { title: "Keep in Knowledge Hub", icon: TAB.icon, entry: ui("reply-button.tsx") } },
     [WORKFORCE.slots.workerFlows]: { [LIBRARIAN]: librarian },
     [WORKFORCE.slots.uses]: [knowsHub],
     [WORKFORCE.slots.requestFinished]: [hear],

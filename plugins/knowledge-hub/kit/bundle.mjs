@@ -1470,7 +1470,7 @@ var views = {
     const { at, topics, links, twins, trouble } = readChart(ctx);
     return { at, topics, links, twins, trouble };
   }),
-  kept: view("kept", "Which replies are in the hub, for the button under each.", nothing, z6.object({ replies: z6.record(z6.string(), z6.array(z6.string())) }), async (_input, ctx) => ({
+  kept: view("kept", "Which replies are in the hub, for the button on each.", nothing, z6.object({ replies: z6.record(z6.string(), z6.array(z6.string())) }), async (_input, ctx) => ({
     replies: Object.fromEntries((await capturesOf(ctx)).filter((one) => one.by === "reply").map((one) => [one.id, [...one.notes]]))
   })),
   everything: view("everything", "Every note whole, for a file.", nothing, z6.object({ notes: z6.array(noteSchema.omit({ past: true, confirmed: true })) }), async (_input, ctx) => ({ notes: (await notesOf(ctx)).filter((one) => !one.sample).map(({ past: _past, confirmed: _confirmed, ...one }) => one) })),
@@ -1613,7 +1613,7 @@ var index_default = defineKit({
   contributes: () => ({
     [WORKSTATION.slots.pages]: { "knowledge-hub": { ...TAB, entry: ui("main-page.tsx") } },
     [WORKSTATION.slots.sidebars]: { "knowledge-hub": { ...TAB, waiting: "knowledge-hub/needsYouCount", opens: "knowledge-hub", entry: ui("main-list.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { "knowledge-hub": { title: "Keep in Knowledge Hub", entry: ui("reply-button.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "knowledge-hub": { title: "Keep in Knowledge Hub", icon: TAB.icon, entry: ui("reply-button.tsx") } },
     [WORKFORCE.slots.workerFlows]: { [LIBRARIAN2]: librarian },
     [WORKFORCE.slots.uses]: [knowsHub],
     [WORKFORCE.slots.requestFinished]: [hear],

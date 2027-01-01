@@ -457,6 +457,8 @@ describe("knowledge-hub plugin", () => {
       const fill = (await app.fills(slot)).find((one) => one.key === SLUG);
       expect(fill, slot).toBeDefined();
       expect(fill!.error, slot).toBeUndefined();
+      // Each is drawn as its icon alone somewhere; without one it is only a letter.
+      expect(fill!.fields?.icon, slot).toBe("book-open");
     }
   });
 });
