@@ -22,16 +22,20 @@ let before = new Set<string>();
 const added = (folder: string) => filesIn(join(DATA, folder)).filter((file) => !before.has(file));
 /** Who the plugin takes itself to be run by. Never root, unless a test says so. */
 let user: MockInstance<() => number>;
+/** Where the browser root is given is kept, for one test. */
+let wrapped: string | undefined;
 beforeEach(() => {
+  const root = process.getuid!() === 0;
+  user = vi.spyOn(process as { getuid: () => number }, "getuid").mockReturnValue(1000);
   before = new Set(filesIn(DATA));
   const browser = findBrowser();
-  if (process.getuid!() === 0 && browser !== undefined) {
+  if (root && browser !== undefined) {
     // Where root does run the tests, Chrome still has to be told.
-    const told = join(mkdtempSync(join(tmpdir(), "ux-studio-browser-")), "chrome");
+    wrapped = mkdtempSync(join(tmpdir(), "ux-studio-browser-"));
+    const told = join(wrapped, "chrome");
     writeFileSync(told, `#!/bin/sh\nexec "${browser}" --no-sandbox "$@"\n`, { mode: 0o755 });
     vi.stubEnv("UX_STUDIO_BROWSER", told);
   }
-  user = vi.spyOn(process as { getuid: () => number }, "getuid").mockReturnValue(1000);
 });
 afterEach(async () => {
   user.mockRestore();
@@ -39,6 +43,8 @@ afterEach(async () => {
   for (const server of servers.splice(0)) server.close();
   await closePlugins();
   for (const file of added("")) rmSync(file, { force: true });
+  if (wrapped !== undefined) rmSync(wrapped, { recursive: true, force: true });
+  wrapped = undefined;
 });
 
 /** A web app on this computer, answering as `answer` says. Its `localhost` address. */
@@ -253,7 +259,7 @@ describe("ux-studio plugin", () => {
     }
   });
 
-  it("draws a screen that doesn't exist yet as pages that work, shut in, and takes one on to be built", { timeout: 120_000 }, async () => {
+  it("draws a screen that doesn't exist yet as pages that work, shut in, and takes one on to be built", { timeout: 120_000 }, async ({ skip }) => {
     const app = await open();
     const client = app.client();
     const source = { from: "new", size: "phone" };
@@ -285,7 +291,10 @@ describe("ux-studio plugin", () => {
 
     const [first, second] = (await ended(client, one!.id)).rounds[0]!.ideas;
     const page = async (of: string) => ((await client.view(viewRef(SLUG, "page"), { id: one!.id, of } as never)).value as { html: string | null }).html;
-    if (first!.noPicture !== null) return void expect(first!.noPicture).toMatch(/Chrome/);
+    if (first!.noPicture !== null) {
+      expect(first!.noPicture).toMatch(/Chrome/);
+      return skip("No browser here to run the ideas in.");
+    }
     await expect(app.client("bob").view(viewRef(SLUG, "page"), { id: one!.id, of: first!.id } as never)).rejects.toThrow();
     // All of its files are inside it, since its box loads nothing.
     const whole = (await page(first!.id))!;
