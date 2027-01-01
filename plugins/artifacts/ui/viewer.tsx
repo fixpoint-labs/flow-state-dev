@@ -21,7 +21,7 @@ import { Passage } from "./passage";
 import { fileName, latest, partCalled, type Artifact, type Version } from "./rules";
 import { SaveTemplate } from "./template-view";
 import { shortModel } from "./templates";
-import { LearnFrom, VOICE } from "./voice-view";
+import { LearnFrom, USER_VOICE } from "./user-voice-view";
 import { Full, History, Join, Rename } from "./viewer-parts";
 
 export interface ViewerProps extends Partial<WorkstationLinks> {
@@ -609,7 +609,7 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
         </p>
       )}
 
-      {learn === undefined || version !== newest || editing !== undefined ? null : <LearnFrom key={learn} artifact={artifact.id} version={learn} onOpen={onOpen && (() => onOpen(VOICE))} onClose={() => setLearn(undefined)} />}
+      {learn === undefined || version !== newest || editing !== undefined ? null : <LearnFrom key={learn} artifact={artifact.id} version={learn} onOpen={onOpen && (() => onOpen(USER_VOICE))} onClose={() => setLearn(undefined)} />}
       {full ? null : notice}
 
       <Full full={full} title={artifact.title} onExit={() => setFull(false)}>

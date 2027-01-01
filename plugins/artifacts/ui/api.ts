@@ -6,7 +6,7 @@ import { useClient, useView } from "@flow-state-dev/react";
 import { createWorkforceClient, sessionTurnsViewRef, workerSessionsViewRef, type WorkforceClient } from "@flow-state-dev/workforce/browser";
 import { NO_TALK, type Talk as Commented } from "./comments";
 import { LIMITS, oneLine, type Artifact, type Listed, type Making, type Version } from "./rules";
-import type { Voice } from "./voice";
+import type { UserVoice } from "./user-voice";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
 const FLOW = "artifacts";
@@ -31,9 +31,9 @@ export function useTalk(id: string, enabled: boolean) {
 }
 
 /** The rules for writing like the user. */
-export function useVoice() {
-  const { value, failed, refresh } = useLive<Voice>(FLOW, "voice");
-  return { voice: value, failed, refresh };
+export function useUserVoice() {
+  const { value, failed, refresh } = useLive<UserVoice>(FLOW, "userVoice");
+  return { userVoice: value, failed, refresh };
 }
 
 /** The user's templates, newest first. */

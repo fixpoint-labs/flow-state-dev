@@ -5,7 +5,7 @@ import { z } from "zod";
 import { around, find, type KindFacts, latest, type Library, listed, makeIn, moveInto, readable, Refused, remove, rename, talkAbout, without } from "../ui/rules";
 import { sample } from "./sample";
 import { createTalkActions, dropTalk, joinTalk, readTalk, talkResources, talkSchema } from "./comments";
-import { readVoice, voiceActions, voiceResources, voiceSchema } from "./voice";
+import { readUserVoice, userVoiceActions, userVoiceResources, userVoiceSchema } from "./user-voice";
 import { changeTemplate, worded } from "../ui/templates";
 import { answering, artifactSchema, change, contentResources, makingSchema, putSample, read, readContent, resources, save } from "./store";
 import { changeTemplates, draftTemplate, readTemplates, removeTemplate, saveTemplate, templateResources, templateSchema } from "./templates";
@@ -80,15 +80,15 @@ const templates = defineView({
   }),
 });
 
-const voice = defineView({
+const userVoice = defineView({
   scope: "user",
   description: "The rules for writing like the user, those that wait for a yes included.",
   block: handler({
-    name: "voice",
+    name: "userVoice",
     inputSchema: z.object({}),
-    outputSchema: voiceSchema,
-    resources: voiceResources,
-    execute: (_input, ctx) => readVoice(ctx) as never,
+    outputSchema: userVoiceSchema,
+    resources: userVoiceResources,
+    execute: (_input, ctx) => readUserVoice(ctx) as never,
   }),
 });
 
@@ -243,13 +243,13 @@ export function createFlow(kinds: readonly KindFacts[]) {
     }),
     draftTemplate,
     ...createTalkActions(ids),
-    ...voiceActions,
+    ...userVoiceActions,
   ];
   return defineFlow({
     kind: "artifacts",
     actions: Object.fromEntries(actions.map((block) => [block.name, entry(block)])) as never,
     // What another plugin's server can have done, with no page open: core's `dispatcher({ flowKind: "artifacts", action: "save" })`.
     internal: { actions: { save: entry(saving) } } as never,
-    views: { list, one, content, comments, search, templates, voice },
+    views: { list, one, content, comments, search, templates, userVoice },
   })({ id: "artifacts" });
 }

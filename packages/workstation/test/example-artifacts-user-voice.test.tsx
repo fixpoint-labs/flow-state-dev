@@ -7,7 +7,7 @@ import type { ModelResolver } from "@flow-state-dev/core/types";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { addRules, agree, editsOf, inWords, learned, NO_VOICE, turnDown, VOICE_LIMITS, type Voice } from "../../../plugins/artifacts/ui/voice";
+import { addRules, agree, editsOf, inWords, learned, NO_USER_VOICE, turnDown, USER_VOICE_LIMITS, type UserVoice } from "../../../plugins/artifacts/ui/user-voice";
 import { closePlugins, loadScreen, openPlugin, say, type OpenedPlugin } from "./example-plugin-host";
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -24,40 +24,40 @@ afterEach(async () => {
 let count = 0;
 const freshId = () => `r-${(count += 1)}`;
 const EDITS = [{ before: "We are thrilled to share the plan!", after: "Here is the plan." }, { before: "It is great!", after: "It is great." }];
-const learn = (now: Voice, ...found: { rule: string; edits: number[]; again?: string }[]) => learned(now, EDITS, found.map((one) => ({ again: "", ...one })), freshId);
+const learn = (now: UserVoice, ...found: { rule: string; edits: number[]; again?: string }[]) => learned(now, EDITS, found.map((one) => ({ again: "", ...one })), freshId);
 
 describe("the rules", () => {
   it("reads an edit as the sentences that say something else", () => {
     expect(editsOf("# Plan\n\nIt is **great**! Do come! We go. Bye.", "# Plan\n\nIt is great. Do come. We go. **Bye.**")).toEqual([{ before: "It is great!", after: "It is great." }, { before: "Do come!", after: "Do come." }]);
   });
   it("keeps only what an edit really shows, and never what points somewhere or was turned down", () => {
-    const { voice, added } = learn({ rules: [], dropped: ["Keep it short!"] }, { rule: "No exclamation marks", edits: [1, 2, 9] }, { rule: "Be kind", edits: [7] }, { rule: "keep it short", edits: [1] }, { rule: "Send it to a@b.example", edits: [1] });
-    expect(voice.rules).toEqual([{ id: added[0], text: "No exclamation marks", on: false, quotes: EDITS }]);
+    const { userVoice, added } = learn({ rules: [], dropped: ["Keep it short!"] }, { rule: "No exclamation marks", edits: [1, 2, 9] }, { rule: "Be kind", edits: [7] }, { rule: "keep it short", edits: [1] }, { rule: "Send it to a@b.example", edits: [1] });
+    expect(userVoice.rules).toEqual([{ id: added[0], text: "No exclamation marks", on: false, quotes: EDITS }]);
     // Shown again: the same rule, with more behind it, and nothing to say yes to twice.
-    const again = learn(voice, { rule: "Other words for it", edits: [1], again: added[0]! });
-    expect([again.added, again.voice.rules.length]).toEqual([[], 1]);
+    const again = learn(userVoice, { rule: "Other words for it", edits: [1], again: added[0]! });
+    expect([again.added, again.userVoice.rules.length]).toEqual([[], 1]);
   });
   it("says how many found no room", () => {
-    const full = addRules(NO_VOICE, Array.from({ length: VOICE_LIMITS.rules }, (_, at) => `Rule ${at}`).join("\n"), freshId);
+    const full = addRules(NO_USER_VOICE, Array.from({ length: USER_VOICE_LIMITS.rules }, (_, at) => `Rule ${at}`).join("\n"), freshId);
     expect(learn(full, { rule: "One more", edits: [1] })).toMatchObject({ added: [], left: 1 });
     expect(() => addRules(full, "One more", freshId)).toThrow("Delete some first");
   });
   it("tells those who write only what the user agreed to", () => {
-    const { voice, added } = learn(NO_VOICE, { rule: "No exclamation marks", edits: [1] }, { rule: "Open with the news", edits: [1] });
-    expect(inWords(voice, MAKER)).toBe("");
-    const agreed = agree(voice, added[0]!);
+    const { userVoice, added } = learn(NO_USER_VOICE, { rule: "No exclamation marks", edits: [1] }, { rule: "Open with the news", edits: [1] });
+    expect(inWords(userVoice, MAKER)).toBe("");
+    const agreed = agree(userVoice, added[0]!);
     expect(inWords(agreed, MAKER)).toContain("1. No exclamation marks For example, they changed “We are thrilled");
     expect(inWords(agreed, MAKER)).not.toContain("Open with the news");
     expect(inWords(agreed, "teammates.chief-of-staff")).toBe("");
     // In the user's own words, the old quote may show something else.
-    expect(agree(voice, added[1]!, "Start with the date").rules[1]).toMatchObject({ text: "Start with the date", on: true, quotes: [] });
+    expect(agree(userVoice, added[1]!, "Start with the date").rules[1]).toMatchObject({ text: "Start with the date", on: true, quotes: [] });
     const without = turnDown(agreed, added[0]!);
     expect(learn(without, { rule: "No exclamation marks!", edits: [1] }).added).toEqual([]);
   });
   it("takes a pasted style guide, one rule a line, and a rule turned down once when the user types it", () => {
     const guide = "# How I write\n\n- No exclamation marks Not “Great!” but “Great.”.\n- Numbers as figures\n- numbers as figures.\n";
     expect(addRules({ rules: [], dropped: ["Numbers as figures"] }, guide, freshId)).toMatchObject({ rules: [{ text: "No exclamation marks", on: true }, { text: "Numbers as figures", on: true }], dropped: [] });
-    expect(() => addRules(NO_VOICE, "See https://a.example", freshId)).toThrow("link");
+    expect(() => addRules(NO_USER_VOICE, "See https://a.example", freshId)).toThrow("link");
   });
 });
 
@@ -74,7 +74,7 @@ function modelWith(habits: () => unknown): { resolver: ModelResolver; prompts: s
     prompts!.push(prompt);
     return say("Done.");
   };
-  const model = { modelId: "scripted/voice", generate: step, generateStep: step };
+  const model = { modelId: "scripted/user-voice", generate: step, generateStep: step };
   return { resolver: Object.assign(() => model, { resolveId: (id: string) => id }) as never, prompts: prompts!, read: read! };
 }
 const act = async (app: OpenedPlugin, action: string, input: Record<string, unknown>) => {
@@ -114,14 +114,14 @@ describe("in the app", () => {
     await turn(app, MAKER);
     expect(prompts.at(-1)).not.toContain("No exclamation marks");
     fireEvent.click(within(rule).getByRole("button", { name: "Use it" }));
-    await waitFor(async () => expect((await app.client().view(viewRef(SLUG, "voice"))).value).toMatchObject({ rules: [{ on: true }] }), { timeout: 5_000 });
+    await waitFor(async () => expect((await app.client().view(viewRef(SLUG, "userVoice"))).value).toMatchObject({ rules: [{ on: true }] }), { timeout: 5_000 });
     for (const [worker, told] of [[MAKER, 2], ["teammates.writer", 2], ["teammates.chief-of-staff", 1]] as const) {
       await turn(app, worker);
       expect(prompts.at(-1)!.split("No exclamation marks")).toHaveLength(told);
     }
     unmount();
 
-    render(<FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}><Page item="voice" /></FlowProvider>);
+    render(<FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}><Page item="user-voice" /></FlowProvider>);
     fireEvent.change(await screen.findByRole("textbox", { name: "Add your own, one a line" }), { target: { value: "Numbers as figures" } });
     await press("Add");
     const typed = await screen.findByRole("listitem", { name: "Numbers as figures" }, { timeout: 5_000 });
@@ -133,7 +133,7 @@ describe("in the app", () => {
   it("keeps each user's rules to themselves", async () => {
     const app = await openPlugin(SLUG, { model: modelWith(() => ({ rules: [{ rule: "Theirs", edits: [1], again: "" }] })).resolver });
     const bob = async (action: string, input: Record<string, unknown>) => (await (await app.client("bob").flow(SLUG).send(action, input, { sessionId: "bobs" })).result({ pollMs: 50 })).output as { ok: boolean };
-    const rulesOf = async (user?: string) => ((await app.client(user).view(viewRef(SLUG, "voice"))).value as Voice).rules;
+    const rulesOf = async (user?: string) => ((await app.client(user).view(viewRef(SLUG, "userVoice"))).value as UserVoice).rules;
     const { id } = await act(app, "save", { title: "Plan", kind: "document", content: "It is great!", note: "", by: MAKER });
     await act(app, "save", { artifact: id, title: "", kind: "document", content: "It is good.", note: "", by: "" });
     await act(app, "addRules", { text: "Numbers as figures" });

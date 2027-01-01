@@ -7,7 +7,7 @@ import { TemplateView } from "./template-view";
 import { talkIn } from "./rules";
 import { isTemplate } from "./templates";
 import { Viewer } from "./viewer";
-import { VOICE, VoiceView } from "./voice-view";
+import { USER_VOICE, UserVoiceView } from "./user-voice-view";
 import "./artifacts.css";
 
 /** In the address in place of an artifact's id: the list, with the form for something new open. With a template's id behind it, `new-t-1`, that one is chosen. */
@@ -54,8 +54,8 @@ export function Artifacts({ open, onOpen, ...links }: WorkstationLinks & { open?
           onGone={back}
           back={backButton}
         />
-      ) : open === VOICE ? (
-        <VoiceView back={backButton} />
+      ) : open === USER_VOICE ? (
+        <UserVoiceView back={backButton} />
       ) : open !== undefined && !asking ? (
         <Viewer
           {...links}

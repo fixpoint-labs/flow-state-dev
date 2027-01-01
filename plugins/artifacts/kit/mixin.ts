@@ -6,8 +6,8 @@ import { find, type KindFacts, latest, type Library, LIMITS, listed, Refused } f
 import { modelOf } from "../ui/templates";
 import { MOST } from "../ui/comments";
 import { answerComments, talkResources } from "./comments";
-import { inWords } from "../ui/voice";
-import { readVoice, voiceResources } from "./voice";
+import { inWords } from "../ui/user-voice";
+import { readUserVoice, userVoiceResources } from "./user-voice";
 import { PARTS, partFrom, spotAtLine, spotsOf, withChanges } from "./parts";
 import { answering, contentResources, read, readContent, resources, save } from "./store";
 import { createMake, forLead, forMaker, modelBehind, readTemplate, readTemplates, templateResources } from "./templates";
@@ -166,7 +166,7 @@ const createSave = (kinds: readonly KindFacts[]) =>
   });
 
 /** The rules under a tag, so that core escapes them: they quote documents, and a document may say anything. */
-const voice = { context: { howTheUserWrites: (_input: unknown, ctx: unknown) => inWords(readVoice(ctx as BlockContext), workerIn(ctx as BlockContext)) || null } };
+const userVoice = { context: { howTheUserWrites: (_input: unknown, ctx: unknown) => inWords(readUserVoice(ctx as BlockContext), workerIn(ctx as BlockContext)) || null } };
 
 /** What Maker is told of the conversation it is in, when that is the one beside an artifact, or beside where a new one will be. */
 export function here({ artifacts, making }: Library, session: string): string {
@@ -187,13 +187,13 @@ const templatesIn = (ctx: unknown) => readTemplates(ctx as BlockContext);
 export const createMixin = (kinds: readonly KindFacts[]) =>
   defineMixin({
     name: "artifacts",
-    resources: { ...templateResources, ...voiceResources },
+    resources: { ...templateResources, ...userVoiceResources },
     presets: {
-      voice,
+      userVoice,
       tools: { tools: [listArtifacts, readArtifact, searchArtifact, createEdit(kinds), createAnswer(kinds), createSave(kinds), readTemplate, createMake(kinds, workerIn)] },
       // Every teammate carries this one, and it says something to the lead alone.
       templates: { context: (_input: unknown, ctx: unknown) => (workerIn(ctx as BlockContext) === LEAD && templatesIn(ctx).length > 0 ? forLead(templatesIn(ctx)) : undefined) },
       how: { context: (_input: unknown, ctx: unknown) => `The kinds of artifact, and how to write each:\n${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}\n\n${forMaker(templatesIn(ctx))}\n\n${here(read(ctx as BlockContext), String((ctx as BlockContext).session?.identity.id))}`.trim() },
-      default: ["tools", "templates", "voice"],
+      default: ["tools", "templates", "userVoice"],
     },
   });

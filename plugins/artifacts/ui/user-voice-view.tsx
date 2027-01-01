@@ -1,17 +1,17 @@
 /** How the user writes, on screen: learning from an edit, and the page with every rule. */
 import { useState, type ReactNode } from "react";
 import { Button, Loading, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
-import { useAct, useNames, useVoice } from "./api";
+import { useAct, useNames, useUserVoice } from "./api";
 import { useEscape } from "./bits";
 import { Changed } from "./comments-view";
-import { VOICE_LIMITS, WRITERS, type Rule } from "./voice";
+import { USER_VOICE_LIMITS, WRITERS, type Rule } from "./user-voice";
 
 /** In the address in place of an artifact's id. */
-export const VOICE = "voice";
+export const USER_VOICE = "user-voice";
 
 function useRules() {
   const act = useAct();
-  const { voice, failed, refresh } = useVoice();
+  const { userVoice, failed, refresh } = useUserVoice();
   const [problem, setProblem] = useState<string>();
   const run = async (action: string, input: Record<string, unknown>) => {
     setProblem(undefined);
@@ -24,7 +24,7 @@ function useRules() {
       return false;
     }
   };
-  return { voice, failed, refresh, problem, run };
+  return { userVoice, failed, refresh, problem, run };
 }
 type Rules = ReturnType<typeof useRules>;
 
@@ -44,7 +44,7 @@ function RuleCard({ rule, run }: { rule: Rule; run: Rules["run"] }) {
             void run("agreeRule", { id: rule.id, text }).then((done) => done && setText(undefined));
           }}
         >
-          <textarea className="wsp-field" rows={2} aria-label="The rule" value={text} maxLength={VOICE_LIMITS.rule} autoFocus onChange={(event) => setText(event.target.value.replace(/\n/g, " "))} />
+          <textarea className="wsp-field" rows={2} aria-label="The rule" value={text} maxLength={USER_VOICE_LIMITS.rule} autoFocus onChange={(event) => setText(event.target.value.replace(/\n/g, " "))} />
           <div className="af-strip">
             <Button type="submit" disabled={text.trim() === ""}>
               {rule.on ? "Save" : "Save and use it"}
@@ -79,7 +79,7 @@ function RuleCard({ rule, run }: { rule: Rule; run: Rules["run"] }) {
 /** After the user saved their own changes over a teammate's version: learn from them, if they want to. */
 export function LearnFrom({ artifact, version, onOpen, onClose }: { artifact: string; version: number; onOpen?: () => void; onClose: () => void }) {
   const act = useAct();
-  const { voice, refresh, problem, run } = useRules();
+  const { userVoice, refresh, problem, run } = useRules();
   const [state, setState] = useState<{ is: "idle" | "reading" } | { is: "failed"; said: string } | { is: "done"; added: readonly string[]; left: number }>({ is: "idle" });
   const learn = async () => {
     setState({ is: "reading" });
@@ -96,7 +96,7 @@ export function LearnFrom({ artifact, version, onOpen, onClose }: { artifact: st
       {state.is === "done" ? "Close" : "Not now"}
     </Button>
   );
-  const rules = state.is === "done" ? (voice?.rules ?? []).filter((rule) => state.added.includes(rule.id)) : [];
+  const rules = state.is === "done" ? (userVoice?.rules ?? []).filter((rule) => state.added.includes(rule.id)) : [];
   return (
     <section className="af-comments af-learn" aria-label="How you write">
       <h3>How you write</h3>
@@ -104,7 +104,7 @@ export function LearnFrom({ artifact, version, onOpen, onClose }: { artifact: st
         <>
           <p className="af-quiet" role="status">
             {state.added.length === 0 ? "These edits show no new habit." : rules.some((rule) => !rule.on) ? "Nobody follows one of these until you say yes." : ""}
-            {state.left === 0 ? "" : ` There was no room for ${state.left} more: you have ${VOICE_LIMITS.rules} rules.`}
+            {state.left === 0 ? "" : ` There was no room for ${state.left} more: you have ${USER_VOICE_LIMITS.rules} rules.`}
           </p>
           <ul>{rules.map((rule) => <RuleCard key={rule.id} rule={rule} run={run} />)}</ul>
         </>
@@ -126,42 +126,42 @@ export function LearnFrom({ artifact, version, onOpen, onClose }: { artifact: st
 }
 
 /** What there is, on the page of everything kept. */
-export function VoiceLine({ onOpen }: { onOpen: () => void }) {
-  const { voice } = useVoice();
-  if (voice === undefined) return null;
-  const on = voice.rules.filter((rule) => rule.on).length;
-  const waiting = voice.rules.length - on;
+export function UserVoiceLine({ onOpen }: { onOpen: () => void }) {
+  const { userVoice } = useUserVoice();
+  if (userVoice === undefined) return null;
+  const on = userVoice.rules.filter((rule) => rule.on).length;
+  const waiting = userVoice.rules.length - on;
   return (
-    <section aria-labelledby="af-voice">
-      <h3 id="af-voice">How you write</h3>
+    <section aria-labelledby="af-user-voice">
+      <h3 id="af-user-voice">How you write</h3>
       <div className="af-bar">
         <span className="af-quiet">
-          {voice.rules.length === 0
+          {userVoice.rules.length === 0
             ? "Change a document by hand, and Maker can learn from what you changed."
             : [on === 0 ? "" : `${on} ${on === 1 ? "rule" : "rules"} in use.`, waiting === 0 ? "" : `${waiting} ${waiting === 1 ? "waits" : "wait"} for your yes.`].join(" ").trim()}
         </span>
-        <Button onClick={onOpen}>{voice.rules.length === 0 ? "Write a rule" : "See the rules"}</Button>
+        <Button onClick={onOpen}>{userVoice.rules.length === 0 ? "Write a rule" : "See the rules"}</Button>
       </div>
     </section>
   );
 }
 
-export function VoiceView({ back }: { back: ReactNode }) {
-  const { voice, failed, refresh, problem, run } = useRules();
+export function UserVoiceView({ back }: { back: ReactNode }) {
+  const { userVoice, failed, refresh, problem, run } = useRules();
   const names = useNames();
   const [text, setText] = useState("");
   const list = (rules: readonly Rule[]) => <ul>{rules.map((rule) => <RuleCard key={rule.id} rule={rule} run={run} />)}</ul>;
-  const waiting = voice?.rules.filter((rule) => !rule.on) ?? [];
-  const on = voice?.rules.filter((rule) => rule.on) ?? [];
+  const waiting = userVoice?.rules.filter((rule) => !rule.on) ?? [];
+  const on = userVoice?.rules.filter((rule) => rule.on) ?? [];
   return (
     <>
       {back}
-      <div className="af-comments af-voice">
+      <div className="af-comments af-user-voice">
         <h2>How you write</h2>
         <p className="af-quiet">
           {WRITERS.map(names).join(" and ")} follow these rules in documents, emails and posts they write for you. New ones come from what you change by hand in a teammate’s document.
         </p>
-        {voice === undefined ? failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem> : null}
+        {userVoice === undefined ? failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem> : null}
         {problem === undefined ? null : <Problem>{problem}</Problem>}
         {waiting.length === 0 ? null : (
           <section aria-labelledby="af-waiting">
