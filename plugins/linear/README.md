@@ -2,7 +2,7 @@
 
 Ask for anything about your Linear issues, and approve its changes. Linear Assistant works with the issue tools of Linear's own MCP server, and Chief of Staff can hand it work.
 
-![The Linear page: a comment waiting for approval, shown as it will be posted, above the changes made so far](screenshot.png)
+![Linear Assistant's panel: the issues assigned to you by the day they last changed, two of them pinned](screenshot.png)
 
 ![A card in the conversation: the issues assigned to someone, grouped by priority, each on one line with its status at the end](screenshot-cards.png)
 
@@ -10,15 +10,23 @@ Ask for anything about your Linear issues, and approve its changes. Linear Assis
 
 1. In Linear, open **Settings**, then **Security & access**, and make a personal API key. You can limit it to some teams, or to reading.
 2. Pack the plugin, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/linear --out /tmp`
-3. In Workstation, open **Plugins**, add `/tmp/linear-1.4.0.fsd-plugin` and approve it. An older Workstation, which can't let a plugin name its keys, refuses the file.
+3. In Workstation, open **Plugins**, add `/tmp/linear-2.0.0.fsd-plugin` and approve it. An older Workstation, which has no connectors, refuses the file.
 4. Open **Plugins**, then **Linear**, add the key, and restart.
-5. Open **Linear** on the left bar. It says whose account it is connected to. Press **What's assigned to me?**
+5. Open **Linear Assistant**. Its panel on the right lists your issues. Ask it what's assigned to you.
 
 ## What it can do
 
 It finds and reads issues, comments and people without asking. It creates an issue, changes one or posts a comment only after you approve it, unless you turned that off. It has no tool that deletes, and it changes nothing but issues and their comments. Linear's search also covers projects and documents, so it can read those.
 
-## What it shows
+## Linear Assistant's panel
+
+Three tabs sit beside the conversation:
+
+- **Recent issues**: the 30 that changed last, yours or everyone's. A line opens to the issue in full.
+- **Pinned issues**: the ones you starred, as they are in Linear now. The star is on each line of the panel, and on an issue opened in a conversation. Pins are yours and stay in Workstation: Linear doesn't see them.
+- **Changes in Linear**: every change teammates made there, who made it, and whether Linear confirmed it. A change that gets no answer isn't sent again. It is marked, so you can look at the issue.
+
+## What it shows in a conversation
 
 Answers come as cards in the conversation, filled in from Linear and not by the model:
 
@@ -31,13 +39,9 @@ A card shows Linear as it was at the time at its foot. The round arrow reads it 
 
 ## Approving a change
 
-It asks before each change. To let some through, open **Linear** on the left bar and untick them under **Ask me before**: creating an issue, changing one, or commenting. It applies at once, to you and to every teammate with these tools. Changes made without asking are listed on the page and marked. With asking off, text planted in an issue could lead to a change you didn't ask for.
+It asks before each change. You see the issue, what changes from what to what, or the whole comment. Answer in the conversation, or on the task's card when the work came as a task.
 
-![The Linear page, where only changing an issue is let through without asking](screenshot-asking.png)
-
-Before a change, you see the issue, what changes from what to what, or the whole comment. Answer in the conversation, or on the Linear page. When the work came as a task, answer on the Linear page: a task's card has no buttons for it.
-
-The page lists every change, who asked for it, and whether Linear confirmed it. A change that gets no answer isn't sent again. It is marked, so you can look at the issue.
+To let some changes through, open **Plugins**, then **Linear**, and set a tool to **Use without asking**. It applies from the next call, to every teammate with these tools. Changes made without asking are marked under **Changes in Linear**. With asking off, text planted in an issue could lead to a change you didn't ask for.
 
 To give another teammate the same tools, add this to its file. What you set about approvals holds for them too.
 

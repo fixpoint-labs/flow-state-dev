@@ -110,6 +110,55 @@
   color: var(--ink);
 }
 
+/* A tab of the panel: a card without its frame */
+.lin-panel {
+  margin: 0;
+  padding: var(--s1);
+  border: 0;
+  background: transparent;
+}
+.lin-panel footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.lin-panel .lin-by {
+  color: var(--ink4);
+  font-size: 12px;
+}
+.lin-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* An issue's star */
+.lin-pin {
+  flex: none;
+  color: var(--ink4);
+}
+.lin-pin:hover {
+  background: var(--wash2);
+}
+.lin-card .lin-pin[aria-pressed="true"] {
+  background: transparent;
+  color: var(--accent);
+}
+.lin-issue[data-pin="true"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 var(--s1);
+}
+.lin-issue[data-pin="true"] > :first-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.lin-issue[data-pin="true"] > :not(:first-child, .lin-pin) {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
 /* One issue on one line */
 .lin-lines {
   margin: 0;

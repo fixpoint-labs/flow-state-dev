@@ -1,7 +1,7 @@
 /** What every card is drawn with: its frame, one line per issue, and an issue in full. */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { errorText, Problem, Screen, useRun } from "@flow-state-dev/workstation/plugin-ui";
-import type { Entry, IssueValue, Row } from "./api";
+import { useShown, type Entry, type IssueValue, type Row } from "./api";
 import { Markdown } from "./markdown";
 import "./linear.css";
 import "./cards.css";
@@ -46,6 +46,32 @@ export const Again = () => (
     <path d="M11.5 7a4.5 4.5 0 1 1-1.4-3.3M11.5 1.8v2.4H9.1" />
   </Svg>
 );
+
+/** Keeps an issue under Pinned issues in Linear Assistant's panel, or takes it from there. */
+export function Pin({ row: { id, title } }: { row: { id: string; title: string } }) {
+  const run = useRun("linear");
+  const { value, refresh } = useShown();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const on = value?.pins.some((one) => one.id === id) === true;
+  const press = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    await run("pin", { id, title, on: !on }).catch((error: unknown) => setProblem(errorText(error)));
+    refresh();
+    setBusy(false);
+  };
+  return (
+    <>
+      <button type="button" className="lin-tool lin-pin" aria-pressed={on} disabled={busy || value === undefined} onClick={() => void press()} aria-label={`Pin ${id}`} title={on ? "Unpin" : "Pin to Linear Assistant's panel"}>
+        <Svg>
+          <path d="M7 1.6 8.6 5l3.8.5-2.8 2.6.7 3.7L7 10l-3.3 1.8.7-3.7L1.6 5.5 5.4 5z" fill={on ? "currentColor" : "none"} />
+        </Svg>
+      </button>
+      {problem === undefined ? null : <Problem onClose={() => setProblem(undefined)}>{problem}</Problem>}
+    </>
+  );
+}
 
 /** A status's kind, drawn: how far along the circle is filled. */
 export function StatusMark({ type }: { type: string }) {
@@ -138,14 +164,14 @@ export function useAgain<T extends { readonly at: number }>(value: T, action: st
   );
   const now = newer ?? value;
   const read = new Date(now.at).toLocaleDateString("en-CA") === thisDay() ? clock(now.at) : `${day(new Date(now.at).toISOString())}, ${clock(now.at)}`;
-  return { now, button, problem: problem === undefined ? null : <Problem onRetry={() => void again()}>{problem}</Problem>, read: `Read from Linear at ${read}` };
+  return { now, button, problem: problem === undefined ? null : <Problem onRetry={() => void again()}>{problem}</Problem>, read: `Read from Linear at ${read}`, busy, again };
 }
 
-/** One issue on one line, its status at the end. It opens to the issue in full. `without` leaves out what its group says. */
-export function IssueLine({ row, without, note }: { row: Row; without?: string; note?: string }) {
+/** One issue on one line, its status at the end. It opens to the issue in full. `without` leaves out what its group says, and `pin` puts its pin beside it. */
+export function IssueLine({ row, without, note, pin = false }: { row: Row; without?: string; note?: string; pin?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
-    <li className="lin-issue">
+    <li className="lin-issue" data-pin={pin}>
       <button type="button" className="lin-line" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="lin-id">{row.id}</span>
         <span className="lin-title">{row.title}</span>
@@ -157,13 +183,14 @@ export function IssueLine({ row, without, note }: { row: Row; without?: string; 
         </span>
         <Chevron open={open} />
       </button>
-      {open ? <Details row={row} /> : null}
+      {pin ? <Pin row={row} /> : null}
+      {open ? <Details row={row} pin={!pin} /> : null}
     </li>
   );
 }
 
 /** An issue of a list, read in full once it is opened. */
-export function Details({ row: { id } }: { row: Row }) {
+export function Details({ row: { id }, pin = true }: { row: Row; pin?: boolean }) {
   const run = useRun("linear");
   const [asked, setAsked] = useState<{ issue?: IssueValue; problem?: string }>({});
   const ask = useCallback(async () => {
@@ -173,7 +200,7 @@ export function Details({ row: { id } }: { row: Row }) {
   useEffect(() => void ask(), [ask]);
   return (
     <div className="lin-details">
-      {asked.issue !== undefined ? <Issue issue={asked.issue} link /> : asked.problem !== undefined ? <Problem onRetry={() => void ask()}>{asked.problem}</Problem> : <p className="lin-soft">Reading {id}…</p>}
+      {asked.issue !== undefined ? <Issue issue={asked.issue} link pin={pin} /> : asked.problem !== undefined ? <Problem onRetry={() => void ask()}>{asked.problem}</Problem> : <p className="lin-soft">Reading {id}…</p>}
     </div>
   );
 }
@@ -235,7 +262,7 @@ function Part({ title, note, children }: { title: string; note?: string; childre
 }
 
 /** An issue in full: its facts, what it says, and what it hangs together with. */
-export function Issue({ issue, link = false }: { issue: IssueValue; link?: boolean }) {
+export function Issue({ issue, link = false, pin = false }: { issue: IssueValue; link?: boolean; pin?: boolean }) {
   const [whole, setWhole] = useState(false);
   const long = issue.description.length > 400 || issue.description.split("\n").length > 8;
   const subs = issue.subs.filter((row) => row.type !== "canceled" && row.type !== "duplicate");
@@ -315,9 +342,10 @@ export function Issue({ issue, link = false }: { issue: IssueValue; link?: boole
         </Part>
       )}
       {link ? (
-        <p className="lin-soft">
+        <div className="lin-soft lin-foot">
           <InLinear url={issue.url}>Open {issue.id} in Linear</InLinear>
-        </p>
+          {pin ? <Pin row={issue} /> : null}
+        </div>
       ) : null}
     </div>
   );

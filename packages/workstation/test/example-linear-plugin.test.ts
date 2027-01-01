@@ -39,13 +39,14 @@ async function open(steps: GeneratorModelResult[], worker = WORKER, wrap = (base
   const flow = app.client().flow(session.flowId ?? session.flowKind);
   return {
     calls,
-    shown: async () => (await app.client().view(viewRef("linear", "show"), {} as never)).value as { hasKey: boolean; changes: unknown[]; unasked: string[] },
+    shown: async () => (await app.client().view(viewRef("linear", "show"), {} as never)).value as { hasKey: boolean; changes: unknown[] },
     /** What the cards of the conversation were given, by the card's name. */
     cards: async () => {
       const { items } = (await app.client().sessions.state(session.id, { includeItems: true } as never)) as unknown as { items: { type: string; dataType?: string; value?: any }[] };
       return items.flatMap((item) => (item.dataType?.startsWith("linear:") ? [{ card: item.dataType.slice(7), ...item.value }] : []));
     },
     run: (action: string, input: Record<string, unknown>) => app.client().flow("linear").send(action, input, { sessionId: `run-${action}` }).then((sent) => sent.result({ pollMs: 50 })),
+    permit: (tool: string, permission: string) => app.client().flow("connectors").send("setPermission", { connector: "linear", tool, permission }, { sessionId: "run-permit" }).then((sent) => sent.result({ pollMs: 50 })),
     items: async () => JSON.stringify(await app.client().sessions.state(session.id, { items: true } as never)),
     /** Send a message. `asked` waits for the approval it stops at, `answer` gives it, and `done` waits for its end. */
     turn: async (message: string) => {
@@ -111,8 +112,7 @@ describe("linear plugin", () => {
     const start = (title: string) => call("CreateIssue", { team: { key: "ENG" }, title });
     const comment = call("PostComment", { body: "Hello", target: { type: "Issue", id: linear.issues[1]!.id } });
     const host = await open([start("First"), say("Made."), comment, say("Fine."), start("Second"), say("Fine.")]);
-    expect((await host.shown()).unasked).toEqual([]);
-    await host.run("setApproval", { tool: "CreateIssue", needed: false });
+    await host.permit("CreateIssue", "allow");
     await (await host.turn("File it")).done();
     expect(linear.issues.at(-1)!.title).toBe("First");
     expect((await host.shown()).changes).toMatchObject([{ tool: "CreateIssue", issue: "ENG-5", approved: false, outcome: "done" }]);
@@ -120,7 +120,7 @@ describe("linear plugin", () => {
     await other.answer((await other.asked()).suspensionId, "reject");
     await other.done();
     expect(linear.issues[1]!.comments).toEqual([]);
-    await host.run("setApproval", { tool: "CreateIssue", needed: true });
+    await host.permit("CreateIssue", "ask");
     const again = await host.turn("File another");
     await again.answer((await again.asked()).suspensionId, "reject");
     await again.done();
@@ -131,7 +131,7 @@ describe("linear plugin", () => {
     const host = await open([call("PostComment", { body: "Hello", target: { type: "Issue", id: linear.issues[1]!.id } }), say("Fine.")]);
     const turn = await host.turn("Comment");
     const { suspensionId } = await turn.asked();
-    await host.run("setApproval", { tool: "PostComment", needed: false });
+    await host.permit("PostComment", "allow");
     await turn.answer(suspensionId, "reject");
     await turn.done();
     expect(host.calls.at(-1)!.prompt).toContain("The user said no");
@@ -176,7 +176,7 @@ describe("linear plugin", () => {
     await turn.answer((await turn.asked()).suspensionId, "approve");
     await turn.done();
     expect(linear.issues[1]!.comments).toHaveLength(1);
-    expect(host.calls.at(-1)!.prompt).toContain("may or may not have been made");
+    expect(host.calls.at(-1)!.prompt).toContain("may or may not have been done");
     expect((await host.shown()).changes).toMatchObject([{ outcome: "unsure" }]);
   });
 

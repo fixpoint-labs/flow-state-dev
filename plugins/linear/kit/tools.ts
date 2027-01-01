@@ -1,20 +1,15 @@
-/** Linear's own MCP tools for issues. An answer can be shown as a card. A change is shown to the user first, unless they turned that off, and recorded. */
-import { handler, type GeneratorTool } from "@flow-state-dev/core";
+/** Linear as a connector: its own MCP tools for issues. An answer can be shown as a card, and a change is recorded. Which ask the user first is set under Plugins. */
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { getMcpToolMeta, type MCPManager } from "@flow-state-dev/tools/mcp";
-import { isUserTurn } from "@flow-state-dev/workforce";
+import { defineConnector, type Connector, type ConnectorToolOptions } from "@flow-state-dev/tools/connectors";
+import type { MCPManager } from "@flow-state-dev/tools/mcp";
 import { cardOf, type Args } from "./card";
 import { entriesOf, GROUPS, isHolder, issueOf, listCardSchema, listOf, MOST_LISTED, progressOf, querySchema, wordsOfList } from "./cards";
-import { connect, outsideText } from "./connection";
+import { keyOf, outsideText } from "./connection";
 import { CHANGES, MOST_CHANGES, type Change } from "./schema";
-import { change, read, resources } from "./store";
+import { change, resources } from "./store";
 
 /** Of Linear's 168 tools, whose descriptions fill about 590,000 characters. Deleting is left out. */
 const READS = ["GetCurrentUser", "SearchEntities", "ListUsers"];
-
-/** The heading of every approval, which the page finds them by. */
-const APPROVAL_TITLE = "Linear change";
-const UNSURE = "Linear didn't confirm this, so it may or may not have been made. Read the issue before asking for it again.";
 
 const SHOW = { type: "boolean", description: "Show the answer to the user as a card. False only when you look something up for yourself." };
 /** The argument each of these takes beside Linear's own: how its answer is shown. */
@@ -63,77 +58,46 @@ async function draw(linear: MCPManager, name: string, args: Args, answer: Args, 
   return [SHOWN, ...drawn.filter((one) => one !== undefined)].join("\n\n");
 }
 
-/** `tool`, whose answer the user can be shown as a card. */
-function shown(linear: MCPManager, tool: GeneratorTool, name: string) {
-  const showing = handler({
-    name: tool.name,
-    description: tool.description,
-    execute: async ({ card, ...args }: Args, ctx) => {
-      if (name === "ListIssues" && card) {
-        const { title, first, ...look } = listCardSchema.parse(card);
-        const query = querySchema.parse(args);
-        const list = await listOf(linear, query, ctx.signal, Math.min(first ?? MOST_LISTED, MOST_LISTED));
-        // With `first`, that Linear has more is no news.
-        const value = { title, query, first: first ?? null, ...look, ...list, more: first === undefined && list.more };
-        ctx.emit.data("linear:issues", value);
-        const words = wordsOfList(value);
-        const warning = await outsideText.warn({ source: tool.name, text: words }, ctx);
-        return { content: [...(warning === undefined ? [] : [warning]), SHOWN, words].map((text) => ({ type: "text", text })) };
-      }
-      const answer = (await linear.callTool(tool.name, args, { signal: ctx.signal, ctx })) as Args;
-      if (card !== true || answer.isError === true) return answer;
-      const words = await draw(linear, name, args, answer, ctx).catch((error: unknown) => {
-        if (ctx.signal?.aborted) throw error;
-        return "No card could be drawn, so answer in words.";
-      });
-      return { ...answer, content: [...answer.content, { type: "text", text: words }] };
-    },
-  });
-  const { jsonSchema, ...rest } = tool.inputSchema as unknown as Args;
-  const inputSchema = { ...rest, jsonSchema: { ...jsonSchema, properties: { ...jsonSchema.properties, card: CARDS[name] }, required: [...(jsonSchema.required ?? []), "card"] } };
-  return Object.assign(showing, { inputSchema }) as unknown as GeneratorTool;
-}
+/** A tool whose answer the user can be shown as a card. */
+const shown = (linear: () => MCPManager, name: string): ConnectorToolOptions => ({
+  inputSchema: (own: Args) => ({ ...own, properties: { ...own.properties, card: CARDS[name] }, required: [...(own.required ?? []), "card"] }),
+  run: async ({ card, ...args }: Args, { ctx, send }) => {
+    if (name === "ListIssues" && card) {
+      const { title, first, ...look } = listCardSchema.parse(card);
+      const query = querySchema.parse(args);
+      const list = await listOf(linear(), query, ctx.signal, Math.min(first ?? MOST_LISTED, MOST_LISTED));
+      // With `first`, that Linear has more is no news.
+      const value = { title, query, first: first ?? null, ...look, ...list, more: first === undefined && list.more };
+      ctx.emit.data("linear:issues", value);
+      const words = wordsOfList(value);
+      const warning = await outsideText.warn({ source: "mcp__linear__ListIssues", text: words }, ctx);
+      return { content: [...(warning === undefined ? [] : [warning]), SHOWN, words].map((text) => ({ type: "text", text })) };
+    }
+    const answer = (await send(args)) as Args;
+    if (card !== true || answer.isError === true) return answer;
+    const words = await draw(linear(), name, args, answer, ctx).catch((error: unknown) => {
+      if (ctx.signal?.aborted) throw error;
+      return "No card could be drawn, so answer in words.";
+    });
+    return { ...answer, content: [...answer.content, { type: "text", text: words }] };
+  },
+});
 
-/**
- * The same each time this one call runs, and another for each other call. `ctx.idempotencyKey` is that for a
- * step, but isn't set for a tool, so it is read from where the call stands in its request.
- */
-function idOf(ctx: BlockContext): string {
-  const id = ctx._blockIdentity?.blockInstanceId;
-  if (id === undefined) throw new Error("This call can't be told from another, so nothing was sent.");
-  return id;
-}
-
-/** `tool`, run only once the user has seen what it will send and approved it, or let every change of its kind through. */
-function approved(linear: MCPManager, tool: GeneratorTool, name: Change["tool"]) {
-  const asking = handler({
-    name: tool.name,
-    description: `${tool.description} The user approves it first, unless they turned that off for it.`,
-    resources,
-    execute: async (args: Args, ctx) => {
-      // Linear also takes a comment on a document, a project or a pull request, which the card couldn't name.
-      if (args.target !== undefined && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
-      const { prompt, ...card } = await cardOf(linear, name, args, ctx.signal);
-      const id = idOf(ctx);
-      // This runs again from the top once the user answers: one that was asked about still waits for that answer.
-      const approved = await change(ctx, (now) => {
-        const asks = now.asked.includes(id) || !now.unasked.includes(name);
-        return { state: asks && !now.asked.includes(id) ? { ...now, asked: [id, ...now.asked].slice(0, MOST_CHANGES) } : now, result: asks };
-      });
-      if (approved) {
-        // A task's card has no buttons for an approval; the Linear page has them.
-        const answer = await ctx.suspendForUser({ kind: "approval", title: APPROVAL_TITLE, prompt: isUserTurn(ctx) ? prompt : `${prompt}\n\nAnswer on the Linear page.` });
-        if (answer.cancelled || !answer.approved) throw new Error("The user said no. Nothing was changed. Don't ask again.");
-      }
-
-      // Sent before, and Workstation stopped before Linear answered: never sent twice.
-      if (read(ctx).changes.some((one) => one.id === id)) throw new Error(UNSURE);
+/** A tool that changes Linear: each approval says it in words, and each change is recorded. */
+const changes = (linear: () => MCPManager, name: Change["tool"]): ConnectorToolOptions => {
+  const cardFor = (args: Args, ctx: BlockContext) => {
+    // Linear also takes a comment on a document, a project or a pull request, which the card couldn't name.
+    if (args.target !== undefined && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
+    return cardOf(linear(), name, args, ctx.signal);
+  };
+  return {
+    prompt: async (args: Args, ctx) => (await cardFor(args, ctx)).prompt,
+    run: async (args: Args, { ctx, id, approved, send }) => {
+      const { prompt: _prompt, ...card } = await cardFor(args, ctx);
       const by = (ctx.session?.state as { workerId?: unknown } | undefined)?.workerId;
       const entry: Change = { id, tool: name, ...card, by: typeof by === "string" ? by : null, at: Date.now(), approved, outcome: "unsure" };
-      await change(ctx, (now) => ({ state: { ...now, changes: [entry, ...now.changes].slice(0, MOST_CHANGES) }, result: undefined }));
-      const result = (await linear.callTool(tool.name, args, { signal: ctx.signal, ctx }).catch(() => {
-        throw new Error(UNSURE);
-      })) as Args;
+      await change(ctx, (now) => ({ state: { ...now, changes: [entry, ...now.changes.filter((one) => one.id !== id)].slice(0, MOST_CHANGES) }, result: undefined }));
+      const result = (await send(args)) as Args;
       // Linear's answer numbers a new issue.
       const made = (result.structuredContent?.issue ?? {}) as Partial<Record<"identifier" | "url", string>>;
       const settled: Change = { ...entry, outcome: result.isError === true ? "refused" : "done", issue: entry.issue ?? made.identifier ?? null, url: entry.url ?? made.url ?? null };
@@ -141,15 +105,25 @@ function approved(linear: MCPManager, tool: GeneratorTool, name: Change["tool"])
       ctx.emit.data("linear:change", settled);
       return result;
     },
+  };
+};
+
+function connect(key: string | undefined): Connector {
+  const server = () => connector.server!;
+  const connector: Connector = defineConnector({
+    name: "linear",
+    title: "Linear",
+    resources,
+    server: key === undefined ? undefined : { type: "http", url: "https://mcp.linear.app/mcp", headers: { Authorization: `Bearer ${key}` } },
+    tools: {
+      ...Object.fromEntries(READS.map((name) => [name, {}])),
+      ...Object.fromEntries(Object.keys(CARDS).map((name) => [name, shown(server, name)])),
+      ...Object.fromEntries(CHANGES.map((name) => [name, changes(server, name)])),
+    },
   });
-  return Object.assign(asking, { inputSchema: tool.inputSchema }) as unknown as GeneratorTool;
+  return connector;
 }
 
-export const linearTools = (linear: MCPManager) => async () => {
-  await connect(linear);
-  return (await linear.getTools()).flatMap((tool) => {
-    const name = getMcpToolMeta(tool)!.mcp.originalName;
-    if (name in CARDS) return [shown(linear, tool, name)];
-    return READS.includes(name) ? [tool] : (CHANGES as readonly string[]).includes(name) ? [approved(linear, tool, name as Change["tool"])] : [];
-  });
-};
+let made: Connector | undefined;
+/** The one connection, shared by the tools, the panels and the cards. */
+export const linearConnector = () => (made ??= connect(keyOf()));

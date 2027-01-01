@@ -93,6 +93,8 @@ export interface StandIn {
   readonly calls: { tool: string; args: Json }[];
   /** Refuse every key, or take each call to `silent` and never answer. */
   readonly set: { refuse?: boolean; silent?: string };
+  /** Issues by a number they had before they moved to another team. */
+  readonly moved: Map<string, StandInIssue>;
   close(): Promise<void>;
 }
 
@@ -100,6 +102,7 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
   const data = issues();
   const calls: StandIn["calls"] = [];
   const set: StandIn["set"] = {};
+  const moved: StandIn["moved"] = new Map();
 
   const entryOf = (issue: StandInIssue) => ({
     id: issue.id, type: "Issue", identifier: issue.identifier, title: issue.title, status: issue.status, statusType: issue.statusType, priority: issue.priority,
@@ -117,7 +120,7 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
       pullRequests: issue.identifier === "ENG-2" ? [{ number: 482, title: "Send a receipt once a payment clears", url: "https://github.com/example/shop/pull/482", status: "open" }] : [],
     };
   };
-  const find = (ref: unknown) => data.find((issue) => issue.id === ref || issue.identifier === ref);
+  const find = (ref: unknown) => data.find((issue) => issue.id === ref || issue.identifier === ref) ?? moved.get(String(ref));
   const apply = (issue: StandInIssue, args: Json) => {
     const state = (args.state as { name?: string } | undefined)?.name;
     if (state !== undefined && STATUS[state] === undefined) throw new Error(`No workflow state named "${state}" in team ENG`);
@@ -128,6 +131,8 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
     if (args.assignee !== undefined) issue.assignee = [SAM, KIM].find((user) => user.id === (args.assignee as { id: string } | null)?.id);
     if (args.dueDate !== undefined) issue.dueDate = (args.dueDate as { date: string } | null)?.date ?? null;
   };
+  /** Like Linear, only the fields asked for, when any are named. */
+  const pick = (entity: Json, select?: Json): Json => (select === undefined ? entity : Object.fromEntries(Object.entries(entity).filter(([name]) => name === "id" || name in select)));
   const answer = (tool: string, args: any): Json => {
     switch (tool) {
       case "GetCurrentUser":
@@ -140,12 +145,14 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
         const not = (args.filter?.statusType?.$not ?? []) as string[];
         const { type, userId } = args.view;
         const mine = data.filter((issue) => (type === "User" ? issue.assignee?.id === userId : type === "Project" ? issue.project : type === "Cycle" ? issue.cycle : true) && (args.filter?.assignee?.$is !== "current" || issue.assignee === SAM) && !not.includes(issue.statusType));
+        if (args.orderBy === "updatedAt") mine.sort((a, b) => entryOf(b).updatedAt.localeCompare(entryOf(a).updatedAt));
         const { skip = 0, limit = 25 } = args;
         if (limit > 50) throw new Error("limit must be at most 50");
         const page = mine.slice(skip, skip + limit);
-        return { page: { offset: skip, count: page.length, hasMore: skip + limit < mine.length }, issues: page.map(entryOf) };
+        return { page: { offset: skip, count: page.length, hasMore: skip + limit < mine.length }, issues: page.map((issue) => pick(entryOf(issue), args.select)) };
       }
       case "RetrieveEntities":
+        if (args.entities.length > 10) throw new Error("at most 10 entities at a time");
         return {
           entities: args.entities.flatMap((one: { type: string; id: string }) => {
             if (one.type === "Team") return one.id === TEAM.key ? [TEAM] : [];
@@ -153,7 +160,7 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
             const holder = HOLDERS[one.type];
             if (holder !== undefined) return one.id === holder.id || one.id === holder.identifier ? [holder] : [];
             const issue = find(one.id);
-            return issue === undefined ? [] : [wholeOf(issue)];
+            return issue === undefined ? [] : [pick(wholeOf(issue), args.selectByType?.Issue)];
           }),
         };
       case "QueryIssueActivity": {
@@ -220,6 +227,7 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
     issues: data,
     calls,
     set,
+    moved,
     close: () => new Promise((done) => (server.closeAllConnections(), server.close(() => done()))),
   };
 }

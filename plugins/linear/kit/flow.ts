@@ -1,34 +1,20 @@
-/** The plugin's flow: what its page reads (`show`), and what the page and the cards ask Linear for. None of it changes Linear. */
+/** The plugin's flow: what its panels read (`show`), the user's pins, and what the panels and the cards ask Linear for. None of it changes Linear. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
+import type { Connector } from "@flow-state-dev/tools/connectors";
 import type { MCPManager } from "@flow-state-dev/tools/mcp";
 import { z } from "zod";
-import type { Args } from "./card";
-import { issueOf, listOf, MOST_LISTED, progressOf, querySchema } from "./cards";
-import { connect } from "./connection";
-import { CHANGES, stateSchema } from "./schema";
+import { issueOf, issuesOf, listOf, MOST_LISTED, progressOf, querySchema } from "./cards";
+import { MOST_PINS, pinSchema, stateSchema } from "./schema";
 import { change, read, resources } from "./store";
 
-export function createFlow(linear: MCPManager | undefined) {
-  const check = handler({
-    name: "check",
-    inputSchema: z.object({}),
-    outputSchema: z.object({ name: z.string().nullable(), problem: z.string().nullable() }),
-    execute: async (_input, ctx) => {
-      if (linear === undefined) return { name: null, problem: "There is no Linear key yet." };
-      const problem = await connect(linear);
-      if (problem !== undefined) return { name: null, problem };
-      const answer = (await linear.callTool("mcp__linear__GetCurrentUser", {}, { signal: ctx.signal })) as Args;
-      const name = answer.structuredContent?.user?.name;
-      return typeof name === "string" ? { name, problem: null } : { name: null, problem: "Linear didn't say whose key this is." };
-    },
-  });
+export function createFlow({ server: linear, connect }: Connector) {
   const reader = <I extends z.ZodType, O>(name: string, inputSchema: I, ask: (server: MCPManager, input: z.infer<I>, signal?: AbortSignal) => Promise<O>) => ({
     inputSchema,
     block: handler({
       name,
       inputSchema,
       execute: async (input: z.infer<I>, ctx) => {
-        const problem = linear === undefined ? "There is no Linear key." : await connect(linear);
+        const problem = await connect();
         if (problem !== undefined) throw new Error(problem);
         const found = await ask(linear!, input, ctx.signal);
         if (found === undefined) throw new Error("Linear doesn't have this any more.");
@@ -39,20 +25,21 @@ export function createFlow(linear: MCPManager | undefined) {
   const list = reader("list", z.object({ query: querySchema, first: z.number().int().positive().nullable() }), (server, { query, first }, signal) => listOf(server, query, signal, Math.min(first ?? MOST_LISTED, MOST_LISTED)));
   const issue = reader("issue", z.object({ id: z.string() }), (server, { id }, signal) => issueOf(server, id, signal));
   const progress = reader("progress", z.object({ type: z.enum(["Project", "Cycle", "ProjectMilestone"]), id: z.string() }), (server, { type, id }, signal) => progressOf(server, type, id, signal));
-  const setApproval = handler({
-    name: "set-asking",
-    inputSchema: z.object({ tool: z.enum(CHANGES), needed: z.boolean() }),
-    outputSchema: z.object({ unasked: z.array(z.enum(CHANGES)) }),
+  const pinned = reader("pinned", z.object({ ids: z.array(z.string()).max(MOST_PINS) }), (server, { ids }, signal) => issuesOf(server, ids, signal));
+  const pin = handler({
+    name: "pin",
+    inputSchema: pinSchema.extend({ on: z.boolean() }),
     resources,
-    execute: ({ tool, needed }, ctx) =>
+    execute: ({ on, ...issue }, ctx) =>
       change(ctx, (now) => {
-        const unasked = [...now.unasked.filter((one) => one !== tool), ...(needed ? [] : [tool])];
-        return { state: { ...now, unasked }, result: { unasked } };
+        const others = now.pins.filter((one) => one.id !== issue.id);
+        if (on && others.length >= MOST_PINS) throw new Error(`${MOST_PINS} issues are pinned already. Unpin one first.`);
+        return { state: { ...now, pins: on ? [issue, ...others] : others }, result: { pinned: on } };
       }),
   });
   const show = defineView({
     scope: "user",
-    description: "Whether a key is set, the changes made in Linear, and which are made without asking.",
+    description: "Whether a key is set, the changes made in Linear, and the issues the user pinned.",
     block: handler({
       name: "show",
       inputSchema: z.object({}),
@@ -61,5 +48,5 @@ export function createFlow(linear: MCPManager | undefined) {
       execute: (_input, ctx) => ({ ...read(ctx), hasKey: linear !== undefined }),
     }),
   });
-  return defineFlow({ kind: "linear", actions: { check: { inputSchema: check.inputSchema, block: check }, list, issue, progress, setApproval: { inputSchema: setApproval.inputSchema, block: setApproval } }, views: { show } })({ id: "linear" });
+  return defineFlow({ kind: "linear", actions: { list, issue, progress, pinned, pin: { inputSchema: pin.inputSchema, block: pin } }, views: { show } })({ id: "linear" });
 }

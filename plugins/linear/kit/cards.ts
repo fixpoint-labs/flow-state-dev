@@ -48,7 +48,7 @@ const DAY = 86_400_000;
 /** A started issue nobody touched for this long is worth a look. */
 const QUIET_DAYS = 14;
 
-const ROW = { identifier: true, title: true, url: true, status: true, statusType: true, priority: true, assignee: true, dueDate: true, project: true, cycle: true, labels: true };
+const ROW = { identifier: true, title: true, url: true, status: true, statusType: true, priority: true, assignee: true, dueDate: true, project: true, cycle: true, labels: true, updatedAt: true };
 
 const nameOf = (value: unknown): string | null => (typeof value === "string" ? value : ((value as Args | null | undefined)?.name ?? null));
 const rowOf = (issue: Args): Row => ({
@@ -88,6 +88,19 @@ export async function listOf(linear: MCPManager, query: Query, signal?: AbortSig
   // An issue that moved between two pages is in both.
   const found = new Map(pages.flatMap((one) => ((one.issues ?? []) as Args[]).map((issue) => [issue.identifier, rowOf(issue)] as const)));
   return { issues: [...found.values()], more: pages.at(-1)!.page?.hasMore === true, at: Date.now() };
+}
+
+/** Linear takes no more entities in one call. */
+const MOST_ENTITIES = 10;
+
+/** The issues by these numbers, in this order; null for one Linear no longer has. */
+export async function issuesOf(linear: MCPManager, ids: readonly string[], signal?: AbortSignal) {
+  const some = async (few: readonly string[]) => ((await ask(linear, "RetrieveEntities", { entities: few.map((id) => ({ type: "Issue", id })), selectByType: { Issue: ROW } }, signal)).entities as Args[]).map(rowOf);
+  const tens = Array.from({ length: Math.ceil(ids.length / MOST_ENTITIES) }, (_, i) => ids.slice(i * MOST_ENTITIES, (i + 1) * MOST_ENTITIES));
+  const found = new Map((await Promise.all(tens.map(some))).flat().map((row) => [row.id, row]));
+  // An issue moved to another team answers under its new number, so one not found is asked for by itself.
+  const issues = await Promise.all(ids.map(async (id) => ({ id, issue: found.get(id) ?? (await some([id]))[0] ?? null })));
+  return { issues, at: Date.now() };
 }
 
 const RELATION: Record<string, readonly [outbound: string, inbound: string]> = { blocks: ["Blocks", "Blocked by"], duplicate: ["Duplicate of", "Duplicated by"] };

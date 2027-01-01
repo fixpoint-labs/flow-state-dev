@@ -1,9 +1,10 @@
-/** The `linear` example plugin's page, built as the app builds it, over the real host and a stand-in for Linear. */
+/** The `linear` example plugin's panels and cards, built as the app builds it, over the real host and a stand-in for Linear. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlowProvider } from "@flow-state-dev/react";
 import { callTool, closePlugins, loadScreen, openPlugin, say, scriptedModel } from "./example-plugin-host";
+import { messageTeammate } from "../plugin-ui/data";
 import { linearStandIn, more, type StandIn } from "./linear-stand-in";
 
 const SLUG = "linear";
@@ -25,69 +26,95 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function show(key: string, steps = [say("Two issues.")]) {
+async function show(panel: string, key = KEY, steps = [say("Hello.")]) {
   vi.stubEnv("LINEAR_API_KEY", key);
-  const { resolver, calls } = scriptedModel(steps);
-  const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<{ openTeammate: (id: string) => void }>(SLUG, "main-page.tsx")]);
-  const openTeammate = vi.fn();
-  render(
-    <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-      <Page openTeammate={openTeammate} />
-    </FlowProvider>,
-  );
-  return { openTeammate, calls };
+  const [app, Panel] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(steps).resolver }), loadScreen<object>(SLUG, `panel-${panel}.tsx`)]);
+  const draw = () =>
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Panel />
+      </FlowProvider>,
+    );
+  draw();
+  return { app, draw };
 }
+const act = (app: Awaited<ReturnType<typeof openPlugin>>, action: string, input: object) => app.client().flow(SLUG).send(action, input as never, { sessionId: `run-${Math.random()}` }).then((sent) => sent.result({ pollMs: 50 }));
+const soon = { timeout: 8_000 };
 
-describe("linear page", () => {
-  it("says how to add a key before anything else, and where the key is sent", async () => {
-    await show("");
-    expect(await screen.findByText(/It needs a key first, which is sent to mcp\.linear\.app and nowhere else/, undefined, { timeout: 5_000 })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Ask" })).toBeNull();
+describe("linear panel", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("says how to add a key, and where the key is sent", async () => {
+    await show("recent", "");
+    expect(await screen.findByText(/It needs a key first, which is sent to mcp\.linear\.app and nowhere else/, undefined, soon)).toBeTruthy();
     expect(linear.calls).toEqual([]);
   });
 
-  it("says whose Linear it is, and hands a question to Linear Assistant", async () => {
-    const { openTeammate, calls } = await show(KEY);
-    expect(await screen.findByText("Connected to Linear as Sam Rivera", undefined, { timeout: 5_000 })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Ask Linear Assistant"), { target: { value: "What's late?" } });
-    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
-    await vi.waitFor(() => expect(openTeammate).toHaveBeenCalledWith("linear.assistant"), { timeout: 5_000 });
-    await vi.waitFor(() => expect(calls[0]?.prompt).toContain("What's late?"), { timeout: 5_000 });
+  it("lists the user's own issues by the day they last changed, and everyone's once chosen", async () => {
+    linear.issues[2]!.updatedAt = "2020-03-04T12:00:00.000Z";
+    await show("recent");
+    await screen.findByText("Checkout fails on an expired card", undefined, soon);
+    expect(screen.getAllByRole("heading", { level: 4 }).map((one) => one.textContent)).toEqual(["Today", "Mar 4, 2020"]);
+    expect(screen.queryByText("Send receipts by email")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Changed last"), { target: { value: "all" } });
+    expect(await screen.findByText("Send receipts by email", undefined, soon)).toBeTruthy();
   });
 
-  it("shows a change that waits, exactly as it will be sent, and takes the answer", async () => {
-    const text = "Ships on **Friday**\n```\nnot the end";
-    await show(KEY, [callTool("mcp__linear__PostComment", { body: text, target: { type: "Issue", id: linear.issues[1]!.id } }), say("Posted.")]);
-    fireEvent.change(await screen.findByLabelText("Ask Linear Assistant", undefined, { timeout: 5_000 }), { target: { value: "Comment" } });
-    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
-    const approve = await screen.findByRole("button", { name: "Approve" }, { timeout: 8_000 });
-    expect(document.querySelector("pre")!.textContent).toBe(`ENG-2 Send receipts by email\n\n${text}`);
-    expect(linear.issues[1]!.comments).toEqual([]);
-    fireEvent.click(approve);
-    expect(await screen.findByText("Commented on", { exact: false }, { timeout: 8_000 })).toBeTruthy();
-    await vi.waitFor(() => expect(linear.issues[1]!.comments).toEqual([{ by: "Sam Rivera", text }]), { timeout: 5_000 });
-    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  it("pins an issue and unpins it, and the pin shows what Linear says now", async () => {
+    const { app } = await show("recent");
+    const pin = await screen.findByRole("button", { name: "Pin ENG-1" }, soon);
+    fireEvent.click(pin);
+    await vi.waitFor(() => expect(pin.getAttribute("aria-pressed")).toBe("true"), soon);
+    cleanup();
+    linear.issues[0]!.title = "Checkout fails on any card";
+    const Pinned = await loadScreen<object>(SLUG, "panel-pinned.tsx");
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Pinned />
+      </FlowProvider>,
+    );
+    expect(await screen.findByText("Checkout fails on any card", undefined, soon)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Pin ENG-1" }));
+    expect(await screen.findByText(/Nothing is pinned yet/, undefined, soon)).toBeTruthy();
   });
 
-  it("asks before every kind of change until one is unticked, and keeps that", async () => {
-    await show(KEY);
-    const box = (name: RegExp) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
-    await screen.findByRole("group", { name: "Ask me before" }, { timeout: 5_000 });
-    expect(screen.getAllByRole("checkbox").map((one) => (one as HTMLInputElement).checked)).toEqual([true, true, true]);
-    fireEvent.click(box(/Commenting/));
-    await vi.waitFor(() => expect(box(/Commenting/).checked).toBe(false), { timeout: 5_000 });
-    expect(await screen.findByText(/could then lead to a change you didn't ask for/, undefined, { timeout: 5_000 })).toBeTruthy(); // Kept on the server.
-    expect(box(/Creating/).checked && box(/Changing/).checked).toBe(true);
+  it("keeps a pin Linear no longer has, or has under another number, and says so", async () => {
+    linear.issues.push(...more(11));
+    const { app } = await show("pinned");
+    await screen.findByText(/Nothing is pinned yet/, undefined, soon);
+    for (const one of [...linear.issues.slice(4), { identifier: "ENG-2", title: "Receipts" }, { identifier: "ENG-900", title: "Gone" }]) await act(app, "pin", { id: one.identifier, title: one.title, on: true });
+    const moved = linear.issues[1]!;
+    linear.moved.set("ENG-2", moved);
+    moved.identifier = "PAY-7";
+    expect(await screen.findByText(/Linear no longer has it/, undefined, soon)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Read it from Linear again" }));
+    expect(await screen.findByText(/now PAY-7/, undefined, soon)).toBeTruthy();
+    expect(screen.getByText("Made-up issue 110")).toBeTruthy();
   });
 
   it("says so when Linear doesn't accept the key, and tries again on request", async () => {
     linear.set.refuse = true;
-    await show(KEY);
-    expect(await screen.findByText(/didn't accept the key/, undefined, { timeout: 5_000 })).toBeTruthy();
+    await show("recent");
+    expect(await screen.findByText(/didn't accept the key/, undefined, soon)).toBeTruthy();
     linear.set.refuse = false;
     fireEvent.click(screen.getByRole("button", { name: /try again/i }));
-    expect(await screen.findByText("Connected to Linear as Sam Rivera", undefined, { timeout: 5_000 })).toBeTruthy();
+    expect(await screen.findByText("Checkout fails on an expired card", undefined, soon)).toBeTruthy();
     expect(document.body.textContent).not.toContain(KEY);
+  });
+
+  it("lists a change a teammate made, and reads the issues again once it is made", async () => {
+    const { app } = await show("recent", KEY, [callTool("mcp__linear__UpdateIssue", { issue: { type: "Issue", id: "ENG-1" }, title: "Cards fail" }), say("Done.")]);
+    await screen.findByText("Checkout fails on an expired card", undefined, soon);
+    await app.client().flow("connectors").send("setPermission", { connector: "linear", tool: "UpdateIssue", permission: "allow" }, { sessionId: "run-permit" }).then((sent) => sent.result({ pollMs: 50 }));
+    await messageTeammate(app.client(), "linear.assistant", "Rename ENG-1");
+    expect(await screen.findByText("Cards fail", undefined, { timeout: 15_000 })).toBeTruthy();
+    const Changes = await loadScreen<object>(SLUG, "panel-changes.tsx");
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Changes />
+      </FlowProvider>,
+    );
+    expect(await screen.findByText(/, without asking, Linear Assistant/, undefined, soon)).toBeTruthy();
   });
 });
 

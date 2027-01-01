@@ -1,33 +1,36 @@
-/** Linear: its own MCP tools for its teammate, and cards for what it finds, and a page for approvals and the changes made. */
+/** Linear: its own MCP tools for its teammate, cards for what it finds, and tabs in that teammate's panel. */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineKit, defineMixin } from "@flow-state-dev/core";
-import { connectTo, keyOf } from "./connection";
+import { defineKit } from "@flow-state-dev/core";
 import { createFlow } from "./flow";
-import { resources } from "./store";
-import { linearTools } from "./tools";
+import { linearConnector } from "./tools";
 
-const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } } as const;
+const WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs" } } as const;
 const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } } as const;
+const CONNECTORS = { kitName: "connectors", slots: { connectors: "connectors.connectors" } } as const;
 const CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } } as const;
 
+/** The one teammate whose panel has the tabs. */
+const worker = "linear.assistant";
 /** A screen's file in this plugin's `ui/`. */
 const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 
 export default defineKit({
   name: "linear",
-  requires: [WORKSTATION, WORKFORCE, CARDS],
+  requires: [WORKSTATION, WORKFORCE, CONNECTORS, CARDS],
   contributes: () => {
-    const key = keyOf();
+    const linear = linearConnector();
     return {
       // Off until a worker's file picks it: `mixins: { linear: [tools] }`.
-      [WORKFORCE.slots.uses]: [defineMixin({ name: "linear", resources, presets: { tools: { tools: key === undefined ? [] : linearTools(connectTo(key)) }, default: [] } })],
-      [WORKSTATION.slots.pages]: { linear: { title: "Linear", entry: ui("main-page.tsx") } },
+      [WORKFORCE.slots.uses]: [linear.mixin],
+      [CONNECTORS.slots.connectors]: { linear },
+      [WORKSTATION.slots.panelTabs]: {
+        "linear-recent": { title: "Recent issues", order: 1, icon: "history", worker, entry: ui("panel-recent.tsx") },
+        "linear-pinned": { title: "Pinned issues", order: 2, icon: "star", worker, entry: ui("panel-pinned.tsx") },
+        "linear-changes": { title: "Changes in Linear", order: 3, icon: "clipboard-list", worker, entry: ui("panel-changes.tsx") },
+      },
       [CARDS.slots.renderers]: Object.fromEntries(["issues", "issue", "progress", "activity", "change"].map((name) => [`data:linear:${name}`, { entry: ui(`card-${name}.tsx`) }])),
     };
   },
-  install: () => {
-    const key = keyOf();
-    return { flows: [createFlow(key === undefined ? undefined : connectTo(key))] };
-  },
+  install: () => ({ flows: [createFlow(linearConnector())] }),
 });

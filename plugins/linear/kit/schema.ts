@@ -1,4 +1,4 @@
-/** The record of changes made in Linear, and which kinds of change the user lets through without asking. */
+/** What the plugin keeps: the changes made in Linear, and the issues the user pinned. */
 import { z } from "zod";
 
 /** The tools that change Linear. */
@@ -24,15 +24,16 @@ export const changeSchema = z.object({
 });
 export type Change = z.infer<typeof changeSchema>;
 
+/** An issue the user keeps at hand. Its title is for when Linear can't be read. */
+export const pinSchema = z.object({ id: z.string(), title: z.string() });
+
 export const stateSchema = z.object({
   changes: z.array(changeSchema).default([]),
-  /** What is done without asking. Empty, and when the record can't be read: ask before each change. */
-  unasked: z.array(z.enum(CHANGES)).default([]),
-  /** The changes the user was asked about, by id: their answer counts, whatever is let through since. */
-  asked: z.array(z.string()).default([]),
+  pins: z.array(pinSchema).default([]),
 });
 export type State = z.infer<typeof stateSchema>;
-export const EMPTY: State = { changes: [], unasked: [], asked: [] };
+export const EMPTY: State = { changes: [], pins: [] };
 
 /** The newest kept. */
 export const MOST_CHANGES = 200;
+export const MOST_PINS = 50;

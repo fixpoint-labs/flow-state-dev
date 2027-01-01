@@ -1,6 +1,6 @@
 {
   "name": "linear",
-  "version": "1.4.1",
+  "version": "2.0.0",
   "private": true,
   "description": "Teammates read your Linear issues, and create, change or comment on them once you approve each change, or without asking where you allow it.",
   "files": [
@@ -15,6 +15,7 @@
   },
   "flowState": {
     "icon": "icon.svg",
+    "category": "connectors",
     "keys": [
       {
         "name": "LINEAR_API_KEY",

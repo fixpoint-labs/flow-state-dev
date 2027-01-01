@@ -1,4 +1,4 @@
-/** The plugin's data as its page reads it. Written again here: a screen can't import `kit/`. */
+/** The plugin's data as its screens read it. Written again here: a screen can't import `kit/`. */
 import { useLive } from "@flow-state-dev/workstation/plugin-ui";
 
 export interface Change {
@@ -16,7 +16,7 @@ export interface Change {
 export interface Shown {
   readonly hasKey: boolean;
   readonly changes: readonly Change[];
-  readonly unasked: readonly Change["tool"][];
+  readonly pins: readonly { readonly id: string; readonly title: string }[];
 }
 
 export const DID = { CreateIssue: "Created", UpdateIssue: "Changed", PostComment: "Commented on" } as const;
@@ -49,6 +49,11 @@ export interface Listed {
   readonly issues: readonly Row[];
   /** Linear has others that weren't read. */
   readonly more: boolean;
+  readonly at: number;
+}
+/** The pinned issues as they are now; null for one Linear no longer has. */
+export interface PinnedValue {
+  readonly issues: readonly { readonly id: string; readonly issue: Row | null }[];
   readonly at: number;
 }
 export interface IssuesValue extends Listed {
