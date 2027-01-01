@@ -343,6 +343,7 @@ describe("ux-studio screens", () => {
     // The page's own picture goes to the model when it is shown, and isn't kept as one the user gave.
     fireEvent.click(await screen.findByRole("button", { name: "Show UX Studio this picture: Orders" }));
     expect(await screen.findByRole("button", { name: "Take out Orders" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Show UX Studio this picture: Orders" }) as HTMLButtonElement).disabled).toBe(true);
     await send("Which one?");
     // Refused once: the words and the picture are still there, and sending again keeps the picture once.
     await waitFor(() => expect(refuse).toBe(false), { timeout: 10_000 });

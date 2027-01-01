@@ -225,7 +225,8 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
   const draft = useDraftSend("ux-studio", one.id, pictures);
   // What is on screen: the idea, or the app as it is now. UX Studio sees it only when the user shows it.
   const now = one.screens.at(-1);
-  const onScreen = usePicture(one.id, idea === undefined ? (now?.id ?? null) : idea.noPicture === null ? idea.id : null);
+  const shown = idea === undefined ? now?.id : idea.noPicture === null ? idea.id : undefined;
+  const onScreen = usePicture(one.id, shown ?? null);
   const nameOnScreen = idea?.title ?? now?.label ?? "";
   const [over, setOver] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -390,8 +391,8 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
                   look="quiet"
                   aria-label={`Show UX Studio this picture: ${nameOnScreen}`}
                   title={`Show UX Studio this picture: ${nameOnScreen}`}
-                  disabled={pictures.files.some((file) => file.own && file.name === nameOnScreen)}
-                  onClick={() => pictures.add([fileOf(onScreen, nameOnScreen)], true)}
+                  disabled={pictures.files.some((file) => file.own === shown)}
+                  onClick={() => pictures.add([fileOf(onScreen, nameOnScreen)], shown)}
                 >
                   <svg viewBox="0 0 16 16" aria-hidden="true">
                     <path d="M1.5 8S4 3.8 8 3.8 14.5 8 14.5 8 12 12.2 8 12.2 1.5 8 1.5 8z" />
