@@ -16,7 +16,7 @@ export default defineKit({
   requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKSTATION.slots.pages]: { "follow-ups": { title: "Follow-ups", icon: "list-checks", waiting: "follow-ups/needsYouCount", entry: ui("main-page.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { "follow-ups": { title: "Find follow-ups", entry: ui("reply-button.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "follow-ups": { title: "Find follow-ups", icon: "list-checks", entry: ui("reply-button.tsx") } },
     [WORKFORCE.slots.workerFlows]: { [KEEPER]: keeper },
   }),
   install: () => ({ flows: [createFlow()] }),
