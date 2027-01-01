@@ -181,12 +181,23 @@ export const scansIn = (text: string): number => pagesOf(text).filter(({ lines, 
 
 // --- Answers by kind ----------------------------------------------------------------------------
 
-/** An amount's figure and currency, or `undefined` when it isn't one. */
-export function amountOf(answer: string): { figure: number; currency: string } | undefined {
-  const found = /^(-?[\d,]*\.?\d+)\s*([A-Z]{3}|%)?$/.exec(answer.trim());
+/** What an amount is for each of, at its end: "a month", "per 1,000 units", "/night", "each". A second amount or a condition after it is no part of it. */
+const PER = /(?:(?:\s+(?:per|an?|for (?:each|every))\s+|\s*\/\s*)(?<of>(?:\d[\d,]*\s+)?(?!\d)WORD(?:[ -]WORD){0,3})|,?\s+(?<each>each))\.?$/.source.replaceAll("WORD", "(?!(?:or|and|plus|then|but|for|from|after|until|if|in|on|to|up|with)\\b)[\\p{L}²³]+");
+const AT_END = new RegExp(PER, "iu");
+/** An amount, and what it is for each of: "1,450 GBP a month" is "1,450 GBP" and "per month". */
+export function partsOf(answer: string): { sum: string; per: string } {
+  const said = oneLine(answer);
+  const found = AT_END.exec(said);
+  if (found === null) return { sum: said, per: "" };
+  return { sum: said.slice(0, found.index), per: found.groups!.of === undefined ? "each" : `per ${found.groups!.of.toLowerCase()}` };
+}
+/** An amount's figure and currency, and what it is `per`, or `undefined` when it isn't one. */
+export function amountOf(answer: string): { figure: number; currency: string; per: string } | undefined {
+  const { sum, per } = partsOf(answer);
+  const found = /^(-?[\d,]*\.?\d+)\s*([A-Z]{3}|%)?$/.exec(sum);
   if (found === null) return undefined;
   const figure = Number(found[1]!.replace(/,/g, ""));
-  return Number.isFinite(figure) ? { figure, currency: found[2] ?? "" } : undefined;
+  return Number.isFinite(figure) ? { figure, currency: found[2] ?? "", per } : undefined;
 }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** A real calendar date, or month, written 2027-03-01 or 2027-03. */
@@ -210,7 +221,8 @@ export function shown(answer: string, kind: Kind): string {
     if (amount === undefined) return answer;
     const cents = Number.isInteger(amount.figure) ? 0 : 2;
     const figure = amount.figure.toLocaleString("en-US", { minimumFractionDigits: cents, maximumFractionDigits: Math.max(cents, 4) });
-    return amount.currency === "" ? figure : amount.currency === "%" ? `${figure}%` : `${figure} ${amount.currency}`;
+    const sum = amount.currency === "" ? figure : amount.currency === "%" ? `${figure}%` : `${figure} ${amount.currency}`;
+    return amount.per === "" ? sum : `${sum} ${amount.per}`;
   }
   return answer;
 }
@@ -226,10 +238,11 @@ export function typed(text: string, kind: Kind): string | null {
     throw new Refused("Answer yes or no, or leave it empty for not stated.");
   }
   if (kind === "amount") {
-    const upper = said.toUpperCase().replace(/^([A-Z]{3})\s*(.+)$/, "$2 $1").replace(/^([$€£])\s*(.+)$/, (_all, sign: string, rest: string) => `${rest} ${{ $: "USD", "€": "EUR", "£": "GBP" }[sign]}`);
+    const { sum, per } = partsOf(said);
+    const upper = sum.toUpperCase().replace(/^([A-Z]{3})\s*(.+)$/, "$2 $1").replace(/^([$€£])\s*(.+)$/, (_all, sign: string, rest: string) => `${rest} ${{ $: "USD", "€": "EUR", "£": "GBP" }[sign]}`);
     // Commas only between thousands: "12,50" would become 1250. And "1.250 EUR" may be either; "4.125%" and "0.125" can't.
-    if (amountOf(upper) === undefined || !/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(\s*([A-Z]{3}|%))?$/.test(upper) || /^-?0*[1-9]\d*\.\d{3}(\s*[A-Z]{3})?$/.test(upper)) throw new Refused("Write an amount like 12,500.50 USD or 4.5%.");
-    return upper.replace(/,/g, "");
+    if (amountOf(upper) === undefined || !/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(\s*([A-Z]{3}|%))?$/.test(upper) || /^-?0*[1-9]\d*\.\d{3}(\s*[A-Z]{3})?$/.test(upper)) throw new Refused("Write an amount like 12,500.50 USD, 90 GBP per month or 4.5%.");
+    return `${upper.replace(/,/g, "")}${per === "" ? "" : ` ${per}`}`;
   }
   if (kind === "date") {
     if (dateOf(said) !== undefined) return said;
@@ -337,6 +350,13 @@ export function twoWays(date: string, quote: string, text: string): string {
   return `The document's other dates put the ${dayFirst ? "day" : "month"} first, which would make this ${turned}.`;
 }
 
+const PERIODS: readonly RegExp[] = [/\b(?:hour|hourly)\b/i, /\b(?:day|daily|diem)\b/i, /\b(?:week|weekly)\b/i, /\b(?:month|monthly|pcm)\b/i, /\b(?:quarter|quarterly)\b/i, /\b(?:year|yearly|annum|annual|annually)\b|\bp\.?a\b/i];
+/** Whether `per` is a period, and `quote` names others and not this one. */
+const isOtherPeriod = (per: string, quote: string): boolean => {
+  const mine = PERIODS.find((period) => period.test(per));
+  return mine !== undefined && !mine.test(quote) && PERIODS.some((period) => period.test(quote));
+};
+
 /** Whether the figures of a date or an amount stand in the quoted words. Anything else was worked out from them. */
 export function isQuoted(answer: string, quote: string, kind: Kind): boolean {
   if (kind === "amount") {
@@ -345,7 +365,7 @@ export function isQuoted(answer: string, quote: string, kind: Kind): boolean {
     const said = amount?.currency === "%" ? (quote.match(PERCENTAGE) ?? []).join(" ") : quote.replace(PERCENTAGE, " ");
     // A credit of 500 may be said as -500, but -500 isn't 500.
     const figured = figures(amount !== undefined && amount.figure > 0 ? said.replace(NEGATIVE, " ") : said);
-    return amount !== undefined && figured.includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
+    return amount !== undefined && figured.includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote) && !isOtherPeriod(amount.per, quote);
   }
   if (kind === "date") {
     const date = dateOf(answer);
@@ -381,7 +401,7 @@ export function answerOf(cell: Cell): string | null | undefined {
 /** Whether two answers say the same: 500 GBP and 500.00 GBP do. */
 export function isSame(one: string | null, other: string | null, kind: Kind): boolean {
   const [left, right] = [one, other].map((answer) => (kind === "amount" && answer !== null ? amountOf(answer) : undefined));
-  return left !== undefined && right !== undefined ? left.figure === right.figure && left.currency === right.currency : one === other;
+  return left !== undefined && right !== undefined ? left.figure === right.figure && left.currency === right.currency && left.per === right.per : one === other;
 }
 
 /** What is wrong with a reading on its own. Empty: nothing. */

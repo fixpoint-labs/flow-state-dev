@@ -8,12 +8,17 @@ import { defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, ResourceFile } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Cell, type Document, KINDS, NO_CELL, type Question, Refused, type Table } from "../ui/rules";
+import { type Cell, type Document, GIVEN_UP, KINDS, NO_CELL, type Question, Refused, type Table } from "../ui/rules";
 
 const kind = z.enum(KINDS);
 // `satisfies` holds each record to the shape the rules read, so a field added to one and not the other doesn't compile.
 export const questionSchema = z.object({ id: z.string(), text: z.string(), kind }) satisfies z.ZodType<Question>;
 export const tableSchema = z.object({ id: z.string(), name: z.string(), sample: z.boolean(), createdAt: z.number(), questions: z.array(questionSchema) }) satisfies z.ZodType<Table>;
+/** The questions a model suggested, kept until every document it looked at is gone. `questions` is `null` while `run` is still looking, since `at`. */
+const suggestedSchema = z.object({ run: z.string(), at: z.number(), from: z.array(z.string()), questions: z.array(questionSchema.omit({ id: true })).nullable().default(null) });
+const storedTable = tableSchema.extend({ suggested: suggestedSchema.nullable().default(null) });
+type StoredTable = z.infer<typeof storedTable>;
+export type Suggestion = NonNullable<z.infer<typeof suggestedSchema>["questions"]>[number];
 const answer = z.string().nullable().default(null);
 const cellSchema = z.object({
   reading: z
@@ -46,7 +51,7 @@ const textSchema = z.object({ text: z.string(), version: z.string() });
 
 const shared = { scope: "user", flowIsolation: false, prefetchMode: "lazy" } as const;
 export const resources = {
-  documentTables: defineResourceCollection({ ...shared, pattern: "document-table/tables/*", stateSchema: tableSchema }),
+  documentTables: defineResourceCollection({ ...shared, pattern: "document-table/tables/*", stateSchema: storedTable }),
   documentTableDocuments: defineResourceCollection({ ...shared, pattern: "document-table/documents/*", stateSchema: documentSchema, indexes: { table: (_key: string, state: { table?: unknown }) => String(state.table ?? "") } }),
   documentTableTexts: defineResourceCollection({ ...shared, pattern: "document-table/texts/*", stateSchema: textSchema, client: { content: { read: true } } }),
 } as const;
@@ -59,7 +64,7 @@ type Rows<T> = {
   findBy: (index: string, value: string) => Promise<Ref<T>[]>;
   delete: (key: string) => Promise<void>;
 };
-const rows = (ctx: BlockContext) => ctx.resources as unknown as { documentTables: Rows<Table>; documentTableDocuments: Rows<Document>; documentTableTexts: Rows<{ text: string; version: string }> };
+const rows = (ctx: BlockContext) => ctx.resources as unknown as { documentTables: Rows<StoredTable>; documentTableDocuments: Rows<Document>; documentTableTexts: Rows<{ text: string; version: string }> };
 
 export const newId = (prefix: string): string => `${prefix}${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 export const versionOf = (text: string): string => createHash("sha256").update(text).digest("hex").slice(0, 16);
@@ -86,13 +91,29 @@ async function change<T extends object>(list: Rows<T>, key: string, next: (now: 
     }) as never)) as T;
   });
 }
-export const changeTable = (ctx: BlockContext, id: string, next: (now: Table) => Table) => change(rows(ctx).documentTables, id, next);
+export const changeTable = (ctx: BlockContext, id: string, next: (now: StoredTable) => StoredTable) => change(rows(ctx).documentTables, id, next);
 export const changeDocument = (ctx: BlockContext, id: string, next: (now: Document) => Document) => change(rows(ctx).documentTableDocuments, id, next);
 /** Change some of a document's cells, by question. */
 export const changeCells = (ctx: BlockContext, id: string, questions: readonly string[], next: (now: Cell, question: string, document: Document) => Cell) =>
   changeDocument(ctx, id, (now) => ({ ...now, cells: { ...now.cells, ...Object.fromEntries(questions.map((question) => [question, next(now.cells[question] ?? NO_CELL, question, now)])) } }));
 
-export const addTable = async (ctx: BlockContext, table: Table): Promise<void> => void (await rows(ctx).documentTables.create(table.id, table));
+export const addTable = async (ctx: BlockContext, table: Table): Promise<void> => void (await rows(ctx).documentTables.create(table.id, { ...table, questions: [...table.questions], suggested: null }));
+/** Take on the search for questions, or learn what another found or is still looking for. `anew`: look again even so. */
+export async function takeSuggesting(ctx: BlockContext, id: string, run: string, from: readonly string[], anew: boolean): Promise<readonly Suggestion[] | "mine" | "another"> {
+  const there = new Set((await documentsOf(ctx, id)).map((one) => one.id));
+  let found: readonly Suggestion[] | "mine" | "another" = "mine";
+  const after = await changeTable(ctx, id, (now) => {
+    const last = now.suggested;
+    const holds = !anew && last !== null && last.from.some((one) => there.has(one));
+    found = holds && last.questions !== null ? last.questions : holds && Date.now() - last.at < GIVEN_UP ? "another" : "mine";
+    return found === "mine" ? { ...now, suggested: { run, at: Date.now(), from: [...from], questions: null } } : now;
+  });
+  if (after === undefined) throw new Refused("That table was deleted.");
+  return found;
+}
+/** Keep what `run` found. Nothing found: the next one to ask looks again. */
+export const keepSuggested = (ctx: BlockContext, id: string, run: string, questions: readonly Suggestion[]) =>
+  changeTable(ctx, id, (now) => (now.suggested?.run !== run ? now : { ...now, suggested: questions.length === 0 ? null : { ...now.suggested, questions: [...questions] } }));
 /** Keep `original` with the document's text, in place of the one there. It goes when the document does. */
 export async function keepOriginal(ctx: BlockContext, id: string, original: ResourceFile | undefined): Promise<void> {
   if (original !== undefined) await (await rows(ctx).documentTableTexts.getOptional(id))?.writeFile(original);

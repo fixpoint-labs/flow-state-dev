@@ -1,6 +1,7 @@
 /** The rules of the `document-table` example plugin: when an answer may be trusted, and how it leaves the app. */
 import { describe, expect, it } from "vitest";
 import {
+  amountOf,
   type Cell,
   csvField,
   type Document,
@@ -8,6 +9,7 @@ import {
   findAll,
   GIVEN_UP,
   isQuoted,
+  isSame,
   type Kind,
   locate,
   NO_CELL,
@@ -190,6 +192,12 @@ describe("figures and dates", () => {
     ["3200000 USD", "capped at US$3.2 million", "amount", true],
     ["4500000 EUR", "höchstens 4,5 Mio. €", "amount", true],
     ["2000000 USD", "up to $2m in total", "amount", true],
+    ["0.82 GBP each", "Mugs at £0.82 each", "amount", true],
+    ["1450 GBP per month", "The rent is GBP 1,450 a month", "amount", true],
+    ["1450 GBP per month", "EUR oder GBP 1.450 pro Monat", "amount", true],
+    ["48000 GBP per year", "an annual fee of GBP 48,000, invoiced quarterly", "amount", true],
+    // The right figure for the wrong period is another sum too.
+    ["1450 GBP per year", "The rent is GBP 1,450 a month", "amount", false],
     // The figure without its million is another sum.
     ["3.2 USD", "capped at US$3.2 million", "amount", false],
     ["2028-05-31", "three years from 1 June 2025", "date", false],
@@ -221,6 +229,21 @@ describe("figures and dates", () => {
     // A comma or a full stop that could be taken two ways is asked about, not guessed.
     for (const unclear of ["a lot", "12,50 EUR", "9,5%", "1.250 EUR", "1,2345"]) expect(() => typed(unclear, "amount")).toThrow(/amount like/);
     expect(shown("12500.5 GBP", "amount")).toBe("12,500.50 GBP");
+  });
+
+  it("reads what an amount is per, and takes nothing else for it", () => {
+    for (const [said, kept] of [["£1,450 a month", "1450 GBP per month"], ["0.82 GBP each", "0.82 GBP each"], ["90 EUR/night", "90 EUR per night"], ["12 USD per user per month", "12 USD per user per month"], ["5 GBP per 1,000 units", "5 GBP per 1,000 units"], ["4.5% a year", "4.5% per year"]]) {
+      expect(typed(said!, "amount")).toBe(kept);
+      // What the screen shows can be saved again as it stands.
+      expect(isSame(typed(shown(kept!, "amount"), "amount"), kept!, "amount")).toBe(true);
+    }
+    expect(shown("1450 GBP per month", "amount")).toBe("1,450 GBP per month");
+    for (const two of ["500 GBP per month or 600 GBP per week", "500 GBP per month for the first year", "500 GBP per month plus VAT"]) {
+      expect(amountOf(two)).toBeUndefined();
+      expect(() => typed(two, "amount")).toThrow(/amount like/);
+    }
+    expect(isSame("500 GBP", "500.00 GBP", "amount")).toBe(true);
+    expect(isSame("500 GBP per month", "500 GBP per year", "amount")).toBe(false);
   });
 
   it("sorts amounts by size, with missing ones last either way", () => {

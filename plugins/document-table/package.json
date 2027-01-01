@@ -1,6 +1,6 @@
 {
   "name": "document-table",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "Ask the same questions of every document, and see the exact words behind each answer.",
   "files": [

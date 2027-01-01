@@ -506,6 +506,7 @@ td[data-chosen] .dt-cell {
 /* Figures line up on the right, clear of the mark. */
 .dt-grid .dt-answer[data-kind="amount"] .dt-words {
   margin-left: auto;
+  text-align: right;
 }
 .dt-grid .dt-answer[data-kind="amount"]:not([data-state="look"], [data-state="checked"]) {
   padding-right: 22px;

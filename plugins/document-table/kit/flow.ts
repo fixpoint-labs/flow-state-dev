@@ -6,7 +6,7 @@ import { z } from "zod";
 import { askedOf, type Cell, count, type Document, LONGEST, MOST, oneLine, PDF, type Question, Refused, scansIn, stateOf, typed, unanswered } from "../ui/rules";
 import { answersSchema, read, readingOf, readInput, suggest, suggestInput, suggestionsSchema } from "./reader";
 import { loadSample } from "./sample";
-import { addDocument, addTable, allDocuments, allTables, changeCells, changeDocument, changeTable, documentSchema, documentsOf, keepOriginal, newId, removeDocument, removeTable, replaceDocument, resources, tableOf, tableSchema, textOf, versionOf } from "./store";
+import { addDocument, addTable, allDocuments, allTables, changeCells, changeDocument, changeTable, documentSchema, documentsOf, keepOriginal, keepSuggested, newId, removeDocument, removeTable, replaceDocument, resources, tableOf, tableSchema, takeSuggesting, textOf, versionOf } from "./store";
 import { whyFailed } from "./why-failed";
 
 const id = z.string().min(1).max(80);
@@ -241,21 +241,55 @@ const readAll = sequencer({ name: "readAll", inputSchema: readTable })
   .tap(sequencer({ name: "document-table-each", inputSchema: jobs }).forEach((input) => input.jobs, readOne, { maxConcurrency: 4 }))
   .step(handler({ name: "document-table-read-done", inputSchema: jobs, outputSchema: done, execute: (input) => (input.refused === undefined ? {} : { refused: input.refused }) }));
 
-/** The documents to look at for suggestions: the first, the middle and the last. */
+const suggesting = z.object({ table: id, /** Look again, even if there are suggestions. */ anew: z.literal(true).optional() });
+const glanced = suggestInput.extend({ table: z.string(), run: z.string(), /** What was found before. `null`: still to look. */ questions: suggestionsSchema.shape.questions.nullable(), refused });
+/** What to look at for suggestions: the first document, the middle one and the last. When another window is looking, or this one was before the user left it, its answer is waited for. */
 const glance = handler({
   name: "document-table-glance",
-  inputSchema: z.object({ table: id }),
-  outputSchema: suggestInput,
+  inputSchema: suggesting,
+  outputSchema: glanced,
   resources,
   execute: async (input, ctx) => {
-    const all = await documentsOf(ctx, input.table);
-    const picked = [...new Set([0, Math.floor(all.length / 2), all.length - 1])].flatMap((at) => all[at] ?? []);
-    return { documents: picked.map(({ id, name }) => ({ id, name })) };
+    const run = newId("s");
+    const none = { table: input.table, run, documents: [], questions: [] };
+    try {
+      for (;;) {
+        const all = await documentsOf(ctx, input.table);
+        const picked = [...new Set([0, Math.floor(all.length / 2), all.length - 1])].flatMap((at) => all[at] ?? []);
+        const found = await takeSuggesting(ctx, input.table, run, picked.map((one) => one.id), input.anew === true);
+        if (found === "mine") return { ...none, documents: picked.map(({ id, name }) => ({ id, name })), questions: null };
+        if (found !== "another") return { ...none, questions: [...found] };
+        await new Promise((wait) => setTimeout(wait, 500));
+        ctx.signal.throwIfAborted();
+      }
+    } catch (error) {
+      if (error instanceof Refused) return { ...none, refused: error.message };
+      throw error;
+    }
   },
 });
 const suggestions = suggestionsSchema.extend({ refused });
 const noSuggestions = handler({ name: "document-table-no-suggestions", inputSchema: z.unknown(), outputSchema: suggestions, execute: (error) => ({ questions: [], refused: whyFailed(error) }) });
-const suggestQuestions = sequencer({ name: "suggestQuestions", inputSchema: glance.inputSchema }).step(glance).step(suggest).rescue([{ block: noSuggestions }]);
+/** Keep them with the table, so leaving the page and coming back doesn't look again. */
+const keepFound = handler({
+  name: "document-table-keep-suggestions",
+  inputSchema: suggestions,
+  outputSchema: suggestions,
+  parentInputSchema: glanced,
+  resources,
+  execute: async (found, ctx) => {
+    const { table, run } = ctx.parent!.input;
+    await keepSuggested(ctx as never, table, run, found.questions);
+    return found;
+  },
+});
+const look = sequencer({ name: "document-table-look", inputSchema: glanced })
+  .step(sequencer({ name: "document-table-look-once", inputSchema: glanced }).step(suggest).rescue([{ block: noSuggestions }]))
+  .step(keepFound);
+const suggestQuestions = sequencer({ name: "suggestQuestions", inputSchema: suggesting })
+  .step(glance)
+  .stepIf((found) => found.questions === null, look)
+  .step(handler({ name: "document-table-suggested", inputSchema: z.union([glanced, suggestions]), outputSchema: suggestions, execute: ({ questions, refused }) => ({ questions: questions ?? [], ...(refused === undefined ? {} : { refused }) }) }));
 
 // --- What the screens read ----------------------------------------------------------------------
 
@@ -286,6 +320,6 @@ const actions = {
   // A file rides only on an action that writes a line for it.
   add: { inputSchema: add.inputSchema, block: add, userMessage: (input: { name: string }) => input.name },
   readAll: { inputSchema: readTable, block: readAll },
-  suggestQuestions: { inputSchema: glance.inputSchema, block: suggestQuestions, outputSchema: suggestions },
+  suggestQuestions: { inputSchema: suggesting, block: suggestQuestions, outputSchema: suggestions },
 };
 export const createFlow = () => defineFlow({ kind: "document-table", actions: actions as never, views })({ id: "document-table" });

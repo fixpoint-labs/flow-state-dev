@@ -86,11 +86,20 @@ function pageAt(text, at) {
 }
 var STAMP = /docusign envelope id|camscanner|scanned (?:with|by|using) /i;
 var scansIn = (text) => pagesOf(text).filter(({ lines, running }) => lines.every((line) => STAMP.test(line.text) || running.includes(line) && !/intentionally (?:left )?blank/i.test(line.text))).length;
+var PER = /(?:(?:\s+(?:per|an?|for (?:each|every))\s+|\s*\/\s*)(?<of>(?:\d[\d,]*\s+)?(?!\d)WORD(?:[ -]WORD){0,3})|,?\s+(?<each>each))\.?$/.source.replaceAll("WORD", "(?!(?:or|and|plus|then|but|for|from|after|until|if|in|on|to|up|with)\\b)[\\p{L}\xB2\xB3]+");
+var AT_END = new RegExp(PER, "iu");
+function partsOf(answer2) {
+  const said = oneLine(answer2);
+  const found = AT_END.exec(said);
+  if (found === null) return { sum: said, per: "" };
+  return { sum: said.slice(0, found.index), per: found.groups.of === void 0 ? "each" : `per ${found.groups.of.toLowerCase()}` };
+}
 function amountOf(answer2) {
-  const found = /^(-?[\d,]*\.?\d+)\s*([A-Z]{3}|%)?$/.exec(answer2.trim());
+  const { sum, per } = partsOf(answer2);
+  const found = /^(-?[\d,]*\.?\d+)\s*([A-Z]{3}|%)?$/.exec(sum);
   if (found === null) return void 0;
   const figure = Number(found[1].replace(/,/g, ""));
-  return Number.isFinite(figure) ? { figure, currency: found[2] ?? "" } : void 0;
+  return Number.isFinite(figure) ? { figure, currency: found[2] ?? "", per } : void 0;
 }
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function dateOf(answer2) {
@@ -111,7 +120,8 @@ function shown(answer2, kind3) {
     if (amount === void 0) return answer2;
     const cents = Number.isInteger(amount.figure) ? 0 : 2;
     const figure = amount.figure.toLocaleString("en-US", { minimumFractionDigits: cents, maximumFractionDigits: Math.max(cents, 4) });
-    return amount.currency === "" ? figure : amount.currency === "%" ? `${figure}%` : `${figure} ${amount.currency}`;
+    const sum = amount.currency === "" ? figure : amount.currency === "%" ? `${figure}%` : `${figure} ${amount.currency}`;
+    return amount.per === "" ? sum : `${sum} ${amount.per}`;
   }
   return answer2;
 }
@@ -125,9 +135,10 @@ function typed(text, kind3) {
     throw new Refused("Answer yes or no, or leave it empty for not stated.");
   }
   if (kind3 === "amount") {
-    const upper = said.toUpperCase().replace(/^([A-Z]{3})\s*(.+)$/, "$2 $1").replace(/^([$€£])\s*(.+)$/, (_all, sign, rest) => `${rest} ${{ $: "USD", "\u20AC": "EUR", "\xA3": "GBP" }[sign]}`);
-    if (amountOf(upper) === void 0 || !/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(\s*([A-Z]{3}|%))?$/.test(upper) || /^-?0*[1-9]\d*\.\d{3}(\s*[A-Z]{3})?$/.test(upper)) throw new Refused("Write an amount like 12,500.50 USD or 4.5%.");
-    return upper.replace(/,/g, "");
+    const { sum, per } = partsOf(said);
+    const upper = sum.toUpperCase().replace(/^([A-Z]{3})\s*(.+)$/, "$2 $1").replace(/^([$€£])\s*(.+)$/, (_all, sign, rest) => `${rest} ${{ $: "USD", "\u20AC": "EUR", "\xA3": "GBP" }[sign]}`);
+    if (amountOf(upper) === void 0 || !/^-?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?(\s*([A-Z]{3}|%))?$/.test(upper) || /^-?0*[1-9]\d*\.\d{3}(\s*[A-Z]{3})?$/.test(upper)) throw new Refused("Write an amount like 12,500.50 USD, 90 GBP per month or 4.5%.");
+    return `${upper.replace(/,/g, "")}${per === "" ? "" : ` ${per}`}`;
   }
   if (kind3 === "date") {
     if (dateOf(said) !== void 0) return said;
@@ -211,12 +222,17 @@ function twoWays(date, quote, text) {
   if (Number(written[0][1]) === read2.day === dayFirst) return "";
   return `The document's other dates put the ${dayFirst ? "day" : "month"} first, which would make this ${turned}.`;
 }
+var PERIODS = [/\b(?:hour|hourly)\b/i, /\b(?:day|daily|diem)\b/i, /\b(?:week|weekly)\b/i, /\b(?:month|monthly|pcm)\b/i, /\b(?:quarter|quarterly)\b/i, /\b(?:year|yearly|annum|annual|annually)\b|\bp\.?a\b/i];
+var isOtherPeriod = (per, quote) => {
+  const mine = PERIODS.find((period) => period.test(per));
+  return mine !== void 0 && !mine.test(quote) && PERIODS.some((period) => period.test(quote));
+};
 function isQuoted(answer2, quote, kind3) {
   if (kind3 === "amount") {
     const amount = amountOf(answer2);
     const said = amount?.currency === "%" ? (quote.match(PERCENTAGE) ?? []).join(" ") : quote.replace(PERCENTAGE, " ");
     const figured = figures(amount !== void 0 && amount.figure > 0 ? said.replace(NEGATIVE, " ") : said);
-    return amount !== void 0 && figured.includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
+    return amount !== void 0 && figured.includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote) && !isOtherPeriod(amount.per, quote);
   }
   if (kind3 === "date") {
     const date = dateOf(answer2);
@@ -227,7 +243,7 @@ function isQuoted(answer2, quote, kind3) {
 var GIVEN_UP = 4 * 6e4;
 function isSame(one, other, kind3) {
   const [left, right] = [one, other].map((answer2) => kind3 === "amount" && answer2 !== null ? amountOf(answer2) : void 0);
-  return left !== void 0 && right !== void 0 ? left.figure === right.figure && left.currency === right.currency : one === other;
+  return left !== void 0 && right !== void 0 ? left.figure === right.figure && left.currency === right.currency && left.per === right.per : one === other;
 }
 function doubtOf(reading, kind3) {
   if (reading.answer === null) return reading.doubt;
@@ -281,6 +297,8 @@ import { z } from "zod";
 var kind = z.enum(KINDS);
 var questionSchema = z.object({ id: z.string(), text: z.string(), kind });
 var tableSchema = z.object({ id: z.string(), name: z.string(), sample: z.boolean(), createdAt: z.number(), questions: z.array(questionSchema) });
+var suggestedSchema = z.object({ run: z.string(), at: z.number(), from: z.array(z.string()), questions: z.array(questionSchema.omit({ id: true })).nullable().default(null) });
+var storedTable = tableSchema.extend({ suggested: suggestedSchema.nullable().default(null) });
 var answer = z.string().nullable().default(null);
 var cellSchema = z.object({
   reading: z.object({
@@ -309,7 +327,7 @@ var documentSchema = z.object({
 var textSchema = z.object({ text: z.string(), version: z.string() });
 var shared = { scope: "user", flowIsolation: false, prefetchMode: "lazy" };
 var resources = {
-  documentTables: defineResourceCollection({ ...shared, pattern: "document-table/tables/*", stateSchema: tableSchema }),
+  documentTables: defineResourceCollection({ ...shared, pattern: "document-table/tables/*", stateSchema: storedTable }),
   documentTableDocuments: defineResourceCollection({ ...shared, pattern: "document-table/documents/*", stateSchema: documentSchema, indexes: { table: (_key, state) => String(state.table ?? "") } }),
   documentTableTexts: defineResourceCollection({ ...shared, pattern: "document-table/texts/*", stateSchema: textSchema, client: { content: { read: true } } })
 };
@@ -338,7 +356,20 @@ async function change(list, key, next) {
 var changeTable = (ctx, id2, next) => change(rows(ctx).documentTables, id2, next);
 var changeDocument = (ctx, id2, next) => change(rows(ctx).documentTableDocuments, id2, next);
 var changeCells = (ctx, id2, questions, next) => changeDocument(ctx, id2, (now) => ({ ...now, cells: { ...now.cells, ...Object.fromEntries(questions.map((question) => [question, next(now.cells[question] ?? NO_CELL, question, now)])) } }));
-var addTable = async (ctx, table) => void await rows(ctx).documentTables.create(table.id, table);
+var addTable = async (ctx, table) => void await rows(ctx).documentTables.create(table.id, { ...table, questions: [...table.questions], suggested: null });
+async function takeSuggesting(ctx, id2, run, from, anew) {
+  const there = new Set((await documentsOf(ctx, id2)).map((one) => one.id));
+  let found = "mine";
+  const after = await changeTable(ctx, id2, (now) => {
+    const last = now.suggested;
+    const holds = !anew && last !== null && last.from.some((one) => there.has(one));
+    found = holds && last.questions !== null ? last.questions : holds && Date.now() - last.at < GIVEN_UP ? "another" : "mine";
+    return found === "mine" ? { ...now, suggested: { run, at: Date.now(), from: [...from], questions: null } } : now;
+  });
+  if (after === void 0) throw new Refused("That table was deleted.");
+  return found;
+}
+var keepSuggested = (ctx, id2, run, questions) => changeTable(ctx, id2, (now) => now.suggested?.run !== run ? now : { ...now, suggested: questions.length === 0 ? null : { ...now.suggested, questions: [...questions] } });
 async function keepOriginal(ctx, id2, original) {
   if (original !== void 0) await (await rows(ctx).documentTableTexts.getOptional(id2))?.writeFile(original);
 }
@@ -391,7 +422,7 @@ var answersSchema = z2.object({
 var FORM = {
   text: 'Answer in as few words as say it fully, at most 15. No full stop, and no words like "The document says".',
   date: "Answer as YYYY-MM-DD, or YYYY-MM when no day is given.",
-  amount: "Answer as a plain number, then a space and the three-letter currency, such as 12500.00 USD. For a percentage, 4.5%. No thousands separators.",
+  amount: "Answer as a plain number, then a space and the three-letter currency, such as 12500.00 USD. For a percentage, 4.5%. No thousands separators. When the document gives it for each of something, such as a month, a night or a unit, always say so after it: 1450.00 GBP per month, 0.82 GBP each.",
   yesno: "Answer Yes or No."
 };
 var inert = (text) => text.replace(/<(\/?)(document|questions)/gi, "\u2039$1$2");
@@ -430,7 +461,10 @@ ${inert(text)}
 var tidy = (said, kind3) => {
   const line = oneLine(said);
   if (kind3 === "yesno") return /^yes\b/i.test(line) ? "Yes" : /^no\b/i.test(line) ? "No" : line;
-  if (kind3 === "amount") return line.replace(/(\d),(?=\d{3})/g, "$1").replace(/\s+%$/, "%");
+  if (kind3 === "amount") {
+    const { sum, per } = partsOf(line);
+    return `${sum.replace(/(\d),(?=\d{3})/g, "$1").replace(/\s+%$/, "%")}${per === "" ? "" : ` ${per}`}`;
+  }
   return line;
 };
 function readingOf(input, text, said, question) {
@@ -996,15 +1030,15 @@ var BUSY = "The model is taking too many requests just now. Try again in a minut
 function whyFailed(error) {
   const said = [];
   const statuses = [];
-  const look = (one, depth) => {
+  const look2 = (one, depth) => {
     if (typeof one !== "object" || one === null || depth > 5) return;
     const { message, statusCode, cause, errors } = one;
     if (typeof message === "string") said.push(message);
     if (typeof statusCode === "number") statuses.push(statusCode);
-    look(cause, depth + 1);
-    if (Array.isArray(errors)) for (const each of errors) look(each, depth + 1);
+    look2(cause, depth + 1);
+    if (Array.isArray(errors)) for (const each of errors) look2(each, depth + 1);
   };
-  look(error, 0);
+  look2(error, 0);
   const says = (words) => words.test(said.join("\n"));
   const spent = statuses.includes(402) || says(/budget (?:has been )?exceeded|exceeded [^.]{0,30}budget|insufficient[ _](?:funds|credit|quota)|credit balance/i);
   if (!spent && says(/rate[ _-]?limit|too many requests|per (?:minute|second|hour|day)|(?:retry|try again) in \d/i)) return BUSY;
@@ -1214,20 +1248,58 @@ var keep = handler({
 });
 var readOne = sequencer({ name: "document-table-read-one", inputSchema: readInput }).step(sequencer({ name: "document-table-ask", inputSchema: readInput }).step(begin).step(read).rescue([{ block: noAnswer }])).step(keep);
 var readAll = sequencer({ name: "readAll", inputSchema: readTable }).step(gather).tap(sequencer({ name: "document-table-each", inputSchema: jobs }).forEach((input) => input.jobs, readOne, { maxConcurrency: 4 })).step(handler({ name: "document-table-read-done", inputSchema: jobs, outputSchema: done, execute: (input) => input.refused === void 0 ? {} : { refused: input.refused } }));
+var suggesting = z3.object({
+  table: id,
+  /** Look again, even if there are suggestions. */
+  anew: z3.literal(true).optional()
+});
+var glanced = suggestInput.extend({
+  table: z3.string(),
+  run: z3.string(),
+  /** What was found before. `null`: still to look. */
+  questions: suggestionsSchema.shape.questions.nullable(),
+  refused
+});
 var glance = handler({
   name: "document-table-glance",
-  inputSchema: z3.object({ table: id }),
-  outputSchema: suggestInput,
+  inputSchema: suggesting,
+  outputSchema: glanced,
   resources,
   execute: async (input, ctx) => {
-    const all = await documentsOf(ctx, input.table);
-    const picked = [.../* @__PURE__ */ new Set([0, Math.floor(all.length / 2), all.length - 1])].flatMap((at) => all[at] ?? []);
-    return { documents: picked.map(({ id: id2, name }) => ({ id: id2, name })) };
+    const run = newId("s");
+    const none = { table: input.table, run, documents: [], questions: [] };
+    try {
+      for (; ; ) {
+        const all = await documentsOf(ctx, input.table);
+        const picked = [.../* @__PURE__ */ new Set([0, Math.floor(all.length / 2), all.length - 1])].flatMap((at) => all[at] ?? []);
+        const found = await takeSuggesting(ctx, input.table, run, picked.map((one) => one.id), input.anew === true);
+        if (found === "mine") return { ...none, documents: picked.map(({ id: id2, name }) => ({ id: id2, name })), questions: null };
+        if (found !== "another") return { ...none, questions: [...found] };
+        await new Promise((wait) => setTimeout(wait, 500));
+        ctx.signal.throwIfAborted();
+      }
+    } catch (error) {
+      if (error instanceof Refused) return { ...none, refused: error.message };
+      throw error;
+    }
   }
 });
 var suggestions = suggestionsSchema.extend({ refused });
 var noSuggestions = handler({ name: "document-table-no-suggestions", inputSchema: z3.unknown(), outputSchema: suggestions, execute: (error) => ({ questions: [], refused: whyFailed(error) }) });
-var suggestQuestions = sequencer({ name: "suggestQuestions", inputSchema: glance.inputSchema }).step(glance).step(suggest).rescue([{ block: noSuggestions }]);
+var keepFound = handler({
+  name: "document-table-keep-suggestions",
+  inputSchema: suggestions,
+  outputSchema: suggestions,
+  parentInputSchema: glanced,
+  resources,
+  execute: async (found, ctx) => {
+    const { table, run } = ctx.parent.input;
+    await keepSuggested(ctx, table, run, found.questions);
+    return found;
+  }
+});
+var look = sequencer({ name: "document-table-look", inputSchema: glanced }).step(sequencer({ name: "document-table-look-once", inputSchema: glanced }).step(suggest).rescue([{ block: noSuggestions }])).step(keepFound);
+var suggestQuestions = sequencer({ name: "suggestQuestions", inputSchema: suggesting }).step(glance).stepIf((found) => found.questions === null, look).step(handler({ name: "document-table-suggested", inputSchema: z3.union([glanced, suggestions]), outputSchema: suggestions, execute: ({ questions, refused: refused2 }) => ({ questions: questions ?? [], ...refused2 === void 0 ? {} : { refused: refused2 } }) }));
 var view = (name, description, inputSchema, outputSchema, work) => defineView({ scope: "user", description, block: handler({ name, inputSchema, outputSchema, resources, execute: work }) });
 var views = {
   tables: view("tables", "The user's document tables, with their documents' answers.", z3.object({}), z3.object({ tables: z3.array(tableSchema.extend({ documents: z3.array(documentSchema) })) }), async (_input, ctx) => {
@@ -1252,7 +1324,7 @@ var actions = {
   // A file rides only on an action that writes a line for it.
   add: { inputSchema: add.inputSchema, block: add, userMessage: (input) => input.name },
   readAll: { inputSchema: readTable, block: readAll },
-  suggestQuestions: { inputSchema: glance.inputSchema, block: suggestQuestions, outputSchema: suggestions }
+  suggestQuestions: { inputSchema: suggesting, block: suggestQuestions, outputSchema: suggestions }
 };
 var createFlow = () => defineFlow({ kind: "document-table", actions, views })({ id: "document-table" });
 

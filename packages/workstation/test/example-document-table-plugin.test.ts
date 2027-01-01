@@ -294,6 +294,50 @@ describe("document-table plugin", () => {
     expect(new Set(asked)).toEqual(new Set(["intent/chat"]));
   });
 
+  it("looks for questions once, however often the user leaves and comes back, until they ask for others or the documents are gone", async () => {
+    let searches = 0;
+    let broken = true;
+    const step = async () => {
+      searches += 1;
+      const said = `Question ${searches}?`;
+      await new Promise((wait) => setTimeout(wait, 700));
+      if (broken) throw new Error("socket hang up");
+      return say(JSON.stringify({ questions: [{ text: said, kind: "text" }], items: [] }));
+    };
+    const model = { modelId: "scripted/suggester", generate: step, generateStep: step } as unknown as GeneratorModel;
+    let app = await openPlugin(SLUG, { model: Object.assign(() => model, { resolveId: (id: string) => id }) as ModelResolver });
+    let alice = user(app.client());
+    const { table: id } = await alice.send("newTable", { name: "Suppliers" });
+    const { document } = await alice.add(id, "a.txt", "The fee is GBP 500 a year.");
+    const suggest = async (more = {}) => ((await alice.send("suggestQuestions", { table: id, ...more })) as unknown as { questions: { text: string }[] }).questions.map((one) => one.text);
+
+    // One that failed is no reason not to look again.
+    expect(await suggest()).toEqual([]);
+    broken = false;
+    // The second is the page opened again while the first still looks.
+    expect(await Promise.all([suggest(), suggest()])).toEqual([["Question 2?"], ["Question 2?"]]);
+    await alice.add(id, "b.txt", "The fee is GBP 700 a year.");
+    app = await app.restart();
+    alice = user(app.client());
+    expect(await suggest()).toEqual(["Question 2?"]);
+    expect(searches).toBe(2);
+    expect(await suggest({ anew: true })).toEqual(["Question 3?"]);
+
+    for (const one of (await alice.table(id)).documents) await alice.send("removeDocument", { document: one.id });
+    expect((await alice.table(id)).documents.some((one) => one.id === document)).toBe(false);
+    await alice.add(id, "c.txt", "Something else.");
+    expect(await suggest()).toEqual(["Question 4?"]);
+  });
+
+  it("keeps what an amount is per, as the document has it", async () => {
+    const { resolver } = readingModel(() => ({ stated: true, quote: "The rent is GBP 1,450 a month.", answer: "1,450 GBP a month" }));
+    const alice = user((await openPlugin(SLUG, { model: resolver })).client());
+    const id = await alice.start();
+    await alice.add(id, "a.txt", "The rent is GBP 1,450 a month.");
+    await alice.send("readAll", { table: id });
+    expect(await alice.first(id)).toMatchObject({ state: { kind: "unchecked" }, cell: { reading: { answer: "1450 GBP per month" } } });
+  });
+
   it("says why no questions could be suggested", async () => {
     const step = async () => {
       throw new Error("API key budget exceeded.");

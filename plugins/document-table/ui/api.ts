@@ -261,7 +261,8 @@ export function useTable(id: string) {
       },
       removeQuestion: (question: string) => doing(() => send("removeQuestion", { table: id, question })),
       removeDocument: (document: string) => doing(() => send("removeDocument", { document })),
-      suggest: async () => (await send<{ questions: { text: string; kind: Kind }[] }>("suggestQuestions", { table: id })).questions,
+      /** Questions for these documents: the ones found before, or with `anew`, other ones. */
+      suggest: async (anew: boolean) => (await send<{ questions: { text: string; kind: Kind }[] }>("suggestQuestions", { table: id, ...(anew ? { anew } : {}) })).questions,
     }),
     [doing, id, readAll, refresh, send],
   );

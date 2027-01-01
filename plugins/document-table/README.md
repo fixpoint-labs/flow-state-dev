@@ -9,7 +9,7 @@ Ask every document the same questions. You get a table with one line per documen
 It needs a Workstation that has the shared screen parts (`@flow-state-dev/workstation/plugin-ui`).
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/document-table --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/document-table-1.4.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Plugins** on the left rail, press **Install plugin**, add `/tmp/document-table-1.4.1.fsd-plugin`, approve it and restart.
 3. Open **Document Table** on the left rail and press **Open a sample**. It needs no model key.
 4. Press **Check 5 marked**. The first of them opens beside its document, at the words it came from. Press Enter if it's right, and the next one comes.
 5. With a key for your team's model: press **New table**, drop in your own files, and ask the questions it suggests or your own.
@@ -28,10 +28,10 @@ Add a file with the same name to replace a document. Only that line is read agai
 
 PDF, Word (.docx), and text files: up to 50 documents and 20 questions in a table. A PDF can be 20 MB and 100 pages, and no document can hold more than 200 KB of words. A scanned page has no words to read, and the table says so. A scan with a few typed words of its own on it isn't always noticed, so look through signed amendments yourself. From a Word file, headers, footers, pictures and automatic clause numbers are left out.
 
-The words in your documents go to your team's model, which the screen names where you add them. Choose it under **Model** in Settings. The model has no tools, so nothing written in a document can make it act.
+The words in your documents go to your team's model, which the screen names where you add them. Choose it under **Models** in Settings. The model has no tools, so nothing written in a document can make it act.
 
 ## Remove it
 
-**Settings → Plugins → Remove**. Your tables stay in Workstation's database until you delete them, so delete them first if you want them gone.
+Remove it on the **Plugins** page. Your tables stay in Workstation's database until you delete them, so delete them first if you want them gone.
 
 Workstation keeps each PDF you add, so you can open it at the page an answer came from. Of a Word or text file it keeps the words. Deleting a document or its table deletes them too. One thing stays: Workstation keeps a record of every model call in its own database, and that record holds the words that were sent.

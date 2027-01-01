@@ -37,7 +37,7 @@ export function QuestionPanel({
     setProblem(undefined);
     try {
       const there = new Set(questions.map((one) => one.text.toLowerCase()));
-      const found = (await change.suggest()).filter((one, at, all) => !there.has(one.text.toLowerCase()) && one.text.length <= LONGEST.question && all.findIndex((other) => other.text.toLowerCase() === one.text.toLowerCase()) === at).slice(0, 6);
+      const found = (await change.suggest(!first)).filter((one, at, all) => !there.has(one.text.toLowerCase()) && one.text.length <= LONGEST.question && all.findIndex((other) => other.text.toLowerCase() === one.text.toLowerCase()) === at).slice(0, 6);
       setSuggested(found);
       setPicked(new Set(found.map((one) => one.text)));
     } catch (error) {
