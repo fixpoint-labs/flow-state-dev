@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineFlow, dispatcher, generator, handler, sequencer } from "../src";
-import { resolveEntry } from "../src/flow/resolve-entry";
+import { resolveEntry } from "../src/internal";
 import { bindTaskDispatcher, markDispatcher, type TaskBinding } from "../src/types/dispatch";
 import type { ActionCore } from "../src/types/flow";
 

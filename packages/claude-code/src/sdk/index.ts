@@ -2,7 +2,7 @@
  * Public surface of `@flow-state-dev/claude-code`: the in-process Agent SDK
  * handler block, its opt-in mixin, the resolver seam, the start-time
  * account probe and model list, the environment pass-list a run needs, the
- * readiness check, the session-continuity provider, the removal hook that takes a removed
+ * readiness check, the session type, the removal hook that takes a removed
  * worktree's project folder, the two collections
  * the work recorder writes, the line naming what a run loaded, the
  * workspace mixin, the types of the
