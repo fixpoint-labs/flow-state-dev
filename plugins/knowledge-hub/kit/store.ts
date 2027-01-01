@@ -1,9 +1,9 @@
-/** Where the hub lives: a record for each capture and each note, and one small one for the rest. All are the user's, on every conversation. */
+/** Where the hub lives: a record for each capture, each note and each thing heard, one for the map, one for what the team is told, and a small one for the rest. All are the user's, on every conversation. */
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Capture, type Desk, EMPTY_DESK, HOW_OFTEN, KINDS, LONGEST, MOST, type Note, oneLine, Refused, TYPES } from "../ui/rules";
+import { type Capture, type Chart, type Desk, EMPTY_CHART, EMPTY_DESK, type Heard, HOW_OFTEN, isOwn, KINDS, LONGEST, MOST, type Note, oneLine, overviewOf, pruned, Refused, TYPES } from "../ui/rules";
 
 export const id = z.string().min(1).max(200);
 export const kindSchema = z.enum(KINDS);
@@ -15,7 +15,7 @@ export const captureSchema = z.object({
   situation: z.string(),
   conversation: z.string(),
   topic: z.string(),
-  by: z.enum(["you", "reply", "teammate", "outside"]),
+  by: z.enum(["you", "reply", "heard", "teammate", "outside"]),
   name: z.string(),
   at: z.number(),
   occurred: z.string().nullable().default(null),
@@ -39,9 +39,10 @@ export const noteSchema = z.object({
   by,
   version: z.number(),
   past: z.array(z.object({ version: z.number(), title: z.string(), body: z.string(), at: z.number(), by })),
+  confirmed: z.boolean().default(false),
   sample: z.boolean(),
 }) satisfies z.ZodType<Note, z.ZodTypeDef, unknown>;
-export const headSchema = noteSchema.omit({ body: true, past: true, sources: true }).extend({ sources: z.number() });
+export const headSchema = noteSchema.omit({ body: true, past: true, sources: true, confirmed: true }).extend({ sources: z.number(), yours: z.boolean() });
 const taskRef = z.object({ sessionId: z.string(), taskId: z.string() });
 export const workSchema = z.object({
   id,
@@ -63,9 +64,30 @@ export const deskSchema = z.object({
   last: z.object({ at: z.number(), captures: z.number(), aside: z.number(), notes: z.array(z.object({ id: z.string(), title: z.string(), fresh: z.boolean() })), work: z.number(), trouble: z.string() }).nullable().default(null),
   work: z.array(workSchema),
   team: z.array(mateSchema),
+  listen: z.boolean().default(true),
+  tell: z.boolean().default(true),
+  looked: z.object({ day: z.string(), seen: z.number(), kept: z.number() }).default(EMPTY_DESK.looked),
 }) satisfies z.ZodType<Desk, z.ZodTypeDef, unknown>;
 
+export const heardSchema = z.object({ id, said: z.string(), answer: z.string(), who: z.string(), task: z.string(), conversation: z.string(), at: z.number(), taken: z.number(), tries: z.number() }) satisfies z.ZodType<Heard>;
+const linkSchema = z.object({ a: z.string(), b: z.string(), why: z.string() });
+export const chartSchema = z.object({
+  at: z.number(),
+  drawing: z.number().nullable().default(null),
+  topics: z.array(z.object({ id, name: z.string(), notes: z.array(z.string()) })),
+  links: z.array(linkSchema),
+  twins: z.array(linkSchema),
+  apart: z.array(z.string()),
+  placed: z.record(z.string(), z.number()),
+  trouble: z.string(),
+}) satisfies z.ZodType<Chart, z.ZodTypeDef, unknown>;
+
+/** What every teammate is told of the hub, ready to be read at the start of each turn. */
+export const overview = { knowledgeHubOverview: defineResource({ scope: "user", flowIsolation: false, stateSchema: z.object({ text: z.string() }), default: { text: "" } }) } as const;
 export const resources = {
+  ...overview,
+  knowledgeHubChart: defineResource({ scope: "user", flowIsolation: false, stateSchema: chartSchema, default: EMPTY_CHART as z.infer<typeof chartSchema> }),
+  knowledgeHubHeard: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub-heard/*", prefetchMode: "lazy", stateSchema: heardSchema }),
   knowledgeHubDesk: defineResource({ scope: "user", flowIsolation: false, stateSchema: deskSchema, default: EMPTY_DESK as z.infer<typeof deskSchema> }),
   knowledgeHubCaptures: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub-captures/*", prefetchMode: "lazy", stateSchema: captureSchema }),
   knowledgeHubNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub-notes/*", prefetchMode: "lazy", stateSchema: noteSchema }),
@@ -84,9 +106,14 @@ interface Collection<T> {
   delete(key: string): Promise<void>;
 }
 // The context a block gets isn't typed by the resources it declares, so the cast is here once.
-const held = (ctx: BlockContext) => ctx.resources as unknown as { knowledgeHubDesk: Ref<Desk>; knowledgeHubCaptures: Collection<Capture>; knowledgeHubNotes: Collection<Note> };
+const held = (ctx: BlockContext) => ctx.resources as unknown as { knowledgeHubOverview: Ref<{ text: string }>; knowledgeHubChart: Ref<Chart>; knowledgeHubHeard: Collection<Heard>; knowledgeHubDesk: Ref<Desk>; knowledgeHubCaptures: Collection<Capture>; knowledgeHubNotes: Collection<Note> };
 
 export const readDesk = (ctx: BlockContext): Desk => held(ctx).knowledgeHubDesk.state;
+export const readChart = (ctx: BlockContext): Chart => held(ctx).knowledgeHubChart.state;
+export const readOverview = (ctx: BlockContext): string => held(ctx).knowledgeHubOverview.state.text;
+export const heardOf = async (ctx: BlockContext): Promise<Heard[]> => (await held(ctx).knowledgeHubHeard.list()).map((ref) => ref.state);
+export const putHeard = (ctx: BlockContext, one: Heard) => held(ctx).knowledgeHubHeard.create(one.id, one, { replace: true });
+export const dropHeard = (ctx: BlockContext, key: string) => held(ctx).knowledgeHubHeard.delete(key);
 export const capturesOf = async (ctx: BlockContext): Promise<Capture[]> => (await held(ctx).knowledgeHubCaptures.list()).map((ref) => ref.state);
 export const notesOf = async (ctx: BlockContext): Promise<Note[]> => (await held(ctx).knowledgeHubNotes.list()).map((ref) => ref.state);
 export const captureOf = async (ctx: BlockContext, key: string): Promise<Capture | undefined> => (await held(ctx).knowledgeHubCaptures.getOptional(key))?.state;
@@ -99,6 +126,15 @@ export const dropNote = (ctx: BlockContext, key: string) => held(ctx).knowledgeH
 /** Change a record as it is now, in one step: filing, teammates and the user write at the same time. */
 const update = <S, R>(ref: Ref<S>, next: (now: S) => { state: S; result: R }): Promise<R> => retryOnConflict(() => updateStateWith(ref as never, next as never)) as Promise<R>;
 export const changeDesk = <R>(ctx: BlockContext, next: (now: Desk) => { state: Desk; result: R }): Promise<R> => update(held(ctx).knowledgeHubDesk, next);
+export const changeChart = (ctx: BlockContext, next: (now: Chart) => Chart): Promise<Chart> => update(held(ctx).knowledgeHubChart, (now) => ((now = next(now)), { state: now, result: now }));
+/** Once the notes changed: the map loses what is gone, and the team's overview says what holds now. */
+export async function settle(ctx: BlockContext): Promise<void> {
+  const [captures, notes] = await Promise.all([capturesOf(ctx), notesOf(ctx)]);
+  const ids = new Set(notes.map((one) => one.id));
+  const chart = await changeChart(ctx, (now) => pruned(now, ids));
+  const text = readDesk(ctx).tell ? overviewOf(notes, chart.topics, new Set(captures.filter(isOwn).map((one) => one.id))) : "";
+  if (text !== readOverview(ctx)) await update(held(ctx).knowledgeHubOverview, () => ({ state: { text }, result: null }));
+}
 export async function changeNote(ctx: BlockContext, key: string, next: (now: Note) => Note): Promise<Note> {
   const ref = await held(ctx).knowledgeHubNotes.getOptional(key);
   if (ref === undefined) throw new Refused("That note isn't here any more.");
@@ -113,7 +149,7 @@ export async function changeCapture(ctx: BlockContext, key: string, next: (now: 
   if (ref !== undefined) await update(ref, (now) => ({ state: next(now), result: null }));
 }
 
-export type Keeping = Pick<Capture, "text" | "by" | "name"> & Partial<Pick<Capture, "id" | "kind" | "situation" | "conversation" | "topic" | "occurred">>;
+export type Keeping = Pick<Capture, "text" | "by" | "name"> & Partial<Pick<Capture, "id" | "kind" | "situation" | "conversation" | "topic" | "occurred" | "state" | "why">>;
 /** Keep `one` in the inbox, word for word. The same capture sent twice is kept once. */
 export async function keep(ctx: BlockContext, one: Keeping): Promise<{ capture: Capture; again: boolean }> {
   if (one.text.trim() === "") throw new Refused("There is nothing to keep.");
@@ -133,9 +169,9 @@ export async function keep(ctx: BlockContext, one: Keeping): Promise<{ capture: 
     name: oneLine(one.name, LONGEST.name),
     at: Date.now(),
     occurred: one.occurred ?? null,
-    state: "waiting",
+    state: one.state ?? "waiting",
     notes: [],
-    why: "",
+    why: one.why ?? "",
     sample: false,
   };
   await putCapture(ctx, capture);
@@ -147,7 +183,9 @@ export async function keep(ctx: BlockContext, one: Keeping): Promise<{ capture: 
 export async function clearSamples(ctx: BlockContext): Promise<void> {
   if (readDesk(ctx).work.some((one) => one.sample)) await changeDesk(ctx, (now) => ({ state: { ...now, work: now.work.filter((one) => !one.sample), last: null }, result: null }));
   const [captures, notes] = await Promise.all([capturesOf(ctx), notesOf(ctx)]);
+  const any = captures.some((one) => one.sample) || notes.some((one) => one.sample);
   await Promise.all([...captures.filter((one) => one.sample).map((one) => dropCapture(ctx, one.id)), ...notes.filter((one) => one.sample).map((one) => dropNote(ctx, one.id))]);
+  if (any) await settle(ctx);
 }
 
 /** `work`'s answer, with a refusal as words instead of a failure. */

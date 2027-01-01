@@ -1,8 +1,8 @@
 {
   "name": "knowledge-hub",
-  "version": "1.0.2",
+  "version": "2.0.0",
   "private": true,
-  "description": "Keep what you think and decide as it comes up. Your team files it into notes, finds it again, and picks up what is to be done.",
+  "description": "A living wiki of what you decide and learn. It fills itself as you work, your team knows what it covers and asks it, and a map shows how it hangs together.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.0.0"

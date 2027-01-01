@@ -5,6 +5,7 @@ import { type Hub, HubPage, PAGE, places, useActs, useHub, useHubPage, useKnowTe
 import { Finder } from "./finder";
 import { PluginIcon } from "./icon";
 import { Aside, Inbox } from "./inbox";
+import { MapView } from "./map";
 import { More } from "./more";
 import { Editor, NoteView } from "./note";
 import { WorkList } from "./work";
@@ -42,6 +43,8 @@ function Place({ item, openTask, refresh }: Pick<WorkstationPageProps, "item" | 
   switch (item) {
     case "inbox":
       return <Home refresh={refresh} />;
+    case "map":
+      return <MapView refresh={refresh} />;
     case "work":
       return <WorkList openTask={openTask} refresh={refresh} />;
     case "aside":
@@ -76,14 +79,14 @@ function Home({ refresh }: { refresh: () => void }) {
       {!empty ? null : (
         <Welcome
           icon={<PluginIcon size={56} />}
-          title="Put it down now, find it later"
+          title="What your team should know, in one place"
           actions={
             <Button disabled={busy} onClick={() => void act("loadSample")}>
               Show me a sample
             </Button>
           }
         >
-          Keep a thought in your own words. The Librarian files it into notes, your team can look them up, and what needs doing waits for you to hand over.
+          It fills as you work: the Librarian looks at finished conversations and tasks, and keeps what you will want again. Your team sees what it covers and asks when they need it. You can write something down yourself, too.
         </Welcome>
       )}
     </>

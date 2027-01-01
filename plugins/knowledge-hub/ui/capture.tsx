@@ -32,7 +32,7 @@ export function Folded({ children }: { children: string }) {
   );
 }
 
-const from = (one: Capture): string => (one.by === "you" ? "You wrote it" : one.by === "reply" ? `From ${one.name}’s reply` : `From ${one.name}`);
+const from = (one: Capture): string => (one.by === "you" ? "You wrote it" : one.by === "heard" ? "You said it" : one.by === "reply" ? `From ${one.name}’s reply` : `From ${one.name}`);
 
 export function CaptureCard({ capture, note, children }: { capture: Capture; note?: ReactNode; children?: ReactNode }) {
   const about = [capture.topic, capture.situation].filter((part) => part !== "").join(". ");

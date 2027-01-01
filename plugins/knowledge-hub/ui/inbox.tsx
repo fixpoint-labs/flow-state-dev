@@ -92,7 +92,7 @@ export function Inbox({ refresh }: { refresh: () => void }) {
             </p>
           )}
         </div>
-        <Button look={real > 0 ? "primary" : undefined} disabled={filing || real === 0} onClick={() => void start()}>
+        <Button look={real > 0 ? "primary" : undefined} disabled={filing || real + hub.heard === 0} onClick={() => void start()}>
           {filing ? "Filing" : "File now"}
         </Button>
         <label>
@@ -106,6 +106,12 @@ export function Inbox({ refresh }: { refresh: () => void }) {
           </select>
         </label>
       </section>
+      <p className="kh-quiet kh-heard">
+        {desk.listen ? `Listening to your conversations and tasks. ${hub.heard === 0 ? "" : `${many(hub.heard, "exchange")} to look at, within the hour or when you file. `}${desk.looked.seen === 0 ? "" : `Looked at ${desk.looked.seen.toLocaleString("en")} today and kept ${desk.looked.kept.toLocaleString("en")}.`}${hub.left === 0 ? " That is all for today. The rest waits until tomorrow." : hub.unheard ? " No model answered last time, so some are tried again." : ""}` : "Listening is off."}{" "}
+        <button type="button" className="kh-link" onClick={() => go("more")}>
+          Settings
+        </button>
+      </p>
       <Announce>{filing ? "Filing" : last === null ? "" : inShort(last)}</Announce>
       {waiting.length === 0 ? null : (
         <ul className="kh-captures" aria-label="Waiting to be filed">

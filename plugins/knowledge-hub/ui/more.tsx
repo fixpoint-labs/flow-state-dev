@@ -1,9 +1,9 @@
-/** Getting things in and out: files, and other programs that keep things in the hub. */
+/** What the hub does by itself, and getting things in and out: files, and other programs that keep things in the hub. */
 import { type ChangeEvent, useState } from "react";
 import { Button, errorText, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { copy, endpoint, PAGE, useEverything, useHubPage, useServed } from "./api";
 import { fileNames, type FileCapture, type FileNote, fromInbox, fromMarkdown, save, toMarkdown, zip } from "./files";
-import { dayOf, LONGEST, many } from "./rules";
+import { dayOf, LONGEST, many, MOST } from "./rules";
 
 /** What goes in one request. */
 const AT_ONCE = 50;
@@ -11,9 +11,37 @@ const AT_ONCE = 50;
 export function More({ refresh }: { refresh: () => void }) {
   return (
     <>
+      <ByItself />
       <Files refresh={refresh} />
       <Programs />
     </>
+  );
+}
+
+function ByItself() {
+  const { hub, act, busy } = useHubPage();
+  const { desk, overview } = hub;
+  const turn = (what: "listen" | "tell", on: boolean, name: string, says: string) => (
+    <label className="kh-switch">
+      <input type="checkbox" checked={on} disabled={busy} onChange={(event) => void act("edit", { do: what, on: event.target.checked })} />
+      <span>
+        <strong>{name}</strong>
+        <small>{says}</small>
+      </span>
+    </label>
+  );
+  return (
+    <section className="kh-panel" aria-label="By itself">
+      <h3>By itself</h3>
+      {turn("listen", desk.listen, "Listen to conversations and tasks", `Once an hour a model looks at what finished, one at a time, and keeps what you will want again. At most ${MOST.looks} a day. What looks like a password or a key is never kept.`)}
+      {turn("tell", desk.tell, "Tell the team what the hub covers", "Every teammate starts with the topics and the names of your notes, and asks the Librarian for the rest.")}
+      {overview === "" ? null : (
+        <details>
+          <summary>What the team is told</summary>
+          <pre className="kh-told" tabIndex={0}>{overview}</pre>
+        </details>
+      )}
+    </section>
   );
 }
 

@@ -294,6 +294,163 @@
   min-height: 38px;
 }
 
+/* What it heard, and what the user hasn't stood behind */
+.kh-heard {
+  font-size: 13px;
+}
+.kh-team {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.kh-team > span {
+  flex: 1 1 300px;
+}
+
+/* The map */
+.kh-map {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.kh-map svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.kh-topic {
+  fill: var(--accent-soft);
+}
+.kh-topic[data-rest] {
+  fill: var(--wash);
+}
+.kh-map text {
+  fill: var(--ink2);
+  font-size: 11.5px;
+  text-anchor: middle;
+}
+/* A name stays readable over a line. */
+.kh-dot text {
+  paint-order: stroke;
+  stroke: var(--accent-soft);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.kh-map .kh-topic-name {
+  fill: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.kh-map {
+  --kh-dot: color-mix(in oklab, var(--accent) 45%, var(--ink));
+}
+.kh-map path {
+  fill: none;
+  stroke: var(--ink3);
+  stroke-width: 1;
+  opacity: 0.45;
+}
+.kh-map svg[data-picked] path {
+  opacity: 0.15;
+}
+.kh-map svg path[data-lit] {
+  stroke: var(--kh-dot);
+  stroke-width: 1.75;
+  opacity: 1;
+}
+.kh-dot {
+  opacity: 0.35;
+  cursor: pointer;
+}
+.kh-dot[data-lit] {
+  opacity: 1;
+}
+.kh-dot circle {
+  fill: var(--kh-dot);
+}
+.kh-dot .kh-hit {
+  fill: transparent;
+}
+.kh-dot:hover text,
+.kh-dot[data-picked] text {
+  fill: var(--ink);
+  font-weight: 600;
+}
+.kh-picked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.kh-picked > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.kh-picked > header strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+.kh-topics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--s5) var(--s4);
+}
+.kh-topics ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kh-page .kh-topics h3 {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Settings */
+.kh-switch {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  max-width: 64ch;
+}
+.kh-switch input {
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.kh-switch :is(strong, small) {
+  display: block;
+  font-weight: 500;
+}
+.kh-switch small {
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 400;
+}
+.kh-told {
+  max-height: 320px;
+  margin: 0;
+  padding: var(--s3);
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--wash);
+  font-family: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
 /* Import and connect */
 .kh-panel {
   display: flex;

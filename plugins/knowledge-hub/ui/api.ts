@@ -3,13 +3,24 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { viewRef, type Client } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { errorText, newId, useLive, useRun, useTeam } from "@flow-state-dev/workstation/plugin-ui";
-import type { Capture, Desk, Head, Mate, Note, Work } from "./rules";
+import type { Capture, Chart, Desk, Head, Mate, Note, Work } from "./rules";
 
 export const PAGE = "knowledge-hub";
 export interface Hub {
   readonly desk: Omit<Desk, "team">;
   readonly team: readonly Mate[];
   readonly filing: boolean;
+  /** What every teammate is told of the hub, or "". */
+  readonly overview: string;
+  /** How many more exchanges may be looked at today. */
+  readonly left: number;
+  /** Exchanges heard and not looked at yet. */
+  readonly heard: number;
+  /** Whether no model answered when some of those were looked at. */
+  readonly unheard: boolean;
+  readonly drawing: boolean;
+  /** Pairs of notes that look like one. */
+  readonly twins: number;
   readonly waiting: readonly Capture[];
   readonly waits: number;
   readonly aside: readonly Capture[];
@@ -17,7 +28,8 @@ export interface Hub {
   readonly sample: boolean;
 }
 export const useHub = () => useLive<Hub>(PAGE, "show");
-export const useNote = (id: string) => useLive<{ note: Note | null; sources: readonly Capture[] }>(PAGE, "note", { id });
+export const useNote = (id: string) => useLive<{ note: Note | null; sources: readonly Capture[]; related: readonly { id: string; why: string }[] }>(PAGE, "note", { id });
+export const useChart = () => useLive<Omit<Chart, "placed" | "apart" | "drawing">>(PAGE, "map");
 /** Which replies were kept, by the capture each became, with the notes it went into. */
 export const useKept = () => useLive<{ replies: Record<string, readonly string[]> }>(PAGE, "kept");
 
@@ -27,7 +39,7 @@ export interface HubContext {
   /** Run an action. A refusal or a failure shows on the page; answers whether it held. */
   readonly act: (action: string, input?: Record<string, unknown>) => Promise<boolean>;
   readonly busy: boolean;
-  /** Show a place of the page: `inbox`, `work`, `aside`, `notes`, `more`, `new`, or a note's id. */
+  /** Show a place of the page: `inbox`, `map`, `work`, `aside`, `notes`, `more`, `new`, or a note's id. */
   readonly go: (item: string) => void;
   readonly tell: (words: string) => void;
 }
@@ -70,6 +82,18 @@ export function useFile() {
       const { filed, left, refused } = await run<{ filed: number; left: number; refused?: string }>("file", { by: "user" });
       if (refused !== undefined) return refused;
       if (filed === 0 || left === 0) return undefined;
+    }
+  }, [run]);
+}
+
+/** Put every new and changed note on the map, a few dozen at a time. Resolves with what kept it from going on, if anything did. */
+export function useDraw() {
+  const run = useRun(PAGE);
+  return useCallback(async (): Promise<string | undefined> => {
+    for (;;) {
+      const { left, refused } = await run<{ left: number; refused?: string }>("map", { by: "user" });
+      if (refused !== undefined) return refused;
+      if (left === 0) return undefined;
     }
   }, [run]);
 }
@@ -197,15 +221,16 @@ export function useServed(): boolean | undefined {
 }
 export function useEverything() {
   const client = useClient();
-  return useCallback(async () => ((await client.view(viewRef(PAGE, "everything"), {} as never)).value as { notes: Omit<Note, "past">[] }).notes, [client]);
+  return useCallback(async () => ((await client.view(viewRef(PAGE, "everything"), {} as never)).value as { notes: Omit<Note, "past" | "confirmed">[] }).notes, [client]);
 }
 
 /** The places that aren't notes, with how much is in each. */
 export const places = (hub: Hub): { readonly item: string; readonly name: string; readonly count: number }[] => [
   { item: "inbox", name: "Inbox", count: hub.waits },
+  { item: "map", name: "Map", count: hub.twins },
   { item: "work", name: "To do", count: hub.desk.work.filter((one) => one.state === "open" || one.state === "failed").length },
   { item: "aside", name: "Set aside", count: hub.aside.length },
-  { item: "more", name: "Import and connect", count: 0 },
+  { item: "more", name: "Settings", count: 0 },
 ];
 
 // --- Words -------------------------------------------------------------------------------------

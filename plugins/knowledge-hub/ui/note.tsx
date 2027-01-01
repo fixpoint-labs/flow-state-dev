@@ -8,7 +8,7 @@ import { type Capture, type Head, LONGEST, many, type Note, type Past, TYPES } f
 
 export function NoteView({ id }: { id: string }) {
   const { value, failed, refresh } = useNote(id);
-  const { hub, go } = useHubPage();
+  const { hub, act, busy, go } = useHubPage();
   const [editing, setEditing] = useState(() => hasDraft(id));
   if (value === undefined) return failed === undefined ? <Loading label="Loading the note" /> : <Problem onRetry={refresh}>This note didn’t load.</Problem>;
   const { note } = value;
@@ -32,7 +32,8 @@ export function NoteView({ id }: { id: string }) {
         }}
       />
     );
-  const related = hub.notes.filter((one) => one.id !== note.id && (note.links.includes(one.id) || one.links.includes(note.id)));
+  const related = value.related.flatMap(({ id: other, why }) => hub.notes.filter((one) => one.id === other).map((one) => ({ ...one, why })));
+  const yours = hub.notes.find((one) => one.id === note.id)?.yours ?? true;
   return (
     <article className="kh-note" aria-label={note.title}>
       <header>
@@ -48,6 +49,14 @@ export function NoteView({ id }: { id: string }) {
         </span>
         <Button onClick={() => setEditing(true)}>Edit</Button>
       </header>
+      {yours ? null : (
+        <p className="kh-team">
+          <span>This comes from your team’s work alone. They can look it up, and it isn’t named among what the hub covers until you say it’s right.</span>
+          <Button disabled={busy} onClick={() => void act("edit", { do: "confirmNote", id: note.id })}>
+            It’s right
+          </Button>
+        </p>
+      )}
       {note.body === "" ? <p className="kh-quiet">This note has no text yet.</p> : <Markdown>{note.body}</Markdown>}
       {related.length === 0 ? null : (
         <section aria-label="Related notes">
@@ -62,7 +71,7 @@ export function NoteView({ id }: { id: string }) {
   );
 }
 
-export const Heads = ({ notes }: { notes: readonly Head[] }) => {
+export const Heads = ({ notes }: { notes: readonly (Head & { readonly why?: string })[] }) => {
   const { go } = useHubPage();
   return (
     <ul className="kh-heads">
@@ -70,7 +79,7 @@ export const Heads = ({ notes }: { notes: readonly Head[] }) => {
         <li key={one.id}>
           <button type="button" onClick={() => go(one.id)}>
             <strong>{one.title}</strong>
-            {one.about === "" ? null : <small>{one.about}</small>}
+            {(one.why || one.about) === "" ? null : <small>{one.why || one.about}</small>}
           </button>
         </li>
       ))}

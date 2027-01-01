@@ -86,6 +86,36 @@ describe("knowledge-hub screens", () => {
     expect(await main().findByText("1 earlier version")).toBeTruthy();
   });
 
+  it("draws the map, says why notes hang together, and asks about two that look like one", async () => {
+    const { resolver } = librarianModel([], (kind) => (kind === "map" ? { places: [1, 2, 3].map((note) => ({ note, topic: 0, name: "Money" })), links: [{ a: 1, b: 3, why: "The invoice follows the price" }], twins: [{ a: 1, b: 2, why: "Both say what it costs" }] } : undefined));
+    const app = await openPlugin(SLUG, { model: resolver });
+    for (const [n, title] of ["Prices", "Pricing", "Invoices"].entries()) await run(app, "edit", { do: "newNote", id: `n-${n}`, type: "topic", about: "", tags: [], title, body: "Mine." });
+    await open(app, "map");
+    fireEvent.click(await main().findByRole("button", { name: "Update now" }));
+    const topic = within(await main().findByRole("region", { name: "Money" }));
+    expect(topic.getAllByRole("button").map((one) => one.textContent).sort()).toEqual(["Invoices", "Prices", "Pricing"]);
+    fireEvent.click(main().getByRole("button", { name: "Keep both" }));
+    await expect.poll(() => main().queryByRole("button", { name: "Keep both" })).toBeNull();
+    fireEvent.click([...document.querySelectorAll(".kh-dot")].find((one) => one.querySelector("title")!.textContent === "Invoices")!);
+    expect(within(main().getByRole("region", { name: "Invoices" })).getByText("The invoice follows the price")).toBeTruthy();
+    fireEvent.click(topic.getByRole("button", { name: "Invoices" }));
+    expect(await main().findByText("The invoice follows the price")).toBeTruthy();
+  });
+
+  it("shows what the team is told, and turns listening off", async () => {
+    const app = await openPlugin(SLUG);
+    await run(app, "edit", { do: "newNote", id: "n-1", type: "topic", about: "", tags: [], title: "Kitchens", body: "Two." });
+    await open(app, "inbox");
+    fireEvent.click((await main().findAllByRole("button", { name: "Settings" })).at(-1)!);
+    expect(await main().findByText(/- Other: Kitchens/)).toBeTruthy();
+    fireEvent.click(main().getByRole("checkbox", { name: /^Listen to/ }));
+    await expect.poll(async () => (await show(app)).desk.listen).toBe(false);
+    const tell = () => main().getByRole("checkbox", { name: /^Tell the team/ }) as HTMLInputElement;
+    await expect.poll(() => tell().disabled).toBe(false);
+    fireEvent.click(tell());
+    await expect.poll(async () => (await show(app)).overview).toBe("");
+  });
+
   it("keeps a reply once, and then leads to it", async () => {
     const app = await openPlugin(SLUG);
     const Button = await loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx");
