@@ -125,6 +125,17 @@ describe("package.json, as the walk's gate asks about it", () => {
     expect((await checkPlugin({ name: "other", path: plugin() , scope: "folder" })).reason).toMatch(/names "release-notes", not its folder's "other"/);
   });
 
+  // FIX-3508: the app groups plugins by category, so a misspelled one is refused rather than filed under Other.
+  it.each([
+    ["one the app knows", "connectors", undefined],
+    ["none", undefined, undefined],
+    ["one it doesn't", "conectors", /category/],
+  ])("reads the category a plugin names: %s", async (_what, category, refusal) => {
+    const answer = await checkPlugin({ name: "release-notes", path: plugin({}, { flowState: { ...(category === undefined ? {} : { category }) } }), scope: "folder" });
+    if (refusal === undefined) expect(answer.fills).toBe(true);
+    else expect(answer).toMatchObject({ fills: false, reason: expect.stringMatching(refusal) });
+  });
+
   // FIX-3266: a plugin has the person paste a key into a labelled box, so the variable it names must be a key's.
   it.each([
     ["a key by its own name", [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example/v1" }, { name: "NOTES_TOKEN" }], undefined],
