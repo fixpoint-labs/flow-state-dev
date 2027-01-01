@@ -33,6 +33,8 @@ describe("files that work without Workstation", () => {
     expect(parts["word/numbering.xml"]).toContain('<w:startOverride w:val="3"/>');
     expect(parts["word/_rels/document.xml.rels"]).toContain('Target="https://example.com/?a=1&amp;b=2"');
     expect(Object.values(parts).join("")).not.toContain("javascript:");
+    // Half of an emoji isn't allowed in XML, and Word wouldn't open the file.
+    expect(wordParts("Cut \ud83d off 😀")["word/document.xml"]).toContain("Cut  off 😀");
   });
   it("packs files into a zip others can read", () => {
     const zip = zipped({ "a.txt": "123456789" });
@@ -69,7 +71,9 @@ describe("a conversation about one artifact", () => {
     // Sent comments show what each is about, in the words Maker gets.
     const one = { id: "c", on: "v", quote: "In 2026. 2: maybe later", text: "Add visuals", state: "sent" } as const;
     expect(readFrom(requestFor("a-1", 3, [one])).words).toBe("In the part “In 2026. 2: maybe later”:\nAdd visuals");
-    expect(readFrom(requestFor("a-1", 3, [{ ...one, text: "Two steps:\n1. this\n\n2. that" }, { ...one, quote: "", text: "Shorter" }])).words).toContain("2. On the whole document:\n");
+    expect(readFrom(requestFor("a-1", 3, [{ ...one, text: "Two steps:\n1. this\n\n2. that" }, { ...one, quote: "", text: "Shorter" }])).words).toBe(
+      "1. In the part “In 2026. 2: maybe later”:\nTwo steps:\n1. this\n2. that\n\n2. On the whole document:\nShorter",
+    );
   });
   it("says what Maker does and did in a few words, each thing once", () => {
     const used = (blockName: string, status = "completed") => ({ type: "tool_output", blockName, status });

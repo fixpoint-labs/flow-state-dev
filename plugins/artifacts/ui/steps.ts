@@ -62,8 +62,9 @@ function withParts(text: string): string {
   for (let n = 1; parts.startsWith(`${n}: `, from); n += 1) {
     const next = parts.slice(from).search(new RegExp(` ${n + 1}: (?:In the |On the whole document)`));
     const part = parts.slice(from + `${n}: `.length, next < 0 ? undefined : from + next).replace(/\.$/, "");
-    const at = words.indexOf(`${n}. `, to);
-    if (at < 0) break;
+    const gap = n === 1 ? 0 : words.indexOf(`\n\n${n}. `, to);
+    if (gap < 0) break;
+    const at = n === 1 ? 0 : gap + 2;
     const over = `${n === 1 && next < 0 ? "" : `${n}. `}${part}:\n`;
     words = words.slice(0, at) + over + words.slice(at + `${n}. `.length);
     to = at + over.length;

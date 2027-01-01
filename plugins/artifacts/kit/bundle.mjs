@@ -693,7 +693,7 @@ function send(talk, ids) {
 var sentOf = (talk) => talk.comments.filter((one2) => one2.state === "sent");
 var requestFor = (artifact, newest, comments2) => `Change artifact ${artifact}, starting from its newest version, ${newest}. Below are the user's ${comments2.length === 1 ? "comment" : `${comments2.length} comments`}. Answer with one call of answerComments. ${comments2.map((one2, at2) => `${at2 + 1}: ${one2.quote === "" ? "On the whole document" : partCalled(one2.quote, one2.place)}.`).join(" ")}
 
-${comments2.map((one2, at2) => `${at2 + 1}. ${one2.text}`).join("\n\n")}`;
+${comments2.map((one2, at2) => `${at2 + 1}. ${one2.text.replace(/\n\s*\n/g, "\n")}`).join("\n\n")}`;
 var SHORT = new RegExp("(?:^|[\\s(])(?:e\\.g|i\\.e|etc|vs|cf|approx|no|mr|mrs|ms|dr|st|inc|ltd|co|\\p{L}|\\d+)\\.$", "iu");
 function sentences(text2) {
   const out = [];
@@ -838,7 +838,7 @@ async function save(ctx, kinds, given) {
     const after = await change(ctx, (now) => one2.artifact === void 0 ? add(now, { id: id4, title: one2.title, kind: one2.kind }, version) : addVersion(now, id4, one2.kind, version, one2.newest));
     return { id: id4, version: after.artifacts.find((artifact) => artifact.id === id4).versions.find((saved2) => saved2.key === key).n };
   } catch (error) {
-    await contentsOf(ctx).delete(key);
+    await contentsOf(ctx).delete(key).catch(() => void 0);
     throw error;
   }
 }

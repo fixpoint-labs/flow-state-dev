@@ -270,6 +270,7 @@ export function useWaitsForUser(session: string, stopped: boolean): boolean | un
   const flowKind = useTeam()?.find((one) => one.id === MAKER)?.flow;
   const [waits, setWaits] = useState<boolean>();
   useEffect(() => {
+    setWaits(undefined); // the last stop's answer says nothing about this one
     if (!stopped || flowKind === undefined) return;
     let over = false;
     const read = () =>
