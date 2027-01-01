@@ -364,7 +364,7 @@ export function TeammatePanel({
               </span>
               {/* A compact card's pull request badges go under its time, beside a two-line title: their space, kept by the same words. */}
               {compact && prs.length > 0 ? (
-                <span aria-hidden className="invisible flex gap-1.5 font-mono text-xs leading-4">
+                <span aria-hidden className="invisible flex max-w-28 gap-1.5 overflow-hidden font-mono text-xs leading-4">
                   {prs.map((pr) => (
                     <span key={`${pr.repository ?? ""}#${pr.number}`} className="px-1.5">{`#${pr.number}`}</span>
                   ))}
@@ -401,7 +401,7 @@ export function TeammatePanel({
           {!compact && prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
         </PanelCard>
         {prs.length > 0 ? (
-          <span className={cn("absolute right-3 bottom-2.5 flex h-4 items-center gap-1.5 overflow-hidden", !compact && "left-3", stale && STALE_CLASS)} data-task-pull-requests>
+          <span className={cn("absolute right-3 bottom-2.5 flex h-4 items-center gap-1.5 overflow-hidden", compact ? "max-w-28" : "left-3", stale && STALE_CLASS)} data-task-pull-requests>
             {prs.map((pr) => (
               <PullRequestBadge key={`${pr.repository ?? ""}#${pr.number}`} pr={pr} />
             ))}
