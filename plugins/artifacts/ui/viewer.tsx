@@ -48,6 +48,8 @@ interface Bench {
   readonly compare: (pair: Pair | undefined) => void;
   /** Puts words in the box for Maker and the keyboard behind them. */
   readonly ask: (text: string) => void;
+  /** Brings a tab up, also when the side was put away. */
+  readonly bring: (tab: string) => void;
   /** Where the panels beside the artifact are drawn, by their tab. */
   readonly places: Places;
   /** Shows the conversation, or puts it away. */
@@ -81,10 +83,13 @@ export function Viewer({ id, session, version: wanted, ...props }: ViewerProps) 
     if (open) localStorage.removeItem(SIDE);
     else localStorage.setItem(SIDE, "closed");
   };
-  const ask = (text: string) => {
+  const bring = (key: string) => {
     show(true);
     setOver(true);
-    setTab(CHAT);
+    setTab(key);
+  };
+  const ask = (text: string) => {
+    bring(CHAT);
     setAsked(({ n }) => ({ text, n: n + 1 }));
   };
   const around = (children: ReactNode) =>
@@ -128,7 +133,7 @@ export function Viewer({ id, session, version: wanted, ...props }: ViewerProps) 
       </Button>
     </>
   );
-  const bench: Bench = { picked, pick, pair, compare, ask, places, toggle };
+  const bench: Bench = { picked, pick, pair, compare, ask, bring, places, toggle };
   return around(
     <div className="af-wide" data-side={side ? "open" : "closed"} data-over={over || undefined}>
       <div className="af-work">
@@ -668,7 +673,7 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
             versions,
           )
         : null}
-      {artifact.sample || content === undefined ? null : <Beside places={added} artifact={artifact} version={version.n} content={content} drawn={body} ask={ask} />}
+      {artifact.sample || content === undefined ? null : <Beside places={added} artifact={artifact} version={version.n} content={content} drawn={body} ask={ask} onShow={bench.bring} />}
     </>
   );
 }

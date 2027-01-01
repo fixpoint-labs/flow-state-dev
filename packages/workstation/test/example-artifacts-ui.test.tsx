@@ -248,6 +248,26 @@ describe("artifacts screens", () => {
     }
   });
 
+  it("lets another plugin's panel bring its own tab up, also when the side was put away", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: "# Two facts" });
+    // The panel marks the document: a press on its mark is a press outside the panel.
+    const url = `data:text/javascript,${encodeURIComponent('export default ({ drawn, show }) => { drawn.current.onclick = show; return "The fact"; } //')}`;
+    const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const answer = await app.fetcher(input as never, init);
+      const asked = decodeURIComponent(String(input instanceof Request ? input.url : input)) + String(init?.body ?? "");
+      return asked.includes("artifacts.beside") ? Response.json({ ...(await answer.json()), output: [{ key: "facts", title: "Facts", fields: {}, url }] }) : answer;
+    }) as typeof app.fetcher;
+    render(over({ ...app, fetcher }, <Page item={id} />));
+    const facts = await screen.findByRole("tab", { name: "Facts" }, { timeout: 5_000 });
+    await screen.findByText("The fact", {}, { timeout: 5_000 });
+    expect(facts.getAttribute("aria-selected")).toBe("false");
+    await press("Hide the conversation");
+    fireEvent.click(screen.getByRole("heading", { name: "Two facts", level: 1 }));
+    expect(facts.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: "Hide the conversation" })).toBeTruthy();
+  });
+
   it("shows what Maker has going, in conversations here and in tasks from teammates, and why one failed", async () => {
     const { resolver } = scriptedModel([
       callTool("askUser", { questions: [{ kind: "question", prompt: "Which parts should it show?" }] }),
