@@ -70,7 +70,7 @@ const fence = (text: string) => {
 };
 export function findingMarkdown(finding: Finding, repository: string, head: string): string {
   const { title, why, fix, topic } = leading(finding);
-  return [`**${SEVERITY_WORDS[severityOf(finding)]}: ${safe(title)}** (${TOPIC_WORDS[topic].toLowerCase()})`, `[${safe(finding.path)}, line ${finding.line}](${lineLink(repository, head, finding.path, finding.line)})`, fence(finding.quote), safe(why), fix === "" ? "" : `Suggested: ${safe(fix)}`].filter(Boolean).join("\n\n");
+  return [`**${SEVERITY_WORDS[severityOf(finding)]}: ${safe(title)}** (${TOPIC_WORDS[topic].toLowerCase()})`, `[${bare(finding.path)}, line ${finding.line}](${lineLink(repository, head, finding.path, finding.line)})`, fence(finding.quote), safe(why), fix === "" ? "" : `Suggested: ${safe(fix)}`].filter(Boolean).join("\n\n");
 }
 const doubts = (finding: Finding) => finding.votes.filter((vote) => vote.says === "disagrees").map((vote) => `${modelName(vote.model)} disagrees: ${safe(vote.why)}`);
 

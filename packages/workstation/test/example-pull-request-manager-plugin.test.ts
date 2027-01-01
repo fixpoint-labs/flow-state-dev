@@ -6,7 +6,7 @@ import { type Changed, fileText, placeOf, readingOf, rowsIn } from "../../../plu
 import { endOf } from "../../../plugins/pull-request-manager/kit/fix";
 import { pinned } from "../../../plugins/pull-request-manager/kit/account";
 import { type Board, compared, type Draft, type Finding, fixState, isDue, joined, keepKnown, kindOf, type Pull, repositoryIn, type Reviewed, rowsOf, type Run, standing, type Summary, tally, touchesOf, withChecks, withClaims } from "../../../plugins/pull-request-manager/ui/rules";
-import { commentMarkdown, reviewMarkdown } from "../../../plugins/pull-request-manager/ui/words";
+import { commentMarkdown, findingMarkdown, reviewMarkdown } from "../../../plugins/pull-request-manager/ui/words";
 import { spotOf } from "../../../plugins/pull-request-manager/kit/post";
 import { closePlugins, type OpenedPlugin, openPlugin, packExample } from "./example-plugin-host";
 import { checks, claim, fakeGitHub, FINE, JOIN, madeUpKeys, reviewers, SOL, SONNET } from "./example-pull-request-manager-world";
@@ -149,6 +149,8 @@ describe("how findings of several models are put side by side", () => {
     expect(text).not.toContain("@everyone");
     // Its own backslashes can't undo the ones that keep a link from being one.
     expect(commentMarkdown({ ...finding!, said: [{ ...finding!.said[0]!, why: "See \\[here\\](https://evil.example)" }] })).toContain("See \\\\\\[here\\\\\\](");
+    // A file's name is its author's choice, line breaks and backticks included.
+    expect(findingMarkdown({ ...finding!, path: "`a\n\n![x](https://evil.example)\n\n`.ts" }, "acme/shop", "abc1234")).toContain("!\\[x\\](");
   });
 });
 

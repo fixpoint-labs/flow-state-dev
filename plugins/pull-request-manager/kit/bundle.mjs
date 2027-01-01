@@ -656,7 +656,7 @@ ${ticks}`;
 };
 function findingMarkdown(finding, repository, head) {
   const { title, why, fix: fix2, topic } = leading(finding);
-  return [`**${SEVERITY_WORDS[severityOf(finding)]}: ${safe(title)}** (${TOPIC_WORDS[topic].toLowerCase()})`, `[${safe(finding.path)}, line ${finding.line}](${lineLink(repository, head, finding.path, finding.line)})`, fence(finding.quote), safe(why), fix2 === "" ? "" : `Suggested: ${safe(fix2)}`].filter(Boolean).join("\n\n");
+  return [`**${SEVERITY_WORDS[severityOf(finding)]}: ${safe(title)}** (${TOPIC_WORDS[topic].toLowerCase()})`, `[${bare(finding.path)}, line ${finding.line}](${lineLink(repository, head, finding.path, finding.line)})`, fence(finding.quote), safe(why), fix2 === "" ? "" : `Suggested: ${safe(fix2)}`].filter(Boolean).join("\n\n");
 }
 var doubts = (finding) => finding.votes.filter((vote) => vote.says === "disagrees").map((vote) => `${modelName(vote.model)} disagrees: ${safe(vote.why)}`);
 var MARK = "Flow State Station review";
