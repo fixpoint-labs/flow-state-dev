@@ -2,10 +2,7 @@
 /**
  * A message queues behind the user: one to a
  * session stopped for the user, or to a task held on one, lands once
- * nothing holds it, or {@link QUEUE_LIMIT_MS} after it was sent. The limit is
- * so an unanswered question, or a stop whose turn never ends, can't keep a
- * message unread for good: the message then lands beside the stop, which stays
- * open to answer. Checked at `onMessageReceived`'s admission, after the take
+ * nothing holds it, or {@link QUEUE_LIMIT_MS} after it was sent. Checked at `onMessageReceived`'s admission, after the take
  * and before the items, the one point every send, call and resend passes.
  *
  * What holds a session:
@@ -45,7 +42,10 @@ import { markTask } from "./outside-text";
 /** How often a message queued behind a task's question looks again, at most. */
 export const QUESTION_RECHECK_MS = 30_000;
 
-/** How long after it was sent a message may still queue behind the user: past it, it lands while the stop stays open. */
+/**
+ * How long after it was sent a message may still queue behind the user. Past it, the message lands beside the
+ * stop, which stays open to answer: a question nobody answers can't keep messages unread for good.
+ */
 export const QUEUE_LIMIT_MS = 5 * 60_000;
 
 /** What holds the running session for the user now, as a wait binds to it; `null` when nothing does. */

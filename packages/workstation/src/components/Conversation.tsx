@@ -60,8 +60,7 @@ const sentIds = (lines: readonly ItemLine[]) =>
 /**
  * The center: one of the worker's sessions, the one that is open. A divider marks where the turns
  * the worker reads word for word begin. A message another worker sent that
- * waits to be read shows at the end as a card naming what it waits on, until it
- * lands (`PendingMessage`). The
+ * waits to be read shows as a card at the end until it lands (`PendingMessage`). The
  * header is a notch over the top of the conversation (`ConversationNotch`):
  * the teammate and its status, opening to its description, settings, coders
  * and *Edit teammate*, which opens the rename-and-instructions form (with

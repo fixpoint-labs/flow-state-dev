@@ -20,17 +20,15 @@ const ACTION =
   "shrink-0 font-semibold underline underline-offset-2 hover:no-underline disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring";
 
 /** What holds a message: the open question or approval, and the turn that asked it. */
-type Held = { title: string; flowId: string; requestId: string; item: SuspensionItem };
+type Held = { title: string; item: SuspensionItem };
 
 /** The oldest question or approval open in conversation `sessionId`; `undefined` when none is. */
-export function heldBehind(inbox: Pick<InboxViewValue, "items"> | undefined, sessionId: string): Held | undefined {
+function heldBehind(inbox: Pick<InboxViewValue, "items"> | undefined, sessionId: string): Held | undefined {
   for (const { ask, source, detail, openedAt } of (inbox?.items ?? []).flatMap((item) => item.holds)) {
-    if (source.kind !== "suspension" || source.flowId === null || detail?.sessionId !== sessionId) continue;
-    const { suspensionId, requestId, flowId } = source;
+    if (source.kind !== "suspension" || detail?.sessionId !== sessionId) continue;
+    const { suspensionId, requestId } = source;
     return {
       title: detail.title ?? ask.prompt,
-      flowId,
-      requestId,
       // The item its own card is drawn from, built from what the inbox read: the item may not be loaded here.
       item: {
         id: suspensionId,
@@ -86,14 +84,14 @@ export function PendingMessage({
         <LineTime ts={message.at} />
       </div>
       <p className="truncate text-muted-foreground">{message.text}</p>
-      {queued && held !== undefined ? <HeldActions key={held.item.suspensionId} held={held} /> : null}
+      {queued && held !== undefined ? <HeldActions key={held.item.suspensionId} item={held.item} sessionId={sessionId} /> : null}
     </div>
   );
 }
 
 /** Answer what holds the message, or stop the turn that asked it. */
-function HeldActions({ held }: { held: Held }) {
-  const { client } = useAppClient();
+function HeldActions({ item, sessionId }: { item: SuspensionItem; sessionId: string }) {
+  const { workforce } = useAppClient();
   const [open, setOpen] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,9 +99,10 @@ function HeldActions({ held }: { held: Held }) {
     setStopping(true);
     setError(null);
     try {
-      await client.flow(held.flowId).request(held.requestId).abort();
+      await workforce.stopRun(sessionId, item.requestId);
     } catch (failed) {
       setError(errorText(failed));
+    } finally {
       setStopping(false);
     }
   };
@@ -117,7 +116,7 @@ function HeldActions({ held }: { held: Held }) {
           {stopping ? "Stopping…" : "Stop that turn"}
         </button>
       </div>
-      {open ? <SuspensionCard item={held.item} isResolved={false} /> : null}
+      {open ? <SuspensionCard item={item} isResolved={false} /> : null}
       {error === null ? null : (
         <p role="alert" className="text-destructive">
           {error}
