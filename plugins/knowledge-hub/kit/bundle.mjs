@@ -913,7 +913,7 @@ var end = handler2({
     for (const capture of new Set(jobs.filter((job) => job.ok).flatMap((job) => job.captures))) if (!failed.has(capture)) await changeCapture(ctx, capture, (now) => now.state === "waiting" ? { ...now, state: "filed" } : now);
     await settle(ctx);
     const after = await capturesOf(ctx);
-    const its = after.filter((one) => batch.includes(one.id) || one.state !== "waiting" && again.some((echo) => echo.capture === one.id));
+    const its = after.filter((one) => batch.includes(one.id) || (one.state !== "waiting" || failed.has(one.id)) && again.some((echo) => echo.capture === one.id));
     const left = after.filter((one) => one.state === "waiting" && !one.sample).length;
     const done = its.filter((one) => one.state !== "waiting").length;
     const behind = its.length - done;
@@ -1289,7 +1289,7 @@ async function edit(ctx, input2) {
       const capture = await captureOf(ctx, input2.id);
       if (capture === void 0) throw new Refused("That capture isn\u2019t here any more.");
       for (const note of capture.notes) if (await noteOf(ctx, note) !== void 0) await changeNote(ctx, note, (one) => ({ ...one, sources: one.sources.filter((source) => source !== input2.id) }));
-      await changeCapture(ctx, input2.id, (one) => ({ ...one, state: "waiting", notes: [], why: "", turn: void 0 }));
+      await changeCapture(ctx, input2.id, (one) => ({ ...one, state: "waiting", notes: [], why: "", ...isOwn(one) ? {} : { turn: void 0 } }));
       return {};
     }
     case "newNote": {

@@ -295,7 +295,7 @@ const end = handler({
     for (const capture of new Set(jobs.filter((job) => job.ok).flatMap((job) => job.captures))) if (!failed.has(capture)) await changeCapture(ctx, capture, (now) => (now.state === "waiting" ? { ...now, state: "filed" } : now));
     await settle(ctx);
     const after = await capturesOf(ctx);
-    const its = after.filter((one) => batch.includes(one.id) || (one.state !== "waiting" && again.some((echo) => echo.capture === one.id)));
+    const its = after.filter((one) => batch.includes(one.id) || ((one.state !== "waiting" || failed.has(one.id)) && again.some((echo) => echo.capture === one.id)));
     const left = after.filter((one) => one.state === "waiting" && !one.sample).length;
     const done = its.filter((one) => one.state !== "waiting").length;
     const behind = its.length - done;

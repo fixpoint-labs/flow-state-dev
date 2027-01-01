@@ -1,6 +1,6 @@
 {
   "name": "knowledge-hub",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "private": true,
   "description": "A living wiki of what you decide and learn. It fills itself as you work, your team knows what it covers and asks it, and a map shows how it hangs together.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],

@@ -292,7 +292,10 @@ describe("knowledge-hub plugin", () => {
       const last = JSON.stringify(messages[from]);
       return callTool("tell", { to: "knowledge-hub.librarian", text: last.includes("two plans") ? passed.then : passed.first });
     };
-    const { resolver } = librarianModel([{ has: "I decided", note: "Plans" }, { has: "tier", note: "Tiers" }], undefined, lead);
+    let down = false;
+    const { resolver } = librarianModel([{ has: "I decided", note: "Plans" }, { has: "tier", note: "Tiers" }], (kind) => {
+      if (down && kind === "write") throw new Error("no model");
+    }, lead);
     const app = await openPlugin(SLUG, { model: attach(resolver) });
     await edit(app, { do: "fileBy", auto: "off" });
     const alice = app.client();
@@ -311,7 +314,13 @@ describe("knowledge-hub plugin", () => {
     expect(only).toMatchObject({ title: "Plans", yours: true, sources: 2 });
     expect(await show(app)).toMatchObject({ waits: 0, aside: [] });
     // So a change of mind reaches all that the hub says of it.
+    down = true;
     await turn("I decided on two plans after all, from May.", passed.then);
+    expect(await show(app)).toMatchObject({ waits: 2, desk: { last: { captures: 0, trouble: expect.stringContaining("2 captures couldn’t be filed") } } });
+    down = false;
+    // Their own words, put back, stay tied to what was passed on of them.
+    await edit(app, { do: "putBack", id: (await show(app)).waiting.find((one) => one.by === "heard")!.id });
+    await run(app, "file", { by: "user" });
     const hub = await show(app);
     expect(hub.notes).toMatchObject([{ title: "Plans", sources: 4 }]);
     // Put back by the user, it isn't tied to their words any more, and is sorted for itself.

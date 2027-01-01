@@ -2,7 +2,7 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { around, type Capture, findCaptures, findNotes, headOf, HOW_OFTEN, isDrawing, isFiling, isYours, looksLeft, lookedMore, LONGEST, MOST, type Note, oneLine, pairOf, Refused, revised, sameTitle, tagsOf } from "../ui/rules";
+import { around, type Capture, findCaptures, findNotes, headOf, HOW_OFTEN, isDrawing, isFiling, isOwn, isYours, looksLeft, lookedMore, LONGEST, MOST, type Note, oneLine, pairOf, Refused, revised, sameTitle, tagsOf } from "../ui/rules";
 import { sample } from "../ui/sample";
 import { file, fileInput } from "./filing";
 import { draw, drawInput, joinNotes, release } from "./map";
@@ -71,7 +71,7 @@ async function edit(ctx: BlockContext, input: Edit): Promise<Outcome> {
       const capture = await captureOf(ctx, input.id);
       if (capture === undefined) throw new Refused("That capture isn’t here any more.");
       for (const note of capture.notes) if ((await noteOf(ctx, note)) !== undefined) await changeNote(ctx, note, (one) => ({ ...one, sources: one.sources.filter((source) => source !== input.id) }));
-      await changeCapture(ctx, input.id, (one) => ({ ...one, state: "waiting", notes: [], why: "", turn: undefined }));
+      await changeCapture(ctx, input.id, (one) => ({ ...one, state: "waiting", notes: [], why: "", ...(isOwn(one) ? {} : { turn: undefined }) }));
       return {};
     }
     case "newNote": {
