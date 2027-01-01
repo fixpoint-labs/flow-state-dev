@@ -14,9 +14,7 @@ import type { OwnHold, TaskHold } from "@flow-state-dev/orchestration/tasks";
 import { afterEach, describe, expect, it } from "vitest";
 import { refusedOnContent } from "../src/subscriptions/screens";
 import type { WorkerManifest } from "../src/manifest";
-import { githubServiceFlow } from "../src/service-flows/github/service-flow";
-import type { GitHubSubscriptionProvider } from "../src/service-flows/github/provider";
-import { bootSubscriptionsHost, event, github, revoked, type SubscriptionsHost } from "./subscriptions-harness";
+import { bootSubscriptionsHost, event, revoked, type SubscriptionsHost } from "./subscriptions-harness";
 
 afterEach(() => revoked.clear());
 
@@ -181,19 +179,6 @@ describe("an unmatched subscription", () => {
     const routed = await h.route(issue());
     expect((routed.output as any).unmatched).toEqual({ forwarded: 0, dropped: "kind not forwarded" });
     expect(await h.serviceRows("alice")).toHaveLength(0);
-  });
-
-  it("forwards through GitHub's own service flow when the app lists the kinds, and not without", async () => {
-    for (const forwards of [{ kinds: ["issue"] }, undefined]) {
-      const h = bootSubscriptionsHost({
-        standard: WATCHERS,
-        serviceFlow: (installation) =>
-          githubServiceFlow({ provider: github as GitHubSubscriptionProvider, installation, ...(forwards === undefined ? {} : { forwards }) })
-      });
-      await watching(h, "alice", "watch.auto");
-      const routed = await h.route(issue());
-      expect((routed.output as any).unmatched).toEqual(forwards === undefined ? { forwarded: 0, dropped: "kind not forwarded" } : { forwarded: 1 });
-    }
   });
 
   it("counts an unheard event nobody follows unmatched as dropped", async () => {

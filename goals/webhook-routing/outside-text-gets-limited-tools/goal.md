@@ -9,7 +9,7 @@ restart, and the turn that hears the task end. A coding task it files waits for 
 The user's own reply, and a trusted reviewer's comment, have every tool.
 
 **Input:** `fixtures/input.json`: two Workstation teams on different workers, tools and calls, and a
-minimal host with only the `workforce` kit. **Held-out**: the second team and the minimal host, which
+minimal host with only the `workforce` and `github` kits. **Held-out**: the second team and the minimal host, which
 nothing in the packages names.
 
 **Signal:** three apps in one process (`host.mts` beside this file), opened as they are served, over

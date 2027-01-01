@@ -235,6 +235,18 @@ export function createStateBackedTaskCollection<TInput = unknown, TOutput = unkn
       for (const task of rows) inserted(task);
     },
 
+    async remove(id, refuse) {
+      return withOutcome(casWrite, (tasks): { state: Record<string, Task> | undefined; result: TaskWritten<true> } => {
+        const task = ownTask(tasks, id);
+        if (task === undefined) throw new Error(`[tasks] task "${id}" not found`);
+        const declined = refuse(task);
+        if (declined !== undefined) return { state: undefined, result: { declined, status: task.status } };
+        const next = { ...tasks };
+        delete next[id];
+        return { state: next, result: { committed: true } };
+      });
+    },
+
     // This backing enforces, so the resolved budget IS the limit in force.
     ...(maxTotalRetries !== undefined ? { retryBudget: maxTotalRetries } : {}),
   };

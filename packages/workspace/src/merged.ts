@@ -26,9 +26,10 @@
  *
  * **The sweep** ({@link removeMergedWorktrees}) is a function over a host's
  * `list` and `remove`, not a member of the host: candidates are only what the
- * host lists, every removal goes through `remove` with its refusals, and the
- * branch is always kept, so a later turn can cut the worktree again. It takes
- * no rows; a removed worktree's row is marked `lost` by its next read.
+ * host lists, narrowed by the caller's `finished` when it knows who each was
+ * made for, every removal goes through `remove` with its refusals, and the
+ * branch is always kept, so a later turn can cut the worktree again. Handed
+ * no rows, it leaves a removed worktree's row to be marked `lost` by its next read.
  */
 import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
@@ -37,7 +38,7 @@ import { HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
 import { scratchDir } from "./held-work";
 import { isCommit, repoOf } from "./land";
-import { fetchedFile, type LeftBehind, type ListedWorktree, type WorkspaceHost } from "./local-host";
+import { fetchedFile, type LeftBehind, type ListedWorktree, type RemoveOptions, type WorkspaceHost } from "./local-host";
 import { worktreeLockPath } from "./occupancy";
 import { WorkspaceRefusedError } from "./refused";
 import { pinnedDefaultBranch, readRemoteHead, singleRemote } from "./remote-default";
@@ -348,6 +349,21 @@ export interface RemoveMergedOptions {
   readonly timeoutMs?: number;
   /** The proof each worktree is judged by. Default {@link workMerged}; a goal's control swaps it. */
   readonly prove?: (options: WorkMergedOptions) => Promise<MergedProof>;
+  /**
+   * Whether whoever the worktree was made for is done with it. Asked before a
+   * worktree is judged, and again under the host's locks just before it is
+   * removed (`RemoveOptions.confirm`). `false` keeps it, `still-needed`.
+   * Absent: every worktree is judged on its work alone.
+   */
+  readonly finished?: (worktree: ListedWorktree) => Promise<boolean>;
+  /**
+   * Take a worktree whose branch has no commit of its own, too: there is
+   * nothing in it to merge. Needs `finished`, since a run that has just
+   * started looks the same.
+   */
+  readonly takeUnchanged?: boolean;
+  /** Handed to each removal: the user's rows, and whether harnesses keep their conversations (`RemoveOptions`). */
+  readonly removal?: Pick<RemoveOptions, "worktrees" | "keepHarnessState">;
 }
 
 /** One worktree as {@link removeMergedWorktrees} judged it. */
@@ -356,7 +372,7 @@ export interface SweptWorktree {
   /** `failed`: proven merged, and the removal failed for a reason other than one of `remove`'s refusals. */
   readonly outcome: "removed" | "would-remove" | "kept" | "failed";
   /** What decided it: an {@link UnmergedCode}, a refusal of `remove`'s, or why it was never a candidate. */
-  readonly code: UnmergedCode | "proven" | "excluded" | "detached" | "primary-checkout" | "uncommitted-work" | (string & {});
+  readonly code: UnmergedCode | "proven" | "excluded" | "still-needed" | "unchanged" | "detached" | "primary-checkout" | "uncommitted-work" | (string & {});
   /** A sentence for a person: the pull request or merge commit that proved it, or why it was kept. */
   readonly reason: string;
   /** The proof, for a worktree that was judged. */
@@ -368,7 +384,7 @@ export interface SweptWorktree {
 /** What {@link removeMergedWorktrees} did. */
 export interface RemoveMergedReport {
   readonly worktrees: readonly SweptWorktree[];
-  /** Each repository the host listed, and what its worktrees were judged against. */
+  /** Each repository with a worktree to judge, and what its worktrees were judged against. */
   readonly judgedAgainst: ReadonlyArray<{ readonly repository: string } & MergeTarget>;
   /** How many kept worktrees GitHub was not asked about, whose answer might have proven them. */
   readonly githubUnread: number;
@@ -400,9 +416,14 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
   const timing = options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {};
   const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
   const exclude = (options.exclude ?? []).map(real);
-  const listed = await host.list();
+  if (options.takeUnchanged === true && options.finished === undefined) {
+    throw new Error("`takeUnchanged` needs `finished`: a worktree whose run has just started has no commit either.");
+  }
+  const { finished } = options;
+  const listed: Array<ListedWorktree & { needed?: true }> = [];
+  for (const worktree of await host.list()) listed.push(finished === undefined || (await finished(worktree)) ? worktree : { ...worktree, needed: true });
   const targets = new Map<string, MergeTarget>();
-  for (const repository of new Set(listed.map((entry) => entry.repository))) {
+  for (const repository of new Set(listed.filter((entry) => entry.needed !== true).map((entry) => entry.repository))) {
     targets.set(
       repository,
       await mergeTarget(host.root, repository, { ...timing, ...(options.gh !== undefined ? { gh: options.gh } : {}) }).catch((error: Error) => ({
@@ -414,7 +435,7 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
   }
 
   const swept: SweptWorktree[] = [];
-  for (const worktree of listed) {
+  for (const { needed, ...worktree } of listed) {
     const keep = (code: SweptWorktree["code"], reason: string, proof?: MergedProof) =>
       swept.push({ worktree, outcome: "kept", code, reason, ...(proof !== undefined ? { proof } : {}) });
     if (exclude.some((dir) => dir === worktree.cwd || isStrictlyInside(dir, worktree.cwd))) {
@@ -423,6 +444,10 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
     }
     if (worktree.cwd === real(worktree.repository)) {
       keep("primary-checkout", "it is the repository's own checkout");
+      continue;
+    }
+    if (needed === true) {
+      keep("still-needed", "what it was made for isn't done with it");
       continue;
     }
     if (worktree.branch === null) {
@@ -437,24 +462,35 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
       github: target.github === null ? null : { repository: target.github, ...(options.gh !== undefined ? { gh: options.gh } : {}) },
       ...timing,
     });
-    if (!proof.merged) {
+    const unchanged = !proof.merged && proof.code === "no-own-commit" && options.takeUnchanged === true;
+    if (!proof.merged && !unchanged) {
       keep(proof.code, proof.reason, proof);
       continue;
     }
+    const why = proof.merged ? provenBy(proof) : proof.reason;
+    const code = proof.merged ? "proven" : "unchanged";
     if (options.dryRun === true) {
       // Two of `remove`'s refusals, read without taking its locks: uncommitted changes and a held in-use lock.
       // A provision running at this moment (`place-busy`) is not checked; the real run's `remove` is the authority.
-      if (worktree.dirty === true) keep("uncommitted-work", `${provenBy(proof)}, but it holds uncommitted changes`, proof);
-      else if (existsSync(worktreeLockPath(worktree.cwd))) keep("in-use", `${provenBy(proof)}, but a run is working in it`, proof);
-      else swept.push({ worktree, outcome: "would-remove", code: "proven", reason: provenBy(proof), proof });
+      if (worktree.dirty === true) keep("uncommitted-work", `${why}, but it holds uncommitted changes`, proof);
+      else if (existsSync(worktreeLockPath(worktree.cwd))) keep("in-use", `${why}, but a run is working in it`, proof);
+      else swept.push({ worktree, outcome: "would-remove", code, reason: why, proof });
       continue;
     }
     try {
-      const removed = await host.remove({ cwd: worktree.cwd }, { deleteBranch: false });
-      swept.push({ worktree, outcome: "removed", code: "proven", reason: provenBy(proof), proof, leftBehind: removed.leftBehind });
+      const removed = await host.remove(
+        { cwd: worktree.cwd },
+        {
+          ...options.removal,
+          deleteBranch: false,
+          // The proof is of the commit listed: one made since (a message to an ended run) is not proven.
+          confirm: async (now) => now.branch === worktree.branch && now.head === worktree.head && (finished === undefined || (await finished(worktree))),
+        },
+      );
+      swept.push({ worktree, outcome: "removed", code, reason: why, proof, leftBehind: removed.leftBehind });
     } catch (error) {
-      if (error instanceof WorkspaceRefusedError) keep(error.reason, `${provenBy(proof)}, but ${error.message}`, proof);
-      else swept.push({ worktree, outcome: "failed", code: "remove-failed", reason: `${provenBy(proof)}, but removing it failed: ${(error as Error).message}`, proof });
+      if (error instanceof WorkspaceRefusedError) keep(error.reason, `${why}, but ${error.message}`, proof);
+      else swept.push({ worktree, outcome: "failed", code: "remove-failed", reason: `${why}, but removing it failed: ${(error as Error).message}`, proof });
     }
   }
   return {

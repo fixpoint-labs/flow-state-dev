@@ -72,7 +72,6 @@ import type { ResourceModules } from "../resource-modules";
 import { resourcesFromDocs } from "../resources-from-docs";
 import { splitResourceModules } from "../split-resource-modules";
 import { createRoutinesMixin, type RoutinesOptions } from "../routines/routines";
-import { githubServiceFlow, type GitHubServiceFlowOptions } from "../service-flows/github/service-flow";
 import { internalServiceFlow, type InternalServiceFlow, type InternalServiceFlowOptions } from "../service-flows/internal-events/service-flow";
 import type { HireChecks } from "../workers/hire-blocks";
 import { hireWorkersMixin } from "../workers/roster-tools";
@@ -123,8 +122,6 @@ export interface WorkforceConfig {
   routines?: RoutinesOptions;
   /** What every hire and edit of a user's worker is checked against, on the roster and from a conversation alike: `models`, the models a worker may run on. Omitted: any the flow takes. */
   hire?: HireChecks;
-  /** GitHub's service flow, which delivers GitHub's events to the conversations that follow them. Omitted: none. */
-  github?: Omit<GitHubServiceFlowOptions, "installation">;
   /**
    * Internal events: the topics a session may publish on and a routine may
    * follow. The kit serves the internal service flow, adds its provider to
@@ -166,12 +163,14 @@ const configSchema: z.ZodType<WorkforceConfig, z.ZodTypeDef, WorkforceConfig> = 
     consult: object<ConsultSessionsOptions>().optional(),
     routines: object<RoutinesOptions>().optional(),
     hire: object<HireChecks>().optional(),
-    github: object<Omit<GitHubServiceFlowOptions, "installation">>().optional(),
     internalEvents: object<Omit<InternalServiceFlowOptions, "installation">>().optional(),
     generated: generatedSchema.optional(),
     taskChainLimit: z.number().int().positive().optional(),
     messages: object<MessageLimits>().optional(),
-    // A dead key is refused by name (BP-034): the project coordinator is gone.
+    // A dead key is refused by name (BP-034): GitHub is a package of its own, and the project coordinator is gone.
+    github: z
+      .undefined({ invalid_type_error: "`github` is gone: install `@flow-state-dev/github` and list `github({ … })` beside `workforce()`." })
+      .optional(),
     projectCoordinator: z
       .undefined({
         invalid_type_error:
@@ -329,9 +328,8 @@ function installWorkforce(
     ...(config.hire === undefined ? {} : { hire: config.hire }),
   });
   const built = Object.values(slots.flows).flatMap((build) => build(installation) as FlowInstance[]);
-  const github = config.github === undefined ? [] : [githubServiceFlow({ ...config.github, installation }) as unknown as FlowInstance];
   const service = internal === undefined ? [] : [internal.flow as unknown as FlowInstance];
-  return [...copies, ...github, ...service, ...built];
+  return [...copies, ...service, ...built];
 }
 
 /** The internal events each installation the kit hired serves, by installation. */

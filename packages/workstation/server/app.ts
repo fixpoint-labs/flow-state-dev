@@ -14,16 +14,17 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { hostLibrariesFrom, kitSettings, pluginIcons, pluginKits, pluginSettingsKey, resolveScopes, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
+import { hostLibrariesFrom, kitSettings, pluginIcons, pluginKits, pluginSettingsKey, pluginTrustedKits, resolveScopes, resolveTrust, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { readOperatorGitHubToken } from "@flow-state-dev/github";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openWorkstation, screenshotCommand, type WorkstationOptions } from "../host.mts";
 import { devtool } from "../kit.mts";
 import { codingState } from "./coding-state.ts";
+import { SEARCH_KEYS } from "../src/lib/search-keys.ts";
 import { directKeys, directProviders } from "./direct-providers.ts";
 import { fillsUnderNewName } from "./former-fills.ts";
 import { pluginAddsFlow, recordingAdds, type PluginAdds } from "./plugin-adds.ts";
@@ -33,8 +34,8 @@ import { JUDGE_MODEL, helperModel } from "./work-models.ts";
 // A plugin imports the packages Workstation depends on, `@flow-state-dev/workforce` among them.
 hostLibrariesFrom(import.meta.url);
 
-/** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
-const APP_KEYS: readonly string[] = ["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
+/** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents', GitHub's and each web search provider's. */
+const APP_KEYS: readonly string[] = ["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN", ...Object.keys(SEARCH_KEYS)];
 
 /**
  * What a test or a goal's own config swaps in, in process: never set from a folder or a request.
@@ -96,9 +97,12 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
   const plugins: KitInstance[] = [];
   // What each plugin adds to the rail, recorded as the start plans the kits, for the Plugins screen.
   const pluginAdds: PluginAdds = {};
-  for (const { name, kit } of await pluginKits(folders)) {
+  const loaded = await pluginKits(folders);
+  // The folder's trust, over each plugin's own settings: a value that runs on this machine applies once `init` confirmed it.
+  const pluginsWhere = { ...where, trust: await resolveTrust(opened.workingRoot, pluginTrustedKits(loaded)) };
+  for (const { name, kit } of loaded) {
     // A plugin kit with no `config` takes none.
-    const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(where);
+    const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(pluginsWhere);
     plugins.push(recordingAdds(fillsUnderNewName((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance), name, pluginAdds));
   }
   return openWorkstation({
