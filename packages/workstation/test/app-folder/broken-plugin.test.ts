@@ -135,6 +135,14 @@ describe("a start with a plugin it can't start with", () => {
     expect(await turnedOffByStart()).toEqual(["first"]);
     expect(await on()).toEqual(["second"]);
   }, 90_000);
+
+  it("of two with the same flow, turns off the one added last, whichever installs last", async () => {
+    const flow = (name: string) => kit(name, `install: () => ({ flows: [defineFlow({ kind: "shared", actions: {} })()] })`);
+    await install("second", { kit: flow("second") });
+    await install("first", { kit: flow("first") });
+    expect(await turnedOffByStart()).toEqual(["first"]);
+    expect(await on()).toEqual(["second"]);
+  }, 90_000);
 });
 
 describe("a start that fails on something else", () => {

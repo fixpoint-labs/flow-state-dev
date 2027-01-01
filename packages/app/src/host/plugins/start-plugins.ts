@@ -51,8 +51,8 @@ const NAMED = /\b(?:kit|plugin) "([^"]+)"|"plugins\/([^/"]+)\/|\bFlows? "([^"]+)
 export async function startPlugins<T>(from: ReadFrom, start: (plugins: PluginStart) => Promise<T>): Promise<T> {
   const turnedOff: PluginTurnedOff[] = [];
   for (;;) {
-    /** Each plugin's flows, by kind and id, as its install gave them: the registry's refusals name a flow. */
-    const flows = new Map<string, string>();
+    /** The plugins whose install gave each flow, by its kind and its id: the registry's refusals name a flow, and two plugins can give the same one. */
+    const flows = new Map<string, Set<string>>();
     try {
       return await start({ turnedOff: [...turnedOff], instance: (plugin, make) => named(plugin, make, flows) });
     } catch (error) {
@@ -69,7 +69,7 @@ export async function startPlugins<T>(from: ReadFrom, start: (plugins: PluginSta
 }
 
 /** `make`'s kit, its own code's errors named as `plugin`'s and its flows noted in `flows`. */
-async function named({ name, scope }: Pick<PluginKit, "name" | "scope">, make: () => KitInstance | Promise<KitInstance>, flows: Map<string, string>): Promise<KitInstance> {
+async function named({ name, scope }: Pick<PluginKit, "name" | "scope">, make: () => KitInstance | Promise<KitInstance>, flows: Map<string, Set<string>>): Promise<KitInstance> {
   const failed = (error: unknown) => new PluginStartError([{ scope, name, reason: errorText(error) }], { cause: error });
   let kit: KitInstance;
   try {
@@ -96,7 +96,7 @@ async function named({ name, scope }: Pick<PluginKit, "name" | "scope">, make: (
       install: async (input: Parameters<typeof install>[0]) => {
         try {
           const installed = await install(input);
-          for (const flow of installed.flows) flows.set(flow.kind, name).set(flow.id, name);
+          for (const { kind, id } of installed.flows) for (const key of [kind, id]) flows.set(key, (flows.get(key) ?? new Set()).add(name));
           return installed;
         } catch (error) {
           throw failed(error);
@@ -107,14 +107,14 @@ async function named({ name, scope }: Pick<PluginKit, "name" | "scope">, make: (
 }
 
 /** The enabled plugins `error` is about, each once with why; none when it is not a plugin's. */
-async function brokenPlugins(from: ReadFrom, error: unknown, flows: ReadonlyMap<string, string>): Promise<PluginTurnedOff[]> {
+async function brokenPlugins(from: ReadFrom, error: unknown, flows: ReadonlyMap<string, ReadonlySet<string>>): Promise<PluginTurnedOff[]> {
   const on = await enabledPlugins(from);
   if (error instanceof PluginStartError) {
     return error.failures.filter((failure) => on.some((plugin) => plugin.name === failure.name && plugin.scope === failure.scope));
   }
   const broken = new Map<(typeof on)[number], string[]>();
   for (const line of errorText(error).split("\n")) {
-    const names = new Set([...line.matchAll(NAMED)].flatMap(([, kit, file, ...flow]) => [kit, file, ...flow.map((id) => (id === undefined ? undefined : flows.get(id)))]));
+    const names = new Set([...line.matchAll(NAMED)].flatMap(([, kit, file, ...flow]) => [kit, file, ...flow.flatMap((key) => [...(flows.get(key) ?? [])])]));
     // Two plugins that can't run together: the one enabled last goes, since the app ran without it.
     const [last] = on.filter((plugin) => names.has(plugin.name)).sort((a, b) => b.enabledAt.localeCompare(a.enabledAt));
     if (last !== undefined) broken.set(last, [...(broken.get(last) ?? []), line.replace(/^\s*-\s*/, "")]);
