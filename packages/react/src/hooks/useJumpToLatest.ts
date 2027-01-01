@@ -207,7 +207,8 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       if (top < lastTop - 0.5) pinned &&= node.scrollHeight - top - node.clientHeight <= 1;
       else if (top > lastTop + 0.5) pinned ||= near();
     };
-    const lines = () => Array.from(node.querySelectorAll<HTMLElement>(`[${ANY}]`));
+    /** The lines drawn: a hidden one, such as a reply with no words yet, is nowhere. */
+    const lines = () => Array.from(node.querySelectorAll<HTMLElement>(`[${ANY}]`)).filter((el) => el.getBoundingClientRect().height > 0);
     /** All there is now has been shown to the reader. */
     const caughtUp = (last = lines().at(-1), end = contentHeight()) => {
       if (follow) read = { last: last?.getAttribute(ANY) ?? undefined, top: last === undefined ? 0 : topOf(last), end };
@@ -228,7 +229,7 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
      * top the reader has already left behind goes on from where it ended.
      */
     const newFrom = () => {
-      const all = lines().filter((el) => el.getBoundingClientRect().height > 0);
+      const all = lines();
       const past = all.findIndex((el) => el.getAttribute(ANY) === read.last) + 1;
       const bottom = node.scrollTop + node.clientHeight;
       const first = all.find((el, i) => (past > 0 && i >= past) || topOf(el) + el.getBoundingClientRect().height > bottom + 0.5) ?? all.at(-1);

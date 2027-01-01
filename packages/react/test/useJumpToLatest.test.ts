@@ -109,6 +109,8 @@ HTMLParagraphElement.prototype.getBoundingClientRect = function (this: HTMLEleme
   const all = Array.from(feedNode.querySelectorAll("p"));
   const top = all.slice(0, all.indexOf(this as HTMLParagraphElement)).reduce((sum, p) => sum + heightOf(p), 0) - feedNode.scrollTop;
   const height = heightOf(this);
+  // Not drawn, as `display: none` leaves it: nowhere at all.
+  if (height === 0) return new DOMRect(0, 0, 0, 0);
   return { top, bottom: top + height, left: 0, right: 100, width: 100, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
 };
 
@@ -500,6 +502,29 @@ describe("a feed that follows", () => {
       expect(nearTop(20)).toBe(true);
     }
     expect(feed.atEnd).toBe(false);
+  });
+
+  // Workstation hides a line that draws nothing, such as a reply with no words yet.
+  it("shows a reply from its top when its line was there, hidden, before it had words", async () => {
+    const { rerender } = await opened(20, { follow });
+    rerender(feedElement({ lines: 21, tall: { 20: 0 }, follow }));
+    await settle();
+    rerender(feedElement({ lines: 21, tall: { 20: 10 }, follow }));
+    await settle();
+    expect(nearTop(20)).toBe(true);
+    expect(moves.every((m) => m.behavior === "smooth")).toBe(true);
+  });
+
+  it("shows what lands after a tall reply shrank back to the end", async () => {
+    const { rerender } = await opened(20, { follow });
+    rerender(feedElement({ lines: 21, tall: { 20: 10 }, follow }));
+    await settle();
+    rerender(feedElement({ lines: 21, tall: { 20: 2 }, follow }));
+    await settle();
+    expect(feed.atEnd).toBe(true);
+    rerender(feedElement({ lines: 22, tall: { 20: 2 }, follow }));
+    await settle();
+    expect(el().scrollTop).toBe(END(23));
   });
 
   it("does not move at all for a reply too tall for the view when half the view already shows it", async () => {
