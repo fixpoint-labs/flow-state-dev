@@ -276,6 +276,12 @@ function renderItem(
     return null;
   }
 
+  // A container that names no component, such as a harness's sub-agent, only
+  // marks whose items are whose. Those items draw themselves.
+  if (item.type === "container" && componentKey === undefined) {
+    return null;
+  }
+
   // 2a. Suspension default card — dispatched by render.component / reason /
   // schema shape (FIX-849), handled explicitly so the chosen renderer receives
   // the stream-derived `isResolved` flag and goes read-only once its

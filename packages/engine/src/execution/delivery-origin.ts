@@ -35,20 +35,26 @@
  *   framework-stamped source, and only there. A job enqueued around the host
  *   has no such record and runs unmarked.
  *
- * The mark follows dispatches, not data: a task a marked run files in its own
- * session, or the wake a settle starts, is not marked.
+ * The mark follows dispatches, and the wakes a marked run owes
+ * (`WakeInput.origin`). It does not follow data by itself: a package whose
+ * record says its text came from outside (a message, a filed task) asks for
+ * the origin on the run it starts from it (`DispatchSpec.outside`).
  */
 import { isFrameworkStampedSource, WEBHOOK_SOURCE } from "./transport-sources";
 
-/** Where an outside delivery that started a run came from. One kind today. */
-export type DeliveryOrigin = "webhook";
+/**
+ * Where an outside delivery that started a run came from: the webhook
+ * transport, or a record whose text came from outside however it arrived (a
+ * poll, a message passed on, a filed task). Every reader treats them alike.
+ */
+export type DeliveryOrigin = "webhook" | "outside";
 
 /** The metadata key the server stamps the origin under, on a framework-stamped source only. */
 const DELIVERY_ORIGIN_KEY = "deliveryOrigin";
 
 /**
  * The run's delivery origin: `"webhook"` for a run the webhook transport
- * started, or an `internal` / `task` run the server stamped as fired by one;
+ * started, or the origin the server stamped on an `internal` / `task` run;
  * `undefined` for every other run, including a caller whose metadata names an
  * origin.
  *
@@ -60,7 +66,7 @@ export function readDeliveryOrigin(source: string | undefined, metadata: unknown
   if (source === WEBHOOK_SOURCE) return "webhook";
   if (!isFrameworkStampedSource(source)) return undefined;
   const origin = (metadata as Record<string, unknown> | undefined)?.[DELIVERY_ORIGIN_KEY];
-  return origin === "webhook" ? origin : undefined;
+  return origin === "webhook" || origin === "outside" ? origin : undefined;
 }
 
 /** The metadata entry that stamps `origin` on a framework-stamped dispatch; empty when there is none. */

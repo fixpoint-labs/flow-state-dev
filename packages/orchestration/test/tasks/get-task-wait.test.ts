@@ -146,7 +146,7 @@ describe("where getTask offers wait", () => {
         const names = seen[0]!.tools!.map((t) => t.name).sort();
         // Waiting adds no tool.
         expect(names).toEqual(["createTask", "getTask", "listTasks", "updateTask"]);
-        expect(fieldsOf(seen, "getTask")).toEqual(offered ? ["deadline", "id", "wait"] : ["id"]);
+        expect(fieldsOf(seen, "getTask")).toEqual(offered ? ["deadline", "id", "outputFrom", "wait"] : ["id", "outputFrom"]);
         // No other tool waits.
         expect(fieldsOf(seen, "createTask")).not.toContain("wait");
       } finally {
@@ -161,7 +161,7 @@ describe("where getTask offers wait", () => {
     const state = await host(flow, { durable: true, router: true });
     try {
       await act(state as never, flow, "run");
-      expect(fieldsOf(seen, "getTask")).toEqual(["id"]);
+      expect(fieldsOf(seen, "getTask")).toEqual(["id", "outputFrom"]);
     } finally {
       await state.dispose();
     }

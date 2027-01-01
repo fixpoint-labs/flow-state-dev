@@ -127,6 +127,16 @@ describe("the workstation kit's settings", () => {
     expect((await read()).codingWorkIn).toBe("current-branch");
   });
 
+  // A cloned folder must not choose what a coding agent runs, or spends, before its values are confirmed.
+  it("reads the coding agents' models from a trusted folder only", async () => {
+    const codingModels = { codex: { default: "gpt-6-luna" } };
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ workstation: { codingModels } }) });
+    const read = async () => kitSettings(workstation).read({ workingRoot: root, trust: await resolveTrust(root, [workstation]) });
+    expect((await read()).codingModels).toBeUndefined();
+    await grantTrust(root, [workstation]);
+    expect((await read()).codingModels).toEqual(codingModels);
+  });
+
   it("reads whether Codex is sandboxed: off by default, WORKSTATION_CODEX_SANDBOX over it", () => {
     expect(resolveSettings({}, {}).codexSandbox).toBe(false);
     expect(resolveSettings({ codexSandbox: true }, {}).codexSandbox).toBe(true);

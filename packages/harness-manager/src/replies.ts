@@ -106,7 +106,7 @@ export async function readReplyDrafts(workspacePath: string, attempt: number, ru
 }
 
 /**
- * The host's poster for a run's reply drafts (workforce's
+ * The host's poster for a run's reply drafts (`@flow-state-dev/github`'s
  * `operatorGitHub(…).reviewReplies`): it checks each draft and posts it, or
  * says why not. The manager only reads the drafts and hands them over, with
  * the pull requests recorded for the task's run and the task itself.

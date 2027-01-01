@@ -8,6 +8,7 @@ import {
 } from "./types";
 import { resolveProvider } from "./resolver";
 import { deadlineFetchError } from "./errors";
+import { withPageWarning } from "./warning";
 
 /** One fetch's limit when the config sets none: what the built-in provider has always had. */
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -32,7 +33,7 @@ export function fetch(config: FetchConfig = {}) {
     outputSchema: fetchResultSchema,
     execute: async (input, ctx): Promise<FetchResult> => {
       const { adapter, apiKey } = resolveProvider(config);
-      return withDeadline(
+      const page = await withDeadline(
         (signal) =>
           adapter.fetch(input.url, {
             waitForJS: config.waitForJS ?? false,
@@ -47,6 +48,7 @@ export function fetch(config: FetchConfig = {}) {
           onTimeout: (message) => deadlineFetchError(adapter.name, input.url, message),
         },
       );
+      return withPageWarning(config.outsideText, ctx, page);
     },
   });
 }

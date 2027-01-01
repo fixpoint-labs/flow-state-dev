@@ -16,18 +16,18 @@
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/workstation-lab/stops-and-re-runs-a-task-from-its-popup/run.mts
  * Controls: GOAL_CONTROL=wrong-board | other-session, same command (goal.md → Controls; `--list`).
  */
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { ClientHttpError, createClient } from "@flow-state-dev/client";
 import { STEER_POLL_MS } from "@flow-state-dev/harness-manager";
 import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxHold, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient, TASK_RESULT_DATA_TYPE, WORKER_ID_STATE_KEY, workerSessionsViewRef } from "@flow-state-dev/workforce/browser";
-import { goalTmpDir, loadFixture, REPO_ROOT, repoPath, stopProcessGroup } from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, stopProcessGroup } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { itemsOf, sleep, startWorkstation, type Fsd } from "../lab.mts";
+import { buildWorkstationPages, itemsOf, sleep, startWorkstation, type Fsd, type PagePatch } from "../lab.mts";
 
 const fixture = loadFixture<{
   filer: string;
@@ -37,7 +37,6 @@ const fixture = loadFixture<{
 }>(import.meta.url);
 
 const USER = "u_goal";
-const LAB = repoPath("packages", "workstation");
 /** The conversation board's actions and read, as the lab names them. */
 const BOARD = "tasks";
 const CREATE_TASK = taskActionName("createTask", BOARD);
@@ -49,8 +48,7 @@ const STEP_MS = 6_000;
 const STOP_BOUND_MS = STEER_POLL_MS + 5_000;
 const say = (s: string) => console.error(`[tm-task-buttons ${new Date().toISOString().slice(11, 19)}] ${s}`);
 
-type Patch = { file: string; from: string; to: string; why: string };
-const CONTROLS: Record<string, Patch[]> = {
+const CONTROLS: Record<string, PagePatch[]> = {
   "wrong-board": [
     {
       file: "src/app/tasks.ts",
@@ -68,53 +66,15 @@ const CONTROLS: Record<string, Patch[]> = {
     },
     {
       file: "src/app/tasks.ts",
-      from: "return actions.refile(brief, rerunOverrides(task, brief.context));",
+      from: "return actions.refile(brief, rerunOverrides(task, brief.context, coder, words));",
       to:
         // FIX-2725: Lead's other conversation, from the roster flow's worker sessions view.
         `const other = ((await client.view(viewRef("workforce-roster", "workerSessions"), { worker: ${JSON.stringify(fixture.filer)} })).value as Array<{ id: string; isDefault: boolean }>).find((s) => !s.isDefault)!; ` +
-        "return inbox.board({ flowId: await flowOf(), sessionId: other.id, board: TASK_BOARD }).refile(brief, rerunOverrides(task, brief.context));",
+        "return inbox.board({ flowId: await flowOf(), sessionId: other.id, board: TASK_BOARD }).refile(brief, rerunOverrides(task, brief.context, coder, words));",
       why: "Re-run is bound to a second conversation with Lead, not the one that filed the task",
     },
   ],
 };
-
-/**
- * The lab's pages, built from a scratch copy of its source with `control`'s
- * patches applied (Tailwind reads class names off the files on disk, so a patch lands
- * in a copy, never the checkout).
- */
-function buildPages(scratch: string, control: string): string {
-  const patches = CONTROLS[control] ?? [];
-  const root = join(scratch, "source");
-  cpSync(LAB, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist-client|\.flow-state)$/.test(src) });
-  symlinkSync(join(LAB, "node_modules"), join(root, "node_modules"));
-  const tsconfig = join(root, "tsconfig.json");
-  writeFileSync(tsconfig, readFileSync(tsconfig, "utf8").replace('"../../tsconfig.base.json"', JSON.stringify(join(REPO_ROOT, "tsconfig.base.json"))));
-  // The build config reads its build-inputs plugin, and the repository it records, from two folders up: the checkout's.
-  const viteConfig = join(root, "vite.config.ts");
-  writeFileSync(
-    viteConfig,
-    readFileSync(viteConfig, "utf8")
-      .replace('"../../scripts/build-inputs.mjs"', JSON.stringify(join(REPO_ROOT, "scripts/build-inputs.mjs")))
-      .replace('fileURLToPath(new URL("../..", import.meta.url))', JSON.stringify(REPO_ROOT)),
-  );
-  for (const patch of patches) {
-    const path = join(root, patch.file);
-    const before = readFileSync(path, "utf8");
-    const after = before.replace(patch.from, patch.to);
-    if (after === before) throw new Error(`setup: ${patch.why}, but ${patch.file} has nothing to patch (looked for ${patch.from})`);
-    writeFileSync(path, after);
-    say(`control ${control}: ${patch.file}: ${patch.why}\n    - ${patch.from}\n    + ${patch.to}`);
-  }
-  const pages = join(scratch, "pages");
-  const built = spawnSync(join(LAB, "node_modules", ".bin", "vite"), ["build", "--config", join(root, "vite.config.ts"), "--outDir", pages, "--emptyOutDir", "--logLevel", "error"], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, NODE_ENV: "production" },
-  });
-  if (built.status !== 0) throw new Error(`setup: vite build failed: ${(built.stderr || built.stdout).slice(-1500)}`);
-  return pages;
-}
 
 type Row = InboxTaskInput & { goal: string; title?: string; assignee?: string; attempts?: number; error?: string };
 /** A row as `getTask` answers it: its brief and its steers too. */
@@ -164,19 +124,12 @@ async function stepsOf(fsd: Fsd, runSession: string): Promise<number> {
 const inProgress = async (fsd: Fsd, sessionId: string) =>
   (await fsd.sessions.requests(sessionId, { limit: 50 })).filter((r) => r.status === "in_progress");
 
-/** A press's last outcome or refusal, once it has ended: in the action row, or in the popup part `where` names. */
-async function pressed(page: Page, where = '[data-testid="task-action-row"]'): Promise<{ outcome?: string; refusal?: string }> {
-  await page.waitForFunction(
-    (at) => {
-      const row = document.querySelector(`[role="dialog"] ${at}`);
-      return row !== null && row.getAttribute("aria-busy") !== "true" && row.querySelector('[data-testid="task-action-outcome"], [data-testid="task-action-refusal"]') !== null;
-    },
-    where,
-    { timeout: 90_000 },
-  );
-  const text = (id: string) => page.locator(`[role="dialog"] [data-testid="${id}"]`).textContent({ timeout: 1_000 }).catch(() => undefined);
-  const [outcome, refusal] = [await text("task-action-outcome"), await text("task-action-refusal")];
-  return { ...(outcome == null ? {} : { outcome }), ...(refusal == null ? {} : { refusal }) };
+/** What the sheet's foot says after a press: its outcome, or the board's refusal. */
+async function pressed(page: Page): Promise<{ outcome?: string; refusal?: string }> {
+  const said = page.locator('[role="dialog"] [data-task-foot]').locator('[data-task-said], [role="alert"]').first();
+  await said.waitFor({ timeout: 90_000 });
+  const words = (await said.textContent()) ?? "";
+  return (await said.getAttribute("role")) === "alert" ? { refusal: words } : { outcome: words };
 }
 
 /** Click `selector` in the open popup once it shows, or say it never did. */
@@ -209,7 +162,7 @@ await goal("workstation-lab › a person stops and re-runs a task from its popup
   .control("other-session", { mustFail: ["result", "cos-files-nothing"] })
   .it("steer, cancel and re-run from the popup each land on the board and the run, with no model turn between", async ({ control, fail, over, evidence, defer }) => {
     const scratch = goalTmpDir(`tm-task-buttons${control === "" ? "" : `-${control}`}`);
-    const pages = buildPages(scratch, control);
+    const pages = buildWorkstationPages(scratch, CONTROLS[control], say);
     // A checkout with one commit, so a run has a HEAD to cut its branch from, that ignores `.flow-state/data/`.
     const workdir = join(scratch, "workdir");
     mkdirSync(workdir, { recursive: true });
@@ -265,13 +218,13 @@ await goal("workstation-lab › a person stops and re-runs a task from its popup
     await page.locator(`nav[aria-label="Workers"] button[data-worker="Chief of Staff"]`).click();
     const panel = page.locator(`aside[aria-label="Chief of Staff's panel"]`);
     await panel.locator(`button[aria-label^="Coding task: ${fixture.task.title}, on Cursor"]`).click();
-    await page.locator('[role="dialog"] [data-testid="task-action-row"]').waitFor();
+    await page.locator('[role="dialog"] [data-task-foot]').waitFor();
 
     // ---- steer: the words reach the row -------------------------------------------------
     const words = `Say it opens at nine sharp (${Date.now() % 100_000}).`;
-    await page.locator('[role="dialog"] [data-testid="task-action-steer-input"]').fill(words);
-    await page.locator('[role="dialog"] [data-testid="task-action-steer"]').click();
-    const steered = await pressed(page, '[aria-label="Steer"]');
+    await page.locator('[role="dialog"] [data-task-foot]').getByRole("textbox").fill(words);
+    await click(page, '[data-task-button]:has-text("Send")');
+    const steered = await pressed(page);
     const steers = await until(
       async () => (await wholeRow(fsd, cos, taskId))?.steers ?? [],
       (list) => list.some((s) => s.message === words),
@@ -282,14 +235,13 @@ await goal("workstation-lab › a person stops and re-runs a task from its popup
     // ---- cancel: the row ends cancelled, and its run stops within one steer poll --------------
     const stepsBefore = await stepsOf(fsd, runSession);
     let cancelled = false;
-    if (!(await click(page, '[data-testid="task-action-cancel"]')) || !(await click(page, '[data-testid="task-action-confirm-yes"]'))) {
-      fail("cancel", "the popup offered no Cancel and Yes");
+    if (!(await click(page, 'button[aria-haspopup="dialog"]:text-is("Stop")')) || !(await click(page, '[aria-label="Stop task?"] button:text-is("Stop task")'))) {
+      fail("cancel", "the popup offered no Stop and Stop task");
     } else {
       const pressedAt = Date.now();
-      const answer = await pressed(page);
       const row = await until(async () => (await rowsOf(fsd, cos)).find((r) => r.id === taskId), (r) => r?.status === "cancelled", 10_000);
       cancelled = row.held;
-      if (!row.held) fail("cancel", `the row reads ${row.value?.status}, not cancelled; the page said ${JSON.stringify(answer)}`);
+      if (!row.held) fail("cancel", `the row reads ${row.value?.status}, not cancelled; the page said ${JSON.stringify(await page.locator('[data-testid="task-stop-refusal"]').textContent({ timeout: 1_000 }).catch(() => null))}`);
       // The bound runs from the press, not from the row's read above.
       const stopped = await until(() => inProgress(fsd, runSession), (live) => live.length === 0, Math.max(0, STOP_BOUND_MS - (Date.now() - pressedAt)), 250);
       const tookMs = Date.now() - pressedAt;
@@ -306,10 +258,10 @@ await goal("workstation-lab › a person stops and re-runs a task from its popup
     // ---- re-run on another harness: one new row for the same worker, filled with that harness, the old brief and a line naming it --
     const before = await wholeRow(fsd, cos, taskId);
     const idsBefore = new Set((await everyRow()).map(({ row }) => row.id));
-    const rerunButton = `[data-testid="task-action-rerun"][data-label="${fixture.rerunOn.label}"]`;
+    const rerunButton = `[data-task-link]:has-text("Try again with ${fixture.rerunOn.label}")`;
     let rerun: { row: Row; board: Board } | undefined;
     if (!(await click(page, rerunButton))) {
-      fail("re-run", `the popup offered no "Re-run on ${fixture.rerunOn.label}" (the task reads ${cancelled ? "cancelled" : "not cancelled"})`);
+      fail("re-run", `the popup offered no "Try again with ${fixture.rerunOn.label}" (the task reads ${cancelled ? "cancelled" : "not cancelled"})`);
     } else {
       const answer = await pressed(page);
       const added = await until(async () => (await everyRow()).filter(({ row }) => !idsBefore.has(row.id)), (rows) => rows.length > 0, 10_000);
@@ -335,7 +287,7 @@ await goal("workstation-lab › a person stops and re-runs a task from its popup
     // ---- re-run on the same harness again: the board's own refusal, no row added ----------------
     const idsBeforeAgain = (await everyRow()).length;
     if (!(await click(page, rerunButton, 5_000))) {
-      fail("re-run-again", `the popup offered no "Re-run on ${fixture.rerunOn.label}" to press again`);
+      fail("re-run-again", `the popup offered no "Try again with ${fixture.rerunOn.label}" to press again`);
     } else {
       const answer = await pressed(page);
       if (!/^already_open: /.test(answer.refusal ?? "")) fail("re-run-again", `the page shows ${JSON.stringify(answer)}, not the board's already_open words`);

@@ -7,13 +7,14 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { codingBoardViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import type { ModelsByHarness } from "@flow-state-dev/harness-manager/kit";
 import { openHost, scratch } from "./scripted-host.ts";
 
 const LEAD = "teammates.chief-of-staff";
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
 /** File a coding task from Lead's conversation with `input`, and answer its entry on the coding board once it ends or asks. */
-async function coded(settings: { codingWorkIn?: "current-branch"; codingLandOn?: "local-branch" }, input?: Record<string, unknown>) {
+async function coded(settings: { codingWorkIn?: "current-branch"; codingLandOn?: "local-branch"; codingModels?: ModelsByHarness }, input?: Record<string, unknown>) {
   const s = scratch(true);
   const host = await openHost(s, { on: true, repository: s.work }, {}, { scriptedHarnessStepMs: 1, ...settings });
   const session = await host.workforce.ensureWorkerSession({ worker: LEAD });
@@ -50,6 +51,14 @@ describe("a coding task in Workstation", () => {
     expect(task.destination).toEqual({ workIn: "current-branch", landOn: null, pullRequest: null });
     expect(git(work, "log", "--format=%s", "main").split("\n")).toEqual(["scripted run: note the task", "init"]);
     expect(git(work, "status", "--porcelain")).toBe("");
+  }, 60_000);
+
+  // FIX-3520.
+  it("runs on the model the folder's settings choose for how much it takes", async () => {
+    const { task } = await coded({ codingModels: { codex: { default: "codex-m1", complex: "codex-m2" } } }, { complexity: "complex" });
+    expect(task.error).toBeNull();
+    // The scripted coder says in its answer which model it was handed.
+    expect(JSON.stringify(task)).toContain("model codex-m2");
   }, 60_000);
 
   it("goes by what the task says over the folder's setting", async () => {

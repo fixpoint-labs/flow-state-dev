@@ -22,7 +22,7 @@ const callOn = (cue: string, toolName: string, args: Record<string, unknown>): C
  * that call, and after a tool's answer (kept in `results`) it stops. Driven step by step, a turn
  * parked in the call's approval resumes at that call.
  */
-function stepModel(calls: Call[], tools: Record<string, string[]>, results: string[]): GeneratorModel {
+function stepModel(calls: Call[], tools: Record<string, string[]>, results: string[], prompts: string[]): GeneratorModel {
   return {
     modelId: "otto-step",
     async generate() {
@@ -30,7 +30,9 @@ function stepModel(calls: Call[], tools: Record<string, string[]>, results: stri
     },
     async generateStep(options): Promise<Step> {
       // Whose turn, by otto's own instructions: the tools it was handed.
-      tools[JSON.stringify(options.messages).includes("You do what you're asked.") ? "otto" : "other"] = (options.tools ?? []).map((tool) => tool.name);
+      const seen = JSON.stringify(options.messages);
+      tools[seen.includes("You do what you're asked.") ? "otto" : "other"] = (options.tools ?? []).map((tool) => tool.name);
+      prompts.push(seen);
       const last = options.messages.at(-1) as { role?: string } | undefined;
       if (last?.role === "tool") results.push(JSON.stringify(last));
       const call = last?.role === "user" ? calls.find((c) => JSON.stringify(last).includes(c.cue)) : undefined;
@@ -51,12 +53,13 @@ const analyst = {
 function open(calls: Call[], checks: HireChecks = {}) {
   const tools: Record<string, string[]> = {};
   const results: string[] = [];
+  const prompts: string[] = [];
   const h = bootBoardHost({
     durable: true,
     standard: boardWorkers({ otto: { mixins: { hireWorkers: ["tools"] } }, lead: { delegates: ["otto"] } }),
     agentUses: (installation) => [hireWorkersMixin(installation, checks)],
     hire: { hire: checks },
-    agentModel: stepModel(calls, tools, results)
+    agentModel: stepModel(calls, tools, results, prompts)
   });
   /** alice's conversation with `worker`. */
   const conversation = async (worker = "otto") => (await h.create("alice", "agent", { state: { workerId: worker } })).body.session!.id as string;
@@ -86,7 +89,7 @@ function open(calls: Call[], checks: HireChecks = {}) {
     return (await runtime.stores.suspensions.list({ status: "pending" })) as SuspensionRecord[];
   };
   const roster = async () => (await h.client("alice").roster()).filter((worker) => !worker.standard).map((worker) => worker.id);
-  return { h, tools, conversation, say, file, answer, roster, said: () => results.join("\n") };
+  return { h, tools, conversation, say, file, answer, roster, said: () => results.join("\n"), prompts };
 }
 
 afterEach(() => vi.unstubAllEnvs());
@@ -236,6 +239,23 @@ describe("the app's model list, on the roster's own hire", () => {
       expect(error).toContain('"openai/gpt-6-sol"');
       expect(error).toContain("openai/gpt-6-luna");
       expect(await lab.roster()).toEqual([]);
+    } finally {
+      await lab.h.dispose();
+    }
+  });
+
+  // The hiring worker guessed a model twice and learned the list only from the refusal: the list it may pick from is on its turn, and a refusal offers only those.
+  it("tells a worker with hire the models it can name now, and a refusal offers only those", async () => {
+    const lab = open([], { models: ["openai/gpt-6-luna", "anthropic/claude-opus-5-5"] });
+    try {
+      vi.stubEnv("OPENAI_API_KEY", "set");
+      for (const name of ["ANTHROPIC_API_KEY", "AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY"]) vi.stubEnv(name, "");
+      await lab.say(await lab.conversation(), "Hello.");
+      const told = lab.prompts.find((prompt) => prompt.includes("can name in"));
+      expect(told).toContain("openai/gpt-6-luna");
+      expect(told).not.toContain("claude-opus-5-5");
+      const error = messageOf((await lab.h.hire("alice", { id: "analyst", settings: { model: "anthropic/claude-opus-5-5" } })).error);
+      expect(error).toContain("Pick one this server runs now (openai/gpt-6-luna)");
     } finally {
       await lab.h.dispose();
     }
