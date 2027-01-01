@@ -786,30 +786,18 @@ mechanisms:
     status: canonical
     doc: packages/patterns/README.md
 
-  # ── Workstreams ───────────────────────────────────────────────────────────
-  - id: workstream
-    job: Work that runs in milestones, written as config of blocks. Each milestone names an act block (its work) and a judge block (what came of it), and maps each verdict the judge can return to a move (next, done, or a named milestone, a loop needing maxRounds). defineWorkstream checks the config when it is defined and refuses, naming each fault, a loop with no cap, a last milestone with no judge, a move to an unknown milestone, or a verdict with nowhere to go. It only defines a workstream; it does not run one.
-    package: "@flow-state-dev/workstreams"
-    anchor: defineWorkstream
-    file: packages/workstreams/src/define.ts
-    builtOn: [block]
-    overlaps:
-      - { id: goal-seek-loop, relation: distinct-jobs, note: "Both ask a judge whether to go on. goalSeekLoop repeats one board drain until its judge is satisfied; a workstream moves through named milestones, each with its own judge, and its verdicts can send it forward or back." }
-      - { id: task-board, relation: distinct-jobs, note: "A board drains rows filed as tasks; a workstream's milestones are blocks in a config, not tasks on a board." }
-    status: canonical
-    doc: specs/issues/FIX-3308/SPEC.md
-
+  # ── Work items ────────────────────────────────────────────────────────────
   - id: work-item
-    job: One shared record per piece of work that lives somewhere else, such as a pull request, in the org. It outlives every task and session that works on it, is read from its source by a look, and closes only when its type's accept block says so. defineWorkItemType describes a kind of work, a kit adds it through the workItems kit's types slot, and openWorkItem makes or finds an item by key.
+    job: "One shared record per piece of work, in the org: what it's for, how far it is, who has it and what it waits on. It outlives every task and session that works on it. Starting one gives it an orchestrator, which writes its plan and takes it through its milestones: each names an act block (its work) and a judge block (met, not yet, or can't be met), with a cap on rounds. Where it is and how often each has run are on the item, so a run can stop and another goes on. It closes only when its type's accept block says so. defineWorkItemType describes a kind of work, a kit adds it through the workItems kit's types slot, and openWorkItem makes or finds an item by key."
     package: "@flow-state-dev/work-items"
     anchor: defineWorkItemType
     file: packages/work-items/src/type.ts
-    builtOn: [block, workforce]
+    builtOn: [block, workforce, task-board]
     overlaps:
-      - { id: workstream, relation: distinct-jobs, note: "A workstream runs work through milestones, and is one session's own: two sessions that open one key get two. A work item runs nothing: it is the one record of the work, whoever works on it." }
-      - { id: task-board, relation: distinct-jobs, note: "A task is work someone is asked to do, and ends when they finish. A work item is the thing the tasks are about, and ends when its source says so." }
+      - { id: goal-seek-loop, relation: distinct-jobs, note: "Both ask a judge whether to go on. goalSeekLoop repeats one board drain until its judge is satisfied; a work item moves through named milestones, each with its own judge, and keeps its place when its run ends." }
+      - { id: task-board, relation: distinct-jobs, note: "A task is work someone is asked to do, and ends when they finish. A work item is the thing the tasks are about, and ends when its type says so. Its orchestrator's runs are tasks on a board of their own." }
     status: canonical
-    doc: specs/issues/FIX-3481/SPEC.md
+    doc: specs/issues/FIX-3536/SPEC.md
 
   # ── Workforce ─────────────────────────────────────────────────────────────
   - id: workforce

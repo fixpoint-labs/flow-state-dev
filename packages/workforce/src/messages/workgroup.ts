@@ -1,12 +1,12 @@
 // FIX-3311.
 /**
- * Workgroups: the workers a workstream names, talking on one message board of
+ * Workgroups: the workers a piece of work names, talking on one message board of
  * their own, each in a session of its own for it, so none of their long
  * sessions fills up with the work.
  *
- * A workstream's act opens one with {@link openWorkgroup}, naming the owner's
+ * A milestone's act opens one with {@link openWorkgroup}, naming the owner's
  * workers and the task that starts the work. Its board is
- * `workgroup:<the opening session's id>`, so a workstream has one workgroup
+ * `workgroup:<the opening session's id>`, so a work item has one workgroup
  * and a repeat open reaches the same board. Who is in it is fixed when it
  * opens: a repeat open naming others is refused, and a worker who joins later
  * is a new workgroup.
@@ -73,7 +73,7 @@ export interface OpenWorkgroupOptions {
 }
 
 /**
- * The block that opens the running session's workgroup (a workstream's): a
+ * The block that opens the running session's workgroup (a work item's orchestrator's): a
  * message board of `members`, one per session, and the task that starts the
  * work. An act composes it in its sequencer.
  *

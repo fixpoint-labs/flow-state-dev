@@ -27,7 +27,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import { availableParallelism } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { listSections } from "./packages.mjs";
+import { GONE, listSections } from "./packages.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DOCS = join(HERE, "..", "..");
@@ -188,6 +188,11 @@ export async function generateApiReference({
   };
   const width = Math.max(1, Math.min(availableParallelism(), 4, sections.length));
   await Promise.all(Array.from({ length: width }, worker));
+  // Only for this site: a scratch workspace has no page that links to one.
+  for (const [slug, says] of Object.entries(root === REPO_ROOT ? GONE : {})) {
+    mkdirSync(join(outDir, slug));
+    writeFileSync(join(outDir, slug, "index.md"), `---\ntitle: ${slug}\nunlisted: true\n---\n\n${says}\n`);
+  }
   results.sort((a, b) => sections.findIndex((s) => s.slug === a.slug) - sections.findIndex((s) => s.slug === b.slug));
 
   const total = (field) => results.reduce((n, r) => n + r[field].length, 0);

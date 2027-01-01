@@ -219,6 +219,25 @@ describe("hearing", () => {
     expect(script.orchestrator.heard).toHaveLength(1);
   });
 
+  it("goes on from the milestone and the count its run saved, and refuses a milestone the type doesn't have", async () => {
+    const steps = essaySteps();
+    const { held, release } = gate<void>();
+    steps.plan = async () => (await held, ["Read"]);
+    const { as } = await boot(steps);
+    const mia = as("mia");
+    const item = await essay(mia);
+    await start(mia, item.ref);
+    await until(async () => count(steps.ran, "plan") === 1 || undefined, "the plan to start");
+    const save = (over: Record<string, unknown>) => mia.act("progress", { ...item.ref, start: 1, ...over });
+    expect((await save({ rounds: 1 })).refused).toMatch(/at no milestone/);
+    expect((await save({ milestone: "print" })).refused).toMatch(/no milestone "print".*draft, sources/);
+    await save({ status: "inProgress", milestone: "draft", rounds: 1 });
+    expect(await item.see()).toMatchObject({ milestone: "draft", rounds: { draft: 1 } });
+    release();
+    await item.until((now) => now.outcome, "published");
+    expect(steps.ran.filter((each) => each.startsWith("draft"))).toEqual(["draft 2"]);
+  });
+
   it("still closes when it finishes while a question waits", async () => {
     const steps = essaySteps();
     steps.judge = () => ({ verdict: "cantBeMet", reason: "No." });

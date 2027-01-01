@@ -46,7 +46,7 @@ export const runsOf = async (ctx: BlockContext): Promise<TaskCollectionRef> =>
   getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: RUNS, collection: resolveResourceCollection(ctx, RUNS)! });
 
 /** Hands each task to its item's orchestrator: one session for each item, under the session that listens for it. */
-export const runsBoard = taskBoard({
+export const runsTaskBoard = taskBoard({
   name: "work-item-runs",
   boardId: RUNS,
   mode: "delegation",

@@ -45,7 +45,6 @@
       "@flow-state-dev/mcp": ["./packages/mcp/src/index.ts"],
       "@flow-state-dev/scheduled": ["./packages/scheduled/src/index.ts"],
       "@flow-state-dev/scheduled/testing": ["./packages/scheduled/src/testing.ts"],
-      "@flow-state-dev/workstreams": ["./packages/workstreams/src/index.ts"],
       "@flow-state-dev/work-items": ["./packages/work-items/src/index.ts"],
       "@flow-state-dev/work-items/browser": ["./packages/work-items/src/browser.ts"],
       "@flow-state-dev/fsdev": ["./packages/fsdev/src/index.ts"],

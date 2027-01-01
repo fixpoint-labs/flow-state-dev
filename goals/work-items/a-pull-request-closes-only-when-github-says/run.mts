@@ -22,7 +22,7 @@ const ITEM_FOLLOW = "packages/github/src/pull-request-item.ts";
 /** What each control changes in the host, beside the poll. */
 const CONTROLS: Record<string, ModulePatch[]> = {
   "": [],
-  // The item's follow names the task that recorded the pull request, as the old workstream's did.
+  // The item's follow names the task that recorded the pull request, as before work items.
   "follow-names-task": [
     { module: "packages/github/src/follow-pull-request.ts", from: "await openWorkItem\\(ctx", to: "await (globalThis.goalTask = run?.taskId, openWorkItem)(ctx" },
     { module: ITEM_FOLLOW, from: "hearsClose: true, readsSource: true", to: "hearsClose: true, readsSource: true, taskId: globalThis.goalTask" },

@@ -22,6 +22,7 @@ import { checkCommandsFrom, type WorkspaceSetup } from "@flow-state-dev/workspac
 import { z } from "zod";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents, passedKeys } from "./src/lib/coding-harnesses.ts";
+import { LEAD_WORKER } from "./src/lib/roster.ts";
 import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import type { CodingState } from "./server/coding-state.ts";
 import { codersMixin, codingPlaceOf, type CodingPlaceOptions } from "./server/coders.ts";
@@ -168,7 +169,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
       hire: { models, routeOrder, routeFirst: options.routeFirst }, messages: { resolveSession: mainSessionResolver(() => installation) },
     }),
-    workItems({ judgeModel: options.judgeModel ?? JUDGE_MODEL }),
+    workItems({ judgeModel: options.judgeModel ?? JUDGE_MODEL, contact: LEAD_WORKER }),
     gitHubKit({ provider: github, poll: true }),
     harnesses({
       ...(coding.on ? { workspace } : {}),

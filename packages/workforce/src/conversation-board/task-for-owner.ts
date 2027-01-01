@@ -94,7 +94,7 @@ async function leadOf(ctx: BlockContext, installation: WorkerInstallation, assig
  * @param assignee Whose task it is: its lead is found on the user's roster.
  * @returns Why it couldn't be asked, in a sentence, or nothing.
  */
-export async function askForOwner(ctx: BlockContext, installation: WorkerInstallation, assignee: string, request: OwnersRequest): Promise<{ readonly refused: string } | undefined> {
+export async function fileForOwner(ctx: BlockContext, installation: WorkerInstallation, assignee: string, request: OwnersRequest): Promise<{ readonly refused: string } | undefined> {
   const worker = await installation.rosterWorker(ctx, assignee);
   if (worker === undefined) return { refused: `There's no worker "${assignee}" on your roster.` };
   const lead = await leadOf(ctx, installation, assignee);

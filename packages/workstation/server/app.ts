@@ -53,7 +53,7 @@ export interface WorkstationAppOverrides {
   readonly scriptedHarnessStepMs?: number;
   /** How long a request's heartbeat may be silent before the server takes it as interrupted. */
   readonly staleThresholdMs?: number;
-  /** Kits installed beside the enabled plugins': a goal's workstreams and the flow that opens one. */
+  /** Kits installed beside the enabled plugins': a goal's own work item type. */
   readonly moreKits?: readonly KitInstance[];
 }
 

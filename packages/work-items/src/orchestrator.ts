@@ -426,7 +426,8 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
     kind: ORCHESTRATOR_FLOW,
     description: "The orchestrator of each work item somebody runs: it plans, runs each milestone and has it judged, and answers whoever the item is for.",
     session: { stateSchema: sessionStateSchema, serverOwned: Object.keys(sessionStateSchema.shape) },
-    request: { concurrency: "queue" },
+    // One turn at a time, however long the one before it takes: an act can run for minutes.
+    request: { concurrency: "defer" },
     resources,
     actions: {},
     task: { actions: { [RUN_ENTRY]: { block: run, from: taskLedgers({ name: "orchestrator-tasks", allowSessionState: true, resolve: async (_board: string, ctx: BlockContext) => runsOf(ctx) }) } } },

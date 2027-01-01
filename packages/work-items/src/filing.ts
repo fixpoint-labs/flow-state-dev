@@ -11,7 +11,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
-import { askForOwner, conversationLedgerAt, conversationLedgerResources, type ForOwner } from "@flow-state-dev/workforce/internal";
+import { fileForOwner, conversationLedgerAt, conversationLedgerResources, type ForOwner } from "@flow-state-dev/workforce/internal";
 import { WORK_ITEM_FLOW } from "./names";
 import { itemId, itemSessionId, principalOf, savedRecord, writeRecord, workItemResources, type Filing, type WorkItemRecord, type WorkItemRef } from "./record";
 import { FILED_ENTRY } from "./wake";
@@ -59,7 +59,7 @@ export interface ItemTaskStatus {
 
 async function ask(ctx: BlockContext, installation: WorkerInstallation, item: WorkItemRef, assignee: string, line: string, what: ForOwner): Promise<{ refused: string } | undefined> {
   const answer = { flowKind: WORK_ITEM_FLOW, action: FILED_ENTRY, sessionId: await itemSessionId(principalOf(ctx), item) };
-  return askForOwner(ctx, installation, assignee, { owner: { key: taskLinkKey(item), value: "for" satisfies WorkItemTaskLink }, line, do: what, answer });
+  return fileForOwner(ctx, installation, assignee, { owner: { key: taskLinkKey(item), value: "for" satisfies WorkItemTaskLink }, line, do: what, answer });
 }
 
 /**

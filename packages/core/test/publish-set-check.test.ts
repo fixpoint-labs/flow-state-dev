@@ -59,7 +59,6 @@ describe("packages held out of the publish set", () => {
 
   it("covers @thought-fabric/core, the exclusion the list was added for", () => {
     expect(neverPublish).toContain("thought-fabric-core");
-    expect(neverPublish).toContain("workstreams");
   });
 });
 

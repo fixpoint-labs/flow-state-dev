@@ -39,7 +39,7 @@ import {
   type WorkItemRef,
   type Written,
 } from "./record";
-import { passOn, runEnded, runsBoard, runsResources, unheardSchema } from "./runs";
+import { passOn, runEnded, runsTaskBoard, runsResources, unheardSchema } from "./runs";
 import { answerItem } from "./steps";
 import { workItemTools } from "./tools";
 import { lookInputSchema, readsSource, type DefinedWorkItemType, type LookInput } from "./type";
@@ -240,7 +240,7 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
   const pass = (name: string, inputSchema: z.ZodTypeAny, run: (input: any, ctx: Parameters<typeof itemOf>[0]) => Promise<void>) =>
     sequencer({ name, inputSchema })
       .step(handler({ name: `${name}-pass-on`, inputSchema, outputSchema: z.object({}), resources: listeningResources, execute: async (input, ctx) => (await run(input, ctx), {}) }))
-      .step(runsBoard.drain as never);
+      .step(runsTaskBoard.drain as never);
   /** A look at the item the running session is for, whatever started the turn. */
   const lookHere = (name: string, inputSchema: z.ZodTypeAny) =>
     sequencer({ name, inputSchema })
@@ -330,15 +330,18 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
     internal: {
       actions: {
         [OPEN_ENTRY]: { block: lookHere("work-item-open", z.object({})) },
-        [WAKE_ENTRY]: { block: pass("work-item-wake", wakeInputSchema, ({ messages }, ctx) => passOn(ctx, here(ctx), messages, true)) },
+        // News waits for the turn before it, a slow look included, and is never turned away.
+        [WAKE_ENTRY]: { block: pass("work-item-wake", wakeInputSchema, ({ messages }, ctx) => passOn(ctx, here(ctx), messages, true)), concurrency: "defer" },
         [FILED_ENTRY]: {
           block: pass("work-item-filed", ownersAnswerSchema, async ({ line, filed, refused }, ctx) => {
             await saveFiling(ctx, here(ctx), line, filed ?? { refused: refused ?? "No reason was given." });
             await passOn(ctx, here(ctx), [], true);
           }),
+          concurrency: "defer",
         },
         onTaskSettled: taskSettledEntry({
           block: pass("work-item-run-ended", z.any(), ({ taskId, ending, error }: TaskSettledInput, ctx) => runEnded(ctx, here(ctx), taskId, ending, error)),
+          concurrency: "defer",
         }),
         onMessageReceived: {
           // The message's words land nowhere: they're someone else's, and the look reads the source.

@@ -48,7 +48,7 @@ describe("an orchestrator", () => {
     await tell("Look into the depth.", { toolName: "addWorkItem", args: { type: "essay", title: "Depth" } });
     const under = (await as("mia").see(ref.key, "essay"))!.linkedFrom;
     expect(under).toMatchObject([{ link: "parent", title: "Depth", status: "proposed" }]);
-    expect(script.orchestrator.tools).toEqual(["readWorkItems", "addWorkItem", "changeWorkItem", "linkWorkItems", "fileItemTask", "changeItemTask", "goToMilestone", "askAboutItem", "messageWorkItem"]);
+    expect(script.orchestrator.tools).toEqual(["readWorkItems", "addWorkItem", "changeWorkItem", "linkWorkItems", "fileItemTask", "changeItemTask", "goToMilestone", "askUser", "messageWorkItem"]);
   });
 
   it("cancels its item only when the user's own message asks for that", async () => {
@@ -67,7 +67,7 @@ describe("an orchestrator", () => {
   it("asks the user, and an answer in words reaches it", async () => {
     const { running, script } = await boot();
     const { tell, see, ref, who } = await running("mia", "On rivers");
-    await tell("Go on.", { toolName: "askAboutItem", args: { question: "Which river?" } });
+    await tell("Go on.", { toolName: "askUser", args: { question: "Which river?" } });
     expect((await see()).question).toMatchObject({ number: 1, text: "Which river?", options: [] });
     expect(await tell("Skip ahead.", { toolName: "goToMilestone", args: { milestone: "sources" } })).toMatch(/waits for an answer/);
     await who.act("answer", { ...ref, number: 1, answer: "The Rhine" });

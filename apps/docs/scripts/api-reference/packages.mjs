@@ -5,7 +5,7 @@
  * Derived, not listed: every workspace member under `packages/` that is not `private` gets a
  * section, so a new package can't ship without one and a removed one can't leave a section
  * building nothing. `@flow-state-dev/ui` is private (a registry, not an import) and so has
- * none; `STILL_LINKED` names the one private package that has one for now. Two published packages have no section, as `NO_SECTION` says: `@flow-state-dev/contracts`,
+ * none. Two published packages have no section, as `NO_SECTION` says: `@flow-state-dev/contracts`,
  * which `core` re-exports, so its exports read under `core`; and `@flow-state-dev/workstation`, a
  * command that publishes nothing to import.
  *
@@ -24,10 +24,12 @@ const NO_SECTION = {
 };
 
 /**
- * Private packages that keep a section while a published page still links to it.
- * FIX-3482 made workstreams private; the release docs pass takes out its page, then this.
+ * Packages that are gone while a published page still links to their section, and what that address
+ * says until the release docs pass takes the page out, then this.
  */
-const STILL_LINKED = new Set(["@flow-state-dev/workstreams"]);
+export const GONE = {
+  workstreams: "The `@flow-state-dev/workstreams` package is gone. Work that runs in milestones is a work item: see [`work-items`](../work-items/index.md).",
+};
 
 /**
  * The `.d.ts` entry of each public, non-internal subpath a package publishes, read from the
@@ -69,7 +71,7 @@ export function listSections(root) {
     const dir = join(root, dirname(manifest));
     const pkg = JSON.parse(readFileSync(join(root, manifest), "utf8"));
     byName.set(pkg.name, { dir, pkg });
-    if ((pkg.private && !STILL_LINKED.has(pkg.name)) || pkg.name in NO_SECTION) continue;
+    if (pkg.private || pkg.name in NO_SECTION) continue;
     sections.push({ slug: dirname(manifest).slice("packages/".length), dir, pkg, entries: publicEntries(pkg) });
   }
   sections.sort((a, b) => a.slug.localeCompare(b.slug));
