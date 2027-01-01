@@ -30,7 +30,8 @@ export function passedKeys(pass: readonly string[] = []): { name: string; set: b
  * operator's own `~/.claude` settings, hooks still off. Codex runs unsandboxed, as Claude Code
  * does; with `codexSandbox` it writes only its checkout, its git directories and temp folders. `outsideText` checks what each reads
  * from outside by itself, but for Codex's and Cursor's own web tools, which their runs are told. Claude Code thinks at high effort unless the
- * task's model names another. Each agent runs on its own key when one is set, else on its own sign-in.
+ * task's model names another. Claude Code and Codex run as the user's own install when it is newer than the one Workstation
+ * carries. Each agent runs on its own key when one is set, else on its own sign-in.
  */
 export async function codingAgents(account: GitHubAccount | undefined, pass: readonly string[] = [], options: { claudeUserSettings?: boolean; codexSandbox?: boolean; outsideText?: utility.OutsideTextCheck } = {}) {
   const [{ claudeCodeHarness, claudeCodeStateRemover }, { codexHarness }, { cursorHarness, cursorStateRemover }] = await Promise.all([
@@ -44,6 +45,6 @@ export async function codingAgents(account: GitHubAccount | undefined, pass: rea
   return {
     workspace: { onRemoved: [cursorStateRemover(), claudeCodeStateRemover()], ...(account === undefined ? {} : { pullRequestsAs: { token: account.token } }) },
     github: account === undefined ? {} : { agentToken: account.token },
-    harnesses: () => [claudeCodeHarness({ extraAllowedTools: ["Grep", "Glob", "Skill"], effort: "high", ...(options.claudeUserSettings === true ? { userSettings: true } : {}), ...checked, ...runAs }), codexHarness({ thread: { approvalPolicy: "never", ...(options.codexSandbox === true ? {} : { sandboxMode: "danger-full-access" }) }, recordPlan: true, ...checked, ...runAs }), cursorHarness({ model: "composer-2.5", recordPlan: true, ...checked, ...runAs })],
+    harnesses: () => [claudeCodeHarness({ preferInstalled: true, extraAllowedTools: ["Grep", "Glob", "Skill"], effort: "high", ...(options.claudeUserSettings === true ? { userSettings: true } : {}), ...checked, ...runAs }), codexHarness({ preferInstalled: true, thread: { approvalPolicy: "never", ...(options.codexSandbox === true ? {} : { sandboxMode: "danger-full-access" }) }, recordPlan: true, ...checked, ...runAs }), cursorHarness({ model: "composer-2.5", recordPlan: true, ...checked, ...runAs })],
   };
 }
