@@ -1,35 +1,39 @@
 /**
  * In the desktop app: a plugin pack the person opens or drops on it arrives over the app's one
- * receive-only bridge, and this sends it to the upload route (`stageOpenedPack`), then opens the
- * Plugins screen's preview, where it is approved or not. A refusal is shown here until dismissed.
+ * receive-only bridge. This stages and previews it with the Plugins screen's own steps
+ * (`usePluginChanges`), then opens that screen's preview, where it is approved or not. It never
+ * applies. A refusal is shown here until dismissed, never retried.
  * Outside the desktop app there is no bridge, and this draws nothing.
  */
 // FIX-3156 slice 2.
-import { useEffect, useState } from "react";
-import { APP_ADMIN_GUARDED_FLOW, APP_DESKTOP_BRIDGE, APP_PLUGIN_PREVIEW, type DesktopBridge, type PreviewAnswer } from "@flow-state-dev/app/react";
-import { useAppClient } from "../app";
-import { oneAtATime, stageOpenedPack } from "../lib/desktop-packs";
-import { useAdminAction } from "./AppScreen";
+import { useEffect, useRef, useState } from "react";
+import { APP_DESKTOP_BRIDGE, usePluginChanges, type DesktopBridge } from "@flow-state-dev/app/react";
+import { errorText } from "@flow-state-dev/core/helpers";
+import { pluginPreviewAddress } from "../lib/address";
 
 export function DesktopPacks() {
-  const { connection } = useAppClient();
-  const preview = useAdminAction<PreviewAnswer>(APP_PLUGIN_PREVIEW, APP_ADMIN_GUARDED_FLOW);
+  const changes = usePluginChanges();
+  const steps = useRef(changes);
+  steps.current = changes;
   const [refusal, setRefusal] = useState<string>();
 
   useEffect(() => {
     const bridge = (window as unknown as Record<string, DesktopBridge | undefined>)[APP_DESKTOP_BRIDGE];
     if (bridge === undefined) return;
-    const fetcher = connection.fetcher ?? ((input: string, init?: RequestInit) => fetch(input, init));
-    // One pack at a time: the server stages one, so a pack that arrives while another is on its way is dropped.
-    const stage = oneAtATime((name, bytes) => stageOpenedPack({ basePath: connection.basePath, fetcher, preview: () => preview({}), href: window.location.href }, name, bytes));
+    let sending = false;
     return bridge.onPack((name, bytes) => {
+      // The server stages one pack at a time: another sent now would replace the first under its preview, so it is dropped.
+      if (sending) return setRefusal(`${name}: Open one plugin at a time.`);
+      sending = true;
       setRefusal(undefined);
-      void stage(name, bytes).then((staged) => {
-        if (staged.kind === "preview") window.location.assign(staged.address);
-        else setRefusal(`${name}: ${staged.reason}`);
-      });
+      void steps.current
+        .stagedInstall(new File([bytes as BlobPart], name))
+        // The page's own place is kept: the preview's address keeps its parameters.
+        .then(() => window.location.assign(pluginPreviewAddress(window.location.href)))
+        .catch((error: unknown) => setRefusal(`${name}: ${errorText(error)}`))
+        .finally(() => (sending = false));
     });
-  }, [connection, preview]);
+  }, []);
 
   if (refusal === undefined) return null;
   return (

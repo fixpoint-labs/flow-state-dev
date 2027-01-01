@@ -1,14 +1,13 @@
 // FIX-3190: `add` and `pack` list a plugin's tree once, and `add` reads each
 // file once for its size and its hash, so what is shown, counted, hashed and
 // installed is one listing.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { list } from "tar";
 import { describe, expect, it, vi } from "vitest";
 import * as folder from "@flow-state-dev/engine/folder";
 import { addPlugin, packPlugin } from "../src/host/index";
-import { useSandbox } from "./helpers";
+import { makeArchive, useSandbox } from "./helpers";
 
 vi.mock("@flow-state-dev/engine/folder", async (importOriginal) => {
   const real = await importOriginal<typeof import("@flow-state-dev/engine/folder")>();
@@ -59,7 +58,7 @@ describe("add, in one pass over the tree", () => {
   it("enables the hash of the files it installs, when the listing passes over an entry the drop left behind", async () => {
     const dir = plugin({ ".GIT/config": "[core]\n" });
     const tgz = join(box.root, "upper-git.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes", ".GIT"]);
+    await makeArchive(tgz, dir, ["package.json", "notes", ".GIT"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", principals: "single", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
