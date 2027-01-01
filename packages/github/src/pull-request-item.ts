@@ -46,6 +46,8 @@ const pullRequestFactsSchema = z.object({
    * `unknown` when they can't be read whole. Null once it's merged or closed.
    */
   checks: z.enum(["green", "running", "red", "none", "unknown"]).nullable(),
+  /** Whether it conflicts with its base branch. Null while GitHub hasn't worked it out, and once it's merged or closed. */
+  conflicts: z.boolean().nullable().default(null),
   reviews: z.object({
     /** One word for all of them: anyone asking for changes, else anyone approving, else anyone commenting. Not whether GitHub would let it merge. */
     said: z.enum([...reviewWordSchema.options, "none", "unknown"]),
@@ -55,6 +57,9 @@ const pullRequestFactsSchema = z.object({
 
 /** What a pull request's work item keeps, all of it from GitHub. */
 export type PullRequestFacts = z.infer<typeof pullRequestFactsSchema>;
+
+/** How long a look waits for GitHub to work out conflicts, which it starts on when asked: the wait before each further read. */
+const MERGEABLE_WAITS_MS = [500, 1_500, 3_000];
 
 const NO_ACCOUNT = "No GitHub account is connected.";
 const NOT_SEEN = "This GitHub account can't see that pull request.";
@@ -111,6 +116,7 @@ async function readPull(call: GitHubCall, ctx: BlockContext, repo: string, numbe
     head: String(obj(pr.head)?.sha),
     state,
     ended: merged || state === "closed",
+    conflicts: merged || state === "closed" || typeof pr.mergeable !== "boolean" ? null : !pr.mergeable,
     author: obj(pr.user)?.login,
     base: obj(pr.base)?.ref as string | undefined,
   };
@@ -165,13 +171,18 @@ export function pullRequestType(provider: GitHubSubscriptionProvider): DefinedWo
             }));
           // What happened between the read and the follow is heard by neither.
           if (!pr.ended && (await follow(false))) pr = await readPull(call, ctx, repo, at.number);
+          for (const wait of MERGEABLE_WAITS_MS) {
+            if (pr.ended || pr.conflicts !== null) break;
+            await new Promise((done) => setTimeout(done, wait));
+            pr = await readPull(call, ctx, repo, at.number);
+          }
           const reviews = await everyPage(call, ctx, `${repo}/pulls/${at.number}/reviews?per_page=100`);
           const by = reviews === undefined ? [] : reviewersOf(reviews, pr.author, pr.head);
           const said = reviews === undefined ? "unknown" : (reviewWordSchema.options.find((word) => by.some((reviewer) => reviewer.said === word)) ?? "none");
           const checks = pr.ended ? null : await checksOf(call, ctx, repo, pr.head, pr.base);
           // Last: a look that fails keeps the open facts, so it must keep hearing the pull request too.
           if (pr.ended) await follow(true);
-          return { facts: { title: pr.title, url: pr.url, head: pr.head, state: pr.state, checks, reviews: { said, by } } };
+          return { facts: { title: pr.title, url: pr.url, head: pr.head, state: pr.state, checks, conflicts: pr.conflicts, reviews: { said, by } } };
         } catch (error) {
           if (error instanceof Unread) return { failed: error.message };
           console.warn(`[github] a look at ${key} failed: ${errorText(error)}`);

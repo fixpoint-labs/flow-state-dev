@@ -4,11 +4,12 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
-import { addPlugin, checkPlugin, enablePlugin, grantTrust, packPlugin, pluginIcons, pluginKits, readEnables, sharePlugin } from "../src/host/index";
+import { listPlugins } from "../src/admin/plugins";
+import { addPlugin, checkPlugin, disablePlugin, enablePlugin, grantTrust, packPlugin, pluginIcons, pluginKits, readEnables, sharePlugin } from "../src/host/index";
 import { pluginFiles } from "../src/host/plugins/pack";
 import { clone } from "../src/host/plugins/fetch-tree";
 import { useSandbox } from "./helpers";
@@ -124,6 +125,17 @@ describe("package.json, as the walk's gate asks about it", () => {
     expect((await checkPlugin({ name: "other", path: plugin() , scope: "folder" })).reason).toMatch(/names "release-notes", not its folder's "other"/);
   });
 
+  // FIX-3508: the app groups plugins by category, so a misspelled one is refused rather than filed under Other.
+  it.each([
+    ["one the app knows", "connectors", undefined],
+    ["none", undefined, undefined],
+    ["one it doesn't", "conectors", /category/],
+  ])("reads the category a plugin names: %s", async (_what, category, refusal) => {
+    const answer = await checkPlugin({ name: "release-notes", path: plugin({}, { flowState: { ...(category === undefined ? {} : { category }) } }), scope: "folder" });
+    if (refusal === undefined) expect(answer.fills).toBe(true);
+    else expect(answer).toMatchObject({ fills: false, reason: expect.stringMatching(refusal) });
+  });
+
   // FIX-3266: a plugin has the person paste a key into a labelled box, so the variable it names must be a key's.
   it.each([
     ["a key by its own name", [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example/v1" }, { name: "NOTES_TOKEN" }], undefined],
@@ -213,6 +225,18 @@ describe("pack", () => {
     const config = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).flowState.config;
     expect(config.properties.setup["x-fsd-trustedOnly"]).toBe(true);
     expect(config.properties.model["x-fsd-trustedOnly"]).toBeUndefined();
+  });
+
+  // esbuild names a kit's default export from the path it was given, so a folder under a linked parent (macOS's /var) packed to other bytes than the same folder by its real path.
+  it("packs a folder under a linked parent to the same bundle as by its real path", async () => {
+    hostLibraries();
+    const dir = plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "bundled";` });
+    await packPlugin(dir, join(box.root, "out"));
+    const byRealPath = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
+    const parent = join(box.root, "linked-parent");
+    symlinkSync(dirname(dir), parent);
+    await packPlugin(join(parent, basename(dir)), join(box.root, "out"));
+    expect(readFileSync(join(dir, "kit/bundle.mjs"), "utf8")).toBe(byRealPath);
   });
 
   // FIX-3337 "One module instance": a plugin dependency is the installed plugin's kit, so pack never bundles a copy of it.
@@ -791,6 +815,30 @@ describe("pluginKits", () => {
     expect(kits.map((kit) => [kit.name, kit.kit.kitName])).toEqual([["release-notes", "release-notes"]]);
     box.plant(join(folder, "plugins/release-notes"), { "kit/bundle.mjs": "throw new Error('tampered code ran');" });
     expect(await pluginKits(sources)).toEqual([]);
+  });
+});
+
+// A person who finds a plugin off must learn that the app did it and why, until they turn it on or remove it.
+describe("a plugin a start turned off", () => {
+  it("is listed with why, which goes once it is enabled again, or turned off by hand", async () => {
+    await grantTrust(box.root, []);
+    const from = { workingRoot: box.root, trust: { trusted: true } };
+    const { file } = await packPlugin(plugin(), join(box.root, "out"));
+    await addPlugin(file, { workingRoot: box.root, principals: "single", allow });
+    const { hash } = (await readEnables(join(box.root, ".flow-state")))["release-notes"]!;
+    await disablePlugin(from, "folder", "release-notes", "no export named moved");
+    const [off] = await listPlugins(from);
+    expect(off).toMatchObject({ state: "refused", broken: true, problem: "Turned off, because the app couldn't start with it: no export named moved" });
+    expect(off!.enabled).toBeUndefined();
+
+    await enablePlugin(from, "folder", "release-notes", hash);
+    expect((await listPlugins(from))[0]).toMatchObject({ state: "ready", problem: null });
+    await disablePlugin(from, "folder", "release-notes");
+    expect((await listPlugins(from))[0]!.broken).toBeUndefined();
+
+    await disablePlugin(from, "folder", "release-notes", "again");
+    await disablePlugin(from, "folder", "release-notes");
+    expect((await listPlugins(from))[0]!.broken).toBeUndefined();
   });
 });
 

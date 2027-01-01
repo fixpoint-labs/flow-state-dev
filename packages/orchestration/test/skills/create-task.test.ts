@@ -148,6 +148,6 @@ describe("createTask only files: it refuses a wait field by name (BR-21, FIX-208
     const collection = await board();
     const tools = taskToolsForTurn(async () => collection, roster, { dispatches: true, resumesWaits: true })({});
     const fields = Object.keys(((tool(tools, "getTask") as any).config.inputSchema as { shape: object }).shape);
-    expect(fields).toEqual(["id"]);
+    expect(fields).toEqual(["id", "outputFrom"]);
   });
 });

@@ -82,6 +82,8 @@ export interface ChildRuntimeOptions {
   env: Record<string, string>;
   /** The module the child loads the SDK from. Default `@cursor/sdk`. A test seam. */
   sdkModule?: string;
+  /** The home folder the SDK is told, in place of the environment's; commands still get the environment's. */
+  home?: string;
 }
 
 /** An error the child reported, rebuilt with its class name and code. */
@@ -111,7 +113,7 @@ class ChildRuntime {
     // `execArgv: []`: no inspector or loader flag of the parent's reaches the
     // run. Not `fork` itself, because a bundler that traces `fork` (Next's
     // Turbopack) fails the build on a script path it can't resolve statically.
-    this.child = spawn(process.execPath, [CHILD_SCRIPT, options.sdkModule ?? "@cursor/sdk"], {
+    this.child = spawn(process.execPath, [CHILD_SCRIPT, options.sdkModule ?? "@cursor/sdk", ...(options.home === undefined ? [] : [options.home])], {
       // A copy, so nothing a caller adds to its object later reaches the child.
       // Cursor runs on its own sign-in or key: no key for direct model calls gets past here.
       env: withoutDirectApiKeys(options.env),

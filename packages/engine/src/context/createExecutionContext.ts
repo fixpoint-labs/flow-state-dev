@@ -3971,6 +3971,7 @@ export async function createExecutionContext<
     // The base handler every per-block capture chains up to (FIX-2145): the
     // one place a model result reaches the request's spend ledger.
     onGeneratorModelResult: (payload) => requestSpendLedger.addModelResult(payload),
+    onProviderToolStart: options.onProviderToolStart,
     onBlockStart: logger
       ? (blockName, blockKind, input, transient) => {
           // Transient blocks (e.g. task-board's poll loop) fire hundreds
