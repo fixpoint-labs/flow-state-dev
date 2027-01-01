@@ -8,6 +8,8 @@ import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { access, stat } from "node:fs/promises";
 import { delimiter, isAbsolute, join } from "node:path";
+import { harnessEnv } from "@flow-state-dev/core/harness";
+import { WORKSPACE_BASE_PASS } from "./child-env";
 
 /** How long a program gets to say its version. */
 const VERSION_TIMEOUT_MS = 5_000;
@@ -23,7 +25,7 @@ const versions = new Map<string, Promise<string | null>>();
  *
  * @param name The program: `claude`.
  * @param bundled The carried copy's version: `2.1.358`. `null` when it can't be told, which keeps the copy.
- * @param env The environment the program runs with.
+ * @param env The environment the program runs with. Asking its version uses only {@link WORKSPACE_BASE_PASS} of it.
  * @returns The program's path, or `null` to use the carried copy. Never throws.
  */
 export async function newerInstalledProgram(name: string, bundled: string | null, env: Readonly<Record<string, string>>): Promise<string | null> {
@@ -48,10 +50,10 @@ export async function newerInstalledProgram(name: string, bundled: string | null
   return null;
 }
 
-/** What `path --version` prints, or `null`. */
+/** What `path --version` prints, or `null`. It is started with no credential: nothing is known about it yet, and it may be turned down. */
 function readVersion(path: string, env: Readonly<Record<string, string>>): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile(path, ["--version"], { env, timeout: VERSION_TIMEOUT_MS, killSignal: "SIGKILL", windowsHide: true }, (error, stdout) => resolve(error ? null : stdout)).stdin?.end();
+    execFile(path, ["--version"], { env: harnessEnv({ pass: WORKSPACE_BASE_PASS, env }), timeout: VERSION_TIMEOUT_MS, killSignal: "SIGKILL", windowsHide: true }, (error, stdout) => resolve(error ? null : stdout)).stdin?.end();
   });
 }
 

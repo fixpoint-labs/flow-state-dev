@@ -65,4 +65,14 @@ describe.skipIf(process.platform === "win32")("newerInstalledProgram", () => {
     utimesSync(first.path, new Date(), new Date(Date.now() + 5_000));
     expect(await newerInstalledProgram("agent", "2.1.358", env(first.dir))).toBe(first.path);
   });
+
+  // It is started before anything is known about it, even when it is then turned down.
+  it("gives an install no credential when it asks its version", async () => {
+    const { dir, path } = install('env > "$(dirname "$0")/env"; echo 2.1.400');
+    const said = await newerInstalledProgram("agent", "2.1.358", { ...env(dir), HOME: dir, GH_TOKEN: "gh-secret", CLAUDE_CODE_API_KEY: "key-secret", LINEAR_API_KEY: "pass-secret" });
+    expect(said).toBe(path);
+    const seen = readFileSync(join(dir, "env"), "utf8");
+    expect(seen).toContain(`HOME=${dir}`);
+    expect(seen).not.toMatch(/secret/);
+  });
 });
