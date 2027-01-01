@@ -121,6 +121,28 @@ describe("a teammate's sessions on screen", () => {
     await waitFor(() => expect(conversation().textContent).toContain("setup time"), READ);
   });
 
+  it("the teammate opens on Main when its unread count is for a reply there, and the count clears", SLOW, async () => {
+    const server = scriptedServer({ speed: 0.02 });
+    await open(server);
+    fireEvent.click(entry("Researcher"));
+    await boxFor(server.conversationOf(RESEARCHER));
+    const beside = await start("Researcher");
+    fireEvent.click(entry("Writer"));
+    await screen.findByLabelText("Message Writer", undefined, READ);
+    await act(async () => server.send(server.conversationOf(RESEARCHER), "Add their yearly prices"));
+    await waitFor(() => expect(within(entry("Researcher")).getByLabelText("1 unread")).toBeTruthy(), READ);
+    fireEvent.click(entry("Researcher"));
+    await boxFor(server.conversationOf(RESEARCHER));
+    await waitFor(() => expect(within(entry("Researcher")).queryByLabelText(/unread/)).toBeNull(), READ);
+    // Read, the teammate opens as it was left again.
+    fireEvent.click(session(beside));
+    await boxFor(beside);
+    fireEvent.click(entry("Writer"));
+    await screen.findByLabelText("Message Writer", undefined, READ);
+    fireEvent.click(entry("Researcher"));
+    await boxFor(beside);
+  });
+
   it("New session, twice with nothing written, is one session", SLOW, async () => {
     const server = scriptedServer({ speed: 0.02 });
     await open(server);

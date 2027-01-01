@@ -2,7 +2,6 @@ import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PuzzleIcon, SettingsIc
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
-import type { ItemLine } from "@flow-state-dev/react";
 import { useConversation, useTasks } from "../app";
 import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
@@ -10,7 +9,7 @@ import { useStable } from "../lib/stable";
 import { displayName, listOf, roleLabel, teammateLists, type TeammateListKey } from "../lib/roster";
 import { sessionName, useInbox, useWorkerSessions } from "../lib/sessions";
 import { freshEndings, PLAIN, statusOf, useActivity, useNeeds, type Status, type StatusInputs } from "../lib/status";
-import { useSeen } from "../lib/unread";
+import { newestOf, unreadIn, useSeen } from "../lib/unread";
 import { useNow, useStale } from "../lib/use-watch";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SIDEBAR_WIDTH } from "../lib/sidebar";
@@ -27,7 +26,6 @@ import type { WorkstationSidebarProps } from "./fill-props";
 import { DEFAULT_SIDEBAR, SESSIONS_SIDEBAR, type RailPin } from "../lib/rail";
 import { BUILT_IN_LISTS, type RailTab } from "./rail-tabs";
 import { useRailMove } from "./rail-move";
-import { drawsLine } from "./lines";
 import { UnreadCount, YouPill } from "./marks";
 import { SessionsList } from "./SessionsList";
 import { WorkstationLogo } from "./WorkstationLogo";
@@ -46,9 +44,6 @@ const NO_TABS = { tabs: BUILT_IN_LISTS, open: DEFAULT_SIDEBAR, onPick: () => und
 /** No page is open and nothing opens one. */
 const NO_NAVIGATION: WorkstationSidebarProps = { openPage: () => undefined, openTeammate: () => undefined };
 
-/** The lines that count toward unread: every line the lab draws but your own. */
-export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) => line.kind !== "user" && drawsLine(line)).length;
-
 /**
  * The left side: a rail, and the list panel beside it.
  *
@@ -63,7 +58,7 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * The list panel shows the open sidebar. *Direct Reports*, the default, and *Sessions* are the
  * team, each teammate in the one its `userSession` names (`lists`), one entry per teammate:
  * the teammate's bot on its color, drawn in its state, its
- * name and role, what it is doing in any of its sessions, and how many new lines its main one has since you last
+ * name and role, what it is doing in any of its sessions, and how many new replies its main one has since you last
  * looked; the selected one sits on a raised card. Under *Sessions* an entry also starts a session (+), and lists
  * them under it once there is more than the main one (`SessionsList`). A direct report never does: it is one
  * conversation. A right-click on one, there or pinned, offers Edit
@@ -245,7 +240,7 @@ export function WorkersList({
             }}
             pinned={pinIds}
             onTogglePin={onTogglePin}
-            onSeen={(count) => markSeen(w.id, count)}
+            onSeen={(upTo) => markSeen(w.id, upTo)}
             onReport={report}
           />
         </TeammateMenu>
@@ -527,7 +522,7 @@ function WorkerItem({
   /** The ids pinned to the rail. */
   pinned: ReadonlySet<string>;
   onTogglePin: (sessionId: string) => void;
-  onSeen: (count: number) => void;
+  onSeen: (upTo: number) => void;
   onReport: (worker: string, attention: TeammateAttention) => void;
 }) {
   const name = displayName(worker);
@@ -539,13 +534,13 @@ function WorkerItem({
   const beside = useActivity(worker.id, besideId);
   const main = useConversation(mainId)?.view;
   const besideView = useConversation(besideId)?.view;
-  const count = main ? unreadable(main.lines) : undefined;
+  const newest = main ? newestOf(main.lines) : undefined;
   // The open conversation is seen as it grows; a worker never seen starts with nothing unread.
   const onScreen = selected && besideId === undefined;
   useEffect(() => {
-    if (count !== undefined && (onScreen || seen === undefined)) onSeen(count);
-  }, [count, onScreen, seen, onSeen]);
-  const unread = count !== undefined && seen !== undefined ? Math.max(0, count - seen) : 0;
+    if (newest !== undefined && (seen === undefined || (onScreen && newest > seen))) onSeen(newest);
+  }, [newest, onScreen, seen, onSeen]);
+  const unread = main ? unreadIn(main.lines, seen) : 0;
 
   // What waits on you in any of its sessions.
   const inbox = useInbox();

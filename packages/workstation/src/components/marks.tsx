@@ -1,6 +1,6 @@
 /**
  * Small marks the Workstation screens share: the terminal a coding task's tile carries, the dot and the *you*
- * pill that say something waits on you, and the count of new lines.
+ * pill that say something waits on you, and the count of new replies.
  */
 import { cn } from "../lib/utils";
 
