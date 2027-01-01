@@ -4,7 +4,9 @@
  *
  * - **The harness**, `goal-coder`, commits, pushes and runs `gh pr create` itself, as the coding
  *   agents' account. A task whose goal says `[[goal again <branch>]]` runs it for that branch, which
- *   already has a pull request, so GitHub answers with that one.
+ *   already has a pull request, so GitHub answers with that one. Woken by a conflict, it merges `main`
+ *   in, keeps its own side and pushes. `GOAL_RESOLVE=commit` resolves it in an ordinary commit, for a
+ *   machine whose `git` on `PATH` is a wrapper that can't read a merge's own changes for the harness.
  * - **The model**, which answers every call the same way and writes each to `GOAL_MODEL_LOG`.
  *
  * Requests are taken as the user their `x-user` header names, or, with `GOAL_PAGES` (a built pages
@@ -55,6 +57,23 @@ const coder: Harness = {
           const session = resumed ?? `goal_coder_${++sessions}`;
           await feeds.onSession(session, ctx as never);
           const git = (...args: string[]) => execFileSync("git", args, { cwd, env: agentEnv, encoding: "utf8", stdio: "pipe" }).trim();
+          if (resumed !== null && input.prompt.includes("Check merge conflicts: failure")) {
+            // As a coding agent does on reading it. The time is for a page to be read in before the fix.
+            await new Promise((done) => setTimeout(done, 20_000));
+            git("fetch", "-q", "origin", "main");
+            if (process.env.GOAL_RESOLVE === "commit") {
+              // `main`'s side of each file it also changed, and the task's own beside it: clean to merge, with no merge commit.
+              for (const file of git("diff", "--name-only", "origin/main...HEAD").split("\n").filter((name) => !name.endsWith(".kept"))) {
+                writeFileSync(join(cwd, `${file}.kept`), git("show", `HEAD:${file}`));
+                git("checkout", "-q", "origin/main", "--", file);
+              }
+              git("add", "-A");
+              git("commit", "-q", "-m", "goal: keep both sides");
+            } else git("merge", "-q", "--no-edit", "-X", "ours", "origin/main");
+            git("push", "-q", "origin", "HEAD");
+            console.log("goal-coder resolved a conflict");
+            return { source: "goal/pull-requests", status: "completed" as const, sessionId: session, url: null, dispatchedAt: Date.now(), outcome: "finished" as const, finalMessage: "Goal coder: merged main in and pushed.", usage: null, cost: null };
+          }
           const [, plan, word] = /\[\[goal (opens|again) (\S+)\]\]/.exec(input.prompt) ?? [];
           if (plan === undefined || word === undefined) throw new Error("goal-coder: the prompt names no plan");
           let did = "nothing to do";

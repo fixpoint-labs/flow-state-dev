@@ -9,7 +9,7 @@
  * was asked. And a quiet thread must cost conditional requests that come back
  * `304`, not a full re-read of the PR every five minutes.
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { githubSubscriptionProvider, normalizeGitHubEvent } from "../src";
 
@@ -25,7 +25,7 @@ const OUR_PR = { number: 412, head: { ref: "rename", repo: { url: "https://api.g
 const API: Record<string, unknown> = {
   "/repos/acme/api": { full_name: "acme/api", private: false },
   "/repos/acme/api/issues/412": { number: 412, title: "Rename the handler", pull_request: {}, user: user("alice"), created_at: at(-60), updated_at: at(3), labels: [] },
-  "/repos/acme/api/pulls/412": { number: 412, title: "Rename the handler", head: { sha: "abc", ref: "rename", repo: { full_name: "Acme/API" } }, html_url: "https://github.com/acme/api/pull/412" },
+  "/repos/acme/api/pulls/412": { number: 412, title: "Rename the handler", head: { sha: "abc", ref: "rename", repo: { full_name: "Acme/API" } }, html_url: "https://github.com/acme/api/pull/412", mergeable: true },
   "/repos/acme/api/issues/412/timeline": [
     { event: "review_requested", created_at: at(1), actor: user("alice"), requested_reviewer: user("bob") },
     { event: "labeled", created_at: at(1), actor: user("alice") }
@@ -229,6 +229,86 @@ describe("GitHub's poll", () => {
     // The same head again: nothing new.
     const again = await fakeGitHub(pull(fix)).provider.poll!(PR, { since: SINCE, etags: { ...("unchanged" in pushed ? {} : pushed.etags!), "/repos/acme/api/pulls/412": "stale" } }, ctx);
     expect(pushes(again)).toEqual([]);
+  });
+
+  // Nobody is told when someone else's merge leaves a pull request in conflict, so without this the
+  // run that opened it never hears that it can't be merged, and it waits until a user notices.
+  describe("a pull request that conflicts with its base branch", () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"] }));
+    afterEach(() => void vi.useRealTimers());
+    const [first, fix] = ["1".repeat(40), "2".repeat(40)];
+    const pull = (mergeable: boolean | null, sha = first, repo = "Acme/API") => ({
+      "/repos/acme/api/pulls/412": { ...(API["/repos/acme/api/pulls/412"] as object), head: { sha, ref: "rename", repo: { full_name: repo } }, mergeable, updated_at: at(-60) },
+      [`/repos/acme/api/commits/${sha}/check-runs`]: { check_runs: [] },
+    });
+    /** Polls one after another, each from where the last stopped; each answers what it heard of conflicts. */
+    const polls = () => {
+      const heard = new Set<string>();
+      let cursor: { since: number; etags?: Readonly<Record<string, string>> } = { since: SINCE };
+      return async (api: ReturnType<typeof pull>) => {
+        vi.setSystemTime(Date.now() + 60_000);
+        // A pull request that changed has a new validator; every other path answers 304.
+        const etags = cursor.etags === undefined ? undefined : { ...cursor.etags, "/repos/acme/api/pulls/412": "stale" };
+        const result = await fakeGitHub(api).provider.poll!(PR, { ...cursor, ...(etags === undefined ? {} : { etags }) }, ctx);
+        if ("unchanged" in result) return [];
+        cursor = { since: result.through, etags: result.etags! };
+        // A subscription hears each object's version once, however many polls read it.
+        return result.events.filter((e) => e.object.id.startsWith("mergeable:") && !heard.has(`${e.object.id}@${e.object.version}`) && heard.add(`${e.object.id}@${e.object.version}`));
+      };
+    };
+    const ends = (events: readonly { title: string }[]) => events.map((e) => e.title);
+
+    it("is heard as a failed check from GitHub, once for each head, with what to do about it", async () => {
+      const poll = polls();
+      expect(await poll(pull(true)), "no conflict is no news").toEqual([]);
+      // Main moved: GitHub works it out again before it says.
+      expect(await poll(pull(null))).toEqual([]);
+      const [heard, ...more] = await poll(pull(false));
+      expect(more).toEqual([]);
+      expect(heard).toMatchObject({ kind: "check", title: "Check merge conflicts: failure", sender: { id: "github", role: "bot" }, object: { id: `mergeable:${PR}:${first}` } });
+      expect(heard!.threads).toContain(PR);
+      expect(heard!.text).toContain("conclusion: failure");
+      expect(heard!.text).toContain("Merge the base branch into the pull request's branch");
+      expect(heard!.words, "nobody's words, so nobody has to be trusted for them").toBeUndefined();
+      expect(await poll(pull(null)), "working it out again isn't the conflict gone").toEqual([]);
+      expect(await poll(pull(false)), "the same conflict").toEqual([]);
+      expect(ends(await poll(pull(false, fix))), "a push that didn't resolve it").toEqual(["Check merge conflicts: failure"]);
+    });
+
+    it("is heard to be gone when main moved and not the pull request, and heard again after that", async () => {
+      const poll = polls();
+      expect(ends(await poll(pull(false)))).toEqual(["Check merge conflicts: failure"]);
+      expect(ends(await poll(pull(true)))).toEqual(["Check merge conflicts: success"]);
+      expect(ends(await poll(pull(false)))).toEqual(["Check merge conflicts: failure"]);
+    });
+
+    it("is heard once on a follow from before conflicts were read, though GitHub answers that nothing changed", async () => {
+      const opened = await fakeGitHub(pull(false)).provider.poll!(PR, { since: SINCE }, ctx);
+      const { "#mergeable": _mark, ...before } = "unchanged" in opened ? {} : (opened.etags as Record<string, string>);
+      const result = await fakeGitHub(pull(false)).provider.poll!(PR, { since: SINCE, etags: before }, ctx);
+      expect("unchanged" in result ? [] : ends(result.events.filter((e) => e.kind === "check"))).toEqual(["Check merge conflicts: failure"]);
+    });
+
+    it("is heard once when the pull request is pushed to halfway through a poll", async () => {
+      const path = "/repos/acme/api/pulls/412";
+      const read = async (api: ReturnType<typeof pull>, cursor: { since: number; etags?: Readonly<Record<string, string>> }) => {
+        vi.setSystemTime(Date.now() + 60_000);
+        const result = await fakeGitHub(api).provider.poll!(PR, cursor, ctx);
+        if ("unchanged" in result) throw new Error("expected events");
+        return { versions: result.events.filter((e) => e.object.id.startsWith("mergeable:")).map((e) => `${e.object.id}@${e.object.version}`), cursor: { since: result.through, etags: result.etags! } };
+      };
+      const before = await read(pull(true), { since: SINCE });
+      // The pull request answers 304, a changed issue has it read again in full, and by then the head is the next one.
+      const during = await read(pull(false, fix), { ...before.cursor, etags: { ...before.cursor.etags, "/repos/acme/api/issues/412": "stale" } });
+      const after = await read(pull(false, fix), during.cursor);
+      const later = await read(pull(false, fix), { ...after.cursor, etags: { ...after.cursor.etags, [path]: "stale" } });
+      const heard = new Set([during, after, later].flatMap((poll) => poll.versions));
+      expect([...heard].map((version) => version.split("@")[0])).toEqual([`mergeable:${PR}:${fix}`]);
+    });
+
+    it("isn't heard for a head on a fork, which the run can't push to", async () => {
+      expect(await polls()(pull(false, first, "mallory/api"))).toEqual([]);
+    });
   });
 
   it("answers unchanged when every conditional request comes back 304", async () => {
