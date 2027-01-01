@@ -74,8 +74,8 @@ export const editSchema = z.discriminatedUnion("do", [
 
 /** What every block that reads or changes a game declares. Read one game, or one build's code, at a time. */
 export const resources = {
-  gameDesigns: defineResourceCollection({ pattern: "game-designs/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: gameSchema }),
-  gameDesignCode: defineResourceCollection({ pattern: "game-design-code/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ code: z.string() }) }),
+  gameDesigns: defineResourceCollection({ pattern: "game-design/games/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: gameSchema }),
+  gameDesignCode: defineResourceCollection({ pattern: "game-design/code/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ code: z.string() }) }),
 } as const;
 
 interface Kept<T> {

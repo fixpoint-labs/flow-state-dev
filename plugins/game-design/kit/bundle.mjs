@@ -578,8 +578,8 @@ var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("unreached"), id, conversation: id })
 ]);
 var resources = {
-  gameDesigns: defineResourceCollection({ pattern: "game-designs/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: gameSchema }),
-  gameDesignCode: defineResourceCollection({ pattern: "game-design-code/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ code: z.string() }) })
+  gameDesigns: defineResourceCollection({ pattern: "game-design/games/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: gameSchema }),
+  gameDesignCode: defineResourceCollection({ pattern: "game-design/code/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ code: z.string() }) })
 };
 var kept = (ctx) => ctx.resources;
 var readGame = async (ctx, game2) => (await kept(ctx).gameDesigns.getOptional(game2))?.state;
