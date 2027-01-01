@@ -16,8 +16,8 @@ interface Picture {
   readonly status: "uploading" | "ready" | "refused";
   /** As the brainstorm keeps it, for the coding agent. */
   readonly image?: Image;
-  /** It is the page's own, which the coding agent has already. */
-  readonly own?: boolean;
+  /** Which of the page's own pictures it is. The coding agent has those already. */
+  readonly own?: string;
   /** As the message carries it, for the model. */
   readonly file?: FileContent;
 }
@@ -26,8 +26,8 @@ const blobOf = (image: Image): Blob => new Blob([Uint8Array.from(atob(image.base
 
 export interface Pictures extends DraftSendAttachments<string> {
   readonly files: readonly Picture[];
-  /** `own` marks pictures of the page itself. */
-  readonly add: (files: readonly File[], own?: boolean) => void;
+  /** `own` names the picture when it is one of the page's own. */
+  readonly add: (files: readonly File[], own?: string) => void;
   readonly remove: (id: string) => void;
   /** The pictures behind what a message carries, but for the page's own. */
   readonly behind: (files: readonly FileContent[]) => readonly Image[];
@@ -45,7 +45,7 @@ export function usePictures(upload: (data: Blob, name: string) => Promise<FileCo
   const set = useCallback((next: (files: readonly Picture[]) => readonly Picture[]) => setFiles((now.current = next(now.current))), []);
   const remove = useCallback((id: string) => set((all) => all.filter((one) => one.id !== id)), [set]);
   const add = useCallback(
-    (given: readonly File[], own = false) => {
+    (given: readonly File[], own?: string) => {
       const pictures = given.filter((file) => file.type.startsWith("image/"));
       const fit = pictures.slice(0, MOST - now.current.length);
       setRefusals([...(pictures.length < given.length ? ["Only pictures can go with a message."] : []), ...(fit.length < pictures.length ? [`Up to ${MOST} pictures go with one message.`] : [])]);
@@ -86,7 +86,7 @@ export function usePictures(upload: (data: Blob, name: string) => Promise<FileCo
         if (lost.current > before) throw new Error("A picture didn’t go up, so nothing was sent.");
         return now.current.flatMap((one) => (one.file === undefined || !sending.includes(one.id) ? [] : [one.file]));
       },
-      behind: (sent) => now.current.flatMap((one) => (one.image === undefined || one.own === true || !sent.some((file) => file === one.file) ? [] : [one.image])),
+      behind: (sent) => now.current.flatMap((one) => (one.image === undefined || one.own !== undefined || !sent.some((file) => file === one.file) ? [] : [one.image])),
       consume: (ids, shown) => {
         set((all) => all.filter((one) => !ids.includes(one.id)));
         setRefusals((all) => all.filter((one) => !shown.includes(one)));
