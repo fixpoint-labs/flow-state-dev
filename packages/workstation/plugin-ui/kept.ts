@@ -19,7 +19,7 @@ export interface Kept {
 const NONE: Kept = {};
 
 /** One client's answers, by what was asked. */
-export class Answers {
+class Answers {
   private readonly all = new Map<string, Kept>();
   private readonly watching = new Set<() => void>();
   readonly get = (key: string): Kept => this.all.get(key) ?? NONE;

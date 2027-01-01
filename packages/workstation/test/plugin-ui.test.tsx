@@ -250,13 +250,37 @@ describe("useAnswer", () => {
     expect(runs()).toBe(2);
   });
 
-  it("doesn't ask in turns for two screens that disagree on `when`", async () => {
+  /** The looks that open screens take every 5 seconds, to take by hand. */
+  function looks() {
     const ticks: Array<() => void> = [];
     const real = globalThis.setInterval;
     vi.spyOn(globalThis, "setInterval").mockImplementation(((tick: () => void, ms?: number) => {
       if (ms === 5_000) ticks.push(tick);
       return real(tick, ms);
     }) as typeof setInterval);
+    return ticks;
+  }
+
+  it("asks anew when a read never ends, but leaves a slow one its time", async () => {
+    const ticks = looks();
+    const { fetcher, runs, release } = counted();
+    render(within(fetcher, <Count />));
+    await waitFor(() => expect(runs()).toBe(1));
+    const now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now + 90_000);
+    for (const tick of ticks) tick();
+    await new Promise((done) => setTimeout(done, 100));
+    expect(runs()).toBe(1);
+    clock.mockImplementation(() => now + 121_000);
+    for (const tick of ticks) tick();
+    await waitFor(() => expect(runs()).toBe(2));
+    await release();
+    await release();
+    expect(await screen.findByText("apples 2")).toBeTruthy();
+  });
+
+  it("doesn't ask in turns for two screens that disagree on `when`", async () => {
+    const ticks = looks();
     const { fetcher, runs, release } = counted();
     render(within(fetcher, <><Count when="a" /><Count when="b" /></>));
     await release();

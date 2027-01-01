@@ -56,6 +56,8 @@ export function useRun(flow: string) {
 
 /** How often an open screen looks whether its answer has gone stale. */
 const LOOK_MS = 5_000;
+/** How long a read may take before it is asked again, as one that will never end. */
+const GIVE_UP_MS = 120_000;
 
 /**
  * What action `action` of flow `flow` answers to `input`, for data that no view has, such as what
@@ -84,7 +86,8 @@ export function useAnswer<T>(flow: string, action: string, input: Record<string,
   useEffect(() => {
     const look = () => {
       const now = answers.get(key);
-      if (now.busy !== true && !document.hidden && Date.now() - (now.triedAt ?? 0) >= staleAfter) again();
+      const wait = now.busy === true ? Math.max(staleAfter, GIVE_UP_MS) : staleAfter;
+      if (!document.hidden && Date.now() - (now.triedAt ?? 0) >= wait) again();
     };
     // `when` is compared once, not at each look: two screens with a different one would take turns reading.
     const first = answers.get(key);
