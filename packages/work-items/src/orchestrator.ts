@@ -26,7 +26,7 @@ import { itemTaskResources, lostLines } from "./filing";
 import { actOutputSchema, afterRoundsSchema, judgementSchema, milestoneInputSchema, planOutputSchema, type AfterRounds, type Judgement, type MilestoneInput } from "./milestone";
 import { committedRecord, isOpen, itemId, itemOf, principalOf, workItemRefSchema, type Change, type WorkItemRecord, type Written } from "./record";
 import { ITEM_SENDER, NEWS, ORCHESTRATOR_FLOW, RUN_ENTRY, runInputSchema, runsOf, runsResources } from "./runs";
-import { closes, enter, goOn, lostItsPlace, lostItsTask, nextOf, oneMore, returned, roundsOf, stuck } from "./steps";
+import { atTheEnd, closes, enter, goOn, lostItsPlace, lostItsTask, nextOf, oneMore, returned, roundsOf, stuck } from "./steps";
 import { talker, type TalkOptions } from "./talk";
 import { PLAN, readsSource, type Built, type DefinedWorkItemType, type StepConfig } from "./type";
 import { enterItem, messageSchema, WAKE_ENTRY, type ItemMessage } from "./wake";
@@ -179,12 +179,10 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
         return after(turn, await write(ctx, turn, (now) => ({ next: { ...now, holder: null, question: null, about: null, outcome: answer }, what: `closed: ${answer}` })));
       }
       if (answer === null || typeof answer === "string" || record.question !== null || nextOf(type, record).step !== "finished") return turn;
-      if ("failed" in answer) return after(turn, await write(ctx, turn, (now, at) => stuckAtTheEnd(type, now, answer.failed, at)));
+      if ("failed" in answer) return after(turn, await write(ctx, turn, (now, at) => atTheEnd(now, answer.failed, at)));
       return after(turn, await write(ctx, turn, (now, at) => returned(type, now, answer.notYet, at)));
     },
   });
-  /** The check on the finished work broke: nobody can say it's done, so it's asked like any other step. */
-  const stuckAtTheEnd = (type: DefinedWorkItemType, record: WorkItemRecord, why: string, at: string): Change => returned(type, { ...record, returns: Number.MAX_SAFE_INTEGER }, why, at);
 
   // ---- a step: act, then judge ----------------------------------------------------
 

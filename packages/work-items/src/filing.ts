@@ -13,7 +13,7 @@ import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { fileForOwner, conversationLedgerAt, conversationLedgerResources, type ForOwner } from "@flow-state-dev/workforce/internal";
 import { WORK_ITEM_FLOW } from "./names";
-import { itemId, itemSessionId, principalOf, savedRecord, writeRecord, workItemResources, type Filing, type WorkItemRecord, type WorkItemRef } from "./record";
+import { committedRecord, itemId, itemSessionId, principalOf, savedRecord, writeRecord, workItemResources, type Filing, type WorkItemRecord, type WorkItemRef } from "./record";
 import { FILED_ENTRY } from "./wake";
 
 /** How a task and an item belong together: it's `for` the item, `opened` it, or `workedOn` it. */
@@ -44,10 +44,13 @@ export interface ItemTask {
   readonly input?: Readonly<Record<string, unknown>>;
 }
 
+/** Nobody but the user an item is for files its tasks or says what came of one. A filing that was under way when somebody else took the item over lands nowhere. */
+const NOT_THEIRS = "Somebody else has the item now, so nothing was filed.";
+
 /** How one of an item's tasks is. */
 export interface ItemTaskStatus {
   readonly line: string;
-  /** `refused`: it was never filed, and `why` says so. `lost`: it was filed, and it's gone. */
+  /** `refused`: it was never filed, and `why` says so. `lost`: it was filed, and it's gone, or only the user who filed it can read it. */
   readonly status: "open" | "done" | "failed" | "cancelled" | "lost" | "refused";
   /** Left out for one that's refused. */
   readonly task?: string;
@@ -72,7 +75,9 @@ async function ask(ctx: BlockContext, installation: WorkerInstallation, item: Wo
  *   the item says what came of it, and its orchestrator runs again then.
  */
 export async function fileItemTask(ctx: BlockContext, installation: WorkerInstallation, item: WorkItemRef, { line, ...file }: ItemTask): Promise<Filing | null> {
-  const known = (await savedRecord(ctx, item))?.filed[line];
+  const record = await committedRecord(ctx, item);
+  if (record !== undefined && record.forUser !== principalOf(ctx).userId) return { refused: NOT_THEIRS };
+  const known = record?.filed[line];
   if (known !== undefined) return known;
   const refused = await ask(ctx, installation, item, file.assignee, line, { file: { ...file, ...(file.input === undefined ? {} : { input: { ...file.input } }) } });
   if (refused === undefined) return null;
@@ -84,6 +89,7 @@ export async function fileItemTask(ctx: BlockContext, installation: WorkerInstal
 export async function saveFiling(ctx: BlockContext, item: WorkItemRef, line: string, filing: Filing): Promise<void> {
   const { userId } = principalOf(ctx);
   await writeRecord(ctx, item, userId, (record, at) => {
+    if (record.forUser !== userId) return { refused: NOT_THEIRS };
     const known = record.filed[line];
     if ("refused" in filing && known !== undefined && "task" in known) return { next: { ...record, note: { text: `The task for "${line}" didn't take that: ${filing.refused}`, at } }, what: `the task for "${line}" refused something: ${filing.refused}` };
     if (JSON.stringify(known) === JSON.stringify(filing)) return null;
@@ -91,8 +97,9 @@ export async function saveFiling(ctx: BlockContext, item: WorkItemRef, line: str
   });
 }
 
-/** The task for one line, as it's stored now, or undefined when it's gone. */
-async function taskAt(ctx: BlockContext, { task, session }: { task: string; session: string }) {
+/** The task for one line, as it's stored now, or undefined when it's gone. It's in the conversation of whoever filed it, so to anybody else it's gone too. */
+async function taskAt(ctx: BlockContext, { task, session, by }: Extract<Filing, { task: string }>) {
+  if (by !== principalOf(ctx).userId) return undefined;
   const board = await conversationLedgerAt(ctx, session);
   // A board that isn't there can't say a task is gone.
   if (board === undefined) throw new Error("This block reads an item's tasks: declare `resources: itemTaskResources(installation)` on it.");

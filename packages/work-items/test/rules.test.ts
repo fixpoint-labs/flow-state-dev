@@ -26,6 +26,40 @@ const people = async () => {
   return { app, alice, bob, add, see, at };
 };
 
+describe("somebody in another org", () => {
+  it("gets the answer to every write that they'd get if the item was never made, and changes nothing", async () => {
+    const { app, alice, add, see, at } = await people();
+    const item = await add(alice, { criteria: ["It has a number"] });
+    await alice.act("press", { ...at(item), press: "start" });
+    await until(async () => (await see(item)).status === "inProgress", "its run");
+    const before = await see(item);
+    const eve = app.as("eve", "globex");
+    const never = { type: "report", key: "never-made" };
+    for (const [action, input] of [
+      ["change", { title: "Mine" }],
+      ["change", { goal: "Mine" }],
+      ["link", { link: "relates", to: { type: "report", key: "another" } }],
+      ["edit", { goal: "Mine" }],
+      ["edit", { criteria: ["Mine"] }],
+      ["edit", { request: "Mine" }],
+      ["press", { press: "takeOver", seen: { goal: before.goal!.version, criteria: 1 } }],
+      ["press", { press: "stop" }],
+      ["press", { press: "cancel" }],
+      ["progress", { start: 1, note: "Mine" }],
+      ["message", { text: "Mine" }],
+      ["answer", { number: 1, answer: "Mine" }],
+      ["close", { outcome: "answered" }],
+    ] as const) {
+      const said = async (key: { key: string }) => JSON.stringify(await eve.act(action, { ...at(key), ...input })).replaceAll(key.key, "KEY");
+      const answer = await said(item);
+      expect(answer, action).toMatch(/refused/);
+      expect(answer, action).toBe(await said(never));
+    }
+    expect((await eve.act("read", { type: "report" })).items ?? []).toEqual([]);
+    expect(await see(item)).toEqual(before);
+  });
+});
+
 describe("an item someone adds", () => {
   it("is proposed, for them, with its type's goal until they write one, and then agreed, started and closed", async () => {
     const { alice, add, see, at } = await people();

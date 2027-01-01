@@ -51,7 +51,7 @@ const aboutSchema = z.object({
 /** What the holder asks, under a number of its own, so an answer to an older one can be told. */
 const questionSchema = z.object({ number: z.number().int(), text: z.string(), options: z.array(z.string()), at: z.string() });
 /** What came of filing a hired worker's task for a line of the plan: where it is, or why it was refused. Never how far it is: the task says that. */
-const filingSchema = z.union([z.object({ task: z.string(), session: z.string() }), z.object({ refused: z.string() })]);
+const filingSchema = z.union([z.object({ task: z.string(), session: z.string(), /** The user who filed it: nobody else can read it. */ by: z.string() }), z.object({ refused: z.string() })]);
 /** {@link filingSchema}'s type. */
 export type Filing = z.infer<typeof filingSchema>;
 /** What a judge last said. */

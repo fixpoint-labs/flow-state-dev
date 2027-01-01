@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { workItemView } from "../src/browser";
 import { itemSessionId } from "../src/record";
-import { bootApp, changeType, gate } from "./harness";
+import { bootApp, gate, changeType, gate } from "./harness";
 
 const KEY = "acme/app#42";
 type App = Awaited<ReturnType<typeof bootApp>>;
@@ -231,6 +231,31 @@ describe("someone else", () => {
     expect(await eve.look(KEY)).toEqual(await eve.look("never/made#1"));
     expect(await eve.see(KEY)).toBeNull();
     expect(app.reads).toEqual([]);
+  });
+});
+
+describe("what its user says as it's stopped", () => {
+  it("is heard once they start it again", async () => {
+    const app = await boot();
+    const alice = app.as("alice");
+    const item = { type: "change", key: KEY };
+    await alice.run(await alice.session(), "open", { key: KEY });
+    await until(async () => expect((await alice.see(KEY))?.lookedAt).not.toBeNull());
+    await alice.act("edit", { ...item, goal: "It's merged" });
+    // The item's own session is busy with a look, so the message waits behind it.
+    const [looking, looked] = [gate<void>(), gate<unknown>()];
+    const { current } = app.source;
+    app.source.current = () => (looking.release(), looked.held);
+    await alice.act("press", { ...item, press: "start" });
+    await looking.held;
+    await alice.act("message", { ...item, text: "Mind the tests." });
+    await alice.act("press", { ...item, press: "stop" });
+    app.source.current = current;
+    looked.release({ facts: { state: "open" } });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(app.script.orchestrator.heard).toEqual([]);
+    await alice.act("press", { ...item, press: "start" });
+    await until(async () => expect(app.script.orchestrator.heard.join()).toContain("Mind the tests."));
   });
 });
 
