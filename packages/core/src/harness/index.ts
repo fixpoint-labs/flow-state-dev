@@ -52,6 +52,7 @@ export type {
   HarnessReadinessCheck,
   HarnessResolver,
   HarnessRunCost,
+  HarnessDeclinedCall,
   HarnessRunEnvelope,
   HarnessRunHandle,
   HarnessRunInput,

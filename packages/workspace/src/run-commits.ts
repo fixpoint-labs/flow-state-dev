@@ -267,6 +267,9 @@ async function resolveBases(cwd: string, baseRef: string | null, baseCommit: str
  * passes the recorded cut here, so a run cut from a checkout that isn't on the
  * base (a preview branch) counts only its own commits, never the preview's.
  *
+ * With `head`, the commits are that ref's rather than the checkout's `HEAD`:
+ * a run's branch, read in its repository once its worktree is gone.
+ *
  * With `log`, the answer carries each of those commits (sha, author, time,
  * merge or not) as `log`, read in the same `git log`.
  */
@@ -274,8 +277,9 @@ export async function readRunCommits(
   cwd: string,
   baseRef: string | null,
   baseCommit: string | null = null,
-  options: { since?: string | null; cut?: string | null; log?: boolean } = {},
+  options: { since?: string | null; cut?: string | null; log?: boolean; head?: string } = {},
 ): Promise<RunCommits> {
+  const head = options.head ?? "HEAD";
   const resolved = await resolveBases(cwd, baseRef, baseCommit);
   // `since` counts on its own too, as a round read always has: a record with no cut and no named copy still has its round.
   let bases = options.since == null || baseRef === null || resolved.includes(options.since) ? resolved : [...resolved, options.since];
@@ -283,9 +287,9 @@ export async function readRunCommits(
   if (options.cut != null && bases.length > 0 && !bases.includes(options.cut)) bases = [...bases, options.cut];
   if (bases.length === 0) return { count: 0, subjects: [], verified: false };
   try {
-    const count = Number.parseInt((await git(cwd, ["rev-list", "--count", "HEAD", "--not", ...bases])).trim(), 10);
+    const count = Number.parseInt((await git(cwd, ["rev-list", "--count", head, "--not", ...bases])).trim(), 10);
     // One line a commit, its fields apart by the unit separator, which no subject or name holds.
-    const lines = (await git(cwd, ["log", `--max-count=${MAX_COMMIT_SUBJECTS}`, "--format=%H%x1f%an%x1f%aI%x1f%P%x1f%s", "HEAD", "--not", ...bases]))
+    const lines = (await git(cwd, ["log", `--max-count=${MAX_COMMIT_SUBJECTS}`, "--format=%H%x1f%an%x1f%aI%x1f%P%x1f%s", head, "--not", ...bases]))
       .split("\n")
       .filter((line) => line.length > 0);
     const log = lines.map((line): RunCommitEntry => {

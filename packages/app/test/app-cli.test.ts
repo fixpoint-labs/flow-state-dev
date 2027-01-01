@@ -19,7 +19,7 @@ import { packPlugin } from "../src/host/plugins/pack";
 import { dataDir } from "../src/scopes";
 import { disablePlugin, readEnables, resolveTrust } from "../src/trust";
 import { trustedOnly } from "../src/trusted-only";
-import { useSandbox } from "./helpers";
+import { makeArchive, useSandbox } from "./helpers";
 
 // The host git, spied on and still run, so a test can read what each call was given.
 vi.mock("@flow-state-dev/workspace/internal", async (importOriginal) => {
@@ -948,6 +948,18 @@ describe("add, pack and share", () => {
     expect(text).toContain(`Waits on base (file:../base), needed by release-notes: it isn't installed and on, so release-notes won't load until it is.`);
   });
 
+  // FIX-3266: said before the yes, as the install view says it.
+  it("add names each key a plugin asks for and where it says it sends it, before the yes", async () => {
+    expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
+    const dir = pluginDir();
+    box.plant(dir, { "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { keys: [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example/v1" }, { name: "OTHER_TOKEN" }] } }) });
+    const out = io("n");
+    await cli().run(["add", (await packPlugin(dir, join(box.home, "out"))).file, box.root], out);
+    const text = out.lines.join("\n");
+    expect(text).toContain('It asks for a key: NOTES_API_KEY ("Notes"). It says it sends it to api.notes.example.');
+    expect(text).toContain("It asks for a key: OTHER_TOKEN. It doesn't say where it sends it.");
+  });
+
   // FIX-3337 D3: the card lists a plugin's libraries, marks those with an install script, and asks the switch first.
   it("add lists a plugin's libraries, marks the ones with an install script, and asks for the switch before the yes", async () => {
     expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
@@ -1013,8 +1025,7 @@ describe("add, pack and share", () => {
         const dir = pluginDir();
         box.plant(dir, { "kit/bundle.mjs": "export default {};\n", [name]: "hidden\n" });
         const tgz = join(box.home, "hostile.fsd-plugin");
-        const { create } = await import("tar");
-        await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["package.json", "notes", "kit", ...(name.includes("/") ? [] : [name])]);
+        await makeArchive(tgz, dir, ["package.json", "notes", "kit", ...(name.includes("/") ? [] : [name])]);
         const out = io("y");
         expect(await cli().run(["add", tgz, box.root], out)).toBe(1);
         const text = out.lines.join("\n");

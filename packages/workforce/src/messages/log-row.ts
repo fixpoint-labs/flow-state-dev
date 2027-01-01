@@ -92,6 +92,14 @@ export const workerMessageResourceStateSchema = z.object({
    * delivery, never from model input or the event. Absent on every other message, and when nothing is checked.
    */
   outsideText: outsideTextNoticeSchema.optional(),
+  // FIX-2686.
+  /**
+   * Whether outside text wrote it, or a turn outside text woke: the turn it wakes is limited
+   * (`./outside-text`). `false` on a service's delivery of a trusted reviewer's words, or of the
+   * team's own event. Server-written, never from model input or the event. Absent on any other
+   * worker's message; on a service's, absent reads as `true`.
+   */
+  outside: z.boolean().optional(),
   // FIX-3318 D2.
   /**
    * The message board the message is on: a pair's (`pair:<a>:<b>`), or the

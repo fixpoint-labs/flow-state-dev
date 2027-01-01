@@ -6,7 +6,7 @@
  * that host kept in the root.
  */
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
@@ -173,6 +173,26 @@ describe("fsdev worktrees", () => {
       expect(printed).toContain(
         `against github.invalid/acme/widgets's default branch at ${git(repo, "rev-parse", "main").slice(0, 12)} and GitHub github.invalid/acme/widgets.`,
       );
+    });
+
+    it("keeps a merged worktree that holds a mockup git ignores, and takes one holding only what something makes again", async () => {
+      appendFileSync(join(repo, ".git", "info", "exclude"), "/ideas\nnode_modules\n/.flow-state/data\n");
+      const mockup = await mergedSession("s-1");
+      mkdirSync(join(mockup.cwd, "ideas"), { recursive: true });
+      writeFileSync(join(mockup.cwd, "ideas", "home.html"), "<h1>idea</h1>");
+      const built = await mergedSession("s-2");
+      mkdirSync(join(built.cwd, "node_modules", "x"), { recursive: true });
+      writeFileSync(join(built.cwd, "node_modules", "x", "i.js"), "1");
+      // A run's own files, which the host reads while it runs and nobody reads after.
+      mkdirSync(join(built.cwd, ".flow-state", "data", "harness-manager"), { recursive: true });
+      writeFileSync(join(built.cwd, ".flow-state", "data", "harness-manager", "ask.json"), "{}");
+      const gh = stubGh("echo '[]'");
+
+      expect(await executeWorktreesCommand(root, { removeMerged: true, gh })).toBe(EXIT_SUCCESS);
+
+      expect(readFileSync(join(mockup.cwd, "ideas", "home.html"), "utf8")).toBe("<h1>idea</h1>");
+      expect(existsSync(built.cwd)).toBe(false);
+      expect(out.join("\n")).toContain("it holds files git ignores that nothing rebuilds: ideas/");
     });
 
     it("removes nothing on a dry run, and says how many GitHub could not be read for", async () => {

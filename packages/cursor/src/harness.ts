@@ -11,9 +11,11 @@
  * is narrowed to at most it.
  */
 import { harnessEnv, ownLevelAccess, type Harness, type HarnessAccess, type HarnessModel } from "@flow-state-dev/core/harness";
+import { ALL_OWN_READS } from "@flow-state-dev/core/internal";
 import { cursorAgent, type CursorAgentOptions } from "./agent";
 import { CURSOR_PASS } from "./env-pass";
 import { listCursorModels } from "./model-list";
+import { CURSOR_UNCHECKED_READS } from "./outside-text";
 import { checkCursorReadiness } from "./sign-in";
 import type { CursorModelSelection } from "./types";
 
@@ -72,8 +74,7 @@ export function cursorHarness(options: CursorHarnessOptions = {}): Harness {
   return {
     id: "cursor",
     label: "Cursor",
-    // Its hooks can't yet put a warning beside what it reads (FIX-3453).
-    readsUnchecked: true,
+    readsUnchecked: agentOptions.outsideText === undefined ? ALL_OWN_READS : CURSOR_UNCHECKED_READS,
     ...(own === undefined ? {} : { access: own }),
     ...(typeof ownModel === "function" ? {} : { defaultModel: harnessModelOf(ownModel) }),
     agent: (feeds) =>

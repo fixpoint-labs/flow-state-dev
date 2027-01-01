@@ -2,7 +2,7 @@
 /**
  * A coding task whose work is a pull request (its run's own, or the one
  * opened when it finished) stays open until the pull request merges or closes
- * (harness-manager's `awaitPullRequests`). The sheet must say so, *PR open*, with
+ * (harness-manager's `awaitPullRequests`). The sheet must say so, *Waiting on PR*, with
  * the pull request's link, and let you ask its coder for changes, or the task reads as a run still
  * working while it only waits on a merge. The coding board view reads the
  * wait off the row (`pullRequests`, by number), never as a hold on you.
@@ -33,18 +33,18 @@ function drawPopup(task = waitingRow, routines?: unknown[], pullRequests: { numb
 }
 
 describe("a coding task waiting on its pull request", () => {
-  it("shows PR open, links it from the run session's record in its place and on its one button, and never as waiting on you", async () => {
+  it("shows Waiting on PR, links it from the run session's record in its place and on its one button, and never as waiting on you", async () => {
     const popup = await drawPopup();
-    // The header says it: PR open in the status, and its number in the place line, linked once the run session's record is read.
+    // The header says it: Waiting on PR in the status, and its number in the place line, linked once the run session's record is read.
     await waitFor(() => expect(popup.querySelector("a[data-place-pull-request]")?.getAttribute("href")).toBe(URL_7));
-    expect(popup.querySelector("[data-overlay-status]")?.textContent).toBe("PR open");
+    expect(popup.querySelector("[data-overlay-status]")?.textContent).toBe("Waiting on PR");
     // Merging happens on GitHub, so the button only opens it there.
     const button = popup.querySelector("[data-task-button]")!;
     expect([button.textContent, button.getAttribute("href")]).toEqual(["View PR #7", URL_7]);
     fireEvent.change(within(popup).getByRole("textbox"), { target: { value: "Rename it." } });
     expect(popup.querySelector("[data-task-button]")?.textContent).toBe("Ask for changes");
     expect(within(popup).queryByRole("region", { name: "Waiting on you" })).toBeNull();
-    expect(popup.textContent).toContain("PR open");
+    expect(popup.textContent).toContain("Waiting on PR");
   });
 
   it("says when the pull request was last checked and how often, from the task's own follow", async () => {
@@ -87,10 +87,10 @@ describe("a coding task waiting on its pull request", () => {
     expect(links.map((link) => link.getAttribute("href"))).toEqual([URL_7, other]);
   });
 
-  it("shows none once the row settled", async () => {
+  it("stops waiting once the row settled, and keeps the pull request it worked on", async () => {
     const popup = await drawPopup({ ...waitingRow, status: "done", pullRequests: [] });
     await waitFor(() => expect(popup.textContent).toContain("finished without writing a result"));
-    expect(popup.querySelector("[data-overlay-status]")?.textContent).not.toBe("PR open");
-    expect(popup.querySelector("[data-place-pull-request]")).toBeNull();
+    expect(popup.querySelector("[data-overlay-status]")?.textContent).not.toBe("Waiting on PR");
+    expect(popup.querySelector("a[data-place-pull-request]")?.getAttribute("href")).toBe(URL_7);
   });
 });

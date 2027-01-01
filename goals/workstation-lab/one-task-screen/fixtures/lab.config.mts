@@ -50,7 +50,8 @@ const coder = harnessStub({
     git("commit", "-q", "-m", `Run ${runs + 1}: ${token}`);
     said.set(cwd, words);
   },
-  finalMessage: ({ cwd }) => `## What changed\n${said.get(cwd)}\n\n## Checks\n- passed: read both files back`,
+  // Longer than the sheet is tall, as a real run's report often is.
+  finalMessage: ({ cwd }) => `## What changed\n${said.get(cwd)}\n\n${Array.from({ length: 40 }, (_, i) => `- Line ${i + 1} of what it did.`).join("\n")}\n\n## Checks\n- passed: read both files back`,
 });
 
 const section = (name: string) =>

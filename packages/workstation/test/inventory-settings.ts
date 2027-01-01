@@ -66,6 +66,9 @@ export const workstation: AppInventory = {
         reason: "The divider: which line the worker's word-for-word window starts at, computed by `windowMarkOf` from the items, a turn's `historyStart` and the summary's mark.",
       },
     ],
+    "src/lib/conversation-look.ts": [{ name: "ConversationLook", reason: "How this viewer has conversations drawn, kept in this browser as the theme is; no server read." }],
+    "src/lib/sidebar-look.ts": [{ name: "SidebarLook", reason: "How this viewer has the right sidebar's tasks drawn, kept in this browser as the theme is; no server read." }],
+    "src/lib/work-type.ts": [{ name: "WorkType", reason: "Which icon a compact task card shows, read off the words of the row's `statusNote`; no server read." }],
     "src/lib/files.ts": [
       { name: "AppConnection", reason: "The page's own base path and fetch, which `fsdev dev` serves it with, for reading a line's files outside the client; no server read." },
     ],
@@ -77,7 +80,10 @@ export const workstation: AppInventory = {
         name: "TeammatePullRequest",
         reason: "What the panel works out from the coding board's rows: each pull request a run session's record holds (the row's `recordedPullRequests`), once, joined to the newest task whose run recorded it.",
       },
+      { name: "PullRequestStanding", reason: "The one word a pull request's badge says, worked out by `pullRequestStanding` from its state, its checks and its reviews." },
     ],
+    "src/lib/rail.ts": [{ name: "RailPin", reason: "A pin as the rail draws it: an id kept in this browser, joined to the teammate or the session it names." }],
+    "src/lib/settings-fields.ts": [{ name: "Draft", reason: "What the Settings screen holds while a person edits: each setting as its control takes it, text as typed; no server read." }],
     "src/lib/status.ts": ["StatusInputs", "Status", "Need"],
     "src/lib/task-button.ts": [
       { name: "TaskPress", reason: "What pressing a task's one button sends, worked out from the task and the words typed; no server read." },

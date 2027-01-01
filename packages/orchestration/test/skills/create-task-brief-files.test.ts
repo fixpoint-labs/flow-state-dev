@@ -177,7 +177,8 @@ describe("a task filed during a turn", () => {
       { goal: "Fix it", assignee: "writer", attachments: [shot] } as never,
       ctx,
     )) as Result;
-    expect(collection.get(result.taskId!)!.attachments).toBeUndefined();
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("createTask takes no attachments") });
+    expect(collection.list()).toEqual([]);
   });
 });
 

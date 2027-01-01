@@ -69,13 +69,13 @@ describe("Workstation's coding agents", () => {
     expect(seen.claude.effort).toBe("high");
   });
 
-  // Codex and Cursor can't be handed it: they say so of themselves, and their runs are told.
-  it("have what Claude Code reads itself checked, and Codex and Cursor told nothing checks what they read", async () => {
+  // Their own web tools are out of the check's reach, and their runs are told that much.
+  it("have what they read themselves checked, all three, and Codex and Cursor told what isn't", async () => {
     const outsideText = utility.outsideTextCheck({ model: "typesafe-ai/jev" });
     const harnesses = (await codingAgents(undefined, [], { outsideText })).harnesses();
-    harnesses.find((harness) => harness.id === "claude-code")!.agent(feeds);
-    expect(seen.claude.outsideText).toBe(outsideText);
-    expect(harnesses.map((harness) => [harness.id, harness.readsUnchecked === true])).toEqual([["claude-code", false], ["codex", true], ["cursor", true]]);
+    for (const harness of harnesses) harness.agent(feeds);
+    expect([seen.claude.outsideText, seen.codex.outsideText, seen.cursor.outsideText]).toEqual([outsideText, outsideText, outsideText]);
+    expect(harnesses.map((harness) => [harness.id, harness.readsUnchecked])).toEqual([["claude-code", undefined], ["codex", ["web search"]], ["cursor", ["web search", "web fetch"]]]);
   });
 
   // Off, a run is the same whoever operates the machine; on, Claude Code reads the operator's own ~/.claude too.

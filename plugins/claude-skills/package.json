@@ -6,6 +6,7 @@
     "@flow-state-dev/core": ">=0.7.0 <1.0.0"
   },
   "flowState": {
+    "category": "development",
     "workingRoot": {
       "workforce/org/skills/": ".claude/skills/"
     }

@@ -4,6 +4,7 @@
  * Split from mixin.ts so enrichment, context, and filter modules can
  * import types without pulling the factory and its transitive dependencies.
  */
+import type { OAuthClientProvider } from "@ai-sdk/mcp";
 import type { MixinPresetCtx, GeneratorTool, utility } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 
@@ -20,6 +21,10 @@ export type MCPTransportConfig = {
   type: "sse" | "http";
   url: string;
   headers?: Record<string, string>;
+  /** Signs each request in, and renews what it signs with, where the server takes an OAuth sign-in in place of a key in `headers`. */
+  authProvider?: OAuthClientProvider;
+  /** Makes every request to the server and, with `authProvider`, to the addresses it names for signing in. Default: the global `fetch`. */
+  fetch?: typeof globalThis.fetch;
 };
 
 export type MCPServerMetadata = {
@@ -48,7 +53,11 @@ export type MCPServerConfig = {
 export type MCPCatalogTool = {
   name: string;               // namespaced: "mcp__linear__list_issues"
   originalName: string;       // "list_issues"
+  /** The name the server gives people, when it has one. */
+  title?: string;
   description: string;        // pre-enrichment
+  /** Whether the server says the tool only reads. Its word, unchecked: false when it says nothing. */
+  readOnly: boolean;
   inputSchema: unknown;       // AI SDK jsonSchema() wrapper
   /**
    * The tool's input JSON Schema as plain JSON, as the server published it:
@@ -93,7 +102,9 @@ export type MCPClient = {
 };
 
 export type AiSdkMcpTool = {
+  title?: string;
   description?: string;
+  metadata?: { annotations?: { readOnlyHint?: boolean } };
   inputSchema?: unknown;
   execute?: (args: any, options?: { abortSignal?: AbortSignal }) => Promise<unknown>;
 };

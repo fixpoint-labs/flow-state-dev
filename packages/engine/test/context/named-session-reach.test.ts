@@ -12,7 +12,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { defineFlow, defineResource, defineResourceCollection, handler } from "@flow-state-dev/core";
-import { requireRequestHost } from "@flow-state-dev/core/internal";
+import { heldSessionReach, requireRequestHost } from "@flow-state-dev/core/internal";
 import { z } from "zod";
 import { createFlowRegistry, defaultBodyUserIdPrincipalResolver, runAction } from "../../src";
 import { createInboundTransportHost, createInMemoryBus, createInMemoryStores, type PrincipalResolver } from "../../src/host";
@@ -347,6 +347,32 @@ describe("ctx.resources.at({ session })", () => {
     expect(await env.reachFromDelivery(async (ctx) => texts(await ctx.resources.at({ session: "a" }).notes.list()))).toEqual({ ok: ["mine"] });
     const bs = await env.stores.resourceState.getByPrefix("session", "b", "notes/");
     expect(Object.keys(bs)).toEqual(["notes/n1"]);
+  });
+
+  // A task board reads the conversation its task was filed from, which its claim recorded and nobody typed.
+  it("a delivery's turn reads a session the server recorded through the held seam, and only its owner's; the turn a write there wakes is a delivery's too", async () => {
+    const held = (ctx: any, session: string): any => heldSessionReach(ctx).at({ session });
+    woken.length = 0;
+    const env = await boot();
+    await env.seedIn(flowA, "a", "mine");
+    await env.seedIn(flowB, "b", "filed from here");
+    expect(await env.reachFromDelivery(async (ctx) => texts(await held(ctx, "b").notes.list()))).toEqual({ ok: ["filed from here"] });
+    // Another owner's session is refused as an id nobody holds is, read or written.
+    await env.seedIn(flowB, "bob-s", "bob's", env.as("bob"));
+    await env.seedIn(flowB, "other-org", "elsewhere", env.as("alice", "globex"));
+    for (const refused of ["an-id-nobody-holds", "bob-s", "other-org"]) {
+      expect(await env.reachFromDelivery(async (ctx) => held(ctx, refused).notes.list())).toMatchObject({ name: "SessionNotFoundError" });
+      expect(await env.reachFromDelivery(async (ctx) => void (await held(ctx, refused).notes.create("n9", { text: "x" })))).toMatchObject({ name: "SessionNotFoundError" });
+      expect(Object.keys(await env.stores.resourceState.getByPrefix("session", refused, "notes/"))).not.toContain("notes/n9");
+    }
+    // Not a resource: nothing that walks a run's resources sees it.
+    expect(await env.reachFromDelivery(async (ctx) => Object.keys(ctx.resources).length === Object.getOwnPropertyNames(ctx.resources).length)).toEqual({ ok: true });
+
+    wokenHooks.reach = async (ctx) => ctx.resources.at({ session: "a" }).notes.list();
+    await env.reachFromDelivery(async (ctx) => void (await held(ctx, "b").inbox.create("m1", { text: "done" })));
+    await env.fireDue(Date.now() + 60_000);
+    expect(woken.map((turn) => turn.session)).toEqual(["b"]);
+    expect(wokenReach).toMatchObject({ name: "UntrustedReachError" });
   });
 
   // A burst of fifty endings must not start fifty turns of the filer.
