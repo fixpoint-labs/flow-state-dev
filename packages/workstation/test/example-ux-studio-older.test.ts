@@ -125,6 +125,32 @@ describe("importing ideas from earlier run folders", () => {
     expect(text(files.get(`b-30da565d4149/${OTHER}/idea-1.html`))).toBe("<h1>Deeper</h1>");
   });
 
+  it("finds runs kept under a folder that holds sets itself, as a project's own does", async () => {
+    const project = run("project", KEY);
+    run("project/.flow-state/data/workstation/runs/one", OTHER);
+    const { ctx } = app([brainstorm("b-30da565d4149", [round(1, KEY), round(2, OTHER)])]);
+
+    expect((await importOlder(ctx, project)).imported.map((one) => one.set)).toEqual([KEY, OTHER]);
+  });
+
+  it("goes on to the other sets when one can't be taken in, and says which", async () => {
+    const from = run("ui-ideas-d", KEY);
+    run("ui-ideas-d", OTHER);
+    const { ctx, files } = app([brainstorm("b-30da565d4149", [round(1, KEY), round(2, OTHER)])]);
+    const held = (ctx.resources as unknown as { uxStudioFiles: { getOrCreate: (key: string) => Promise<unknown> } }).uxStudioFiles;
+    const create = held.getOrCreate;
+    held.getOrCreate = async (key) => {
+      if (key.includes(KEY)) throw new Error("The disk is full.");
+      return create(key);
+    };
+
+    const done = await importOlder(ctx, from);
+
+    expect(done.imported.map((one) => one.set)).toEqual([OTHER]);
+    expect(done.skipped).toMatchObject([{ why: "It couldn't be taken in: The disk is full." }]);
+    expect(text(files.get(`b-30da565d4149/${OTHER}/idea-1.html`))).toBe("<h1>Search</h1>");
+  });
+
   it("is the same when it is run again", async () => {
     const from = run("ui-ideas-c", KEY, { "i1-1.png": PIXEL });
     const { ctx, files } = app([brainstorm("b-30da565d4149", [round(1, KEY)])]);
