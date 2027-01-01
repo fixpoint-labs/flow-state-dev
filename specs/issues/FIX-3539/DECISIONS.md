@@ -68,7 +68,7 @@ It comes down to how many things one pull request looks like: one, or three by t
 - **Its conversation** opens like a task's does, and you can write in it. When nobody runs the item, the box
   says so and offers *Start*.
 - ***Agree*** shows on a proposed item, and makes it *defined* without starting it.
-- **Take over asks first,** naming whose work it stops. *Cancel* asks too. *Stop* doesn't.
+- **Take over asks first,** naming whose work it stops, and showing the goal and criteria you'd take on. *Cancel* asks too. *Stop* doesn't.
 - **Editing in place** covers the title, goal, criteria, priority and links. On somebody else's item, a new goal
   is sent to them as a proposal, and the criteria can't be edited.
 
