@@ -107,6 +107,8 @@ describe("artifacts screens", () => {
       const { unmount } = render(over(app, <Page item={id} />));
       await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Full window" }).disabled).toBe(false));
       expect(screen.queryByRole("dialog")).toBeNull();
+      // An app starts once what it kept is read, so its box can come after the button does.
+      if (kind === "app") await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull());
       const frame = document.querySelector("iframe");
       await press("Full window");
       const full = screen.getByRole<HTMLDialogElement>("dialog", { name: `My ${kind}` });
@@ -587,7 +589,7 @@ describe("artifacts screens: what an app keeps", () => {
   it("keeps nothing from an older version, a comparison or a draft, and says so", async () => {
     const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
     const { id } = await saved(app, { content: APP, kind: "app", title: "Release tracker" });
-    await saved(app, { content: NEWER, kind: "app", artifact: id, note: "A column" });
+    await saved(app, { content: NEWER, kind: "app", artifact: id });
     await act2(app, "changeData", { artifact: id, changes: [{ op: "set", key: "log", value: "kept" }] });
     render(over(app, <Page item={id} />));
     let box = await frame();

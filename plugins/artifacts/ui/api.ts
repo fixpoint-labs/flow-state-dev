@@ -1,8 +1,8 @@
 /** The plugin's data as its screens read and change it, and how they put work to Maker. */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ClientHttpError, viewRef, type Client } from "@flow-state-dev/client";
+import { ClientHttpError, createClient, viewRef, type Client } from "@flow-state-dev/client";
 import { errorText, newId, useLive, useRun, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { useClient } from "@flow-state-dev/react";
+import { useClient, useFlowContext } from "@flow-state-dev/react";
 import { applyData, chunked, type Artifact, type Data, type DataChange, type Listed, squash, type Version } from "./rules";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
@@ -131,39 +131,62 @@ export function useKept(artifact: string | undefined) {
   return { data: own?.data, failed: own?.failed, retry: () => setTries((n) => n + 1) };
 }
 
-/** Changes that come together are sent together, once the app has been quiet this long, in milliseconds. */
-const SEND_AFTER = 400;
+/** After a send, changes that come meanwhile wait this long, in milliseconds, and go together: the first change of a run goes at once, and a page that saves on every frame sends a few times a second. */
+const GAP = 250;
+/** The most characters one send holds when the page may be closing, where a browser lets requests that outlive it carry 64 KB between them. */
+const CLOSING = 20_000;
 /**
- * Keeps what the app of `artifact` changes: in order, one send after another, as what the changes come
- * to, and at once when the window is hidden or closed. `write` false for a copy to read, which keeps
+ * Keeps what the app of `artifact` changes: the first change at once, then what comes while that is
+ * sent, as what it comes to; one send after another; and at once when the window is hidden or closed. `write` false for a copy to read, which keeps
  * nothing. `start` is what the app was given. `said` hears why a send was refused. `mirror` is what the
  * app holds now, for its next start.
  */
 export function useKeeper(artifact: string | undefined, write: boolean, start: Data | undefined, said: (text: string) => void) {
   const act = useAct();
+  // A page that is closing cancels a request in flight, unless it asks to be let finish: what was changed last is what the person did just before leaving.
+  const { userId, baseUrl, apiPath, fetcher } = useFlowContext();
+  const leaving = useMemo(
+    () => (userId === undefined ? undefined : createClient({ userId, baseUrl: baseUrl ?? "", ...(apiPath === undefined ? {} : { apiPath }), fetcher: (input, init) => (fetcher ?? fetch)(input, { ...init, keepalive: true }) })),
+    [userId, baseUrl, apiPath, fetcher],
+  );
   const pending = useRef<DataChange[]>([]);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const busy = useRef(false);
   const sends = useRef<Promise<unknown>>(Promise.resolve());
   const mirror = useRef<Data>(start ?? {});
   const tell = useRef(said);
   useEffect(() => {
     tell.current = said;
   });
-  const flush = useCallback(() => {
-    clearTimeout(timer.current);
-    const batch = squash(pending.current);
-    pending.current = [];
-    if (artifact === undefined || batch.length === 0) return sends.current;
-    for (const changes of chunked(batch)) {
-      sends.current = sends.current.then(() => act("changeData", { artifact, changes })).catch((error: unknown) => tell.current(`What the app changed was not kept: ${errorText(error)}`));
-    }
-    return sends.current;
-  }, [act, artifact]);
+  /** Send what waits. `closing`: the page may be going, so each send is one a closing page lets finish, and is not waited for. */
+  const flush = useCallback(
+    (closing = false) => {
+      const batch = squash(pending.current);
+      pending.current = [];
+      if (artifact === undefined || batch.length === 0) return sends.current;
+      if (closing && leaving !== undefined) {
+        // Such a request carries 64 KB at most between all of them, so a long run goes in small parts. What the changes come to, in any order, is the same.
+        for (const changes of chunked(batch, CLOSING)) {
+          // One too large to be let finish is refused at once, and goes the ordinary way: it may still arrive.
+          void leaving
+            .flow(FLOW)
+            .send("changeData", { artifact, changes }, { sessionId: newId(FLOW) })
+            .catch(() => act("changeData", { artifact, changes }))
+            .catch(() => undefined);
+        }
+        return sends.current;
+      }
+      for (const changes of chunked(batch)) {
+        sends.current = sends.current.then(() => act("changeData", { artifact, changes })).catch((error: unknown) => tell.current(`What the app changed was not kept: ${errorText(error)}`));
+      }
+      return sends.current;
+    },
+    [act, artifact, leaving],
+  );
   useEffect(() => {
     const hidden = () => {
-      if (document.visibilityState === "hidden") void flush();
+      if (document.visibilityState === "hidden") void flush(true);
     };
-    const closing = () => void flush();
+    const closing = () => void flush(true);
     document.addEventListener("visibilitychange", hidden);
     window.addEventListener("pagehide", closing);
     return () => {
@@ -171,6 +194,17 @@ export function useKeeper(artifact: string | undefined, write: boolean, start: D
       window.removeEventListener("pagehide", closing);
       void flush();
     };
+  }, [flush]);
+  /** Send what waits unless a send is under way; then, after a short gap, what came meanwhile. */
+  const pump = useCallback(() => {
+    if (busy.current) return;
+    busy.current = true;
+    void flush().then(() =>
+      setTimeout(() => {
+        busy.current = false;
+        if (pending.current.length > 0) pump();
+      }, GAP),
+    );
   }, [flush]);
   const keep = useCallback(
     (changes: readonly DataChange[]) => {
@@ -182,15 +216,13 @@ export function useKeeper(artifact: string | undefined, write: boolean, start: D
         return;
       }
       pending.current.push(...changes);
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => void flush(), SEND_AFTER);
+      pump();
     },
-    [artifact, flush, write],
+    [artifact, pump, write],
   );
   /** Forget what the app kept, here and on the server. */
   const clear = useCallback(async () => {
     pending.current = [];
-    clearTimeout(timer.current);
     await sends.current;
     await act("clearData", { artifact });
     mirror.current = {};

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading list</title>
+<style>body{font:14px system-ui;margin:16px;background:#fff;color:#111}li{margin:4px 0}.text{word-break:break-all}</style>
+</head>
+<body>
+<h1>Reading list</h1>
+<label>Update <input id="text"></label>
+<button id="log" type="button">Log update</button>
+<ul id="list" aria-label="Updates"></ul>
+<script>
+var KEY = "releaseLog";
+function read() { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch (e) { return []; } }
+function draw() {
+  var list = document.getElementById("list");
+  list.innerHTML = "";
+  read().forEach(function (entry, at) {
+    var item = document.createElement("li");
+    var text = document.createElement("span");
+    text.className = "text";
+    text.setAttribute("data-entry", "");
+    text.textContent = entry;
+    var gone = document.createElement("button");
+    gone.type = "button";
+    gone.className = "remove";
+    gone.textContent = "Remove";
+    gone.addEventListener("click", function () {
+      var now = read();
+      now.splice(at, 1);
+      localStorage.setItem(KEY, JSON.stringify(now));
+      draw();
+    });
+    item.appendChild(text);
+    item.appendChild(gone);
+    list.appendChild(item);
+  });
+}
+document.getElementById("log").addEventListener("click", function () {
+  var box = document.getElementById("text");
+  if (!box.value) return;
+  var now = read();
+  now.push(box.value);
+  localStorage.setItem(KEY, JSON.stringify(now));
+  box.value = "";
+  draw();
+});
+draw();
+</script>
+</body>
+</html>
