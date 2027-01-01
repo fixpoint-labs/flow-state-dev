@@ -71,7 +71,7 @@ export {
 } from "./retry-policy";
 export { sleep, type SleepOptions } from "./sleep";
 // For a page: `../models` holds server code.
-export { firstRouteOf, MODEL_LIST, modelKey, routesInOrder } from "../models/model-list";
+export { firstRouteOf, MODEL_LIST, modelKey, NOT_ALLOWED, routesInOrder } from "../models/model-list";
 export { keyPrefixSuccessor } from "./key-prefix-successor";
 export {
   assertSetExpectedVersion,

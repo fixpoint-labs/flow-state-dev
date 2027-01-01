@@ -26,6 +26,9 @@ export interface ReceivedMark {
   readonly hears?: MessageHearing;
   /** Whether the entry runs a turn on a message, so a message asking it for a reply gets one. Absent on a mark built before it said (read as unknown). */
   readonly runsTurn?: boolean;
+  // FIX-2686.
+  /** Whether the flow decides itself whose outside words its turn hears (`hearsOutside`), so no other worker's turn that outside text woke may message it. */
+  readonly hearsOutside?: true;
 }
 
 /** The mark on `flow`'s `onMessageReceived`, or `undefined` for a flow with no entry `messageReceivedEntry` built. */
@@ -56,6 +59,12 @@ export function messageHearingOf(flow: unknown): MessageHearing | "anywhere" | u
  */
 export function runsMessageTurn(flow: unknown): boolean | undefined {
   return receivedMarkOf(flow)?.runsTurn;
+}
+
+// FIX-2686.
+/** Whether `flow` keeps its own rule for outside words (`messageReceivedEntry`'s `hearsOutside`), as a coding flow does. */
+export function hearsOutsideItself(flow: unknown): boolean {
+  return receivedMarkOf(flow)?.hearsOutside === true;
 }
 
 // FIX-2300.

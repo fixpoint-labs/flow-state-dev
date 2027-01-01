@@ -31,7 +31,6 @@ export {
   harnessClaimSchema,
   harnessManagerInputSchema,
   harnessReviewAnswerSchema,
-  MAX_ANSWER_CHARS,
   HarnessAttemptFailed,
   HarnessAttemptSuperseded,
   HarnessRunRefused,

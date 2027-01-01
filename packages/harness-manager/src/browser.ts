@@ -23,8 +23,9 @@ export {
 } from "./recorded-work";
 export { CODER_FLOW } from "./coder-flow-name";
 export { harnessReadinessViewRef } from "./readiness-view-ref";
-export { codingBoardViewRef, recordedWorkViewRef, refreshPullRequests, runChangesViewRef } from "./coding-board-ref";
+export { codingBoardViewRef, harnessModelsViewRef, recordedWorkViewRef, refreshPullRequests, runChangesViewRef } from "./coding-board-ref";
 export type { CodingBoardTask, CodingBoardView } from "./kit/coding-board";
+export type { HarnessModels } from "./kit/models-view";
 export type { RecordedWorkView } from "./recorded-work-view";
 export type { LandOn, WorkIn } from "./work-destination";
 export { landedOf, type LandedWork } from "./landed-work";

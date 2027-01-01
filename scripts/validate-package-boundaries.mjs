@@ -4,7 +4,7 @@ import { compilerDeclarationErrors } from "./compiler-declarations.mjs";
 import { workspaceManifests } from "./workspace-members.mjs";
 
 const rootDir = process.cwd();
-const packages = ["contracts", "core", "engine", "client", "react", "testing", "fsdev", "store-sqlite", "store-postgres", "orchestration", "patterns", "projects", "workforce", "app"];
+const packages = ["contracts", "core", "engine", "client", "react", "testing", "fsdev", "store-sqlite", "store-postgres", "orchestration", "patterns", "projects", "workforce", "github", "app"];
 
 const packageRules = {
   // The zero-dependency shared layer: imports no workspace package. Its
@@ -140,9 +140,17 @@ const packageRules = {
   workforce: {
     allow: new Set(["contracts", "core", "orchestration", "projects", "client"]),
     typeOnly: new Set([]),
-    deny: new Set(["react", "patterns"]),
+    deny: new Set(["react", "patterns", "github"]),
     allowSubpaths: new Set(["@flow-state-dev/engine/folder"]),
     allowUnder: { dir: "src/react", specifiers: new Set(["@flow-state-dev/react", "@flow-state-dev/react/internal"]) }
+  },
+  // GitHub, as a kit on workforce and on the work items kit: its service flow fills
+  // workforce's `flows` slot, and its pull request type the items' `types` slot.
+  // Workforce denies it back, so an app without it gets no GitHub code.
+  github: {
+    allow: new Set(["contracts", "core", "workforce"]),
+    typeOnly: new Set([]),
+    deny: new Set(["engine", "client", "react", "orchestration", "patterns"])
   }
 };
 

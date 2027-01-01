@@ -86,6 +86,10 @@ decides what a block may hold; a generator's `disabledTools: (input, ctx) =>
 string[]` then drops the named tools from the merged list, whoever brought them:
 the block, a mixin's catalog tools or controls, `providerTools`, `search`. It is
 read once per run, never adds a tool, and warns about a name that matches none.
+It may return `{ except: [names] }` instead: every tool but those is off, one
+added later included. A preset carries `disabledTools` too, joined with the
+block's own, so a mixin can hold every generator it is on to a short list. Two
+`except` lists leave on only what both name.
 Test: `packages/core/test/generator-disabled-tools.test.ts`.
 
 Canonical test: `packages/core/test/generator-tools-fence.test.ts`, which

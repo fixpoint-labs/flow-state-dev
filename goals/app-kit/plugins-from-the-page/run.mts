@@ -6,8 +6,8 @@
  *
  * Model-free. The real `flow-state start` (its restart parent, start secret and supervised restart)
  * over a scratch git repository trusted with `flow-state init --trust`, under a scratch home, serving
- * the package's pages built from this checkout. Headless Chromium drives the Settings screen's
- * Plugins section from the address `start` prints. The page's user is read from what the page is
+ * the package's pages built from this checkout. Headless Chromium drives Workstation's Plugins
+ * screen (`goals/lib/workstation-screens.mts`) from the address `start` prints. The page's user is read from what the page is
  * served. Signals read the served app (its roster, a plugin's flow, the settings view the page
  * draws) and the files on disk, never an action's answer. `plugins/` is never seeded by hand.
  *
@@ -26,6 +26,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { freePort, intentFreeEnv, repoPath, type Host } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { approvePlugins, onPluginRow, openInstall, openPluginsScreen, openSettingsSection, pickPack, saveSettings } from "../../lib/workstation-screens.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const FIXTURE = join(HERE, "fixture");
@@ -168,29 +169,22 @@ async function settledGoto(page: Page, address: string): Promise<void> {
   }
 }
 
-/** Open the Settings screen and wait for its Plugins section to have read the list. */
-async function openPlugins(page: Page, origin: string): Promise<void> {
-  await settledGoto(page, `${origin}/?screen=settings`);
-  await page.locator("[data-plugin-manager]").waitFor({ timeout: 60_000 });
-  // The list lands with the settings view's first read.
-  await page.locator("[data-plugin-install], [data-plugin-manager] [role=status]").first().waitFor({ timeout: 60_000 });
-}
+/** Open the Plugins screen and wait for it to have read the list. */
+const openPlugins = (page: Page, origin: string): Promise<void> => openPluginsScreen(page, origin, settledGoto);
 
-/** Pick `file` in the Plugins section's pack field, and wait for its install in the approval. */
+/** Pick `file` in the install dialog, and wait for its preview. */
 async function uploadPack(page: Page, file: string): Promise<{ hash: string; text: string }> {
-  await page.locator('[data-plugin-install] input[type="file"]').setInputFiles(file);
-  const install = page.locator('[data-plugin-approval] [data-change-kind="install"]');
-  const problem = page.locator("[data-plugin-problem], [data-approval-problem]");
-  await install.or(problem).first().waitFor({ timeout: 30_000 });
-  if ((await install.count()) === 0) throw new Error(`setup: the page refused the pack ${file}: ${await problem.first().innerText()}`);
-  return { hash: (await install.locator("[data-hash]").getAttribute("data-hash")) ?? "", text: await install.innerText() };
+  const { hash, text } = await pickPack(page, file).catch((error: unknown) => {
+    throw new Error(`setup: ${(error as Error).message}`);
+  });
+  return { hash, text };
 }
 
-/** Click `label` on plugin `name`'s row. */
-const onRow = (page: Page, name: string, label: string) => page.locator(`[data-plugin-row="${name}"]`).getByRole("button", { name: label, exact: true }).click({ timeout: 15_000 });
+/** Do `label` to plugin `name` from its row. */
+const onRow = onPluginRow;
 
-/** Approve the batch the approval shows: the page makes its changes, then asks for the restart. */
-const approve = (page: Page) => page.locator("[data-plugin-approval]").getByRole("button", { name: "Approve and restart" }).click({ timeout: 15_000 });
+/** Approve what waits: the page makes its changes, then asks for the restart. */
+const approve = approvePlugins;
 
 /** What the page draws for the last failed start, read after the restart. */
 async function failureDrawn(page: Page, origin: string): Promise<string> {
@@ -298,7 +292,7 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
     check("changed", enabled === goodHash.value || goodHash.value === "", `the enable moved from ${goodHash.value} to ${enabled}`);
     check("changed", served.starts() === starts, "a restart ran for a refused Apply");
     evidence(`Apply refused: ${JSON.stringify(refused.slice(0, 160))}; enable still ${enabled}`);
-    if (refused !== "") await page.locator("[data-plugin-approval]").getByRole("button", { name: "Discard" }).click().catch(() => undefined);
+    if (refused !== "") await page.keyboard.press("Escape").catch(() => undefined);
   })
   .leg("c", "Export downloads the enabled tree; added in a second folder it enables the same hash, and the first is unchanged", async ({ page, served, workdir, home, scratchDir, env, goodHash, check, evidence }) => {
     await openPlugins(page, served.page);
@@ -332,6 +326,9 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
     const step = async (label: string, kind: string, want: { worker: boolean; enabled: boolean; files: boolean }) => {
       await openPlugins(page, served.page);
       await onRow(page, GOOD, label);
+      // The change waits in the bar; *Review and restart* shows it in the approval.
+      await page.locator("[data-plugin-waiting]").waitFor({ timeout: 30_000 });
+      await page.locator("[data-plugin-waiting]").getByRole("button", { name: "Review and restart" }).click({ timeout: 15_000 });
       await page.locator(`[data-plugin-approval] [data-change-kind="${kind}"]`).waitFor({ timeout: 30_000 });
       // Nothing changes on the click: only the approval makes it.
       check("manage", (folderEnables(home, workdir)[GOOD] !== undefined) === !want.enabled, `${label} changed the enable before it was approved`);
@@ -374,8 +371,9 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
       if (name === "writes-setup") {
         // A setting saved after the last ready: the put-back must keep it.
         saved = `Desk ${Date.now()}`;
+        await openSettingsSection(page, served.page, "Team");
         await page.getByLabel("Team name").fill(saved);
-        await page.getByRole("form", { name: "Team" }).getByRole("button", { name: "Save" }).click();
+        await saveSettings(page);
         await until(() => text(folderSettings) ?? "", (t) => t.includes(saved!), { ms: 15_000 });
         await openPlugins(page, served.page);
       }
@@ -443,9 +441,8 @@ await goal("app-kit › plugins from the page", { model: "n/a", issue: "FIX-3227
     if (!check("refused", init.status === 0, `the hidden-git folder's init failed: ${init.stderr}`)) return;
     const proxied = await start({ host }, hidden, { ...env, GOAL_PLUGINS_WORKDIR: hidden, WORKSTATION_TRUST_PROXY: "1" });
     const page = await (await browser.newContext()).newPage();
-    await page.goto(`${proxied.address}&screen=settings`);
-    await page.locator("[data-plugin-install]").waitFor({ timeout: 60_000 });
-    const gitField = await page.locator('[data-plugin-install] input[name="git"]').count();
+    await openPluginsScreen(page, proxied.address);
+    const gitField = await (await openInstall(page)).locator('input[name="git"]').count();
     const hiddenSecret = readFileSync(join(hidden, ".flow-state", "data", "workstation", "start-secret"), "utf8").trim();
     const hiddenBefore = existsSync(join(hidden, ".flow-state", "data", ".plugin-stage"));
     const sessionId = oneOffSessionId();

@@ -107,12 +107,12 @@ describe("a task's buttons act on the board of the conversation that filed it", 
     expect(sent.map((s) => s.action)).toEqual(["getTask_tasks"]);
   });
 
-  it("cancel, steer, release and retry go to the same board's own actions", async () => {
+  it("cancel, steer, start and retry go to the same board's own actions", async () => {
     const { client, sent } = boardClient({ ok: true });
     const actions = actionsOn(client);
     await actions.cancel("task_1");
     await actions.steer("task_1", "Only line 1.");
-    await actions.release("task_1");
+    await actions.start(listed({ id: "task_1", status: "waiting" }));
     await actions.retry("task_1");
     expect(sent.map(({ action, input, sessionId }) => [action, input, sessionId])).toEqual([
       ["updateTask_tasks", { id: "task_1", status: "cancelled" }, "wks_cos"],
