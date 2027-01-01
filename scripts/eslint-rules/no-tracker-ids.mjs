@@ -10,26 +10,26 @@
  * `eslint-disable-next-line`.
  */
 
+import { LINEAR_KEYS } from "../linear-keys.mjs";
 import { neverPublish } from "../validate-publish-set.mjs";
 
 /**
  * The one pattern: our Linear keys and our process ids. Every check that looks
- * for a tracker id imports it, so they cannot drift.
+ * for a tracker id imports it (or `LINEAR_KEYS`), so they cannot drift.
  */
-export const TRACKER_ID = /\b(?:FIX|LAB|FLC|TL|BP|BR)-\d+\b/;
+export const TRACKER_ID = new RegExp(`\\b(?:${[...LINEAR_KEYS, "BP", "BR"].join("|")})-\\d+\\b`);
 
 const SOURCE = "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}";
 
 /**
  * The files the rule reads, derived from the publish set rather than listed:
  * every package's `src` except the ones `validate-publish-set.mjs` holds out,
- * plus the three roots that ship from outside `src`. A package that starts
+ * plus the two roots that ship from outside `src`. A package that starts
  * publishing is covered with no edit here.
  */
 export const SHIPPED_SOURCE = {
   files: [
     `packages/*/src/**/${SOURCE}`,
-    `packages/shift-manager/cli/**/${SOURCE}`,
     `packages/cursor/runtime/**/${SOURCE}`,
     // `@flow-state-dev/devtool`'s `dist-client` is built from here.
     `apps/devtool/src/**/${SOURCE}`,

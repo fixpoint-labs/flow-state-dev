@@ -42,7 +42,8 @@ describe("the model field", () => {
     render(<EditForm name="Lead" choices={CHOICES} current={{ model: "openai/gpt-6-luna" }} onSave={vi.fn()} onCancel={() => {}} />);
     render(<HireForm choices={CHOICES} defaults={{ model: "openai/gpt-6-luna" }} onHire={vi.fn()} onCancel={() => {}} />);
     expect(screen.queryAllByLabelText(/coding harness/i)).toEqual([]);
-    expect(screen.getAllByRole("combobox")).toHaveLength(2);
+    // Each form's model, and the hire's list.
+    expect(screen.getAllByRole("combobox")).toHaveLength(3);
   });
 
   it("saves only the settings changed, so the ones the page can't see survive", async () => {
@@ -98,6 +99,20 @@ describe("the model field", () => {
     await waitFor(() => expect(onHire).toHaveBeenCalledWith({ id: "tester", description: "Writes tests", instructions: "", settings: { model: "anthropic/claude-opus-5-5" } }));
   });
 
+  it("hires into the list picked, and says nothing of it when Sessions is left picked, as everywhere else a worker is made", async () => {
+    const onHire = vi.fn(async () => {});
+    render(<HireForm onHire={onHire} onCancel={() => {}} />);
+    const list = screen.getByLabelText("List for the new teammate") as HTMLSelectElement;
+    expect([list.selectedOptions[0]!.textContent, ...[...list.options].map((o) => o.textContent)]).toEqual(["Sessions", "Direct Reports", "Sessions"]);
+    fireEvent.change(screen.getByLabelText("Teammate name"), { target: { value: "Tester" } });
+    fireEvent.change(screen.getByLabelText("Teammate role"), { target: { value: "Writes tests" } });
+    fireEvent.click(screen.getByRole("button", { name: "Hire" }));
+    await waitFor(() => expect(onHire).toHaveBeenLastCalledWith({ id: "tester", description: "Writes tests", instructions: "" }));
+    fireEvent.change(list, { target: { value: "ongoing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Hire" }));
+    await waitFor(() => expect(onHire).toHaveBeenLastCalledWith({ id: "tester", description: "Writes tests", instructions: "", settings: { userSession: "ongoing" } }));
+  });
+
   it("reads a model by its name alone, whatever its provider or route", () => {
     expect(shortModelName("openrouter:openai/gpt-6-sol")).toBe("GPT-6 Sol");
     expect(shortModelName("openrouter:acme/one")).toBe("one");
@@ -144,7 +159,7 @@ describe("the lab's context", () => {
   // The page gets each model's route from the server, which has the keys; the page never does.
   it("gives each model its route by key name, and never the key", () => {
     const env = { AI_GATEWAY_API_KEY: "gateway-secret" };
-    const answer = withModelRoutes({ folder: "/w", folderProblem: null, coding: { on: true as const }, githubProblem: null, setup: null, checks: [], model: "openai/gpt-6-luna", models: ["openai/gpt-6-luna", "openrouter:openai/gpt-6-sol"], delegates: {}, plugins: {} }, env);
+    const answer = withModelRoutes({ folder: "/w", folderProblem: null, coding: { on: true as const }, githubProblem: null, setup: null, checks: [], pass: [], model: "openai/gpt-6-luna", models: ["openai/gpt-6-luna", "openrouter:openai/gpt-6-sol"], delegates: {}, plugins: {} }, env);
     expect(answer).toMatchObject({
       models: [
         { id: "openai/gpt-6-luna", available: true, via: "Vercel AI Gateway" },

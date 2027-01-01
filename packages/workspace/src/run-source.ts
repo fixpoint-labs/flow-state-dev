@@ -70,8 +70,12 @@ export interface RepoRunSource {
    * `locate`'s `cwd`) while the run works, as it does a worktree's: that lock
    * is what keeps a second run and the preview build out of it. Answer it only
    * for the one user the operator named, from the verified principal.
+   *
+   * `"if-asked"` allows it without choosing it: a caller whose run asked for
+   * the checkout itself answers `live: true` in its place, and every other run
+   * gets a worktree. A host makes a worktree for it.
    */
-  live?: boolean;
+  live?: boolean | "if-asked";
 }
 
 /**
@@ -83,6 +87,16 @@ export interface FilesRunSource {
   /** The key prefix of this run's files in `files.collection`. */
   projectId: string;
   files: RunFiles;
+}
+
+/**
+ * The run gets an empty directory of its own and nothing else: no repository,
+ * no branch and no kept files. What it leaves there stays for later runs to
+ * read, until such directories pile up and the oldest go: whoever asked for
+ * the run copies what has to last.
+ */
+export interface FolderRunSource {
+  kind: "folder";
 }
 
 /**
@@ -100,7 +114,7 @@ export interface RunSourceRefusal {
 }
 
 /** Everything a run source can answer. */
-export type RunSourceAnswer = RepoRunSource | FilesRunSource | RunSourceRefusal;
+export type RunSourceAnswer = RepoRunSource | FilesRunSource | FolderRunSource | RunSourceRefusal;
 
 // BP-031.
 /**

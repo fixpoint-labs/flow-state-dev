@@ -25,6 +25,9 @@
  */
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { defineMixin } from "@flow-state-dev/core";
+import { MAX_QUESTION_PROMPT } from "@flow-state-dev/orchestration/internal";
+import { TaskWriteRefusedError, type TaskInit } from "@flow-state-dev/orchestration/tasks";
+import { WORKER_TASK_ENTRY } from "../worker-task-entry";
 import { z } from "zod";
 import { SELF_WAKES_STATE } from "./answer-again";
 import { DELEGATE_SERVER_OWNED, delegateStateShape } from "../delegates/delegate-list";
@@ -37,9 +40,16 @@ import { defineTellMixin } from "../messages/message-tool";
 import { MESSAGE_RECEIVED_ENTRY } from "../messages/keys";
 import { messageDeliveryStateShape, payMessageDebts } from "../messages/delivery";
 import { messageReceivedEntry, promptedMessageTurn } from "../messages/message-received-entry";
+import {
+  LIMITS_OUTSIDE_TEXT,
+  limitsOutsideText,
+  OUTSIDE_TEXT_NOTE,
+  OUTSIDE_TEXT_TOOLS,
+  turnFromOutside
+} from "../messages/outside-text";
 import { recheckRecipient } from "../messages/send-message";
 import { fileScheduledTaskEntry } from "../schedules/file-scheduled-task";
-import { FILE_SCHEDULED_TASK_ENTRY } from "../schedules/keys";
+import { FILE_SCHEDULED_TASK_ENTRY, FILE_WORKER_SCHEDULED_TASK_ENTRY } from "../schedules/keys";
 import {
   ROUTED_FROM_STATE_KEY,
   TASK_TITLE_STATE_KEY,
@@ -54,6 +64,7 @@ import { taskInputSourceOf } from "../task-input/checked-ledger";
 import { CHECK_TASK_ENTRY, DISPATCH_ENTRY, STEER_TURN_ENTRY } from "./board-entries";
 import { checkTaskEntry } from "./task-admission";
 import { TASK_SETTLED_ENTRY } from "./board-entries";
+import { defineQuestionWithdrawal } from "./question-withdrawal";
 import { userWaits } from "./user-waits";
 import { taskProgress } from "./task-progress";
 import { steerTurnEntry } from "./steer";
@@ -140,6 +151,37 @@ function inferredConfirmPrompt(goal: string, url: string): string {
   return `Nobody asked for this: it was inferred from ${url}. Run it? ${quoted}`;
 }
 
+/** The block that works a task on `flow`: its `onTaskReceived`'s. */
+const taskBlockOf = (flow: unknown): BlockDefinition<any, any> | undefined =>
+  (flow as { task?: { actions?: Record<string, { block?: BlockDefinition<any, any> }> } } | undefined)?.task?.actions?.[WORKER_TASK_ENTRY]?.block;
+
+// FIX-2686 D2.
+/**
+ * The approval a task filed on a turn outside text woke waits on, when nothing
+ * limits its worker's tools: the whole task, as its worker would read it,
+ * since a stranger may have worded it and the user's yes covers all of it.
+ *
+ * @throws when it is too long to show whole: the turn files it shorter.
+ */
+function outsideConfirmPrompt(init: TaskInit, confirm: string | undefined): string {
+  const { title, goal, context, input } = init;
+  const parts = [
+    title,
+    goal,
+    context === undefined ? undefined : `Context: ${context}`,
+    input === undefined ? undefined : `Input: ${JSON.stringify(input)}`
+  ].filter((part): part is string => part !== undefined);
+  const prompt = `Text from outside your team led to this task. ${confirm ?? "Start it?"}\n\n${parts.join("\n\n")}`;
+  if (prompt.length > MAX_QUESTION_PROMPT) {
+    throw new TaskWriteRefusedError(
+      "too_long_to_confirm",
+      `this task waits for the user's yes, on a card that shows all of it, and it is ${prompt.length - MAX_QUESTION_PROMPT} characters too long for one. ` +
+        "Say it in fewer words. Nothing was filed."
+    );
+  }
+  return prompt;
+}
+
 /** The turns a worker flow's task board wakes: each `{ message }` in. */
 export interface WorkerTaskBoardTurns {
   /** A worker's message arrived: the turn it wakes. Absent, the flow hears no message. */
@@ -204,6 +246,15 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
       const prompt = inferredConfirmPrompt(init.goal, forward.url);
       // The marker names the confirm by its prompt, so a retry can tell whether the user said yes.
       return { prompt, metadata: { [INFERRED_FORWARD_METADATA]: { ...forward, confirm: prompt } } };
+    },
+    // On a turn outside text woke, whatever the inferred mode: a worker whose turn keeps to the short
+    // list starts at once, marked; any other, a coding agent's say, waits on the user's yes. A task for
+    // no one yet waits too, since who takes it isn't known. A follow-up's worker is its root's.
+    confirmsFiling: async (ctx, init, confirm) => {
+      if (!turnFromOutside(ctx)) return confirm;
+      const worker = init.assignee === undefined ? undefined : await options.installation.rosterWorker(ctx, init.assignee);
+      const flow = worker === undefined ? undefined : options.installation.workerFlows()[worker.flow]?.flow;
+      return limitsOutsideText(taskBlockOf(flow)) ? confirm : outsideConfirmPrompt(init, confirm);
     }
   });
 
@@ -218,11 +269,21 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
   const managerActions = { ...board.actions, ...delegates.actions };
   for (const action of Object.values(managerActions)) markRolePiece(action, "manager");
 
+  // FIX-2686 D1. Over every tool the generator offers, a plugin's included, not only these.
+  const limit = (ctx: BlockContext) => (turnFromOutside(ctx) ? { except: OUTSIDE_TEXT_TOOLS } : []);
   // One entry for a worker turn's `uses`: every tool a worker's turn is offered over this board.
   const turnTools = defineMixin({
     name: "workerTurnTools",
-    uses: [board.tools, userWaits, taskProgress, taskSteers, delegates.toolsMixin, messages]
+    uses: [board.tools, userWaits, defineQuestionWithdrawal(() => options.flowKind), taskProgress, taskSteers, delegates.toolsMixin, messages],
+    presets: {
+      outsideText: {
+        disabledTools: limit,
+        context: (_input, ctx) => (turnFromOutside(ctx) ? OUTSIDE_TEXT_NOTE : undefined)
+      },
+      default: ["outsideText"]
+    }
   });
+  (turnTools as unknown as Record<symbol, unknown>)[LIMITS_OUTSIDE_TEXT] = limit;
 
   return {
     /** The session's delegates: the one check, the list a task sees, the four actions and tools. */
@@ -231,7 +292,7 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
     board,
     /** The model's task tools, granted per call: one entry for the model block's `uses`. */
     tools: board.tools,
-    /** Every tool a worker's turn is offered: the task tools, `askUser`, `reportProgress`, the steers, the delegate tools and `tell`. One entry. */
+    /** Every tool a worker's turn is offered: the task tools, `askUser`, `cancelQuestion` while a question waits, `reportProgress`, the steers, the delegate tools and `tell`. One entry. */
     turnTools,
     // FIX-2131; FIX-3300.
     /**
@@ -300,12 +361,15 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
      * the two a manager is checked for; a check of the session's waiting task
      * (`CHECK_TASK_ENTRY`); the turn a late steer is owed (`STEER_TURN_ENTRY`);
      * a worker's message (`onMessageReceived`), which always wakes its turn;
-     * and a scheduled task's filing (`fileScheduledTask`), through the
+     * and a scheduled task's filing (`fileScheduledTask`, or
+     * `fileWorkerScheduledTask` for a routine a worker made), through the
      * board's own `createTask_tasks`.
      *
      * @param turns The turns the entries wake ({@link WorkerTaskBoardTurns}).
      */
     entries(turns: WorkerTaskBoardTurns) {
+      const fileScheduled = (byWorker: boolean) =>
+        fileScheduledTaskEntry(board.actions[SCREEN_FILING_ACTION]!, async (ctx) => soleTaskDelegate(await delegates.taskDelegates(ctx)), byWorker);
       return {
         // One pass at a time per session (FIX-2078): a second waits its turn,
         // and runs once the first ends.
@@ -346,9 +410,8 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
                 landsOnly: (ctx, message) => message.forward?.as === "inferred" && (options.inferredWork?.(ctx) ?? "observe") === "off"
               })
             }),
-        [FILE_SCHEDULED_TASK_ENTRY]: fileScheduledTaskEntry(board.actions[SCREEN_FILING_ACTION]!, async (ctx) =>
-          soleTaskDelegate(await delegates.taskDelegates(ctx))
-        )
+        [FILE_SCHEDULED_TASK_ENTRY]: fileScheduled(false),
+        [FILE_WORKER_SCHEDULED_TASK_ENTRY]: fileScheduled(true)
       };
     }
   };

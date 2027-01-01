@@ -21,6 +21,9 @@ export type { InternalBlockContext } from "../types/block";
 /** The running session's identity, or `undefined` in a context that runs with none. */
 export { runningSessionOf } from "../helpers/running-session";
 
+/** Every page of a collection read across the running owner's sessions. */
+export { entriesAcrossSessions } from "../helpers/entries-across-sessions";
+
 // FIX-999.
 /**
  * The request host: how a framework package reaches facilities only
@@ -102,6 +105,11 @@ export type { NewUserFile, UserAttachmentSeam } from "../types/user-attachment-s
 // FIX-367.
 /** The resource file seam: what file a resource's content is, without its bytes. */
 export { RESOURCE_FILE_SEAM, resourceFileInfo } from "../types/resource-file-seam";
+
+// FIX-2686.
+/** A task board's reads of a session the server recorded, in a run untrusted input started. */
+export { HELD_SESSION_SEAM, heldSessionReach } from "../types/held-session-seam";
+export type { HeldSessionSeam } from "../types/held-session-seam";
 export type { ResourceFileInfo } from "../types/resource-file-seam";
 
 /** The dispatch seam: the runtime's dispatch operation, under a symbol slot. */
@@ -301,3 +309,20 @@ export { CONTEXT_LENGTH_PATTERN, contextLengthErrorFrom } from "../errors/contex
  */
 export { describeModelStall, modelStallOf } from "../errors/model-stall";
 export type { ModelStall, ModelStallLimit } from "../errors/model-stall";
+/**
+ * A cut-off answer (a streamed call that finished `interrupted`): the AI SDK
+ * adapter raises it, and the engine's provider-error classifier gives the turn
+ * `provider_unavailable_error` through it.
+ */
+export { cutOffAnswerError, isCutOffAnswer } from "../errors/cut-off-answer";
+
+// FIX-3453.
+/**
+ * What a coding agent's own tool brought from outside: which tools count, the
+ * line beside it, and the line at the start of a task about what nothing
+ * checks. For the Claude Code, Codex and Cursor packages and the harness manager.
+ */
+export { ALL_OWN_READS, outsideSourceOf, uncheckedReadsLine, warnBesideTool } from "../utility/outside-tool-text";
+
+/** What a failed model call says is out: the account, the model on it, or the model for the moment. */
+export { moveOnFor } from "../models/move-on";

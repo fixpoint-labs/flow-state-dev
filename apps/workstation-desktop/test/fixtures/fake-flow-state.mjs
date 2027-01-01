@@ -16,7 +16,7 @@ if (process.argv[2] === "init") {
   send({ event: "ask", question: "Trust this folder? Its settings, keys and commands will be used? [y/N] ", said: ["workstation folder: /x"] });
 } else {
   const server = createServer((_req, res) => res.end("page"));
-  server.listen(0, "127.0.0.1", () => {
+  server.listen(Number(process.argv[process.argv.indexOf("--port") + 1]), "127.0.0.1", () => {
     const port = server.address().port;
     const url = plan === "ready-elsewhere" ? `http://example.com:${port}/` : plan === "ready-other-port" ? `http://127.0.0.1:${port + 1}/` : `http://127.0.0.1:${port}/`;
     if (plan === "exit-early") process.exit(4);

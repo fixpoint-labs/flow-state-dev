@@ -69,6 +69,7 @@ import type {
   InferMixinSessionState,
   MergeTargetSchemas,
   Prettify,
+  DisabledTools,
   PresetDef,
   UsesEntry,
 } from "../mixin/types";
@@ -111,7 +112,7 @@ import {
   type PromptFileConfigMeta,
   type PromptSlot,
 } from "./internal/message-assembly";
-import { buildToolExecutor } from "./internal/tool-executor";
+import { buildToolExecutor, type ToolResult } from "./internal/tool-executor";
 import { rejectToolObservers } from "../flow/retired-tool-observers";
 import { emitToolOutputAround, ToolModelOutputMapError } from "./internal/emit-tool-output";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
@@ -128,6 +129,8 @@ interface DynamicMixinSurface {
   // FIX-1613.
   /** History query entries — see `PresetDef.history`. */
   historyEntries: Array<NonNullable<PresetDef["history"]>>;
+  /** Tools turned off — see `PresetDef.disabledTools`. */
+  disabledToolEntries: Array<NonNullable<PresetDef["disabledTools"]>>;
   tools: GeneratorTool[];
   // FIX-1393.
   /** Fence-exempt controls — see `PresetDef.controlTools`. */
@@ -157,7 +160,7 @@ async function resolveDynamicMixinSurface(
   ctx: BlockContext,
   collect: DynamicMixinCollect,
 ): Promise<DynamicMixinSurface> {
-  const surface: DynamicMixinSurface = { contextEntries: [], historyEntries: [], tools: [], controlTools: [] };
+  const surface: DynamicMixinSurface = { contextEntries: [], historyEntries: [], disabledToolEntries: [], tools: [], controlTools: [] };
   const nested = mixin.uses
     ? flattenMixins(mixin.uses.filter((e): e is MixinRef => typeof e !== "function"))
     : [];
@@ -208,6 +211,9 @@ async function collectOwnPresets(
     if (preset.history !== undefined) {
       historyEntries.push(preset.history);
     }
+    if (preset.disabledTools !== undefined) {
+      surface.disabledToolEntries.push(preset.disabledTools);
+    }
     if (collect.tools && preset.tools) {
       if (Array.isArray(preset.tools)) {
         tools.push(...preset.tools);
@@ -254,6 +260,38 @@ async function resolveMixinHistoryQuery(
     query = { ...query, ...(typeof entry === "function" ? await entry(ctx) : entry) };
   }
   return query;
+}
+
+// FIX-2686.
+/**
+ * Whether a tool is on for this run: when the block's own `disabledTools` and
+ * every mixin's, static then dynamic, each leave it on. `named` is what they
+ * name to turn off, for the warning about a name no tool has; a name under
+ * `except` that no tool has keeps nothing on, and needs none.
+ */
+async function resolveDisabledTools(
+  own: DisabledTools | undefined,
+  staticEntries: ReadonlyArray<NonNullable<PresetDef["disabledTools"]>>,
+  dynamicUses: ReadonlyArray<(ctx: BlockContext) => readonly MixinRef[]>,
+  blockItemVisibility: ItemVisibility | undefined,
+  ctx: BlockContext,
+): Promise<{ isOn: (tool: { name: string }) => boolean; named: ReadonlySet<string> }> {
+  const entries = [...staticEntries];
+  for (const resolver of dynamicUses) {
+    for (const mixin of resolver(ctx)) {
+      if (!mixinMatchesAgent(mixin, blockItemVisibility)) continue;
+      const surface = await resolveDynamicMixinSurface(mixin, ctx, { tools: false, controlTools: false });
+      entries.push(...surface.disabledToolEntries);
+    }
+  }
+  const named = new Set<string>();
+  const kept: ReadonlySet<string>[] = [];
+  const all = [...(own === undefined ? [] : [own]), ...(await Promise.all(entries.map((entry) => entry(ctx))))];
+  for (const each of all) {
+    if ("except" in each) kept.push(new Set(each.except));
+    else for (const name of each) named.add(name);
+  }
+  return { isOn: ({ name }) => !named.has(name) && kept.every((names) => names.has(name)), named };
 }
 
 /**
@@ -548,17 +586,22 @@ export interface GeneratorConfig<
   user?: TypedUserSlotFn<TInput, TCtx> | GeneratorSlotStatic | Array<GeneratorSlotStatic>;
   tools?: GeneratorTool[] | ((input: NoInfer<TInput>, ctx: TCtx) => MaybePromise<GeneratorTool[]>);
   /**
-   * Names of tools to turn off for this run. Applied last, over everything the
+   * Tools to turn off for this run: their names, or `{ except: names }` to
+   * turn off every tool but those, one a mixin starts bringing later included.
+   * Applied last, over everything the
    * model would be offered: `tools`, what mixins bring (their `controlTools`
    * included), `providerTools` and `search` (named `web_search`, or
    * `google_search` on Google). It can only take tools away.
    *
-   * Read once, when the run starts. A name that matches no tool turns nothing
-   * off and logs a warning. To let whoever opens a session choose, declare the
+   * A mixin can carry one too (its preset's `disabledTools`): a tool stays on
+   * only when every one leaves it on.
+   *
+   * Read once, when the run starts. A name to turn off that matches no tool
+   * turns nothing off and logs a warning. To let whoever opens a session choose, declare the
    * list as session state and read it here:
    * `disabledTools: (_input, ctx) => ctx.session.state.disabledTools ?? []`.
    */
-  disabledTools?: (input: NoInfer<TInput>, ctx: TCtx) => readonly string[];
+  disabledTools?: (input: NoInfer<TInput>, ctx: TCtx) => DisabledTools;
   /**
    * Enable provider-native web search. When `true`, uses defaults.
    * When an object, maps normalized config to the provider's native search tool.
@@ -908,7 +951,7 @@ function compileToolsWithExecute(
     const modelOutputMapper = asRuntime(tool)._modelOutputMapper;
     const execute = buildToolExecutor(
       tool,
-      { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard, progress },
+      { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard, progress, ...(modelOutputMapper !== undefined ? { mapModelOutput: modelOutputMapper } : {}) },
       ctx,
     );
     return {
@@ -923,7 +966,7 @@ function compileToolsWithExecute(
         : {}),
       execute: async (args, options) => {
         try {
-          return await execute(args, options);
+          return (await execute(args, options)).output;
         } catch (err) {
           if (typeof err === "object" && err !== null) progress?.toolErrors?.add(err);
           throw err;
@@ -1308,16 +1351,15 @@ type ModelCallProgress = { pastFirstCall: boolean; toolErrors?: WeakSet<object> 
 // ---------------------------------------------------------------------------
 
 /** Per-tool state for the owned loop: model-facing alias, the model tool
- * (no execute — the model must never run framework tools), the framework
- * executor closure, and the optional model-output mapper. */
+ * (no execute — the model must never run framework tools), and the framework
+ * executor closure. */
 interface OwnedLoopToolEntry {
   block: GeneratorTool;
   /** Disambiguated model-facing alias (see `computeToolAliases`). */
   alias: string;
   /** Tool as passed to each step call — pre-renamed to `alias`, no execute. */
   modelTool: GeneratorModelTool;
-  execute: (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<unknown>;
-  mapModelOutput?: (output: unknown, ctx: BlockContext) => string | Promise<string>;
+  execute: (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<ToolResult>;
 }
 
 interface OwnedLoopToolset {
@@ -1378,7 +1420,6 @@ function compileOwnedLoopToolset(
         },
         ctx,
       ),
-      mapModelOutput,
     };
   });
   return {
@@ -1457,11 +1498,10 @@ function addGeneratorUsage(
 
 /** One settled framework tool call within a step. `call.toolName` carries the
  * framework block name; `entry` is absent when the model called an unknown tool. */
-interface SettledToolCall {
+interface SettledToolCall extends Partial<ToolResult> {
   call: GeneratorModelToolCall;
   entry?: OwnedLoopToolEntry;
   ok: boolean;
-  output?: unknown;
   error?: Error;
 }
 
@@ -1542,11 +1582,11 @@ async function executeOwnedStepToolCalls(
       try {
         // Fold the step index into the tool's path disambiguator (FIX-814) so
         // a provider that reuses a call id across steps can't collide.
-        const output = await entry.execute(call.args, {
+        const result = await entry.execute(call.args, {
           toolCallId: call.toolCallId,
           stepNumber,
         });
-        return { call, entry, ok: true, output };
+        return { call, entry, ok: true, ...result };
       } catch (err) {
         return { call, entry, ok: false, error: toError(err) };
       }
@@ -1597,16 +1637,15 @@ async function executeOwnedStepToolCalls(
  *
  * FRAMEWORK tool results are FSD-constructed: one tool-result message per
  * settled framework call in call order, payloads mirroring what the AI SDK
- * feeds the model (`mapModelOutput` applied in memory, errors as
+ * feeds the model (the text `mapModelOutput` gave, errors as
  * `error-text`). Ordering stays provider-valid: assistant turn (all
  * tool-call parts) → SDK-run tool results (from raw) → framework results
  * (FSD).
  */
-async function buildOwnedStepMessages(
+function buildOwnedStepMessages(
   step: { text?: string; responseMessages?: unknown[] } | undefined,
-  settled: SettledToolCall[],
-  ctx: BlockContext
-): Promise<unknown[]> {
+  settled: SettledToolCall[]
+): unknown[] {
   const aliasFor = (s: SettledToolCall): string =>
     s.entry?.alias ?? sanitizeToolName(s.call.toolName);
 
@@ -1656,15 +1695,9 @@ async function buildOwnedStepMessages(
 
   for (const s of settled) {
     if (s.entry === undefined && rawResultIds.has(s.call.toolCallId)) continue;
-    let output: LLMToolResultOutput;
-    if (!s.ok) {
-      output = { type: "error-text", value: s.error?.message ?? "unknown error" };
-    } else {
-      const mapped = s.entry?.mapModelOutput !== undefined
-        ? await s.entry.mapModelOutput(s.output, ctx)
-        : undefined;
-      output = toolResultOutputForModel(s.output, mapped);
-    }
+    const output: LLMToolResultOutput = s.ok
+      ? toolResultOutputForModel(s.output, s.modelText)
+      : { type: "error-text", value: s.error?.message ?? "unknown error" };
     messages.push(
       buildToolResultMessage(
         { toolCallId: s.call.toolCallId, toolName: aliasFor(s) },
@@ -1786,13 +1819,10 @@ async function runResumeStep(
             toolCallId: c.toolCallId,
             stepNumber: resumeStep.stepNumber,
           })
-          .then((real) => ({ ok: true as const, real }), (err: unknown) => ({ ok: false as const, err }));
+          .then((result) => ({ ok: true as const, ...result }), (err: unknown) => ({ ok: false as const, err }));
         if (ran.ok) {
-          const mapped = entry.mapModelOutput !== undefined
-            ? await entry.mapModelOutput(ran.real, ctx)
-            : undefined;
-          output = toolResultOutputForModel(ran.real, mapped);
-          toolResults.push({ toolCallId: c.toolCallId, toolName: c.toolName, result: ran.real });
+          output = toolResultOutputForModel(ran.output, ran.modelText);
+          toolResults.push({ toolCallId: c.toolCallId, toolName: c.toolName, result: ran.output });
         } else {
           const err = ran.err;
           if (err instanceof SuspensionRejectedError) {
@@ -2121,6 +2151,7 @@ async function runOwnedGenerateLoop(params: {
       messages,
       tools: activeStepTools(toolset, activeToolNames),
       providerTools: params.providerTools.length > 0 ? params.providerTools : undefined,
+      onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
       outputSchema: params.outputSchema,
       maxTokens: params.maxTokens,
       signal: ctx.signal,
@@ -2186,7 +2217,7 @@ async function runOwnedGenerateLoop(params: {
     );
 
     const settled = await executeOwnedStepToolCalls(frameworkCalls, toolset, activeToolNames, stepNumber);
-    messages = [...messages, ...(await buildOwnedStepMessages(step, settled, ctx))];
+    messages = [...messages, ...buildOwnedStepMessages(step, settled)];
     steps.push({
       text: step.text,
       toolCalls: calls,
@@ -2486,6 +2517,20 @@ async function handleGeneratorStreamChunk(
 }
 
 /**
+ * The `finishReason` a reply's message carries: its last step's finish when
+ * that is `length` or `content-filter` and the reply has text, so a reply the
+ * model stopped short says so. Absent on a normal reply.
+ */
+function replyFinishReason(
+  finishReason: string | undefined,
+  text: string
+): { finishReason?: "length" | "content-filter" } {
+  return text.length > 0 && (finishReason === "length" || finishReason === "content-filter")
+    ? { finishReason }
+    : {};
+}
+
+/**
  * Close the streamed reasoning item: `content.done` with its text, then
  * `item.done` as completed. Later reasoning (a later step's, or a restarted
  * attempt's) opens a new item: a closed one never takes more deltas.
@@ -2590,6 +2635,7 @@ async function finalizeStreamedMessage(
       ...s.messageItem,
       status: "completed" as const,
       model: s.resolvedIdentity,
+      ...replyFinishReason(s.finalResult?.finishReason, s.accumulated),
       content: [{ type: "output_text" as const, text: s.accumulated }]
     };
     await ctx.response.emit({ type: "item.done", item: completedItem });
@@ -2641,6 +2687,7 @@ async function executeStreamingGeneration<TInput, TOutput>(
     messages,
     tools: compiledTools.length > 0 ? compiledTools : undefined,
     providerTools: providerTools.length > 0 ? providerTools : undefined,
+    onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
     maxTokens: config.maxTokens,
     signal: ctx.signal,
     maxSteps,
@@ -2791,6 +2838,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
         messages,
         tools: activeStepTools(toolset, activeToolNames),
         providerTools: providerTools.length > 0 ? providerTools : undefined,
+        onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
         maxTokens: config.maxTokens,
         signal: ctx.signal,
         providerOptions: resolvedProviderOpts,
@@ -2874,7 +2922,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
       );
     }
 
-    messages = [...messages, ...(await buildOwnedStepMessages(stepFinal, settled, ctx))];
+    messages = [...messages, ...buildOwnedStepMessages(stepFinal, settled)];
     steps.push({
       text: stepFinal?.text,
       toolCalls: calls,
@@ -3188,10 +3236,13 @@ export function generator<
           allProviderTools.push({ __providerTool: true, ...searchTool });
         }
       }
-      const disabledTools = new Set(
-        await resolveValueOrFn<readonly string[], TInput, BlockContext>(normalizedConfig.disabledTools, input, ctx)
+      const { isOn, named: disabledTools } = await resolveDisabledTools(
+        await resolveValueOrFn<DisabledTools, TInput, BlockContext>(normalizedConfig.disabledTools, input, ctx),
+        mergedSurface?.disabledToolEntries ?? [],
+        dynamicUses,
+        blockItemVisibility,
+        ctx
       );
-      const isOn = (tool: { name: string }): boolean => !disabledTools.has(tool.name);
       const resolvedProviderTools = allProviderTools.filter(isOn);
 
       const autoDescribe = normalizedConfig.describeTools !== false;
@@ -3542,6 +3593,7 @@ export function generator<
               messages,
               tools: legacyTools.length > 0 ? legacyTools : undefined,
               providerTools: resolvedProviderTools.length > 0 ? resolvedProviderTools : undefined,
+              onProviderToolStart: ctx._runtimeHooks?.onProviderToolStart,
               outputSchema: generateOutputSchema,
               maxTokens: normalizedConfig.maxTokens,
               signal: ctx.signal,
@@ -3720,6 +3772,7 @@ export function generator<
           itemVisibility,
           agentName,
           model: nonStreamingIdentity,
+          ...replyFinishReason(generation.finishReason, output),
           content: [{ type: "output_text" as const, text: output }]
         };
         await ctx.response.emit({ type: "item.added", item: messageItem });

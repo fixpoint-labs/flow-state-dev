@@ -8,6 +8,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
+import { shareKeysWith } from "../src/lib/keys";
 import { scriptedServer, ScriptedProvider } from "./scripted-server";
 
 afterEach(() => {
@@ -49,17 +50,18 @@ describe("keys", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Teammate name")));
   });
 
-  it("Alt+↓ and Alt+↑ step through the teammates, from the composer too", async () => {
+  it("Alt+↓ and Alt+↑ step through the open list, from the composer too", async () => {
     await openApp();
-    fireEvent.click(within(workers()).getByRole("button", { name: /Lead/ }));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Lead")));
-    press("ArrowDown", { altKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "Sessions" }));
+    fireEvent.click(within(workers()).getByRole("button", { name: /^Researcher/ }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Researcher")));
+    press("ArrowDown", { altKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Writer")));
     press("ArrowUp", { altKey: true });
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Lead")));
-    // The ends hold.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Researcher")));
+    // The ends hold: the lead is in the other list.
     press("ArrowUp", { altKey: true });
-    expect(screen.getByLabelText("Message Lead")).toBeTruthy();
+    expect(screen.getByLabelText("Message Researcher")).toBeTruthy();
   });
 
   it("/ puts the cursor in the composer, and / ? [ typed there stay text", async () => {
@@ -112,5 +114,22 @@ describe("keys", () => {
     // The hire form is a dialog of its own: the only one left open.
     await waitFor(() => expect(screen.getAllByRole("dialog").map((d) => d.getAttribute("aria-labelledby") && document.getElementById(d.getAttribute("aria-labelledby")!)?.textContent)).toEqual(["Hire a teammate"]));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Teammate name")));
+  });
+});
+
+describe("keys pressed in a page framed in the app, as the DevTool's is", () => {
+  it("reach the app with ⌘, Ctrl or Alt, once and claimed there; a plain key stays text in the frame", () => {
+    const app = new EventTarget();
+    const reached: string[] = [];
+    app.addEventListener("keydown", (event) => {
+      reached.push((event as KeyboardEvent).key);
+      if ((event as KeyboardEvent).key === "k") event.preventDefault();
+    });
+    shareKeysWith(app);
+    // `fireEvent` answers false for a key somebody claimed: the browser then does nothing else with it.
+    expect(fireEvent.keyDown(document.body, { key: "k", metaKey: true })).toBe(false);
+    expect(fireEvent.keyDown(document.body, { key: "1", code: "Digit1", altKey: true })).toBe(true);
+    expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(true);
+    expect(reached).toEqual(["k", "1"]);
   });
 });

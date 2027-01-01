@@ -8,14 +8,15 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import type { ModelsByHarness } from "@flow-state-dev/harness-manager/kit";
 import { openHost, scratch } from "./scripted-host.ts";
 
 const LEAD = "teammates.chief-of-staff";
 const CODERS = ["teammates.claude-code", "teammates.codex", "teammates.cursor"];
 
-const coding = () => {
+const coding = (settings: { codingWorkIn?: "current-branch"; codingLandOn?: "local-branch"; codingModels?: ModelsByHarness } = {}) => {
   const s = scratch(true);
-  return { s, host: openHost(s, { on: true, repository: s.work }, {}, { scriptedHarnessStepMs: 1 }) };
+  return { s, host: openHost(s, { on: true, repository: s.work }, {}, { scriptedHarnessStepMs: 1, ...settings }) };
 };
 
 describe("the team's coders", () => {
@@ -42,7 +43,7 @@ describe("the settings the edit form offers", () => {
     }
     const shown = Object.fromEntries(teammates.map((entry) => [entry.id, entry.shownSettings]));
     expect(shown[LEAD]).toContain("preferredCoder");
-    expect(shown["teammates.plugin-manager"]).toEqual(["icon", "color", "model"]);
+    expect(shown["teammates.plugin-manager"]).toEqual(["icon", "color", "avatar", "model"]);
     await expect(host.workforce.edit({ id: "teammates.plugin-manager", settingsPatch: { preferredCoder: "teammates.claude-code" } })).rejects.toThrow('"preferredCoder" is not a declared setting');
   });
 });
@@ -60,6 +61,20 @@ describe("what a teammate is told of its coders", () => {
     expect(said).toContain("on Codex");
     expect(said).toContain("ask the user which");
     expect(said).not.toContain("preferred");
+  });
+
+  // Told nothing, it would ask the user where each task goes, or say a pull request is coming when none is.
+  it("says where a coding task works and lands when it doesn't say, by the folder's settings", async () => {
+    expect(await told(await coding().host, LEAD)).toContain("works in a worktree of its own, and a new pull request is opened when it finishes");
+    const said = await told(await coding({ codingWorkIn: "current-branch", codingLandOn: "local-branch" }).host, LEAD);
+    expect(said).toContain("works in the user's current branch, where its commits stay");
+    expect(said).toContain('filed in a worktree works on a branch of its own, and its commits stay on its local branch');
+  });
+
+  // FIX-3520. Told when nobody chose a model for either, it would sort every task for nothing; never told, the choice would never apply.
+  it("says to file simple and complex tasks as such only when the user chose a model for one", async () => {
+    expect(await told(await coding({ codingModels: { codex: { default: "codex-m2" } } }).host, LEAD)).not.toContain("complexity");
+    expect(await told(await coding({ codingModels: { codex: { simple: "codex-m1" } } }).host, LEAD)).toContain("input.complexity");
   });
 
   it("names the preferred one its settings hold", async () => {

@@ -29,12 +29,17 @@ export const workstation: AppInventory = {
    * The `flow-state` command's install shell: the command and its bin
    * (`cli/bin.ts`, `bin/`), reading and writing an app folder, `init`,
    * `doctor`, the server process and its supervisor (`server/`), the build
-   * and install scripts (`scripts/`), the server install's Docker image and
+   * and install scripts (`scripts/`), the DevTool's page (`devtool.html`,
+   * as `index.html` is the app's), the server install's Docker image and
    * install script (`deploy/`), and the settings schema they write.
    * It runs before the server exists and holds no flow behaviour; the
    * server it builds is still `host.mts`, under the configuration's cap.
+   *
+   * And `plugin-ui/`, the library the page supplies to plugins' screens. It is
+   * no screen of the lab's: it reads and runs whatever flow a plugin names, so
+   * L3, which keeps this app's own screen on its packages' hooks, isn't about it.
    */
-  outside: [/^cli\/bin\.ts$/, /^bin\//, /^server\//, /^scripts\//, /^deploy\//, /^workstation\.schema\.json$/, /^tsconfig\.build\.json$/],
+  outside: [/^plugin-ui\//, /^cli\/bin\.ts$/, /^bin\//, /^server\//, /^scripts\//, /^deploy\//, /^devtool\.html$/, /^workstation\.schema\.json$/, /^tsconfig\.build\.json$/],
   /** `src/app/` is the read model the screen still reaches the server through: no file there may grow, and a new one fails. */
   readModel: ["src/app/"],
   /**
@@ -61,6 +66,7 @@ export const workstation: AppInventory = {
         reason: "The divider: which line the worker's word-for-word window starts at, computed by `windowMarkOf` from the items, a turn's `historyStart` and the summary's mark.",
       },
     ],
+    "src/lib/conversation-look.ts": [{ name: "ConversationLook", reason: "How this viewer has conversations drawn, kept in this browser as the theme is; no server read." }],
     "src/lib/files.ts": [
       { name: "AppConnection", reason: "The page's own base path and fetch, which `fsdev dev` serves it with, for reading a line's files outside the client; no server read." },
     ],
@@ -72,8 +78,16 @@ export const workstation: AppInventory = {
         name: "TeammatePullRequest",
         reason: "What the panel works out from the coding board's rows: each pull request a run session's record holds (the row's `recordedPullRequests`), once, joined to the newest task whose run recorded it.",
       },
+      { name: "PullRequestStanding", reason: "The one word a pull request's badge says, worked out by `pullRequestStanding` from its state, its checks and its reviews." },
     ],
+    "src/lib/rail.ts": [{ name: "RailPin", reason: "A pin as the rail draws it: an id kept in this browser, joined to the teammate or the session it names." }],
+    "src/lib/settings-fields.ts": [{ name: "Draft", reason: "What the Settings screen holds while a person edits: each setting as its control takes it, text as typed; no server read." }],
     "src/lib/status.ts": ["StatusInputs", "Status", "Need"],
+    "src/lib/task-button.ts": [
+      { name: "TaskPress", reason: "What pressing a task's one button sends, worked out from the task and the words typed; no server read." },
+      { name: "TaskButton", reason: "The button's words and its press, for the sheet to draw." },
+      { name: "TaskFootState", reason: "The foot `taskButton` works out: its box, its button and the one choice beside it." },
+    ],
     "src/lib/task-presentation.ts": ["TaskPresentation"],
     "src/lib/theme.ts": ["Theme"],
   },

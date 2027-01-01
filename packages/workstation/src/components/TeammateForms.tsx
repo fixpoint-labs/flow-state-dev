@@ -8,8 +8,12 @@
  * form never pushes the conversation around. Esc, Cancel or a save closes the
  * dialog and puts focus back on the button that opened it.
  *
+ * The list is where the sidebar shows the teammate, *Direct Reports* or *Sessions*: its `userSession`
+ * setting, saved the same way as the model.
+ *
  * Editing also picks the teammate's look: one of the bot faces and one of the
- * team colors, saved as its `icon` and `color` settings.
+ * team colors, saved as its `icon` and `color` settings, or a picture, saved as
+ * its `avatar`. A plugin's teammate can go back to the plugin's icon.
  *
  * The model is what the teammate's own replies run on: the teammate's setting,
  * saved through the roster's `settingsPatch` so the settings the page doesn't
@@ -20,13 +24,16 @@
  */
 import { UiFill } from "@flow-state-dev/app/react";
 import { isSendKey, useSubmit } from "@flow-state-dev/react";
-import { useCallback, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { EditWorkerInput, HireWorkerInput, WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { AppContext } from "../../flows/lab-context.mts";
+import { errorText } from "@flow-state-dev/core/helpers";
+import { BOT_AVATAR, isAvatarPicture } from "../../server/avatar.ts";
 import { modelName, namesGateway, sameModel } from "../../server/model-list.ts";
 import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
-import { BOT_FACES, TEAMMATE_COLORS, type BotFace, type TeammateColor } from "../lib/looks";
+import { BOT_FACES, TEAMMATE_COLORS, pictureOf, type BotFace, type TeammateColor } from "../lib/looks";
+import { avatarFromFile } from "../lib/picture-file";
 import { WORKSTATION_KIT, usePluginFills } from "../lib/plugin-fills";
 import { READY_ROLES } from "../lib/ready-roles";
 import { cn } from "../lib/utils";
@@ -49,8 +56,8 @@ export type SettingsChoices = {
   models?: AppContext["models"];
 };
 
-/** A teammate's model and look (its bot's face, `icon`, and its `color`), as the form holds them. */
-type Picked = { model?: string; icon?: BotFace; color?: TeammateColor };
+/** A teammate's model, look (its bot's face, `icon`, its `color` and its picture, `avatar`) and list (`userSession`), as the form holds them. */
+type Picked = { model?: string; icon?: BotFace; color?: TeammateColor; avatar?: string | null; userSession?: "ongoing" | "as-needed" };
 
 /**
  * One dialog for a teammate form. Focus returns to the opener on close, and
@@ -142,38 +149,136 @@ function SettingsFields({ who, choices, picked, onChange }: { who: string; choic
   );
 }
 
+/** Which of the sidebar's lists the teammate is in. */
+function ListField({ who, picked, onChange }: { who: string; picked: Picked; onChange: (next: Picked) => void }) {
+  return (
+    <Field label="List" hint="Direct Reports is for a teammate you talk to all the time, Sessions for one you turn to now and then.">
+      <select aria-label={`List for ${who}`} value={picked.userSession} onChange={(e) => onChange({ ...picked, userSession: e.target.value as Picked["userSession"] })} className={field}>
+        <option value="ongoing">Direct Reports</option>
+        <option value="as-needed">Sessions</option>
+      </select>
+    </Field>
+  );
+}
+
 /** One choice in a picker of the look: a square button that says whether it is picked. */
 const CHOICE = "grid place-items-center rounded-md p-0.5 outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring";
 
+/** What a pick in the look's fields changes. */
+type LookPick = Pick<Picked, "icon" | "color" | "avatar">;
+
 /**
- * The teammate's look: its bot's face, drawn in the color it has picked, and
- * its color. Each is a group of choices; the picked one is ringed.
+ * The teammate's look: its picture or its bot's face, drawn in the color it has picked, and
+ * its color. Each is a group of choices; the picked one is ringed. The pictures come first: its
+ * plugin's icon (`logo`), which it wears until another is picked, and the one uploaded. A picture hides
+ * the colors, which only a bot has. `avatar` is `undefined` for a teammate whose flow takes no picture.
  */
-function LookFields({ who, face, color, onChange }: { who: string; face: BotFace; color: TeammateColor; onChange: (next: { icon?: BotFace; color?: TeammateColor }) => void }) {
+function LookFields({ who, face, color, avatar, logo, onChange }: { who: string; face?: BotFace; color?: TeammateColor; avatar?: string | null; logo?: string; onChange: (next: LookPick) => void }) {
+  const file = useRef<HTMLInputElement>(null);
+  const [problem, setProblem] = useState<string>();
+  // Kept while a face is picked, so the picture can be picked again.
+  const [own, setOwn] = useState(typeof avatar === "string" && isAvatarPicture(avatar) ? avatar : undefined);
+  const picture = pictureOf(avatar, logo);
+  const upload = async (picked: File | undefined) => {
+    if (picked === undefined) return;
+    setProblem(undefined);
+    try {
+      const next = await avatarFromFile(picked);
+      setOwn(next);
+      onChange({ avatar: next });
+    } catch (error) {
+      setProblem(errorText(error));
+    }
+  };
+  const ring = (on: boolean) => cn(CHOICE, on ? "ring-2 ring-foreground" : "ring-1 ring-border hover:ring-border-strong");
+  const drawn = { face: face ?? BOT_FACES[0], color: color ?? TEAMMATE_COLORS[0] };
+  const pictures = [
+    ...(logo === undefined ? [] : [{ label: "plugin logo", src: logo, avatar: null }]),
+    ...(own === undefined ? [] : [{ label: "your picture", src: own, avatar: own }]),
+  ];
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 text-xs font-medium text-text-2">Look</legend>
-      <div role="radiogroup" aria-label={`Face for ${who}`} className="flex flex-wrap gap-1">
-        {BOT_FACES.map((f) => (
-          <button key={f} type="button" role="radio" aria-checked={f === face} aria-label={f} title={f} onClick={() => onChange({ icon: f })} className={cn(CHOICE, f === face ? "ring-2 ring-foreground" : "ring-1 ring-border hover:ring-border-strong")}>
-            <Avatar look={{ face: f, color }} />
+      {pictures.length === 0 && face === undefined ? null : (
+        <div role="radiogroup" aria-label={`Face for ${who}`} className="flex flex-wrap gap-1">
+          {avatar === undefined
+            ? null
+            : pictures.map((p) => (
+                <button key={p.label} type="button" role="radio" aria-checked={avatar === p.avatar} aria-label={p.label} title={p.label} onClick={() => onChange({ avatar: p.avatar })} className={ring(avatar === p.avatar)}>
+                  <Avatar look={{ ...drawn, picture: p.src }} />
+                </button>
+              ))}
+          {face === undefined
+            ? null
+            : BOT_FACES.map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  role="radio"
+                  aria-checked={picture === undefined && f === face}
+                  aria-label={f}
+                  title={f}
+                  onClick={() => onChange({ icon: f, ...(avatar === undefined ? {} : { avatar: logo === undefined ? null : BOT_AVATAR }) })}
+                  className={ring(picture === undefined && f === face)}
+                >
+                  <Avatar look={{ ...drawn, face: f }} />
+                </button>
+              ))}
+        </div>
+      )}
+      {avatar === undefined ? null : (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button type="button" onClick={() => file.current?.click()} className={plain}>
+            {own === undefined ? "Upload a picture" : "Change picture"}
           </button>
-        ))}
-      </div>
-      <div role="radiogroup" aria-label={`Color for ${who}`} className="flex flex-wrap gap-1.5">
-        {TEAMMATE_COLORS.map((c) => (
-          <button key={c} type="button" role="radio" aria-checked={c === color} aria-label={c} title={c} onClick={() => onChange({ color: c })} className={cn(CHOICE, c === color ? "ring-2 ring-foreground" : "ring-1 ring-border hover:ring-border-strong")}>
-            <span aria-hidden data-swatch={c} className="block size-5 rounded-[5px]" style={{ background: `var(--team-${c}-tile)` }} />
-          </button>
-        ))}
-      </div>
+          {/* With no faces to pick instead (a blank hire), the picture is taken back here. */}
+          {face === undefined && own !== undefined ? (
+            <button
+              type="button"
+              onClick={() => {
+                setOwn(undefined);
+                onChange({ avatar: null });
+              }}
+              className={plain}
+            >
+              Remove picture
+            </button>
+          ) : null}
+          <input
+            ref={file}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/svg+xml"
+            aria-label={`Picture for ${who}`}
+            className="hidden"
+            onChange={(e) => {
+              void upload(e.target.files?.[0]);
+              // The same file can be picked again.
+              e.target.value = "";
+            }}
+          />
+          {problem === undefined ? null : (
+            <span role="alert" className="text-destructive">
+              {problem}
+            </span>
+          )}
+        </div>
+      )}
+      {color === undefined || picture !== undefined ? null : (
+        <div role="radiogroup" aria-label={`Color for ${who}`} className="flex flex-wrap gap-1.5">
+          {TEAMMATE_COLORS.map((c) => (
+            <button key={c} type="button" role="radio" aria-checked={c === color} aria-label={c} title={c} onClick={() => onChange({ color: c })} className={ring(c === color)}>
+              <span aria-hidden data-swatch={c} className="block size-5 rounded-[5px]" style={{ background: `var(--team-${c}-tile)` }} />
+            </button>
+          ))}
+        </div>
+      )}
     </fieldset>
   );
 }
 
 /** The settings a form changed from where it started: only those are sent. */
-const changed = (start: Picked, now: Picked): Record<string, string> =>
-  Object.fromEntries((["model", "icon", "color"] as const).filter((k) => now[k] !== undefined && now[k] !== start[k]).map((k) => [k, now[k]!]));
+const changed = (start: Picked, now: Picked): Record<string, string | null> =>
+  Object.fromEntries((["model", "icon", "color", "avatar", "userSession"] as const).filter((k) => now[k] !== undefined && now[k] !== start[k]).map((k) => [k, now[k]!]));
 
 /** The `workstation` kit's slot a plugin adds a part of the forms with (`kit.mts`), and its reserved keys: none. */
 const WORKER_SETTINGS = "workerSettings";
@@ -184,6 +289,9 @@ function PluginSettings(props: WorkstationWorkerSettingsProps) {
   const { fills } = usePluginFills(WORKER_SETTINGS, NONE_RESERVED, "worker setting", "");
   return fills.map((fill) => <UiFill key={fill.key} fill={fill} where={`${WORKSTATION_KIT}.${WORKER_SETTINGS}`} props={{ ...props }} />);
 }
+
+/** Where a hire's settings start: the lab's model, and the list a worker that doesn't say is in everywhere. */
+const hireStart = (defaults: Picked): Picked => ({ ...defaults, avatar: null, userSession: "as-needed" });
 
 /** The values the plugins' parts of a form staged, and the call that stages one: `undefined` takes it back. */
 function useStaged() {
@@ -201,7 +309,7 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
   const [instructions, setInstructions] = useState("");
-  const [picked, setPicked] = useState<Picked>(defaults);
+  const [picked, setPicked] = useState<Picked>(() => hireStart(defaults));
   const [start, setStart] = useState<(typeof READY_ROLES)[number] | null>(null);
   const { staged, setSetting } = useStaged();
   const startFrom = (ready: (typeof READY_ROLES)[number] | null) => {
@@ -214,7 +322,7 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
   const { error, busy, submit } = useSubmit(() => {
     // Only a setting picked away from the lab's default is the teammate's own; left alone, it follows the lab's.
     // A ready role also brings the tools its instructions use; a blank hire gets none, as before.
-    const settings = { ...changed(defaults, picked), ...staged, ...(start === null ? {} : { tools: [...start.tools] }) };
+    const settings = { ...changed(hireStart(defaults), picked), ...staged, ...(start === null ? {} : { tools: [...start.tools] }) };
     return onHire({ id: name.trim().toLowerCase(), description: role.trim(), instructions, ...(Object.keys(settings).length === 0 ? {} : { settings }) });
   });
   return (
@@ -242,10 +350,11 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
       <Field label="Instructions">
         <textarea aria-label="Teammate instructions" placeholder="Its instructions" rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} onKeyDown={sendOnShortcut} className={field} />
       </Field>
+      <ListField who="the new teammate" picked={picked} onChange={setPicked} />
       <SettingsFields who="the new teammate" choices={choices} picked={picked} onChange={setPicked} />
       <PluginSettings mode="hire" settings={staged} setSetting={setSetting} />
-      {/* A ready role brings a look to change; a blank hire gets the one its id picks, as before. */}
-      {start === null || picked.icon === undefined || picked.color === undefined ? null : <LookFields who="the new teammate" face={picked.icon} color={picked.color} onChange={(next) => setPicked({ ...picked, ...next })} />}
+      {/* A ready role brings a face and a color to change; a blank hire gets the ones its id picks, or a picture. */}
+      <LookFields key={start?.name ?? "blank"} who="the new teammate" face={picked.icon} color={picked.color} avatar={picked.avatar} onChange={(next) => setPicked((was) => ({ ...was, ...next }))} />
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className={plain}>
           Cancel
@@ -275,6 +384,7 @@ export function EditForm({
   onCancel,
   choices = {},
   current = {},
+  logo,
   workerId,
   settings,
   instructions,
@@ -285,8 +395,10 @@ export function EditForm({
   onSave: (edit: Omit<EditWorkerInput, "id">) => Promise<void>;
   onCancel: () => void;
   choices?: SettingsChoices;
-  /** The teammate's model now (its own setting, else the lab's), and its look. */
+  /** The teammate's model now (its own setting, else the lab's), its look and its list. */
   current?: Picked;
+  /** The icon of the plugin it came with, which it wears until it is given another look. */
+  logo?: string;
   /** Its worker id, and its settings as the roster shows them: what a plugin's part of the form reads. */
   workerId?: string;
   settings?: Readonly<Record<string, unknown>>;
@@ -350,8 +462,9 @@ export function EditForm({
         </Field>
       ) : null}
       {picked.icon === undefined || picked.color === undefined ? null : (
-        <LookFields who={name} face={picked.icon} color={picked.color} onChange={(look) => setPicked({ ...picked, ...look })} />
+        <LookFields who={name} face={picked.icon} color={picked.color} avatar={picked.avatar} logo={logo} onChange={(look) => setPicked((was) => ({ ...was, ...look }))} />
       )}
+      {picked.userSession === undefined ? null : <ListField who={name} picked={picked} onChange={setPicked} />}
       <SettingsFields who={name} choices={choices} picked={picked} onChange={setPicked} />
       <PluginSettings mode="edit" workerId={workerId} settings={{ ...settings, ...staged }} setSetting={setSetting} />
       <div className="flex items-center justify-end gap-2">

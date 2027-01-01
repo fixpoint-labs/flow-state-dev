@@ -10,7 +10,7 @@
  * (`desk`, the conversation that files, and `doer`, whose task sessions work
  * and file pieces for `eng.helper`), deterministic workers, driven over the
  * host's HTTP router as a verified caller. The task is read through the
- * board's public actions, the pending list through Shift Manager's own Inbox
+ * board's public actions, the pending list through the Inbox's own
  * read, and every answer goes through the client call a screen makes. The
  * work counter is a proof file each worker appends to from inside its run.
  *
@@ -67,7 +67,7 @@ import {
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { connect } from "../../../packages/shift-manager/src/lib/connection.ts";
+import { connect } from "../../lib/lab-client.mts";
 import { inboxViewRef } from "@flow-state-dev/workforce/browser";
 import {
   RUN_STAMP,
@@ -499,7 +499,7 @@ async function runOf(run: Run, id: string) {
   return { row, sessionId, requestId: row?.run?.requestId, flowId: session?.flowId ?? session?.flowKind ?? "doer" };
 }
 const clients = () => connect({ baseUrl: "http://goal", userId: USER });
-/** The Inbox's pending stops in a task session: Shift Manager's own read, the inbox view's suspension holds. */
+/** The Inbox's pending stops in a task session: a person's own read, the inbox view's suspension holds. */
 async function pendingIn(sessionId: string | undefined): Promise<Array<{ item: { requestId: string; suspensionId: string } }>> {
   if (sessionId === undefined) return [];
   const { items } = (await clients().view(inboxViewRef, {})).value;

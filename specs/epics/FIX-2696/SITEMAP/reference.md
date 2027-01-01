@@ -192,15 +192,16 @@ the long READMEs are replaced; nothing is carried over by hand.
 | `patterns` | `@flow-state-dev/patterns` | |
 | `tools` | `@flow-state-dev/tools` | |
 | `workspace` | `@flow-state-dev/workspace` | |
+| `work-items` | `@flow-state-dev/work-items` | |
 | `memory` | `@flow-state-dev/memory` | |
 | `workforce` | `@flow-state-dev/workforce` | |
 | `projects` | `@flow-state-dev/projects` | |
 | `workstreams` | `@flow-state-dev/workstreams` | |
+| `github` | `@flow-state-dev/github` | |
 | `harness-manager` | `@flow-state-dev/harness-manager` | |
 | `claude-code` | `@flow-state-dev/claude-code` | |
 | `codex` | `@flow-state-dev/codex` | |
 | `cursor` | `@flow-state-dev/cursor` | |
-| `shift-manager` | `@flow-state-dev/shift-manager` | |
 | `voice-openai` | `@flow-state-dev/voice-openai` | |
 | `app` | `@flow-state-dev/app` (subpaths only: `./host`, `./kit`) | |
 

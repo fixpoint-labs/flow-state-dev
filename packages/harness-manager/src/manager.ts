@@ -16,7 +16,7 @@
  */
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 import {
   SuspensionTimeoutError,
@@ -95,6 +95,7 @@ import {
   headInBase,
   CHECKOUT_CLEANUP_TIMEOUT_MS,
   checkoutGitDirs,
+  checkedOutBranch,
   GIT_TIMEOUT_MS,
   HeldWorkMismatchError,
   WorkspaceRefusedError,
@@ -112,7 +113,8 @@ import {
   type WorkspaceHost,
   type WorkspacePlace,
 } from "@flow-state-dev/workspace";
-import { commitInPullRequestHead, switchedBranch } from "@flow-state-dev/workspace/internal";
+import { commitInPullRequestHead, switchedBranch, uncommittedFiles } from "@flow-state-dev/workspace/internal";
+import { landOnSchema } from "./work-destination";
 import { NETWORK_CALL_TIMEOUT_MS } from "./timeouts";
 import { MAX_TIMER_MS, assertPositiveInt } from "./guards";
 import { DEFAULT_IDLE_TIMEOUT_MS, resolveRunCap, runStops } from "./run-stops";
@@ -146,6 +148,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
+import { declinedQuestion } from "./declined";
 import { flowStateChangeProblem, RUN_FILES_EXCLUDE_RULE } from "./run-files";
 import { planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
@@ -168,7 +171,7 @@ import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySc
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
-import { keepReport } from "./run-report";
+import { dropEndedTasksScreenshots, dropTaskScreenshots, keepTaskResult, TASK_RESULTS, taskResultCollection, type TaskResultAt } from "./task-result";
 import {
   MAX_APPROVAL_STEPS,
   grantMatches,
@@ -211,6 +214,8 @@ import {
   refreshCheckout,
   refuseUnusablePlace,
   releaseCheckout,
+  holdsCheckout,
+  type CheckoutLease,
   runTaskBoardSegment,
   runIdentityKey,
   runName,
@@ -239,9 +244,15 @@ export interface ModeRunContext {
   pullRequest?: { readonly number: number; readonly url: string; readonly branch: string; readonly baseRef: string };
   /** Which attempt this is, as the board counted it. */
   attempt: number;
-  /** The run's own checkout. */
+  /** The run's own checkout, or its folder. */
   workspacePath: string;
+  /** `""` for a run in a folder, which has none. */
   branch: string;
+  /**
+   * Set for a run that works in an empty folder of its own (`workIn: "temp-folder"`),
+   * which changes no code. `project`: the repository on this machine it may read, when its source names one.
+   */
+  folder?: { readonly project: string | null };
   /** What this mode's {@link ModeDone.validate} returned for this manager; absent without one. */
   validated?: unknown;
   /**
@@ -443,7 +454,7 @@ export interface ManagerOptions {
   awaitPullRequests?: boolean;
   /**
    * Act on each pull request a run records for the first time, in the request
-   * that records it. workforce's `followPullRequest({ providers })` subscribes
+   * that records it. `@flow-state-dev/github`'s `followPullRequest({ providers })` subscribes
    * the run's session, so reviews, comments and CI reach it from then on.
    * Unset, nothing follows. A follower that throws is a status note.
    */
@@ -586,9 +597,6 @@ const stateClaimSchema = z.object({
 });
 type StateClaim = z.infer<typeof stateClaimSchema>;
 
-/** The most of a run's final message its output carries. */
-export const MAX_ANSWER_CHARS = 8_000;
-
 /** Where an accepted run's work landed, as the workspace host's `land` reports it. */
 const landedSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -622,7 +630,10 @@ const managerOutputSchema = z.object({
   issue: z.string(),
   phase: z.string(),
   sessionId: z.string().nullable(),
-  /** The run's final message, cut by `keepReport` to keep its report; `null` when it reported none. */
+  /**
+   * The run's final message, whole: a reader that has to shorten it cuts its
+   * own copy (`getTask` pages it; a card keeps its report). `null` when it reported none.
+   */
   answer: z.string().nullable(),
   /** The run's branch; `null` for a run with no repository, only kept files. */
   branch: z.string().nullable(),
@@ -688,6 +699,14 @@ const managerStateSchema = z.object({
   issue: z.string().nullable().default(null),
   /** The tracker issue the task names (`ModeRunContext.trackerIssue`); `null` for none. */
   trackerIssue: z.string().nullable().default(null),
+  /** The run works in the repository's own checkout, on the branch checked out there (`workIn: "current-branch"`). */
+  live: z.boolean().default(false),
+  /** The run works in an empty folder of its own (`workIn: "temp-folder"`), and the project it may read. */
+  folder: z.object({ project: z.string().nullable() }).nullable().default(null),
+  /** Where the task said its finished work goes; `null`: a review asks. */
+  landOn: landOnSchema.nullable().default(null),
+  /** The attempt was provisioned already, by this turn or an earlier one: what is uncommitted there may be its own. */
+  goesOn: z.boolean().default(false),
   /** The pull request the run was started on, off its record. */
   pullRequest: startedPullRequestSchema.nullable().default(null),
   phase: z.string().nullable().default(null),
@@ -778,6 +797,8 @@ const managerStateSchema = z.object({
       land: z.enum(["pull-request", "merge"]),
       words: z.string().nullable(),
       attempts: z.array(z.object({ land: z.enum(["pull-request", "merge"]), message: z.string() })),
+      /** The task's own `landOn` asked for it, not a person's accept, so no review is recorded. */
+      filed: z.boolean().default(false),
     })
     .nullable()
     .default(null),
@@ -1235,6 +1256,7 @@ function createManagerMixin(options: {
     name: `harness-manager:${options.name}`,
     resources: {
       [RUNS]: runRecordCollection,
+      [TASK_RESULTS]: taskResultCollection,
       [HARNESS_USAGE]: harnessUsageCollection,
       [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection,
       [WORKTREES]: worktreesCollection,
@@ -1258,7 +1280,8 @@ function createManagerMixin(options: {
 async function checkBranchPullRequests(ctx: ManagerContext, host: WorkspaceHost, worktree?: string | null): Promise<void> {
   // Read raw, not through `managerState`: a run that failed before its checkout has none, and that is not an error here.
   const state = ctx.sequencer?.state;
-  if (state?.workspacePath == null || state.branch == null || !existsSync(state.workspacePath)) return;
+  // One open from the user's own branch is theirs, not the run's.
+  if (state?.workspacePath == null || state.branch == null || state.live === true || state.folder != null || !existsSync(state.workspacePath)) return;
   const worktrees = worktreesOf(ctx);
   // `gh` is told the host's pinned repository and never reads the run's checkout.
   const repository = await host
@@ -1362,7 +1385,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   // **A mixin may not claim the manager's accessors**: its writes would land
   // where no reader looks, or the fence would read unrelated rows.
-  const RESERVED_ACCESSORS = new Set([RUNS, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
+  const RESERVED_ACCESSORS = new Set([RUNS, TASK_RESULTS, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
 
   /** Refuse a mixin set that claims one of the manager's accessors. */
   const assertClaimsNothingReserved = (
@@ -1382,7 +1405,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     throw new Error(
       `[harness-manager] a mixin on \`uses\` declares collection(s) ` +
         `${claimed.map((k) => `"${k}"`).join(", ")}, which the manager owns (${when}) — ` +
-        `"${RUNS}" is the run record, "${HARNESS_USAGE}" is the usage record` +
+        `"${RUNS}" is the run record, "${TASK_RESULTS}" the tasks' results, "${HARNESS_USAGE}" is the usage record` +
         (boardCollectionId !== undefined
           ? `, and "${boardCollectionId}" is the board ledger the attempt fence reads`
           : "") +
@@ -1538,6 +1561,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     };
   };
 
+  /** Where this run's task keeps its result. */
+  const resultAt = (state: Pick<ManagerState, "epic">, identity: AttemptIdentity): TaskResultAt => ({
+    board: state.epic!,
+    taskId: identity.taskId,
+    incarnationId: identity.incarnationId ?? null,
+  });
+
   /** The board this task was claimed on: `null` for the fixed board. Refused when this manager can't read it. */
   const claimFrom = (input: z.infer<typeof harnessManagerInputSchema>): StateClaim | null => {
     const named = input.claim;
@@ -1689,9 +1719,15 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         place: placeFor(location),
         branch: state.branch!,
         ignored: ASK_MARKER_IGNORED,
+        // Nothing pinned yet: an attempt that cut the branch may have failed before it recorded where.
+        ...(state.remote == null ? { cutUnrecorded: true } : {}),
+        // A turn that goes on with this attempt may find its own uncommitted files; a start must find none.
+        // Work that changes no code writes nowhere else, where the harness can be held to that.
+        ...(answer.kind === "folder" && holds("contained") ? { access: "contained" as const } : {}),
+        ...(state.live ? { live: { branch: state.branch!, clean: !state.goesOn } } : {}),
         ...(recorded !== undefined ? { recorded } : {}),
         ...(holding ? { progress: (reported: "lost" | "restoring") => recordPlace(ctx, before!, reported) } : {}),
-        onSetup: () => ctx.emit.status("Setting up the worktree…"),
+        onSetup: () => ctx.emit.status(answer.kind === "folder" ? "Setting up the folder…" : "Setting up the worktree…"),
       });
       if (place.setup?.status === "failed") {
         ctx.emit.status(`Setup failed: ${place.setup.tail}`, { transient: false });
@@ -1841,7 +1877,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // **A review needs a host that can hold a wait**, refused before any paid
       // run, which would otherwise complete unreviewed.
-      if (reviewChanges && requestHostOf(ctx)?.resumeWait === undefined) {
+      const landOn = input.runSettings?.landOn ?? null;
+      if ((reviewChanges || landOn === "pull-request") && requestHostOf(ctx)?.resumeWait === undefined) {
         throw runRefused(
           ctx,
           `[harness-manager] this manager reviews a run's changes (\`reviewChanges\`), which waits for ` +
@@ -1897,20 +1934,34 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       } catch (corrupt) {
         throw new HarnessAttemptFailed((corrupt as Error).message);
       }
+      const live = input.runSettings?.workIn === "current-branch";
+      // The record's own task, in the incarnation claimed.
+      const sameTask =
+        recorded !== undefined &&
+        recorded.taskId === input.taskId &&
+        (recorded.incarnationId == null || ticket.incarnationId == null || recorded.incarnationId === ticket.incarnationId);
       const pinned = {
         remote: recorded?.remote ?? null,
         baseRef: recorded?.baseRef ?? null,
-        baseCommit: recorded?.baseCommit ?? null,
+        // The user commits to their branch between tasks, so there each task's work is read from where it began.
+        baseCommit: live && !sameTask ? null : (recorded?.baseCommit ?? null),
         baseBranch: recorded?.baseBranch ?? null,
         filesOnly: recorded?.filesOnly ?? null,
       };
       await ctx.sequencer!.patchState({
         ...pinned,
+        live,
+        landOn,
+        folder: null,
+        goesOn: sameTask && recorded.attempt === input.attempts && recorded.remote != null,
         place: null,
         recordedPlace: recorded?.place ?? null,
         held: recorded?.held ?? null,
       });
-      const source = pinnedAnswer(await host.source(ctx), pinned);
+      const inFolder = input.runSettings?.workIn === "temp-folder";
+      const project = await host.source(ctx);
+      const source = checkoutAnswer(project, pinned, inFolder ? "folder" : live ? "live" : "worktree");
+      if (source.kind === "folder") await ctx.sequencer!.patchState({ folder: { project: project.kind === "repo" && isAbsolute(project.repo) ? project.repo : null } });
       if (source.kind === "refused") throw runRefused(ctx, refusedMessage("source", source));
       const pullRequest = await startedPullRequest(ctx, source, recorded, pullRequestOf?.(input.input));
       await ctx.sequencer!.patchState({ pullRequest });
@@ -1927,19 +1978,23 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           ...(input.title !== undefined ? { title: input.title } : {}),
           ...(branchPrefix !== undefined ? { branchPrefix } : {}),
         },
-        recorded?.branch,
+        live ? null : recorded?.branch,
       );
-      // A fresh name must be reserved; an adopted recorded branch need not be.
-      if (branchFor(location) !== recorded?.branch && host.reserve !== undefined) {
+      // A fresh name must be reserved; an adopted recorded branch need not be, nor one no branch is cut for.
+      if (!live && branchFor(location) !== recorded?.branch && host.reserve !== undefined) {
         const reserve = host.reserve;
         const holder = runIdentityKey(location);
         location = await freeRunLocation(location, (candidate) =>
           reserve(answer, { place: placeFor(candidate), branch: branchFor(candidate), holder }),
         );
       }
-      const branch = branchFor(location);
-      await ctx.sequencer!.patchState({ branch });
       const workspacePath = host.locate(answer, { place: placeFor(location) }).cwd;
+      // In the repository's own checkout, the branch it is on now, or the one the work began on. On none, the
+      // provision refuses it.
+      const branch = live
+        ? ((pinned.remote !== null ? recorded?.branch : null) ?? (await checkedOutBranch(workspacePath)) ?? "HEAD")
+        : branchFor(location);
+      await ctx.sequencer!.patchState({ branch });
       await ctx.sequencer!.patchState({ workspacePath });
 
       // **Read the session the last attempt confirmed, before opening clears it.**
@@ -1961,10 +2016,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // **This task's requests, kept across its turns**: a pull request is the
       // task's when one of them opened it.
-      const sameTask =
-        recorded !== undefined &&
-        recorded.taskId === input.taskId &&
-        (recorded.incarnationId == null || ticket.incarnationId == null || recorded.incarnationId === ticket.incarnationId);
       const requestIds = awaitPullRequests
         ? [
             ...(sameTask ? (recorded.requestIds ?? []).filter((id) => id !== ctx.request.identity.id) : []),
@@ -2049,9 +2100,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         ...branchIssue(state.claim !== null, state.trackerIssue),
         ...(branchPrefix !== undefined ? { branchPrefix } : {}),
       },
-      state.branch,
+      state.live ? null : state.branch,
     );
-    const source = pinnedAnswer(await host.source(ctx), state);
+    const source = checkoutAnswer(await host.source(ctx), state, state.folder !== null ? "folder" : state.live ? "live" : "worktree");
     if (source.kind === "refused") throw runRefused(ctx, refusedMessage("source", source));
     const answer = onPullRequestBase(source, state.remote, state.pullRequest);
     if (host.locate(answer, { place: placeFor(location) }).cwd !== state.workspacePath) {
@@ -2068,7 +2119,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   const recordRunCheckout = async (ctx: ManagerContext): Promise<string | null> => {
     const state = ctx.sequencer?.state;
     const worktrees = worktreesOf(ctx);
-    if (state?.workspacePath == null || state.branch == null || worktrees === undefined || host.recordCheckout === undefined) return null;
+    if (state?.workspacePath == null || state.branch == null || state.live === true || state.folder != null || worktrees === undefined || host.recordCheckout === undefined) return null;
     try {
       const place = placeFor(
         locationFor(
@@ -2132,7 +2183,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     execute: async (input, ctx): Promise<HarnessRunInput> => {
       const state = managerState(ctx.sequencer?.state);
       // First, so a retried task never shows its last attempt's note while this one provisions.
-      await notePhase(ctx, "Preparing worktree…");
+      const preparing = state.folder !== null ? "Preparing a folder…" : "Preparing worktree…";
+      await notePhase(ctx, preparing);
       // The brief's files go to every run. A harness that declares nothing it
       // accepts is refused here, before the checkout is taken.
       const attachments = input.attachments ?? [];
@@ -2152,7 +2204,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         mode: state.phase!,
         attempt: input.attempts,
         workspacePath: state.workspacePath,
-        branch: state.branch!,
+        ...(state.folder === null ? { branch: state.branch! } : { branch: "", folder: state.folder }),
         ...(input.feedback !== undefined ? { feedback: input.feedback } : {}),
         ctx,
         task: {
@@ -2187,11 +2239,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // Cancellation stops the wait: a cancelled attempt must not go on to acquire.
         ctx.signal,
         (holder) => {
-          waited = notePhase(ctx, `Waiting for the worktree, held by ${holder.owner ?? `process ${holder.pid ?? "unknown"}`}`);
+          waited = notePhase(ctx, `Waiting for the ${state.folder !== null ? "folder" : "worktree"}, held by ${holder.owner ?? `process ${holder.pid ?? "unknown"}`}`);
         },
       );
       // Back to preparing once the wait is over, after the wait note has landed so it can't overwrite this one.
-      if (waited !== undefined) await waited.then(() => notePhase(ctx, "Preparing worktree…"));
+      if (waited !== undefined) await waited.then(() => notePhase(ctx, preparing));
       // **Persisted immediately**: a crash before this orphans the lock until the
       // stale bound expires.
       await ctx.sequencer!.patchState({
@@ -2202,7 +2254,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // collection ref is bound to the context that resolved it.
       const place = await provisionRunPlace(ctx);
       // Where this round's commits start: read before the agent runs, so none of its commits are behind it.
-      await ctx.sequencer!.patchState({ place, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
+      await ctx.sequencer!.patchState({ place, goesOn: true, roundStart: place.repo === undefined ? null : await headCommit(place.cwd) });
       // Where the checkout's git lives, for a later talk turn. Written once.
       if (place.repo !== undefined) {
         const identity = identityOf(ctx, ctx.sequencer?.state);
@@ -2220,12 +2272,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // **The repository and base the run started on, pinned on first
       // provision**, so a later source change never moves this run.
-      if (state.remote == null && state.filesOnly !== true) {
+      if ((state.remote == null || (state.live && state.baseCommit == null)) && state.filesOnly !== true) {
         const pin =
           place.repo !== undefined
             ? {
                 remote: place.repo.remote,
-                baseRef: place.repo.baseRef ?? null,
+                // The user's own checkout is cut from nothing: its work is what follows the commit it stood on.
+                baseRef: place.repo.baseRef ?? (state.live ? "HEAD" : null),
                 baseCommit: place.repo.baseCommit ?? null,
                 baseBranch: place.repo.baseBranch ?? null,
               }
@@ -2263,25 +2316,31 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const withSteers = steers.length === 0 ? briefed : `${briefed}\n\n${renderSteers(steers, STEERS_IN_BRIEF)}`;
       const briefPrompt = news.length === 0 ? withSteers : `${withSteers}\n\n${renderSteers(news, state.wakeNews ?? PULL_REQUEST_NEWS)}`;
       return {
-        // A contained run can't commit, and is told so before anything else.
-        prompt: level === "contained" ? `${CONTAINED_LEAD}\n\n${briefPrompt}` : briefPrompt,
+        // What a contained run can do, and where its work goes, before anything else.
+        prompt: [...(level === "contained" && state.folder === null ? [CONTAINED_LEAD] : []), ...destinationLead(state), briefPrompt].join("\n\n"),
         ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
       };
     },
   });
 
   /**
-   * Commit what a contained turn changed, as the host (`commitTurn`). A
+   * Commit what a contained turn changed and left uncommitted, as the host
+   * (`commitTurn`): all of it but the coding tools' own folders
+   * ({@link TOOL_FOLDERS}), which their hooks rewrite as a run starts. A
    * checkout it can't commit in safely refuses the run; the changes stay.
    */
   const commitContainedTurn = async (ctx: ManagerContext, state: ManagerState): Promise<void> => {
-    if (state.place?.repo === undefined || state.filesOnly === true) return;
+    // In the user's own checkout nothing tells the run's leftovers from the user's edits, so none is committed.
+    if (state.place?.repo === undefined || state.filesOnly === true || state.live) return;
     const message =
       `${state.issue ?? "Task"}: turn ${state.attempt ?? 1} of task ${state.taskId ?? "?"}\n\n` +
-      "Committed by the host: the run was contained to its checkout, so it couldn't commit.";
+      "Committed by the host: the run left these changes uncommitted when its turn ended.";
     try {
       // The run-files rule is written back first: a turn may have rewritten info/exclude (epic D6).
-      const made = await commitTurn(state.place, { message, exclude: RUN_FILES_EXCLUDE_RULE });
+      const made = await commitTurn(state.place, { message, exclude: RUN_FILES_EXCLUDE_RULE, own: (path) => !TOOL_FOLDERS.test(path) });
+      if (made.left.length > 0) {
+        ctx.emit.status(`Left uncommitted, as a coding tool's own files the run didn't commit: ${made.left.join(", ")}.`, { transient: false });
+      }
       if (made.commit !== null) ctx.emit.status(`The host committed this turn's changes (${made.commit.slice(0, 12)}).`, { transient: false });
     } catch (cause) {
       if (cause instanceof WorkspaceRefusedError) throw runRefused(ctx, refusedMessage("host", cause));
@@ -2316,6 +2375,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       cost: z
         .object({ usd: z.number(), basis: z.string() })
         .nullable(),
+      declined: z.array(z.object({ toolName: z.string(), touches: z.string().nullable(), by: z.string() })).optional(),
     }),
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
@@ -2326,6 +2386,15 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const succeeded = handle.status === "completed";
       // A contained run can't commit, so its turn's changes are committed here, before anything reads them.
       if (turnAccess(state) === "contained") await commitContainedTurn(ctx, state);
+      if (state.live) {
+        const moved = await movedCheckout(state);
+        if (moved !== undefined) throw new HarnessAttemptFailed(moved);
+        // Only a note, so a tree too large to read says nothing.
+        const left = await uncommittedFiles(state.workspacePath).catch(() => []);
+        if (left.length > 0) {
+          ctx.emit.status(`Uncommitted in ${state.workspacePath}, and left as they are: ${left.join(", ")}.`, { transient: false });
+        }
+      }
       followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
       await checkBranchPullRequests(ctx, host, await recordRunCheckout(ctx));
 
@@ -2337,7 +2406,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       let resolvedCut: Promise<string | null> | undefined;
       const settleCut = (): Promise<string | null> =>
         (resolvedCut ??=
-          state.filesOnly === true || host.baseTip === undefined
+          state.filesOnly === true || state.live || host.baseTip === undefined
             ? Promise.resolve(state.baseCommit ?? null)
             : Promise.resolve()
                 .then(() => host.baseTip!({ cwd: state.workspacePath, baseRef: state.baseRef, baseBranch: state.baseBranch ?? null }))
@@ -2355,7 +2424,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         if (state.filesOnly === true) return null;
         const head = await headCommit(state.workspacePath);
         const changed = await flowStateChangeProblem(state.workspacePath, head, [state.baseCommit ?? null, await settleCut()]);
-        if (changed !== undefined) throw new HarnessAttemptFailed(changed);
+        if (changed !== undefined) {
+          // The run finished, so its work exists: say where, or the person reads a failed task as nothing done.
+          const urls = (await workedPullRequests(ctx, state)).flatMap((pr) => (pr.url === null ? [] : [pr.url]));
+          throw new HarnessAttemptFailed(
+            `${changed} The run did finish: its work is on branch ${state.branch}, in ${state.workspacePath}` +
+              (urls.length === 0 ? "." : `, and on ${urls.join(" and ")}.`),
+          );
+        }
         return head;
       };
 
@@ -2371,12 +2447,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           issue: state.issue!,
           phase: state.phase!,
           sessionId: handle.sessionId,
-          answer: handle.finalMessage === null ? null : keepReport(handle.finalMessage, MAX_ANSWER_CHARS),
+          answer: handle.finalMessage,
           branch: state.filesOnly === true ? null : state.branch!,
           commits: commits.count,
           commitsVerified: commits.verified,
           baseCommit: state.filesOnly === true ? null : state.baseCommit,
-          path: state.filesOnly === true ? null : state.workspacePath,
+          // Kept files are in their collection; a folder's are only there.
+          path: state.filesOnly === true && state.folder === null ? null : state.workspacePath,
           review: null,
           landed: null,
           pullRequests: null,
@@ -2393,6 +2470,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
         // So a file's patch read later reads as the review's files did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
+        // A question's run finished nothing, so the last finished run's result stays the task's.
+        if (settle === "complete") {
+          await keepTaskResult(ctx, resultAt(state, identity), { attempt: identity.attempt, answer: output.answer, branch: output.branch, checks, screenshots });
+          const board = await runBoard(ctx);
+          await dropEndedTasksScreenshots(ctx, state.epic!, (id) => readCommittedTask(board, id));
+        }
         await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots, checked } });
         return null;
       };
@@ -2423,7 +2506,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // **This run's marker path, never a fixed one**: an earlier run's question
       // file survives on disk and would read as this run asking.
-      const question = await readAskMarker(state.workspacePath, identity.attempt, state.run!);
+      // Its own question first; else one the run's harness refused with no one asked, which the run obeyed by stopping.
+      const question = (await readAskMarker(state.workspacePath, identity.attempt, state.run!)) ?? declinedQuestion(handle.declined);
       // Why the phase's check said not done, when it said (`ModeDoneVerdict.reason`).
       let notDoneReason: string | undefined;
 
@@ -2441,13 +2525,15 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // project's commands in the tree.
         const doneBoundMs = runMode.doneWhen.timeoutMs ?? NETWORK_CALL_TIMEOUT_MS;
         const doneStarted = Date.now();
-        const doneLease = await acquireCheckout(
-          state.workspacePath,
-          `${identity.taskId}#${identity.attempt}`,
-          ownership,
-          Date.now,
-          AbortSignal.any([ctx.signal, AbortSignal.timeout(doneBoundMs)]),
-        );
+        const doneLease =
+          heldLease(ctx) ??
+          (await acquireCheckout(
+            state.workspacePath,
+            `${identity.taskId}#${identity.attempt}`,
+            ownership,
+            Date.now,
+            AbortSignal.any([ctx.signal, AbortSignal.timeout(doneBoundMs)]),
+          ));
         await ctx.sequencer!.patchState({ lockPath: doneLease.lockPath, leaseToken: doneLease.token });
         // **Still the live attempt?** The wait can outlast a reclaim or cancel,
         // so the committed row is read again.
@@ -2474,7 +2560,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             mode: state.phase!,
             attempt: identity.attempt,
             workspacePath: state.workspacePath,
-            branch: state.branch!,
+            ...(state.folder === null ? { branch: state.branch! } : { branch: "", folder: state.folder }),
             // Crossed as reported: "reported nothing" (`null`) is its own fact.
             stopReport: handle.outcome,
             answer: handle.finalMessage,
@@ -2495,7 +2581,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           await Promise.race([checking.then(() => undefined, () => undefined), sleepFor(DONE_STOP_GRACE_MS, undefined, { ref: false })]);
           throw error;
         } finally {
-          releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
+          if (!state.live) releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
         }
         const verdict = readVerdict(doneAnswer);
         // A throw before `keep` stores them deletes the screenshots: no review will show them.
@@ -2822,6 +2908,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     if (verdict === "complete") {
       // A wake that settles here took what it was owed before choosing to: nothing is left owed.
       await fenced(writeRunRecord(ctx, identity, { outcome: "succeeded", reason: null, ...confirmed }), "the run record was completed");
+      await dropTaskScreenshots(ctx, resultAt(state, identity), identity.attempt);
       return settled;
     }
     const board = await runBoard(ctx);
@@ -2832,6 +2919,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (cancelled.outcome === "declined" && cancelled.reason !== "terminal") {
         throw new HarnessAttemptSuperseded("its pull request was closed without merging");
       }
+      await dropTaskScreenshots(ctx, resultAt(state, identity), identity.attempt);
       ctx.emit.status(`The task was cancelled: ${CLOSED_WITHOUT_MERGING}.`, { transient: false });
       return settled;
     }
@@ -3014,17 +3102,20 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided!;
       if (decision.settle === "asked") return decision.output;
+      const identity = identityOf(ctx, state);
       // Cancelled while it waited for review: the run records nothing more.
-      if (decision.reviewed === "cancelled") return decision.output;
+      if (decision.reviewed === "cancelled") {
+        await dropTaskScreenshots(ctx, resultAt(state, identity), identity.attempt);
+        return decision.output;
+      }
       // Changes asked for and no step took them (the steer check found none to
       // take): never completed over the request.
       if (decision.reviewed === "revise") {
         throw new HarnessAttemptFailed("the review asked for changes, and no step of this run took them");
       }
-      const identity = identityOf(ctx, state);
       // **A task whose work is a pull request is done when it merges**:
       // a run that opened one settles on it, not on a reading of its last message.
-      const prs = awaitPullRequests ? await settlingPullRequests(ctx, state) : [];
+      const prs = awaitPullRequests && !state.live ? await settlingPullRequests(ctx, state) : [];
       // A turn that only answered a person on a merged or closed pull request settles on it.
       if (state.wakeNews !== null && prs.length > 0) {
         return settleOnPullRequests(ctx, prs, { ...decision.output, review: null, landed: decision.landed ?? null });
@@ -3037,6 +3128,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         writeRunRecord(ctx, identity, { outcome: "succeeded", reason: null }),
         "the run record was completed",
       );
+      await dropTaskScreenshots(ctx, resultAt(state, identity), identity.attempt);
       return output;
     },
   });
@@ -3063,15 +3155,18 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    *
    * The prompt is read from state alone, so a resume reads nothing new.
    */
-  // A round's kept screenshots live only while its review waits. Every other way out of
-  // the review step (an answer, an end, a review not asked, a failure) deletes them; a wait,
-  // which is a suspension, runs neither point, so it keeps them.
+  // A review step that failed ends its attempt, so its screenshots go. An answer keeps them: the next
+  // run's replace them, or the settle deletes them as the task ends.
   const discardRoundScreenshots = handler({
     name: `${name}-review-discard-screenshots`,
     inputSchema: z.any(),
     outputSchema: z.null(),
+    sequencerStateSchema: managerStateSchema,
+    uses: [managerMixin],
     execute: async (_input, ctx) => {
-      await discardScreenshots(ctx, (ctx.sequencer?.state as ManagerState | undefined)?.decided?.screenshots);
+      const state = managerState(ctx.sequencer?.state);
+      const identity = identityOf(ctx, state);
+      await dropTaskScreenshots(ctx, resultAt(state, identity), identity.attempt);
       return null;
     },
   });
@@ -3084,11 +3179,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
     uses: [managerMixin],
-    hooks: { blockCompleted: [discardRoundScreenshots], blockErrored: [discardRoundScreenshots] },
+    hooks: { blockErrored: [discardRoundScreenshots] },
     execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided;
-      if (!reviewChanges || decision?.settle !== "complete") return null;
+      // The user's own checkout, held through the verdict: a review may wait for days.
+      releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
+      if ((!reviewChanges && state.landOn !== "pull-request") || decision?.settle !== "complete") return null;
       // A turn that answered a person after the pull request merged or closed has nothing to review;
       // the settle reads the pull request again and ends the task.
       if (state.wakeNews !== null) return null;
@@ -3111,9 +3208,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // The ways this host can land this run, as the host says (`landWays`): none where landing
       // can't work, and then the review offers the plain accept. Asked once, so a replay offers the same.
       const probe = async (): Promise<LandHow[]> =>
-        host.land === undefined || host.landWays === undefined || decision.output.branch === null || state.branch == null
+        // Work in the user's own checkout is on their branch already.
+        state.live || host.land === undefined || host.landWays === undefined || decision.output.branch === null || state.branch == null
           ? []
-          : await host.landWays({ cwd: state.workspacePath, branch: state.branch, baseRef: state.baseRef, pullRequest: state.pullRequest?.number ?? null }).catch(() => []);
+          : (await host.landWays({ cwd: state.workspacePath, branch: state.branch, baseRef: state.baseRef, pullRequest: state.pullRequest?.number ?? null }).catch((): LandHow[] => []))
+              // Filed to stay on its branch, it is offered no pull request.
+              .filter((way) => state.landOn !== "local-branch" || way !== "pull-request");
       const ways: LandHow[] = ctx.runOnce === undefined ? await probe() : await ctx.runOnce(`review:lands:${state.steerSteps ?? 0}`, probe);
       // **A branch with a pull request open from it lands there, unasked**: its
       // commits are pushed to that pull request, which is where a person reviews them, and
@@ -3232,14 +3332,23 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const pending = state.landing ?? null;
       // Whether a person answered this review (a pending landing is one they
       // answered): a landing nobody was asked about records no review.
-      let askedPerson = pending !== null;
+      let askedPerson = pending !== null && pending.filed !== true;
+      // **The task said, when it was filed, that its work goes on a pull request**, so it lands there with nobody
+      // asked: opened from its branch, or pushed to the one it started on. One open from the branch that it neither
+      // started on nor opened may be someone else's, so there, as after a landing that fails for good, the person is asked.
+      // So it is when GitHub couldn't say whether one is open: a landing would push to whichever it then finds.
+      const filed =
+        state.landOn === "pull-request" &&
+        !askedPerson &&
+        (state.pullRequest !== null ? named === null || named.number === state.pullRequest.number : named === null && probed.unread === null) &&
+        lands.includes("pull-request");
       // The last landing that failed, shown on the review asked again, with a retry.
       let failed: { land: LandHow; message: string } | null = null;
       let attempts: Array<{ land: LandHow; message: string }> = pending?.attempts ?? [];
       let again: HarnessReviewAnswer | null =
-        pending !== null
+        pending !== null && (pending.filed !== true || filed)
           ? { verdict: "accepted", land: pending.land, ...(pending.words !== null ? { words: pending.words } : {}) }
-          : onPullRequest !== null
+          : onPullRequest !== null || filed
             ? { verdict: "accepted", land: "pull-request" }
             : null;
       // Whether an end of the review already read its pull request still open.
@@ -3263,10 +3372,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // What had already landed when the review was first asked. The run held the credentials that
       // push and merge, so a landing from before the card may be its own: only one that appears while the card
       // waits, or that an accept finds, counts. Read from the run's checkout alone: a pull request's merge time says when it merged.
+      // On the user's own branch there is no base the work could reach: its own branch would read as one.
+      const baseHost = state.live ? {} : host;
       const readLandedAtAsk = async (): Promise<{ inBase: boolean; askedAt: number }> => {
         const cwd = state.workspacePath;
         const askedAt = Date.now();
-        return { inBase: cwd != null && (await workOnBase(host, cwd, state.baseBranch ?? state.baseRef)) !== null, askedAt };
+        return { inBase: cwd != null && (await workOnBase(baseHost, cwd, state.baseBranch ?? state.baseRef)) !== null, askedAt };
       };
       const landedAtAsk = {
         ...(ctx.runOnce === undefined ? await readLandedAtAsk() : await ctx.runOnce(`review:landed-at-ask:${state.steerSteps ?? 0}`, readLandedAtAsk)),
@@ -3403,7 +3514,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // An accept of work that reached its base since the review was asked lands nothing more:
         // the review settles on the base, whatever way to land the card offered.
         if (answer.verdict === "accepted") {
-          const readBase = () => workLandedSince(host, state.workspacePath ?? null, state.baseBranch ?? state.baseRef ?? null, landedAtAsk);
+          const readBase = () => workLandedSince(baseHost, state.workspacePath ?? null, state.baseBranch ?? state.baseRef ?? null, landedAtAsk);
           const onBase = ctx.runOnce === undefined ? await readBase() : await ctx.runOnce(`review:accept-base:${state.steerSteps ?? 0}:${round}`, readBase);
           if (onBase !== null) {
             ctx.emit.status(`The run's commits are already on ${onBase.base}, so the accept lands nothing more: the work landed there.`, { transient: false });
@@ -3418,7 +3529,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         if (answer.verdict === "accepted") {
           // The landing onto an open pull request nobody was asked about goes
           // only there: it never opens one, should that pull request be gone.
-          const unasked = !askedPerson;
+          const unasked = !askedPerson && !filed;
           const onNamed = !unasked && answer.land === "pull-request" && named !== null;
           // Once per round, so a resume that runs this again doesn't push or merge twice.
           const outcome = await landOnce(ctx, state, decision, answer.land!, `land:${state.steerSteps ?? 0}:${round}`, unasked || onNamed);
@@ -3440,7 +3551,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             // could fix it: the same loop "Ask for changes" uses. A landing
             // nobody was asked about goes to the person instead.
             if (!unasked && attempts.length < landAttempts && !UNFIXABLE_LANDINGS.has(outcome.reason ?? "")) {
-              const handed = await handLandingToRun(ctx, state, answer.land!, answer.words ?? null, attempts);
+              const handed = await handLandingToRun(ctx, state, answer.land!, answer.words ?? null, attempts, !askedPerson);
               if (handed !== null) {
                 // "revise" because the run takes one more step through the steer
                 // loop; the pending `landing` it carries lands again when that step stops.
@@ -3561,7 +3672,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               });
         if (holds !== false) return { merged: pr };
       }
-      const onBase = await workLandedSince(host, live, state.baseBranch ?? state.baseRef ?? null, landedAtAsk);
+      const onBase = await workLandedSince(state.live ? {} : host, live, state.baseBranch ?? state.baseRef ?? null, landedAtAsk);
       if (onBase !== null) return { inBase: { kind: "in-base" as const, ...onBase } };
       // Named pull requests read closed without merging, read with or without the checkout.
       const closed = prs.filter((pr) => reads.find((read) => read.key === pr.key)?.state === "closed");
@@ -3605,6 +3716,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     land: LandHow,
     words: string | null,
     attempts: Array<{ land: LandHow; message: string }>,
+    filed: boolean,
   ): Promise<NonNullable<ManagerState["landing"]> | null> => {
     if ((await readConfirmedSession(ctx, state.topic!, state.attempt!)) === null) return null;
     const board = await runBoard(ctx);
@@ -3630,7 +3742,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       `Handed to the coding session to fix${words !== null && words.trim() !== "" ? ", with your note" : ""}. It will try again when the session stops.`,
       { transient: false },
     );
-    return { land, words, attempts };
+    return { land, words, attempts, filed };
   };
 
   /**
@@ -3714,6 +3826,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       try {
         const state = managerState(ctx.sequencer?.state);
         if (state.taskId === null) return;
+        const moved = state.live ? await movedCheckout(state, "while it works") : undefined;
+        if (moved !== undefined && live()) {
+          watch.failed = moved;
+          controller.abort(new HarnessAttemptFailed(moved));
+          return;
+        }
         const row = await committedRow(ctx);
         if (!live()) return;
         const ours =
@@ -3844,7 +3962,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     if (watch.timer !== undefined) clearTimeout(watch.timer);
     watch.timer = undefined;
     watch.steer = null;
-    if (!watch.stopped) steerWatches.delete(requestId);
+    if (!watch.stopped && watch.failed === undefined) steerWatches.delete(requestId);
   };
 
   // The harness step, with what a steer's stop does to it: a step stopped for
@@ -3877,7 +3995,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         lockRefreshedAt.delete(ctx.request.identity.id);
         stopWatching(ctx);
         stopProgressNotes(ctx);
-        releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
+        // In the user's own checkout the next run would commit to the same branch, so it is held until this
+        // one's commits and checks are read (`decide`), or its attempt fails.
+        if ((ctx.sequencer?.state as ManagerState | undefined)?.live !== true) releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
       },
     })
     .rescue([
@@ -3893,6 +4013,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             // stop's own words. Not the harness's error, whose cause is the
             // abort: such a run was stopped by no one, and must not read as a stop.
             const fired = harnessStops.takeFired(ctx.request.identity.id);
+            if (watch?.failed !== undefined) throw new HarnessAttemptFailed(watch.failed);
             if (watch?.stopped !== true) {
               // A plan turn that wrote and then threw is named, its own error kept beside it.
               const failed = await planWriteFailure(ctx as ManagerContext, fired?.message ?? errorText(error));
@@ -3914,6 +4035,19 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         }),
       },
     ]);
+
+  /** Take the checkout for another step of this attempt, or keep the one it still holds. */
+  const retakeCheckout = async (
+    ctx: ManagerContext,
+    state: ManagerState & { workspacePath: string },
+    patch: { previousSessionId: string; steerSteps?: number },
+  ): Promise<void> => {
+    const lease = heldLease(ctx) ?? (await acquireCheckout(state.workspacePath, `${state.taskId}#${state.attempt}`, ownership, Date.now, ctx.signal));
+    await ctx.sequencer!.patchState({ lockPath: lease.lockPath, leaseToken: lease.token, ...patch });
+    // While a person was asked it was let go, and the user may have switched branches since.
+    const moved = state.live ? await movedCheckout(state) : undefined;
+    if (moved !== undefined) throw new HarnessAttemptFailed(moved);
+  };
 
   /**
    * One more step for a steer, when this attempt still has an
@@ -3968,8 +4102,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     if (steers.length === 0 && !stopped) return undefined;
     // The steers this take wrote, as lines in the run's session from their senders.
     await showTakenSteers(ctx, take.taken);
-    const lease = await acquireCheckout(state.workspacePath, `${state.taskId}#${state.attempt}`, ownership, Date.now, ctx.signal);
-    await ctx.sequencer!.patchState({ lockPath: lease.lockPath, leaseToken: lease.token, previousSessionId: session, steerSteps: loop });
+    await retakeCheckout(ctx, state, { previousSessionId: session, steerSteps: loop });
     // A step after the verdict for a review's "Ask for changes" starts a new round where the reviewed one
     // ended, so the next review sets the revision's commits apart from the ones already reviewed.
     // A mid-run steer step before the next review doesn't, or the revision's own earlier commits would drop out.
@@ -4025,6 +4158,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (held === undefined && grants.length === approvals.grants.length) return handOn;
       await ctx.sequencer!.patchState({ approvals: { ...approvals, grants, pending: held ?? null } });
       if (held === undefined) return handOn;
+      // Nobody waits on a person holding the checkout.
+      releaseCheckout(checkoutLeaseFromState(ctx.sequencer?.state));
       // The step's watch, kept by its rescue for the steer check, is the approval's to drop.
       steerWatches.delete(requestId);
       // **A save point, as a turn's end is**: nothing stays live while it
@@ -4117,8 +4252,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       });
 
       state = managerState(ctx.sequencer?.state);
-      const lease = await acquireCheckout(state.workspacePath, `${state.taskId}#${state.attempt}`, ownership, Date.now, ctx.signal);
-      await ctx.sequencer!.patchState({ lockPath: lease.lockPath, leaseToken: lease.token, previousSessionId: session });
+      await retakeCheckout(ctx, state, { previousSessionId: session });
       if (state.place == null) await ctx.sequencer!.patchState({ place: await provisionRunPlace(ctx) });
       return { prompt: outcome.prompt, again: true };
     },
@@ -4423,7 +4557,7 @@ function pinnedAnswer(
   answer: RunSourceAnswer,
   pinned: { remote: string | null; baseRef: string | null; filesOnly: boolean | null },
 ): RunSourceAnswer {
-  if (answer.kind === "refused") return answer;
+  if (answer.kind === "refused" || answer.kind === "folder") return answer;
   const files =
     answer.kind === "files"
       ? { projectId: answer.projectId, files: answer.files }
@@ -4459,6 +4593,31 @@ function onPullRequestBase<A extends RunSourceAnswer>(answer: A, pinnedRemote: s
   return pullRequest === null || pinnedRemote !== null || answer.kind !== "repo" ? answer : { ...answer, baseRef: pullRequest.baseRef };
 }
 
+/**
+ * What the run's source answers, pinned to its record ({@link pinnedAnswer}),
+ * as the task asked to work: in an empty folder, in the repository's own
+ * checkout only where the source allows this user it (`RepoRunSource.live`),
+ * else a worktree. A source that refuses the run refuses it a folder too.
+ */
+function checkoutAnswer(answer: RunSourceAnswer, pinned: Parameters<typeof pinnedAnswer>[1], place: "worktree" | "live" | "folder"): RunSourceAnswer {
+  if (place === "folder") return answer.kind === "refused" ? answer : { kind: "folder" };
+  const at = pinnedAnswer(answer, pinned);
+  if (at.kind === "refused") return at;
+  if (place === "worktree") {
+    if (at.kind !== "repo" || at.live !== "if-asked") return at;
+    const { live: _allowed, ...worktree } = at;
+    return worktree;
+  }
+  if (answer.kind !== "repo" || at.kind !== "repo" || answer.live === undefined || answer.live === false) {
+    return {
+      kind: "refused",
+      reason: "current-branch-not-allowed",
+      message: "this task asks to work in the current branch, and this app doesn't allow you that here. File it to work in a worktree.",
+    };
+  }
+  return { ...at, live: true };
+}
+
 /** A source's or host's refusal, as the reason the run records. */
 function refusedMessage(by: "source" | "host", refusal: { reason: string; message: string }): string {
   return `[harness-manager] the workspace ${by} refused this run (${refusal.reason}): ${refusal.message}`;
@@ -4474,6 +4633,8 @@ const STOPPED_FOR_STEER = "harness-manager:stopped-for-steer";
 interface SteerWatch {
   /** Set when the watch stopped the step for a steer. */
   stopped: boolean;
+  /** Why the watch failed the step, when it did: the checkout left the run's branch. */
+  failed?: string;
   timer: ReturnType<typeof setTimeout> | undefined;
   /** The run's live steer while it offers one, else `null`. */
   steer: HarnessSteer | null;
@@ -4539,11 +4700,64 @@ function settledPullRequestNews(read: readonly PullRequestRead[]): string {
   );
 }
 
-/** The lead a contained run's brief opens with: it writes only its checkout, and the host commits for it. */
+/** The lead a contained run's brief opens with: it writes only its checkout, and the host commits what it leaves. */
 const CONTAINED_LEAD =
   "You are contained to your checkout: you can change files inside it, and nothing outside it. " +
-  "You can't commit, since git's own directory is outside the checkout, so don't run `git commit`: " +
-  "the host commits your changes when your turn ends.";
+  "Commit the files you changed, by name. If git can't write a commit from here, leave them: " +
+  "the host commits what you left when your turn ends.";
+
+/** The coding tools' own folders at a checkout's root, whose hooks a tool rewrites as a run starts. */
+const TOOL_FOLDERS = /^\.(claude|codex|cursor)\//;
+
+/** What a run is told, before its brief, of where it works and where its commits go; nothing for a task that chose neither. */
+function destinationLead(state: ManagerState): string[] {
+  if (state.folder !== null) {
+    return [
+      `You are in an empty folder of your own, ${state.workspacePath}, for work that changes no code. Write every file you make in it, and nothing outside it. ` +
+        (state.folder.project === null
+          ? ""
+          : `The project is at ${state.folder.project}, the user's own checkout as it is now: read what you need there, and change nothing in it. `) +
+        "There is no branch here and nothing to commit.",
+    ];
+  }
+  if (state.live) {
+    return [
+      `You are in the user's own checkout, on the branch they have checked out (${state.branch}), and they may edit files here while you work. ` +
+        "Commit only the files you changed, by name, on this branch. Never stage everything, switch or create a branch, stash, reset, " +
+        "or undo a change you didn't make, and don't push or open a pull request. If you must change a file that has edits you didn't make, stop and ask first.",
+    ];
+  }
+  if (state.landOn === null) return [];
+  const goes =
+    state.landOn === "local-branch"
+      ? " Your commits stay on your branch: don't push them or open a pull request."
+      : state.pullRequest === null
+        ? " Don't push or open a pull request yourself: one is opened from your commits when you finish."
+        : "";
+  return [`Commit only the files you changed, by name: a tool may have rewritten its own files here as you started.${goes}`];
+}
+
+/**
+ * Why a run in the user's own checkout can't go on there: it left the run's
+ * branch. `undefined` while it is on it. With `during`, a checkout on no
+ * branch isn't one that left: a rebase passes through that.
+ */
+async function movedCheckout(state: Pick<ManagerState, "branch"> & { workspacePath: string }, during?: "while it works"): Promise<string | undefined> {
+  const now = await checkedOutBranch(state.workspacePath);
+  if (now === state.branch || (now === null && during !== undefined)) return undefined;
+  return (
+    `${state.workspacePath} was switched from ${state.branch} to ${now ?? "no branch"} while this task worked in it, so it was stopped before it ` +
+    `could commit to the wrong branch. What it committed is on ${state.branch}. Switch back to ${state.branch}, then try again.`
+  );
+}
+
+/** The checkout this attempt still holds, when it holds one: the user's own is kept past the harness step. */
+function heldLease(ctx: ManagerContext): CheckoutLease | undefined {
+  const lease = managerState(ctx.sequencer?.state).live ? checkoutLeaseFromState(ctx.sequencer?.state) : undefined;
+  if (lease === undefined || !holdsCheckout(lease)) return undefined;
+  refreshCheckout(lease);
+  return lease;
+}
 
 /** The note a person's words on a merged or closed pull request get when the harness can't run read-only there. */
 const NOT_READ_ONLY_NOTE =

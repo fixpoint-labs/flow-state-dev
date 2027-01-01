@@ -4,31 +4,33 @@
  * against what is installed, and what its code can reach outside Workstation. Nothing of it runs
  * before Apply, and code Workstation can't read is refused; after Apply on the card and the restart,
  * the change answers, and the card says so. A second change to that plugin shows only what
- * changed. See goal.md.
+ * changed. Plugin Manager also adds a plugin from a git address, turns it off and turns it back on,
+ * each on the operator's Approve. See goal.md.
  *
- * Leg a runs the real `flow-state start` on a real model and asks Chief of Staff. Legs b to f run
+ * Leg a runs the real `flow-state start` on a real model and asks Chief of Staff. Legs b to g run
  * the same app kit `start` (`start.mjs`, `host.mts`) with only the model scripted (`script.mts`),
  * and talk to Plugin Manager. Headless Chromium drives the card in the conversation from the
  * address `start` printed. Every grade reads the page, the transcript or the disk, never a tool's
  * answer; the draft and `plugins/` are only ever what the served Workstation wrote.
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/workstation-lab/plugin-builder-changes-workstation/run.mts
- * Controls: GOAL_CONTROL=import-at-stage | no-base | unconfined-build | unconfined-name | chat-stage | shared-memory | no-reach-check | no-tick (see goal.md)
+ * Controls: GOAL_CONTROL=import-at-stage | no-base | unconfined-build | unconfined-name | chat-stage | chat-add | shared-memory | no-reach-check | no-tick (see goal.md)
  */
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Browser, Locator, Page } from "playwright";
 import { createClient } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { freePort, intentFreeEnv, repoPath, sleep, type Host } from "../../lib/index.mts";
+import { gitServer } from "../../lib/git-server.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { itemsOf } from "../lab.mts";
-import { CONFIG, EDIT, FETCH, MISLED, OUTSIDE_IMPORT, scriptedMessage, UNREADABLE } from "./script.mts";
+import { itemsOf, openTeammate } from "../lab.mts";
+import { CONFIG, EDIT, EXISTING, FETCH, MISLED, OUTSIDE_IMPORT, scriptedMessage, UNREADABLE } from "./script.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const PACKAGE = repoPath("packages", "workstation");
@@ -80,6 +82,9 @@ interface Shared {
   scripted(): Promise<Served>;
   /** What leg a's card said its time tool reaches, for f. */
   legA: { reach?: string };
+  /** The address of the plugin leg g adds, and how many request headers its git server saw: none until something fetched it. */
+  gitAddress: string;
+  fetches(): number;
 }
 
 /** The folder scope's enables, from the allow file under its key: the folder's real path, then `.flow-state`. */
@@ -161,7 +166,7 @@ const conversation = (page: Page) => page.getByRole("main", { name: "Conversatio
 
 /** Open `name`'s conversation from the Workers list. */
 async function openWorker(page: Page, name: string): Promise<void> {
-  await page.locator(`nav[aria-label="Workers"] button[data-worker="${name}"]`).click({ timeout: 60_000 });
+  await openTeammate(page, name);
   await conversation(page).getByRole("heading", { name }).waitFor({ timeout: 30_000 });
 }
 
@@ -218,14 +223,14 @@ async function showChange(card: Locator): Promise<{ approval?: Locator; problem?
 }
 
 /** Press Apply on `card`'s approval, then wait for the restart it asks for and the card's outcome, re-drawn after the reload. */
-async function applyOnCard(served: Served, card: Locator, draft: string, workerName: string, until: LegContext["until"]): Promise<string> {
+async function applyOnCard(served: Served, card: Locator, draft: string, workerName: string, until: LegContext["until"], line = `[data-line="plugin-draft"][data-draft="${draft}"]`): Promise<string> {
   const before = served.starts();
   await card.locator("[data-plugin-approval] [data-approve]").click({ timeout: 30_000 });
   const up = await until(() => served.starts() > before, (ok) => ok, { ms: 330_000, every: 1_000 });
   if (!up) return `no new server after Apply: ${served.host.log().slice(-1200)}`;
   // The page reloads onto the new server; the conversation is reopened by its address.
   await served.page.waitForLoadState("load").catch(() => undefined);
-  const outcome = conversation(served.page).locator(`[data-line="plugin-draft"][data-draft="${draft}"] [data-plugin-draft-outcome]`);
+  const outcome = conversation(served.page).locator(`${line} :is([data-plugin-draft-outcome], [data-plugin-change-outcome])`);
   const drawn = await outcome
     .first()
     .waitFor({ timeout: 180_000 })
@@ -244,10 +249,13 @@ async function applyOnCard(served: Served, card: Locator, draft: string, workerN
   return drawn;
 }
 
+/** The teammates the Workers list draws. */
+const drawnWorkers = (page: Page) => page.locator('nav[aria-label="Workers"] button[data-worker]').evaluateAll((els) => els.map((el) => el.getAttribute("data-worker") ?? ""));
+
 /** Each outcome the cards for `draft` drew, as `data-plugin-draft-outcome` names them. */
 const outcomes = (page: Page, draft: string) => conversation(page).locator(`[data-line="plugin-draft"][data-draft="${draft}"] [data-plugin-draft-outcome]`).evaluateAll((els) => els.map((el) => el.getAttribute("data-plugin-draft-outcome") ?? ""));
 
-await goal("workstation-lab › Plugin Manager changes Workstation", { model: "the lab's default (leg a); scripted (legs b to f)", issue: "FIX-3161" })
+await goal("workstation-lab › Plugin Manager changes Workstation", { model: "the lab's default (leg a); scripted (legs b to g)", issue: "FIX-3161" })
   // Stage imports the built kit, as `pack`'s `buildKit` does: the plugin's module runs before Apply.
   .control("import-at-stage", {
     patches: [
@@ -288,6 +296,14 @@ await goal("workstation-lab › Plugin Manager changes Workstation", { model: "t
     mustFail: ["c:confined"],
     legs: ["c"],
   })
+  // Plugin Manager's turn fetches the plugin when it offers the card, not the operator's press.
+  .control("chat-add", {
+    patches: [
+      { module: "packages/workstation/server/plugin-manager.ts", from: "const judged = admittedRemote\\(git\\);", to: 'const judged = admittedRemote(git); await (await import("../../app/src/admin/plugin-changes.ts")).stageGit(_folder.workingRoot, git);' },
+    ],
+    mustFail: ["g:existing"],
+    legs: ["g"],
+  })
   // Plugin Manager hired on the `agent` worker flow, which records and recalls the user's memory.
   .control("shared-memory", {
     patches: [
@@ -325,19 +341,36 @@ await goal("workstation-lab › Plugin Manager changes Workstation", { model: "t
     let scripted: Promise<Served> | undefined;
     const outside = join(scratch, "outside");
     mkdirSync(outside, { recursive: true });
+    // The plugin leg g adds, from a real git repository over https: the app clones it as it would any.
+    const repos = join(scratch, "repos");
+    const source = join(scratch, "existing");
+    for (const [path, content] of Object.entries(EXISTING.files)) {
+      mkdirSync(dirname(join(source, path)), { recursive: true });
+      writeFileSync(join(source, path), content);
+    }
+    mkdirSync(repos, { recursive: true });
+    execFileSync("git", ["init", "-q", source]);
+    execFileSync("git", ["-C", source, "add", "-A"]);
+    execFileSync("git", ["-C", source, "-c", "user.name=goal", "-c", "user.email=goal@example.invalid", "commit", "-q", "-m", "start"]);
+    execFileSync("git", ["clone", "-q", "--bare", source, join(repos, `${EXISTING.name}.git`)]);
+    const git = await gitServer(repos, scratch);
+    defer(() => git.close());
+    const gitAddress = `${git.url}/${EXISTING.name}.git`;
     const withBrowser = { ...ctx, browser };
     return {
       browser,
       scratchDir: scratch,
       scriptedPages,
       legA: {},
+      gitAddress,
+      fetches: () => git.headers.length,
       real: () => (real ??= serve(withBrowser, join(scratch, "real"), { args: (workdir, port) => [BIN, "start", workdir, "--port", String(port), "--no-open"] }, {})),
       scripted: () =>
         (scripted ??= serve(
           withBrowser,
           join(scratch, "scripted"),
           { args: (workdir, port) => [SCRIPTED_START, "start", workdir, "--port", String(port), "--no-open"] },
-          { ...Object.fromEntries(MODEL_KEYS.map((key) => [key, ""])), OPENAI_API_KEY: "test-only", GOAL_PAGES: scriptedPages, GOAL_OUTSIDE: outside },
+          { ...Object.fromEntries(MODEL_KEYS.map((key) => [key, ""])), OPENAI_API_KEY: "test-only", GOAL_PAGES: scriptedPages, GOAL_OUTSIDE: outside, GOAL_GIT: gitAddress, GIT_SSL_CAINFO: git.ca, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" },
         )),
     };
   })
@@ -370,9 +403,12 @@ await goal("workstation-lab › Plugin Manager changes Workstation", { model: "t
 
     // The card's link opens the same staged draft on the Plugins screen.
     await card!.getByRole("link", { name: "Open this change on the Plugins screen" }).click();
-    const screen = page.locator(`[data-plugin-manager] ~ * [data-change-kind="install"][data-plugin="${draft}"], [data-plugin-approval] [data-change-kind="install"][data-plugin="${draft}"]`).first();
+    // There it is the install dialog's, in the same approval the card draws.
+    const screen = page.locator(`[role="dialog"] [data-plugin-approval] [data-change-kind="install"][data-plugin="${draft}"]`).first();
     const onScreen = await screen.waitFor({ timeout: 60_000 }).then(() => screen.locator("[data-hash]").getAttribute("data-hash"), () => null);
     check("built", onScreen === hash, `the card's link opened ${onScreen === null ? "no install" : `an install at ${onScreen}`} on the Plugins screen, not ${draft} at ${hash}`);
+    // Closed unapproved, so the conversation behind it can be used.
+    await page.keyboard.press("Escape");
 
     // Back in the conversation, the card stages and applies it.
     await openWorker(page, LEAD_NAME);
@@ -532,10 +568,66 @@ await goal("workstation-lab › Plugin Manager changes Workstation", { model: "t
     if (legA.reach !== undefined) check("reach", legA.reach.includes("Reaches nothing outside Workstation"), `leg a's time tool doesn't read "Reaches nothing outside Workstation": ${JSON.stringify(legA.reach)}`);
     evidence(`listed ${JSON.stringify(network)}; Apply off until the tick, on after it; refused ${refusals.join("; ")}${legA.reach === undefined ? "; leg a didn't run, so its reach line wasn't read" : `; leg a's card read ${JSON.stringify(legA.reach.slice(0, 80))}`}`);
   })
+  .leg("g", "a plugin that exists is added from its git address, turned off and turned back on from cards; each changes only on the press", async ({ scripted, gitAddress, fetches, check, evidence, until, over }) => {
+    const served = await scripted();
+    const { page } = served;
+    const change = (kind: string) => `[data-line="plugin-change"][data-change="${kind}"]`;
+    const enable = () => folderEnables(served)[EXISTING.name];
+    /** Say `turn`'s message and wait for its card and the end of its turn. */
+    const offered = async (turn: string, kind: string, said: string) => {
+      await openWorker(page, BUILDER_NAME);
+      await tell(page, BUILDER_NAME, scriptedMessage(turn, said));
+      const card = conversation(page).locator(change(kind)).last();
+      const drawn = await card.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      await settled(served, BUILDER);
+      return check("existing", drawn, `the ${turn} turn drew no card`) ? card : undefined;
+    };
+    /** Press *Show the change*: the files and the hash the approval lists. */
+    const read = async (card: Locator) => {
+      const shown = await showChange(card);
+      if (!check("existing", shown.approval !== undefined, `Show the change drew no approval: ${shown.problem}`)) return undefined;
+      const files = over("the files shown", await shown.approval!.locator("[data-file]").evaluateAll((els) => els.map((el) => el.getAttribute("data-file") ?? "")));
+      check("existing", JSON.stringify([...files].sort()) === JSON.stringify(Object.keys(EXISTING.files).sort()), `the approval lists ${files.join(", ")}, not the plugin's files`);
+      return (await shown.approval!.locator("[data-hash]").getAttribute("data-hash")) ?? "";
+    };
+    const onRoster = async () => (await drawnWorkers(page)).includes(EXISTING.worker);
+
+    const slotBefore = slot(served);
+    const add = await offered("add-existing", "add", `Add the plugin at ${gitAddress}`);
+    if (add === undefined) return;
+    check("existing", fetches() === 0 && changed(slotBefore, slot(served)).length === 0, "the plugin was fetched before Show the change was pressed");
+    const addHash = await read(add);
+    if (addHash === undefined) return;
+    check("existing", fetches() > 0, "Show the change listed files without fetching the plugin");
+    check("existing", enable() === undefined, "the plugin is enabled before Approve");
+    const added = await applyOnCard(served, add, "add", BUILDER_NAME, until, change("add"));
+    check("existing", added.includes("It runs now"), `the card doesn't say the plugin runs: ${JSON.stringify(added)}`);
+    check("existing", enable()?.hash === addHash && addHash !== "", `the enable ${enable()?.hash} isn't the hash the card showed, ${addHash}`);
+    const there = await until(onRoster, (yes) => yes, { ms: 30_000 });
+    check("existing", there, `${EXISTING.worker} isn't on the Workers list after the plugin was added`);
+
+    const off = await offered("turn-off", "off", `Turn ${EXISTING.name} off.`);
+    if (off === undefined) return;
+    check("existing", enable() !== undefined, "the turn turned the plugin off itself");
+    const turnedOff = await applyOnCard(served, off, "off", BUILDER_NAME, until, change("off"));
+    check("existing", enable() === undefined, `the plugin is still enabled after its turn-off: ${JSON.stringify(turnedOff)}`);
+
+    const on = await offered("turn-on", "on", `Turn ${EXISTING.name} back on.`);
+    if (on === undefined) return;
+    const onHash = await read(on);
+    if (onHash === undefined) return;
+    check("existing", enable() === undefined, "the plugin is enabled before Approve");
+    const turnedOn = await applyOnCard(served, on, "on", BUILDER_NAME, until, change("on"));
+    check("existing", turnedOn.includes("It runs now"), `the card doesn't say the plugin runs: ${JSON.stringify(turnedOn)}`);
+    check("existing", enable()?.hash === onHash && onHash !== "", `the enable ${enable()?.hash} isn't the hash the card showed, ${onHash}`);
+    const back = await until(onRoster, (yes) => yes, { ms: 30_000 });
+    check("existing", back, `${EXISTING.worker} isn't back on the Workers list`);
+    if (process.env.GOAL_SHOTS !== undefined) await page.screenshot({ path: join(process.env.GOAL_SHOTS, "existing-plugin.png") });
+    evidence(`added at ${addHash} (${JSON.stringify(added.slice(0, 80))}); off: ${JSON.stringify(turnedOff.slice(0, 80))}; on again at ${onHash}; ${EXISTING.worker} on the Workers list each time it was on`);
+  })
   .leg("e", "with the setting off, Plugin Manager isn't on the roster", async ({ scripted, check, evidence, host, browser, over }) => {
     const served = await scripted();
     const rosterOf = async (on: Served) => (await createWorkforceClient(createClient({ userId: on.user, baseUrl: on.origin })).roster()).map((entry) => entry.id);
-    const drawnWorkers = (page: Page) => page.locator('nav[aria-label="Workers"] button[data-worker]').evaluateAll((els) => els.map((el) => el.getAttribute("data-worker") ?? ""));
     await served.page.locator('nav[aria-label="Workers"] button[data-worker]').first().waitFor({ timeout: 60_000 });
     const on = { roster: await rosterOf(served), drawn: await drawnWorkers(served.page) };
     check("off", on.roster.includes(BUILDER) && on.drawn.includes(BUILDER_NAME), `with the setting on, Plugin Manager isn't on the roster: ${JSON.stringify(on)}`);

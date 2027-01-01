@@ -4,36 +4,10 @@
  * subscriptions that follow the event's threads, and delivers it to each as
  * the service. `defineSubscriptionServiceFlow` builds one; an ingestion calls
  * the engine's `routeServiceEvent` with the entry `routeSubscriptionEvent`.
- * GitHub is the first provider: `githubServiceFlow`,
- * `githubSubscriptionProvider`, and `followPullRequest` for a coding session
- * that opened a pull request. Internal events (`internalServiceFlow`) are the
+ * GitHub's is a package of its own, `@flow-state-dev/github`. Internal events (`internalServiceFlow`) are the
  * third way in: a session publishes on a declared topic with `publishEvent`.
  * Subscriptions themselves live in `../subscriptions`.
  */
-export { normalizeGitHubEvent, type GitHubEventInput, type GitHubNormalizeOptions } from "./github/normalize";
-export {
-  githubSubscriptionProvider,
-  type GitHubSubscriptionProvider,
-  type GitHubSubscriptionProviderOptions
-} from "./github/provider";
-export { checkGitHubToken, operatorGitHub, operatorGitHubToken, readOperatorGitHubToken, type GhRunner, type OperatorGitHub, type OperatorGitHubOptions, type OperatorGitHubTokenRead } from "./github/operator";
-export {
-  type ReviewReplies,
-  type ReviewReplyDraft,
-  type ReviewReplyOutcome,
-  type ReviewReplyPullRequest,
-  type ReviewReplyTask
-} from "./github/review-replies";
-export { githubServiceFlow, type GitHubServiceFlowOptions } from "./github/service-flow";
-export { followPullRequest, type FollowPullRequestOptions } from "./github/follow-pull-request";
-export {
-  githubTrustedReviewers,
-  githubTrustedReviewersScreen,
-  type GitHubTrustedReviewers,
-  type GitHubTrustedReviewersOptions,
-  type GitHubTrustedReviewersScreenOptions
-} from "./github/trusted-reviewers";
-export { GITHUB_REVIEWERS_DOC, githubLoginsListed, githubReviewersDocument } from "./github/reviewers-document";
 export {
   internalServiceFlow,
   type InternalServiceFlow,
@@ -50,4 +24,3 @@ export {
   type Routed,
   type SubscriptionServiceOptions
 } from "./service-flow";
-export { pullRequestWorkstream, pullRequestWorkstreamKit, workstreamMessages, type PullRequestWorkstreamOptions } from "./github/pull-request-workstream";

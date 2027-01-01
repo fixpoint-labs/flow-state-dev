@@ -22,7 +22,7 @@ import type { MessageItem, OutputItem } from "@flow-state-dev/core/items";
 import { latestReviewStop, reviewRounds, type CodingBoardTask, type ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { conversationLines, type RendererRegistry } from "@flow-state-dev/react";
 import { toolInFlight } from "@flow-state-dev/ui/components/working-status.ts";
-import { plainLine, waitsFor } from "./task";
+import { plainLine, waitsFor, waitsOnPullRequest } from "./task";
 
 const isReply = (item: OutputItem): item is MessageItem => item.type === "message" && item.role === "assistant";
 const textOf = (item: MessageItem) => item.content.map((part) => ("text" in part ? part.text : "")).join("");
@@ -79,8 +79,7 @@ export function taskRounds(items: readonly OutputItem[], top: "result" | "review
 /**
  * A task's popup feed from its own items ({@link ownItems}): its lines, with each round's report left
  * out where {@link taskRounds} leaves it; each earlier round's line (`rounds`, drawn after `after` of
- * the lines); and its latest review stop's review, with as `reviewStop` the id the board's hold for it
- * has and as `reviewRequest` the request it stopped in.
+ * the lines); and its latest review stop's review, with as `reviewStop` the id the board's hold for it has.
  */
 export function taskFeed(own: readonly OutputItem[], top: "result" | "review" | null, answer: string | null, renderers: RendererRegistry) {
   const stop = latestReviewStop(own);
@@ -92,14 +91,14 @@ export function taskFeed(own: readonly OutputItem[], top: "result" | "review" | 
     rounds: earlier.map(({ n, stop: id, review }) => ({ n, review, after: lines.filter((line) => (at.get(line.id) ?? -1) <= (at.get(id) ?? -1)).length })),
     review: stop?.review ?? undefined,
     reviewStop: stop?.holdId,
-    reviewRequest: stop?.requestId,
   };
 }
 
-/** What a task's popup shows on top: an ended task's answer (`"result"`), the review waiting on you (`"review"`), or neither. */
+/** What a task's popup shows on top: an ended task's answer, or what a task that waits on its pull request came back with (`"result"`), the review waiting on you (`"review"`), or neither. */
 export function topOf(task: CodingBoardTask | undefined, running: boolean): "result" | "review" | null {
   if (task === undefined) return null;
-  return !running && task.detail?.answer != null ? "result" : waitsFor(task) === "review" ? "review" : null;
+  if (waitsFor(task) === "review") return "review";
+  return (!running && task.detail?.answer != null) || (waitsOnPullRequest(task) && task.result?.answer != null) ? "result" : null;
 }
 
 /**

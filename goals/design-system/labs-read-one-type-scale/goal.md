@@ -1,43 +1,40 @@
-# design-system › it labs read one type scale
+# design-system › the Workstation reads one type scale
 
 **Issue:** FIX-2783 (epic FIX-2369); the Workstation report surfaces and **d**, FIX-3019
 
-**Outcome:** In each of the three labs (Shift Manager, Workstation, Claude Code-style), the feed and the composer read at a comfortable long-session size, no text in the main views is below 12px, and one value in the design system's `type.css` changes that size in all three labs.
+**Outcome:** In Workstation, the feed and the composer read at a comfortable long-session size, no text in the main views is below 12px, and one value in the design system's `type.css` changes that size.
 
-**Input:** each lab copied to scratch and built by its own Vite config, served by its own command on a fresh store, with no model credential, and seeded through its own screens and actions:
+**Input:** the app copied to scratch and built by its own Vite config, served by its own command on a fresh store, with no model credential, and seeded through its own screens and actions:
 
-- **Shift Manager** over the run-lab (`packages/shift-manager/test/fixtures/run-lab/`, scripted runs): Shift Coordinator, Tasks (the densest view), two tasks' Sessions found by clicking Tasks' entries, Inbox. Day and night.
-- **Workstation** with its scripted harness (`GOAL_HARNESS=stub`), whose runs end with a report this goal writes (a scratch patch, applied as the lab loads, has the scripted coder read its last message from a file): two coding tasks filed on Chief of Staff's board, one accepted and one left waiting for review. Views: Chief of Staff's conversation and panel with the "Needs you" card on the review; that conversation with the accepted task's result line unfolded; the accepted task's popup (its Result); the waiting task's popup (the review); a second teammate's conversation. A user's line is sent from each conversation's composer (no model answers it). Dark only: the lab has no light theme.
-- **Claude Code-style** with its scripted harness (`CLAUDE_CODE_STYLE_HARNESS=stub`): two sessions on a new project, each with a line sent from the composer, and a task filed on the first session's board, opened in its background-task sheet; and a Projects session with a thread filed on its board, opened in the thread's own view (`ThreadView`), whose feed and composer must both draw. Light and dark.
+- **Workstation** with its scripted harness (`GOAL_HARNESS=stub`), whose runs end with a report this goal writes (a scratch patch, applied as the lab loads, has the scripted coder read its last message from a file): two coding tasks filed on Chief of Staff's board, one accepted and one left waiting for review. Views: Chief of Staff's conversation and panel with the "Needs you" card on the review; that conversation with the accepted task's own entry unfolded to its result; the accepted task's popup (its Result); the waiting task's popup (the review); a second teammate's conversation. A user's line is sent from each conversation's composer (no model answers it). Dark only: the lab has no light theme.
 
-The lines, titles and project are the goal's own; no lab names them. **Held-out:** any other line or task title must pass.
+The lines, titles and project are the goal's own; no app names them. **Held-out:** any other line or task title must pass.
 
 **Signal:** computed styles read in headless Chromium, in every view and variant.
 
-- **a**: every feed body (the registry's message, Shift Manager's received message and Shift Coordinator summary, the labs' user and worker entries, a popup's steps, and a coding run's report wherever it is drawn: its lead, What changed, Worth knowing and other sections) sets most of its words at the body step, 16px; every composer computes 16px.
-- **b**: no visible text is below 12px. The only exception is an `aria-hidden` glyph at a size that a reasoned `eslint-disable-next-line fsd/no-hardcoded-text-size` line in that lab's source sets (Shift Manager's two 7.5px sidebar marks). The allowance is read from the source, not listed here.
-- **c**: each lab is built a second time with its `node_modules`' design system swapped for a copy whose `type.css` sets the body step to 17px (the lab's own import line untouched). The same server serves it: the browser routes the second build's files in. Every feed body and composer computes 17px. Setup fails if the 17px stylesheet never reached the page.
+- **a**: every feed body (the registry's message, the user and worker entries, a popup's steps, and a coding run's report wherever it is drawn: its lead, What changed, Worth knowing and other sections) sets most of its words at the body step, 16px; every composer computes 16px.
+- **b**: no visible text is below 12px. The only exception is an `aria-hidden` glyph at a size that a reasoned `eslint-disable-next-line fsd/no-hardcoded-text-size` line in that lab's source sets. The allowance is read from the source, not listed here.
+- **c**: the app is built a second time with its `node_modules`' design system swapped for a copy whose `type.css` sets the body step to 17px (the app's own import line untouched). The same server serves it: the browser routes the second build's files in. Every feed body and composer computes 17px. Setup fails if the 17px stylesheet never reached the page.
 
 - **d** (Workstation): no heading inside drawn Markdown (Streamdown's `heading-N`) computes larger than the text it sits in. A card's title is not Markdown, so it is exempt. Each report carries a sub-heading in its lead and in What changed, and its section headings, so there are headings to read.
 
-Each failure names its lab, view and variant.
+Each failure names its view and variant.
 
 **Anti-game:**
 - Sizes are read as the browser computes them, never from class names; the lint covers source.
 - A feed body is graded by the size most of its words are set in, so a body whose class says `text-base` while its text sits in a `text-sm` child fails.
-- c proves each lab reads the file: with the comfortable sizes, `xs`, `sm` and `base` equal Tailwind's defaults, so a lab without the import passes a and b and only c tells.
-- Every graded list is floored with `tell.over`: a lab whose views drew no feed body or composer is CAN'T TELL, not PASS.
+- c proves the app reads the file: with the comfortable sizes, `xs`, `sm` and `base` equal Tailwind's defaults, so an app without the import passes a and b and only c tells.
+- Every graded list is floored with `tell.over`: an app whose views drew no feed body or composer is CAN'T TELL, not PASS.
 
 **Model:** n/a (scripted runs; no model credential reaches any server).
 
-**Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/design-system/labs-read-one-type-scale/run.mts` (about 10 minutes; `GOAL_LEGS=<lab>` reads one lab; screenshots land in the scratch folder the run prints).
+**Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/design-system/labs-read-one-type-scale/run.mts` (about 10 minutes; screenshots land in the scratch folder the run prints).
 
 **Controls:**
 - `GOAL_CONTROL=drop-import`: Workstation's copy drops its `type.css` import line. Must fail `workstation:c`, and nothing else.
-- `GOAL_CONTROL=drop-import:<lab>`: the same for `shift-manager` or `claude-code-style`. Must fail `<lab>:c` (`claude-code-style:c`) only.
 
-Each lab is a leg, so a signal's tag names its lab (`shift-manager:a`); a lab that can't be served or seeded fails `<lab>:setup`. `GOAL_LEGS=<lab>` reads one lab, under a control too. A control prints `CONTROL HELD`.
-- `GOAL_BASELINE=<ref>`: each lab's `src/` from that ref. One-time evidence: the commit before this change must FAIL **a** and **b** in every lab (and **c**, having no import). For **d**, Workstation before its run reports were one view (`cad2e4286`) must FAIL **d**.
+Workstation is one leg, so a signal's tag names it (`workstation:a`); if it can't be served or seeded it fails `workstation:setup`. A control prints `CONTROL HELD`.
+- `GOAL_BASELINE=<ref>`: the app's `src/` from that ref. One-time evidence: the commit before this change must FAIL **a** and **b** (and **c**, having no import). For **d**, Workstation before its run reports were one view (`cad2e4286`) must FAIL **d**.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

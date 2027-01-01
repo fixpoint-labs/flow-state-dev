@@ -31,6 +31,7 @@ import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
 import { applyKeys, folderLine, IGNORED_HOME_KEYS, keysGoIn, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
 import { pluginCommands } from "./plugin-commands";
+import { pluginsToConfirm } from "../plugins/trusted";
 import { hashPasswordCommand, hostSignIn, signInVariables } from "./sign-in";
 import { signInMeta } from "../../sign-in-meta";
 import { AppHostError } from "../server/host-error";
@@ -236,7 +237,16 @@ export function createAppCli<C extends z.ZodTypeAny>(options: AppCliOptions<C>):
   // The plugin commands are mounted as an app's own are: one dispatch, one help list.
   const principals = options.principals ?? "single";
   const commands: Readonly<Record<string, AppCommand>> = { ...pluginCommands({ command, defaultFolder: options.defaultFolder, formerDefaultFolder: former?.defaultFolder, principals }), ...own };
-  const kits: readonly TrustedKit[] = [options.kit, ...(options.kits ?? [])];
+  const appKits: readonly TrustedKit[] = [options.kit, ...(options.kits ?? [])];
+  /** The app's kits, and each plugin's with `trustedOnly` settings in the folder. One that doesn't load can't be asked about, so its settings stay unconfirmed. */
+  const kitsOf = async (workingRoot: string, io: AppCliIo): Promise<readonly TrustedKit[]> => {
+    try {
+      return [...appKits, ...(await pluginsToConfirm(workingRoot, principals))];
+    } catch (error) {
+      io.write(`The plugins' own settings can't be confirmed now: ${errorText(error)}`);
+      return appKits;
+    }
+  };
   const help = `${command}
 
 Usage:
@@ -289,7 +299,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     }
     const outcome = await confirmTrust({
       workingRoot,
-      kits,
+      kits: await kitsOf(workingRoot, io),
       trust: values.trust === true,
       prompt: io.prompt,
       trustCommand: `${command} init --trust ${workingRoot}`,
@@ -386,7 +396,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         try {
           // A git address is staged only where the server is this machine's own (open 1, decided): from
           // the host's own bind, principals and proxy setting, never a request (BP-031).
-          const gitSources = isLoopbackHost(host) && principals === "single" && launched[signInVariables(app).trustProxy] !== "1";
+          const ownMachine = isLoopbackHost(host) && principals === "single" && launched[signInVariables(app).trustProxy] !== "1";
           const opened = await openAppFolder({
             app,
             kit: options.kit,
@@ -397,7 +407,9 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             ...(former === undefined ? {} : { former }),
             ...(startSecret === undefined ? {} : { startSecret }),
             signsIn: signIn !== undefined,
-            gitSources,
+            gitSources: ownMachine,
+            // With a sign-in, a loopback bind may still sit behind a proxy others reach.
+            local: ownMachine && signIn === undefined,
           });
           const flowState = await options.start(opened);
           let flowNames: string[];
@@ -450,6 +462,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     if (former !== undefined && holdsFormerName(workingRoot, app, former.name)) {
       line("warn", "Old name", `settings or data are still under "${former.name}", unread until renamed`, `Rename them: ${command} start`);
     }
+    const kits = await kitsOf(workingRoot, io);
     const trust = await resolveTrust(workingRoot, kits);
     const changed = kits.some((kit) => !isKitConfirmed(trust, kit));
     // Untrusted is a choice, not a problem: the app runs on the user's own settings and keys.

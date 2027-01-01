@@ -676,6 +676,12 @@ export interface BlockContext<
     onRouteSelected?: (routerName: string, selectedBlockName: string, blockInstanceId?: string) => void | Promise<void>;
     onGeneratorModelResult?: (payload: GeneratorModelResultPayload) => void;
     /**
+     * Fired as the AI SDK starts a `providerTools` entry it runs itself, inside
+     * the model call. A tool FSD runs emits its `tool_output` at that point;
+     * this one writes nothing until the step ends.
+     */
+    onProviderToolStart?: () => void;
+    /**
      * Unified block-lifecycle capture hook. Fires four phases per block:
      * `added` (at start), `input` (post-connectInput, only on transform),
      * `generator` (post-resolve), and `output` (at completion). The hook
@@ -1359,21 +1365,21 @@ export interface BlockDefinition<
   /**
    * Declare a separate, model-visible representation of this block's output
    * for use when the block is installed as a tool on a generator. The mapper
-   * fires only at the AI SDK bridge boundary, producing the string the LLM
-   * observes on its next turn.
+   * runs when the tool call completes, and its string is what the model reads
+   * for that call on its next step. The string is recorded on the call's
+   * `tool_output` item, and a resume or a later turn's history reads it there.
    *
    * The structured `TOutput` continues to flow through the block graph
-   * unchanged: `tool_output` items, downstream sequencer steps, devtool,
-   * tests, and replay all see the original value. Both `TInputSchema` and
+   * unchanged: a `tool_output` item's `output`, downstream sequencer steps,
+   * the devtool and tests all see the original value. Both `TInputSchema` and
    * `TOutputSchema` are preserved.
    *
    * The mapper is a property of the block definition. When the block is used
    * as a regular sequencer step (not via `tools: [...]`), the mapper is
    * silently inert.
    *
-   * The mapper is expected to be deterministic: history replay re-runs it
-   * rather than persisting its string output. A non-deterministic formatter
-   * would produce different strings between original turn and replay.
+   * The mapper runs once per call. Only a model that runs its own tool loop
+   * (one with no `generateStep` or `streamStep`) asks for the string again.
    */
   mapModelOutput(
     mapper: (output: TOutput, ctx: BlockContext) => string | Promise<string>

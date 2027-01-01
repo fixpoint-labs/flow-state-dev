@@ -82,6 +82,18 @@ describe("a task's buttons act on the board of the conversation that filed it", 
     expect(context.slice(failedRow.context.length)).toMatch(/"Fix the typo", which failed on Cursor/);
   });
 
+  // Left out, work asked for on an open pull request would open a second one, or leave the branch it was told to stay on.
+  it("re-run goes where the task it re-runs was to go", async () => {
+    const goes = async (destination: Record<string, unknown>) => {
+      const { client, sent } = boardClient({ ok: true, taskId: "task_2" }, failedRow);
+      await actionsOn(client).rerun(listed({ destination }), "teammates.codex");
+      return sent.at(-1)!.input.input;
+    };
+    expect(await goes({ workIn: "worktree", landOn: "pull-request", pullRequest: 12 })).toEqual({ pullRequest: 12 });
+    expect(await goes({ workIn: "current-branch", landOn: null, pullRequest: null })).toEqual({ workIn: "current-branch" });
+    expect(await goes({ workIn: "worktree", landOn: "local-branch", pullRequest: null })).toEqual({ workIn: "worktree", landOn: "local-branch" });
+  });
+
   it("re-run of a task filed with no brief carries just the line naming it", async () => {
     const { context: _, ...bare } = failedRow;
     const { client, sent } = boardClient({ ok: true, taskId: "task_2" }, { ...bare, status: "cancelled" });
@@ -95,12 +107,12 @@ describe("a task's buttons act on the board of the conversation that filed it", 
     expect(sent.map((s) => s.action)).toEqual(["getTask_tasks"]);
   });
 
-  it("cancel, steer, release and retry go to the same board's own actions", async () => {
+  it("cancel, steer, start and retry go to the same board's own actions", async () => {
     const { client, sent } = boardClient({ ok: true });
     const actions = actionsOn(client);
     await actions.cancel("task_1");
     await actions.steer("task_1", "Only line 1.");
-    await actions.release("task_1");
+    await actions.start(listed({ id: "task_1", status: "waiting" }));
     await actions.retry("task_1");
     expect(sent.map(({ action, input, sessionId }) => [action, input, sessionId])).toEqual([
       ["updateTask_tasks", { id: "task_1", status: "cancelled" }, "wks_cos"],

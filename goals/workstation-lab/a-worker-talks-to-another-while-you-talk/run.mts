@@ -24,8 +24,8 @@
  *      project anywhere on the screen, the run goes through
  *      Claude Code, a worktree of the checkout gets one commit that changes the
  *      README's first line and nothing else, the checkout itself is untouched
- *      until you accept the review from its popup (merge locally), which lands
- *      the checkout at that commit, and the result lands in lead's
+ *      until you accept the review from its popup, which ends the task and
+ *      leaves the commit on its branch, and the result lands in lead's
  *      conversation as the coding task's.
  *
  * Inputs are held out: the launch date is drawn at random and written into the
@@ -148,11 +148,6 @@ function scratchCheckout(dir: string, typo: Fixture["typos"][number], rest: stri
   writeFileSync(join(checkout, "README.md"), `${typo.readme}\n${rest}`);
   writeFileSync(join(checkout, ".gitignore"), ".flow-state/data/\n");
   git(checkout, "init", "-q", "-b", "main");
-  // Merge locally runs a plain `git merge`; a machine set to never fast-forward would make a merge
-  // commit, and step 5's "at the run's commit" would fail on the machine, not the lab. This checkout's
-  // own settings override the global ones.
-  git(checkout, "config", "merge.ff", "true");
-  git(checkout, "config", "branch.main.mergeOptions", "--ff");
   git(checkout, "-c", "user.email=goal@example.com", "-c", "user.name=goal", "add", ".");
   git(checkout, "-c", "user.email=goal@example.com", "-c", "user.name=goal", "commit", "-q", "-m", "init");
   return checkout;
@@ -392,7 +387,7 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
       // Step 3's second line goes in as soon as lead has filed researcher a task, before its result can land.
       let secondSentAt: number | undefined;
       let replyBeforeSecond = false;
-      const card = conversation(page).locator("[data-entry=task]").filter({ hasText: new RegExp(`Asked ${researcher} to `, "i") });
+      const card = conversation(page).locator("[data-entry=task]").filter({ has: page.getByRole("button", { name: new RegExp(`^Asked ${researcher} to `, "i") }) });
       for (const until = sentAsk + fixture.answerWithinMs; Date.now() < until; ) {
         if ((await card.count()) > 0) {
           replyBeforeSecond = (await entriesOf(page)).some(isResult);
@@ -463,6 +458,8 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
       const before = diskOf(checkout);
       await tell(page, lead, fixture.fix);
       const tasks = conversation(page).locator("[data-entry=task]");
+      // By its words: pressed anywhere else, a task's line unfolds in place.
+      const openTask = (n: number) => tasks.nth(n).locator("button[aria-label]:not([aria-expanded])").first().click();
       // Only the cards lead files from here on are this step's.
       const earlier = (await entriesOf(page)).filter((e) => e.kind === "task").length;
       const cardsNow = (es: Drawn[]) => es.filter((e) => e.kind === "task").slice(earlier);
@@ -509,22 +506,21 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
 
       let ended = await readUntil(page, (es) => cardsNow(es).some(settled) || reviewsNow(es).length > 0, fixture.runWithinMs);
       // A run that committed waits for your review. The disk is read first, while the work is the
-      // run's alone; then you accept it from its popup, as a person would, and it lands in your checkout.
+      // run's alone; then you accept it from its popup, as a person would, and the work stays on its branch.
       const waiting = cardsNow(ended.entries).findIndex((e) => e.status === "waiting on you");
       const reviewLine = reviewsNow(ended.entries).length > 0;
       let reviewed: { commit: string | undefined } | undefined;
       if (waiting >= 0 || reviewLine) {
         reviewed = { commit: runOnDisk() };
-        // The card's Open and the line's Open open the same popup.
-        if (waiting >= 0) await tasks.nth(earlier + waiting).click();
+        // The task's words and the review line's Open open the same popup.
+        if (waiting >= 0) await openTask(earlier + waiting);
         else await reviews.nth(earlierReviews).getByRole("button", { name: /^Open review: / }).click();
-        const review = page.getByRole("dialog", { name: /^Coding task: / }).getByRole("region", { name: "Your review" });
-        // The lab's working folder has no remote, so the one way to land is a merge into it.
-        const accept = review.getByRole("button", { name: "Merge locally", exact: true });
+        const review = page.getByRole("dialog", { name: /^Coding task: / });
+        const accept = review.locator("[data-task-button]").getByText("Accept", { exact: true });
         if (await accept.waitFor({ timeout: 30_000 }).then(() => true, () => false)) {
           await accept.click();
-          evidence.push("5: the run waited for your review; accepted from its popup, merged locally");
-        } else fail("5", `the task waits on you, but its popup offers no "Merge locally"`);
+          evidence.push("5: the run waited for your review; accepted from its popup");
+        } else fail("5", `the task waits on you, but its popup offers no "Accept"`);
         await page.keyboard.press("Escape");
         ended = await readUntil(page, (es) => cardsNow(es).some((e) => e.status !== undefined && ENDED.test(e.status)), 120_000);
       }
@@ -540,7 +536,7 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
       if (said !== null) fail("5", `the page offers or asks for a project: "${said[0].slice(0, 200)}"`);
       if (run?.status === "done") {
         // The run, opened from its line in a popup: it went through Claude Code.
-        await tasks.nth(earlier + filed.indexOf(run)).click();
+        await openTask(earlier + filed.indexOf(run));
         const popup = page.getByRole("dialog", { name: /^Coding task: / });
         let runText: string | null = "";
         // The run's steps are read once the popup opens; give them time to arrive.
@@ -550,20 +546,25 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
         if (!/Claude Code/.test(runText ?? "")) fail("5", `the run's steps don't show it ran on Claude Code: "${(runText ?? "").slice(0, 200)}"`);
         await page.keyboard.press("Escape");
 
-        // The ending lands as one line, "Coding task finished: …", that opens the task.
+        // The ending is told once: by the task's own entry, or by a line, "Coding task finished: …", where something came between.
         const isCodingEnd = (e: { kind: string; label: string }) => e.kind === "result" && /^Coding task (finished|couldn't finish)/.test(e.label);
-        const result = await readUntil(page, (es) => es.some((e, i) => i > fixAt(es) && isCodingEnd(e)), 60_000);
-        const resultAt = result.entries.map(isCodingEnd).lastIndexOf(true);
-        if (resultAt < 0 || resultAt < fixAt(result.entries)) fail("5", "the result never landed in lead's conversation as the coding task's");
-        else if (/^Coding task couldn't finish/.test(result.entries[resultAt]!.label)) fail("5", `the coding task's last result is a failure: "${result.entries[resultAt]!.text}"`);
+        const taskAt = (es: Drawn[]) => es.map((e) => e.kind).lastIndexOf("task");
+        const between = (es: Drawn[]) => es.slice(taskAt(es) + 1, es.findIndex((e, i) => i > taskAt(es) && isCodingEnd(e))).some((e) => e.kind === "assistant" || e.kind === "user");
+        // Lead's words about the ending come after it, so the wait is for them.
+        const result = await readUntil(page, (es) => es.slice(taskAt(es) + 1).some((e) => e.kind === "assistant"), 60_000);
+        const lines = result.entries.filter((e, i) => i > fixAt(result.entries) && isCodingEnd(e));
+        const again = over("5 · endings drawn right under their own task", between(result.entries) ? [] : lines, { emptyIs: "the claim: the task's entry told it once" });
+        if (taskAt(result.entries) < fixAt(result.entries)) fail("5", "the coding task's entry is gone from lead's conversation");
+        else if (lines.some((e) => /^Coding task couldn't finish/.test(e.label))) fail("5", `the coding task's result is a failure: "${lines.at(-1)!.text}"`);
+        else if (again[0] !== undefined) fail("5", `the ending is told twice, by the task's entry and by a line right under it: "${again[0].text}"`);
       }
       if (reviewed === undefined) runOnDisk();
       else if (reviewed.commit !== undefined) {
-        // Accepted and merged: the checkout is now at the run's commit, and holds nothing else.
-        const landed = diskOf(checkout);
-        if (landed.head !== reviewed.commit) fail("5", `after the merge the checkout is at ${landed.head.slice(0, 8)}, not the run's commit ${reviewed.commit.slice(0, 8)}`);
-        else if (landed.status !== before.status) fail("5", "after the merge the checkout's working tree holds more than the run's commit");
-        else evidence.push(`5: the checkout is at the run's commit ${reviewed.commit.slice(0, 8)}`);
+        // Accepting merges nothing: the checkout is where it was, and the run's commit is still on its branch.
+        const after = diskOf(checkout);
+        if (after.head !== before.head || after.status !== before.status) fail("5", `Accept changed the checkout: it is at ${after.head.slice(0, 8)}, was at ${before.head.slice(0, 8)}`);
+        else if (git(checkout, "for-each-ref", "--contains", reviewed.commit, "--format=%(refname:short)", "refs/heads").trim() === "") fail("5", `no branch holds the run's commit ${reviewed.commit.slice(0, 8)} after Accept`);
+        else evidence.push(`5: the checkout is untouched, and the run's commit ${reviewed.commit.slice(0, 8)} is still on its branch`);
       }
     } finally {
       await browser.close();

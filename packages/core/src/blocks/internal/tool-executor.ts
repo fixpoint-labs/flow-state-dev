@@ -16,7 +16,7 @@ import type { GeneratorTool } from "../generator";
 import { toError } from "./utils";
 import { withDeadline } from "../../helpers/with-timeout";
 import { mergeRetryPolicy, runWithRetryPolicy } from "../../helpers/retry-policy";
-import { emitToolOutputAround } from "./emit-tool-output";
+import { emitToolOutputAround, ToolModelOutputMapError } from "./emit-tool-output";
 import { runRecordingModelResult } from "./record-model-result";
 import {
   buildCacheKey,
@@ -52,10 +52,11 @@ export interface ToolExecutorConfig {
   alias?: string;
   // FIX-814.
   /**
-   * The tool's `mapModelOutput` mapper, when declared. Applied once
-   * at settle time to compute the persisted `tool_output.modelOutput`.
+   * The tool's `mapModelOutput` mapper, when declared. Applied once per call,
+   * as it settles: the text is recorded as `tool_output.modelOutput` and
+   * returned as {@link ToolResult.modelText}.
    */
-  mapModelOutput?: (output: unknown, ctx: BlockContext) => unknown | Promise<unknown>;
+  mapModelOutput?: (output: unknown, ctx: BlockContext) => string | Promise<string>;
   // FIX-2174.
   /**
    * The calling generator's run, marked once this tool starts: an overflow
@@ -63,6 +64,12 @@ export interface ToolExecutorConfig {
    * SDK-owned loop, where the generator sees no step boundary.
    */
   progress?: { pastFirstCall: boolean };
+}
+
+/** What a tool call settles with: its output, and what its `mapModelOutput` made of it for the model. */
+export interface ToolResult {
+  output: unknown;
+  modelText?: string;
 }
 
 /**
@@ -75,12 +82,16 @@ export function buildToolExecutor(
   tool: GeneratorTool,
   config: ToolExecutorConfig,
   ctx: BlockContext,
-): (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<unknown> {
+): (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<ToolResult> {
   const { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard } = config;
   const { timeoutMs, retry } = { ...(ctx as InternalBlockContext)._flowToolDefaults, ...flowTools?.defaults };
   const retryPolicy = mergeRetryPolicy(retry, undefined);
 
   return async (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => {
+    let modelText: string | undefined;
+    const mapModelOutput = config.mapModelOutput === undefined
+      ? undefined
+      : async (output: unknown) => (modelText = await config.mapModelOutput!(output, ctx));
     const cacheable = tool.config.cacheable;
     let cacheMiss: { key: string; cfg: BlockCacheableConfig; store: ToolCacheStore } | undefined;
     if (cacheable !== undefined) {
@@ -93,10 +104,17 @@ export function buildToolExecutor(
         agentName,
         options?.toolCallId,
         config.alias,
-        config.mapModelOutput,
+        mapModelOutput,
       );
-      if (cacheResult.kind === "hit") return cacheResult.output;
-      if (cacheResult.kind === "in-flight") return cacheResult.promise;
+      if (cacheResult.kind === "hit") return { output: cacheResult.output, modelText };
+      if (cacheResult.kind === "in-flight") {
+        const output = await cacheResult.promise;
+        // The call this one joined can be another generator's, whose copy of the tool maps differently.
+        await mapModelOutput?.(output).catch((error: unknown) => {
+          throw new ToolModelOutputMapError(tool.name, error);
+        });
+        return { output, modelText };
+      }
       if (
         cacheResult.kind === "miss" &&
         cacheResult.key !== undefined &&
@@ -254,7 +272,7 @@ export function buildToolExecutor(
     };
 
     if (options?.toolCallId === undefined) {
-      return await runAndRecord(() => runAttempts());
+      return { output: await runAndRecord(() => runAttempts()) };
     }
     const attribution = {
       callId: options.toolCallId,
@@ -267,11 +285,9 @@ export function buildToolExecutor(
       // reused across steps — mirroring the step-folded tool path (FIX-814).
       ...(options.stepNumber !== undefined ? { stepNumber: options.stepNumber } : {}),
       ...(config.alias !== undefined ? { alias: config.alias } : {}),
-      ...(config.mapModelOutput !== undefined
-        ? { mapModelOutput: (output: unknown) => config.mapModelOutput!(output, ctx) }
-        : {}),
+      mapModelOutput,
     };
-    return await runAndRecord(() =>
+    const output = await runAndRecord(() =>
       emitToolOutputAround(tool, ctx, args, attribution, (_outerCtx, toolOutputId) =>
         runAttempts((scopedCtx) => {
           (scopedCtx as { _blockOutputHint?: { kind: "ref"; sourceItemId: string } })
@@ -279,6 +295,7 @@ export function buildToolExecutor(
         }),
       ),
     );
+    return { output, modelText };
   };
 }
 
@@ -295,7 +312,7 @@ async function tryServeFromCache(
   agentName: string | undefined,
   toolCallId: string | undefined,
   alias: string | undefined,
-  mapModelOutput: ((output: unknown, ctx: BlockContext) => unknown | Promise<unknown>) | undefined,
+  mapModelOutput: ((output: unknown) => Promise<string>) | undefined,
 ): Promise<
   | { kind: "hit"; output: unknown }
   | { kind: "in-flight"; promise: Promise<unknown> }
@@ -332,9 +349,7 @@ async function tryServeFromCache(
         agentName,
         model: ctx._currentModelIdentity,
         ...(alias !== undefined ? { alias } : {}),
-        ...(mapModelOutput !== undefined
-          ? { mapModelOutput: (output: unknown) => mapModelOutput(output, ctx) }
-          : {}),
+        mapModelOutput,
         cached: {
           ageMs,
           ...(entry.sourceTask !== undefined ? { sourceTask: entry.sourceTask } : {}),

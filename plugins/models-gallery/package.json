@@ -1,0 +1,14 @@
+{
+  "name": "models-gallery",
+  "version": "1.1.1",
+  "private": true,
+  "description": "See new, top-ranked and free models you don't have yet, add one, and give it to a teammate.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": {
+    "category": "diagnostics",
+    "icon": "icon.svg"
+  }
+}

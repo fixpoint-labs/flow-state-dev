@@ -18,7 +18,7 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { _electron, type ElectronApplication, type Page } from "playwright";
@@ -28,6 +28,7 @@ import { startStubModel, stubAnswer, type StubCall } from "../../workstation-ins
 import { intentFreeEnv } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { ask } from "../../lib/workstation-turn.mts";
+import { installDialog } from "../../lib/workstation-screens.mts";
 import type { Tell } from "../../lib/verdict.mts";
 import { goalDistArgs } from "../../../apps/workstation-desktop/scripts/packaging.mts";
 import { platformDecisions } from "../../../apps/workstation-desktop/src/platform.ts";
@@ -187,7 +188,7 @@ async function enabledHash(home: string, folder: string, name: string): Promise<
 
 /**
  * Leg d: a pack opened with the running app. The page sends it to the upload route, and the window
- * opens the Plugins screen's preview at the reported origin, behind its one Approve. What is staged
+ * opens the Plugins screen's install dialog at the reported origin, behind its one Apply. What is staged
  * is that pack, read back as the operator's own scripts can (the secret in the folder's data), and
  * nothing is installed or enabled before Approve; the same read without the secret, or with a wrong
  * one, is refused. Then the person approves: after the restart the plugin is installed, enabled at
@@ -195,7 +196,9 @@ async function enabledHash(home: string, folder: string, name: string): Promise<
  */
 async function packLeg(fail: Fail, tell: Pick<Tell, "over">, page: Page, home: string, folder: string, origin: string, pack: string): Promise<string> {
   const handed = await openWithApp(home, pack);
-  const approval = page.locator("[data-plugin-approval]");
+  // The Plugins screen opens its install dialog at the staged pack: its preview, and its one Apply.
+  const dialog = installDialog(page);
+  const approval = dialog.locator('[data-change-kind="install"]');
   const shown = await approval.waitFor({ state: "visible", timeout: 60_000 }).then(() => true, () => false);
   if (!shown) {
     const refusal = (await page.locator('[aria-label="Plugin not installed"]').textContent().catch(() => null)) ?? "no refusal shown";
@@ -220,7 +223,7 @@ async function packLeg(fail: Fail, tell: Pick<Tell, "over">, page: Page, home: s
   if (shown) {
     // The person approves; the screen applies and restarts. The window leaves the page while the
     // server restarts and comes back on the next ready, so only then is the listing the new server's.
-    await approval.locator("[data-approve]").click();
+    await dialog.locator("[data-approve]").click();
     const left = await page.waitForURL((url) => url.protocol === "file:", { timeout: 60_000 }).then(() => true, () => false);
     if (!left) fail("d:enabled", `after Approve the window never left ${page.url()} for the restart`);
     const back = await page
@@ -242,6 +245,8 @@ async function packLeg(fail: Fail, tell: Pick<Tell, "over">, page: Page, home: s
     else if (state !== "ready") fail("d:enabled", `after the restart the server lists ${state === undefined ? `no ${PLUGIN_NAME} among ${listed.length} plugin(s)` : `${PLUGIN_NAME} as ${state}`}, not ready`);
     after = `approved: enabled at ${String(hash).slice(0, 12)}…, listed ${state} after the restart`;
   }
+  // A dialog left open (a refused pack, or none approved) would cover the page the later legs use.
+  if (await dialog.isVisible().catch(() => false)) await page.keyboard.press("Escape");
   return `pack: ${basename(pack)} staged as ${String(preview.name)} ${String(preview.version)} (${String(preview.hash).slice(0, 12)}…), the Plugins screen's approval at ${origin}, nothing installed before Approve; without the secret: ${refusals.map((r) => r.status).join(", ")}; ${after}`;
 }
 
@@ -417,8 +422,11 @@ function connections(port: number): string {
   }
 }
 
-/** The app's own log (the server's output and its Quit steps): Linux keeps it in the app-data folder; macOS in the account's real ~/Library/Logs. */
-const appLogFile = (home: string) => [join(home, "app-data", "logs", "workstation.log"), join(userInfo().homedir, "Library", "Logs", "Workstation", "workstation.log")].find(existsSync);
+/** The app's own log (the server's output and its Quit steps), in the launch's own app-data folder, or nothing before it wrote one. */
+function appLogFile(home: string): string | undefined {
+  const file = join(home, "app-data", "logs", "workstation.log");
+  return existsSync(file) ? file : undefined;
+}
 
 /** The app's own log, last lines. */
 function logTail(home: string, lines = 40): string {
@@ -514,6 +522,27 @@ async function trustedUnder(home: string, folder: string): Promise<boolean> {
   }
 }
 
+/** The switch between the page's two themes, whose choice the page keeps in the browser. */
+const THEME = 'button[role="switch"][aria-label="Night theme"]';
+
+/**
+ * Leg f: the person who switched the theme, then quit, opens the app again. The page comes up with
+ * the theme they chose: what it keeps in the browser outlived the relaunch.
+ */
+async function relaunchLeg(fail: Fail, home: string, chosen: string | null): Promise<string> {
+  const app = await launch(home);
+  try {
+    const page = await app.firstWindow();
+    await page.waitForURL(LOOPBACK_PAGE, { timeout: 180_000 });
+    await page.locator(THEME).waitFor({ timeout: 60_000 });
+    const now = await page.locator(THEME).getAttribute("aria-checked");
+    if (chosen === null || now !== chosen) fail("f:kept", `the theme switch was ${chosen} before Quit and is ${now} after the relaunch, at ${page.url()}`);
+    return `relaunch: ${page.url()}, the theme switch still ${now}`;
+  } finally {
+    await closeApp(app);
+  }
+}
+
 /** One person's first launch on `home`, through Quit, grading a, b and e for the folder it ends on. */
 async function oneLaunch(leg: string, fail: Fail, home: string, folder: string, pick?: string, packed?: { tell: Pick<Tell, "over">; pack: string; evidence: string[] }): Promise<string> {
   const app = await launch(home);
@@ -532,6 +561,12 @@ async function oneLaunch(leg: string, fail: Fail, home: string, folder: string, 
     // Leg c, on the default launch (the one that also opens a pack).
     const turn = packed === undefined ? "" : `; ${await turnLeg(fail, new URL(url).origin)}`;
     if (packed !== undefined) packed.evidence.push(await packLeg(fail, packed.tell, page, home, folder, new URL(url).origin, packed.pack));
+    // Leg f's choice, away from the theme the page opened on.
+    let chosen: string | null = null;
+    if (packed !== undefined) {
+      await page.locator(THEME).click();
+      chosen = await page.locator(THEME).getAttribute("aria-checked");
+    }
     const pids = descendants(app.process().pid!);
     pids.push(app.process().pid!);
     const roles = rolesOf(app.process().pid!, pids);
@@ -563,7 +598,8 @@ async function oneLaunch(leg: string, fail: Fail, home: string, folder: string, 
         // Already gone.
       }
     }
-    return `${leg}: page ${url} from ${nodes}${turn}; ${pids.length} processes gone and the port closed ${result.ms} ms after Quit`;
+    const again = packed === undefined ? "" : `; ${await relaunchLeg(fail, home, chosen)}`;
+    return `${leg}: page ${url} from ${nodes}${turn}; ${pids.length} processes gone and the port closed ${result.ms} ms after Quit${again}`;
   } finally {
     await closeApp(app);
   }

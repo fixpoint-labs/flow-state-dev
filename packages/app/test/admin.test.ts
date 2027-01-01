@@ -104,10 +104,10 @@ const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string()
 /** The start secret the tests' host was handed, as `start` hands it to the admin flow. */
 const SECRET = "the-start-secret";
 
-async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources, live, signsIn }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean; live?: NonNullable<Parameters<typeof appAdmin>[0]["live"]>; signsIn?: boolean } = {}) {
+async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources, live, onApplied, signsIn }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean; live?: NonNullable<Parameters<typeof appAdmin>[0]["live"]>; onApplied?: (folder: string, text: string) => void; signsIn?: boolean } = {}) {
   box.plant(workingRoot, { ".flow-state/settings.json": "{}\n" });
   if (trusted) await grantTrust(workingRoot, []);
-  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }), ...(live === undefined ? {} : { live }), ...(signsIn === undefined ? {} : { signsIn }) });
+  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }), ...(live === undefined ? {} : { live }), ...(onApplied === undefined ? {} : { onApplied }), ...(signsIn === undefined ? {} : { signsIn }) });
   const state = createFlowState({
     flows: [...admin.flows],
     adapters: [admin.adapter],
@@ -364,6 +364,18 @@ describe("what the settings view says about the server", () => {
     await save({ labels: ["c"], title: "Notes" });
     expect(applied.at(-1)).toEqual({ labels: ["c"], title: "Notes" });
     expect((await op.plugins()).changed).toBe(true);
+  });
+
+  // The restart parent goes back to this text when a later restart fails, so it must never hold a change no server has run on.
+  it("reports the settings file it runs on after a live save, and not while another change in it waits for a restart", async () => {
+    const ran: [string, unknown][] = [];
+    const { as } = await open({ live: { settings: ["labels"], apply: () => {} }, onApplied: (folder, text) => ran.push([folder, JSON.parse(text)]) });
+    const save = (value: Record<string, unknown>) => as(OPERATOR).change("saveSettings", { scope: "folder", value });
+    await save({ labels: ["a"] });
+    expect(ran).toEqual([[join(box.root, ".flow-state"), { "note-app": { labels: ["a"] } }]]);
+    await save({ labels: ["a"], title: "Notes" });
+    await save({ labels: ["b"], title: "Notes" });
+    expect(ran).toHaveLength(1);
   });
 
   it("keeps waiting for a restart after a live save when the file was edited by hand before it", async () => {
@@ -914,6 +926,31 @@ describe("plugins from the page", () => {
     expect(bad).not.toHaveProperty("icon");
   });
 
+  // FIX-3266: a plugin's key is named before it is installed, set like any other key, and taken only while the plugin is on.
+  it("shows the keys a plugin asks for before Apply, takes them on the keys route once it is on, and refuses them again once it is off", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const keys = [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example" }];
+    const manifest = JSON.stringify({ name: "notes-sync", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { keys } });
+    await op.upload((await packed("notes-sync", { "package.json": manifest })).bytes);
+    const { output } = await op.change("previewPlugin", {});
+    expect(output).toMatchObject({ ok: true, keys });
+    // Staged isn't enabled: nothing takes the key yet.
+    expect((await op.setKeys({ keys: { NOTES_API_KEY: "notes-secret-1234" } })).status).toBe(400);
+    await op.change("applyPlugin", { hash: output!.hash });
+    expect((await op.plugins()).plugins).toMatchObject([{ name: "notes-sync", state: "ready", keys }]);
+    expect((await op.keys()).keys.find((k) => k.name === "NOTES_API_KEY")).toEqual({ name: "NOTES_API_KEY", from: null, ending: null, plugins: [{ plugin: "notes-sync", title: "Notes", sentTo: "https://api.notes.example" }] });
+    expect((await op.setKeys({ keys: { NOTES_API_KEY: "notes-secret-1234" } })).status).toBe(200);
+    expect(readFileSync(join(folderScope(), ".env"), "utf8")).toContain("NOTES_API_KEY=notes-secret-1234");
+    // The key is in the key file and nowhere the page or settings.json reads.
+    expect(JSON.stringify([await op.keys(), await op.plugins()])).not.toContain("notes-secret");
+    expect(readFileSync(join(folderScope(), "settings.json"), "utf8")).not.toContain("notes-secret");
+    await op.change("turnPluginOff", { scope: "folder", name: "notes-sync" });
+    expect((await op.keys()).keys.some((k) => k.name === "NOTES_API_KEY")).toBe(false);
+    expect((await op.setKeys({ keys: { NOTES_API_KEY: "again" } })).status).toBe(400);
+    expect((await op.change("turnPluginOn", { scope: "folder", name: "notes-sync" })).output).toMatchObject({ enabled: false, keys });
+  });
+
   it("refuses Apply once the staged tree changed after its preview, or for a hash the preview didn't show, installing nothing", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
@@ -964,7 +1001,7 @@ describe("plugins from the page", () => {
     expect(existsSync(folder)).toBe(true);
 
     const shown = await op.change("turnPluginOn", { scope: "folder", name: "release-notes" });
-    expect(shown.output).toEqual({ enabled: false, name: "release-notes", files: ["notes/hello.md", "package.json"], hash });
+    expect(shown.output).toEqual({ enabled: false, name: "release-notes", files: ["notes/hello.md", "package.json"], workingRootFiles: [], hash });
     expect(await readEnables(folderScope())).toEqual({});
     // Its files changed since it was shown: the hash named is no longer the tree's.
     box.plant(folder, { "notes/extra.md": "added by hand\n" });
@@ -1112,6 +1149,10 @@ describe("a plugin with plugin dependencies, from the page", () => {
     const listed = (await op.plugins()).plugins;
     expect(listed.find((plugin) => plugin.name === "tally")).toMatchObject({ stopsLoading: ["notes-extra"] });
     expect(listed.find((plugin) => plugin.name === "notes-extra")).toMatchObject({ removeOffers: ["tally"] });
+    // And each row's version, the plugins it needs, and the enable it is held to, for the Plugins screen to show.
+    expect(listed.find((plugin) => plugin.name === "tally")).toMatchObject({ version: "2.1.3", enabled: { hash: output.dependencies[0]!.hash, source: "npm:tally@2.1.3" } });
+    expect(listed.find((plugin) => plugin.name === "tally")?.needs).toBeUndefined();
+    expect(listed.find((plugin) => plugin.name === "notes-extra")).toMatchObject({ needs: ["tally", "base"], enabled: { hash: output.hash } });
     expect((await op.change("removePlugin", { scope: "folder", name: "notes-extra", alsoRemove: ["tally"] })).status).toBe("completed");
     expect(existsSync(join(folderScope(), "plugins/tally"))).toBe(false);
     expect(await readEnables(folderScope())).toEqual({});

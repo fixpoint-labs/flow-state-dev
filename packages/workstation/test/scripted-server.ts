@@ -9,7 +9,8 @@
  * here draws an entry. The goal check (`goals/workstation-lab/`) and the
  * contract test (`test/contract/`) prove the real host; this proves the UI.
  *
- * Three teammates, each with one conversation, and a hidden
+ * Three teammates, each with its main conversation and any the page starts beside
+ * it (named, closed and opened again as the server does), and a hidden
  * coder for each coding agent. Your first ask to
  * Lead makes it message researcher; researcher looks the fact up and
  * replies. The stand-in files no tasks: a conversation's tasks are read
@@ -29,6 +30,7 @@ import { createElement, type ReactNode } from "react";
 import { ClientHttpError, type Client, type ClientFetch, type SessionConnectionStatus } from "@flow-state-dev/client";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/browser";
+import { inboxItems } from "@flow-state-dev/orchestration/inbox";
 import {
   isOpenMessage,
   RECEIVED_MESSAGE_DATA_TYPE,
@@ -53,6 +55,7 @@ type ScriptedTeammate = {
   harness?: string;
   icon?: string;
   color?: string;
+  avatar?: string | null;
   /** A hired teammate's own instructions; a file's teammate's are its file's (`coreInstructions`). */
   instructions?: string | null;
   additionalInstructions?: string | null;
@@ -87,8 +90,12 @@ export interface ScriptedOptions {
   retrySources?: readonly string[];
   /** The settings a worker's flow shows, by worker id, for one on a flow of its own. Default: the team's own flow's. */
   shownSettings?: Record<string, string[]>;
+  /** The `userSession` each worker says, by worker id, in place of its own above. */
+  userSessions?: Record<string, "ongoing" | "as-needed">;
   /** The plugin each worker came with, by worker id, as the lab's context says it. Default none. */
   plugins?: Record<string, string>;
+  /** Each plugin's icon, by plugin name. Default none. */
+  pluginIcons?: Record<string, string>;
   /** Every read of a conversation's items fails, as a server that can't read the session's history does. */
   historyUnreadable?: boolean;
 }
@@ -111,8 +118,10 @@ export interface ScriptedServer {
   readonly sends: { sessionId: string; text: string; attachments: readonly FileContent[] }[];
   /** Each session harness-manager's `refreshPullRequests` was sent in, in order: the page's start-up refresh and each *Refresh*. */
   readonly pullRequestRefreshes: string[];
-  /** Worker `worker`'s conversation's id, as `ensureWorkerSession` answers it. */
+  /** Worker `worker`'s main conversation's id, as `ensureWorkerSession` answers it. */
   conversationOf(worker: string): string;
+  /** Another app's or tab's session with `worker`, beside its main one: its id. */
+  startSession(worker: string, title?: string): string;
   /** Another tab's line to conversation `sessionId`, with files, through the worker flow's door. */
   send(sessionId: string, text: string, attachments?: readonly FileContent[]): Promise<void>;
   /** Every conversation's feed hears `state` from now on, as its stream would say it. */
@@ -149,7 +158,7 @@ const RESPOND = "respond";
 const RECEIVE = TURN_ACTIONS.find((action) => action !== RESPOND && /receive/i.test(action)) ?? "messageReceived";
 
 const ROSTER: ScriptedTeammate[] = [
-  { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", delegates: "all", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
+  { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", userSession: "ongoing", delegates: "all", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
   { id: "teammates.researcher", name: "Researcher", icon: "hex", color: "teal", role: "Finds facts for the team. File it a task for a fact or a lookup." },
   { id: "teammates.writer", name: "Writer", icon: "tally", color: "violet", role: "Drafts and tightens copy. File it a task for a draft." },
   { id: "teammates.plugin-builder", name: "Plugin Builder", role: "Builds plugin drafts in the background.", userSession: "none" },
@@ -193,6 +202,9 @@ interface ScriptedWorker {
   lastActiveAt: number;
   /** Messages the server defers: each waits until no turn runs. */
   deferred: Job[];
+  /** Its name, and the marks an app keeps on it, as the metadata call writes them. */
+  title?: string;
+  metadata?: Record<string, unknown>;
 }
 
 /** A scripted step: wait, then run. */
@@ -231,10 +243,13 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     if (!found) throw new Error(`no worker ${id}`);
     return found;
   };
-  const bySession = (sessionId: string) => [...workers.values()].find((w) => w.sessionId === sessionId);
+  /** The sessions beside the main ones, oldest first: each a conversation of its own with its teammate. */
+  const beside: ScriptedWorker[] = [];
+  const everyConversation = () => [...workers.values(), ...beside];
+  const bySession = (sessionId: string) => everyConversation().find((w) => w.sessionId === sessionId);
   const ofSession = (sessionId: string) => bySession(sessionId) ?? (() => { throw refused(404, `no session ${sessionId}`); })();
   const turnOf = (requestId: string) => {
-    for (const w of workers.values()) {
+    for (const w of everyConversation()) {
       const turn = w.turns.find((t) => t.id === requestId);
       if (turn !== undefined) return { w, turn };
     }
@@ -248,7 +263,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
   /** The next turn's hold, by worker: its script waits on it. */
   const holds = new Map<string, Promise<void>>();
   /** Each open approval, by suspension id: its worker and turn. */
-  const approvals = new Map<string, { w: ScriptedWorker; turn: Turn }>();
+  const approvals = new Map<string, { w: ScriptedWorker; turn: Turn; kind: "approval" | "input"; prompt: string; title?: string; since: number }>();
   /** Each live read's coverage callback: what the socket says, as `setConnection` sets it. */
   const coverageListeners = new Set<(coverage: "covered" | "lost") => void>();
   /** What a session follow's read answers now, as `setConnection` sets it: a refusal status, or reads that land. */
@@ -337,7 +352,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
             const suspensionId = nextId("sus");
             const question = { kind: "question", title: "Contributor role", prompt: "What should the new contributor work on?" };
             const args = { questions: [question] };
-            approvals.set(suspensionId, { w, turn: t });
+            approvals.set(suspensionId, { w, turn: t, kind: "input", prompt: question.prompt, title: question.title, since: now() });
             store(w, t.id, { type: "tool_output", status: "failed", error: { code: "SUSPENSION", message: "suspended" }, toolCall: { callId: nextId("call"), name: "askUser", arguments: JSON.stringify(args) } });
             store(w, t.id, { type: "suspension", reason: "user_input", kind: "input", suspensionId, title: question.title, message: question.prompt, allow: ["submit"] });
           },
@@ -351,7 +366,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
           600,
           () => {
             const suspensionId = nextId("sus");
-            approvals.set(suspensionId, { w, turn: t });
+            approvals.set(suspensionId, { w, turn: t, kind: "approval", prompt: "Publish the draft to the team page?", since: now() });
             store(w, t.id, { type: "suspension", reason: "user_approval", suspensionId, message: "Publish the draft to the team page?" });
           },
         ],
@@ -501,6 +516,8 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
   const door = (sessionId: string, text: string, files: readonly FileContent[] = [], requestId?: string): Turn => {
     const w = ofSession(sessionId);
     sends.push({ sessionId, text, attachments: files });
+    // The server names a session the user started from what is said in it; here, the line itself.
+    if (workers.get(w.teammate.id) !== w) w.title ??= text;
     return startTurn(w, { kind: "user", text }, requestId, files);
   };
 
@@ -515,9 +532,9 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       teamName: null,
       forkedFrom: null,
       edited: teammate.edited === true,
-      userSession: teammate.takesTasks ? "none" : (teammate.userSession ?? "as-needed"),
-      settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
-      shownSettings: options.shownSettings?.[teammate.id] ?? (teammate.takesTasks ? ["harness"] : ["icon", "color", "model", "suggestions", "preferredCoder"]),
+      userSession: teammate.takesTasks ? "none" : (options.userSessions?.[teammate.id] ?? teammate.userSession ?? "as-needed"),
+      settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.avatar === undefined ? {} : { avatar: teammate.avatar }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
+      shownSettings: options.shownSettings?.[teammate.id] ?? (teammate.takesTasks ? ["harness"] : ["icon", "color", "avatar", "model", "suggestions", "preferredCoder"]),
     }));
   const hire = ({ id, description, instructions, settings }: { id: string; description?: string; instructions?: string; settings?: Partial<ScriptedTeammate> }) => {
     if (workers.has(id) && !fired.has(id)) throw new Error(`"${id}" is already on your roster`);
@@ -583,6 +600,24 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       .map(logEntry)
       .filter((m) => ((m.from === id || m.to === id) && isOpenMessage(m)) || ids.includes(m.id) || (m.inReplyTo !== undefined && ids.includes(m.inReplyTo)))
       .sort((a, b) => a.at - b.at);
+  /** Start a session beside `id`'s main one. */
+  const openBeside = (id: string, title?: string): ScriptedWorker => {
+    const w: ScriptedWorker = { teammate: worker(id).teammate, sessionId: `conversation:${id}:${nextId("s")}`, items: [], turns: [], lastActiveAt: now(), deferred: [], ...(title === undefined ? {} : { title }) };
+    beside.push(w);
+    notify();
+    return w;
+  };
+  /** The inbox view: each open approval and question, in the session it was asked in, by the Inbox's own rule. */
+  const inbox = () => ({
+    items: inboxItems({
+      rows: [],
+      suspensions: [...approvals].map(([suspensionId, { w, turn, kind, prompt, title, since }]) => ({
+        sessionId: w.sessionId, flowId: "agent", requestId: turn.id, suspensionId, kind, prompt, since, ...(title === undefined ? {} : { title }), detail: { sessionId: w.sessionId, workerId: w.teammate.id },
+      })),
+      flowOf: () => "agent",
+    }),
+    tasks: [],
+  });
   /** The session turns view's rows: the newest turns, oldest first, each with the first turn its history window held. */
   const sessionTurns = ({ sessionId }: { sessionId: string }) => {
     const turns = bySession(sessionId)?.turns ?? [];
@@ -621,18 +656,22 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       return rosterEntries();
     },
     context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: options.delegates ?? { [LEAD]: "all" as const }, plugins: options.plugins ?? {} }),
+    icons: () => options.pluginIcons ?? {},
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },
       { harness: "cursor", label: "Cursor", ready: true, reason: null, remedy: null, unanswered: false },
     ],
-    // Only a teammate has a conversation; it runs while a turn of its does.
+    // Only a teammate has conversations: its main one, then the others, latest first. One runs while a turn of its does.
     workerSessions: ({ worker: id }) => {
-      const w = workers.get(id);
-      return w === undefined || w.teammate.takesTasks
-        ? []
-        : [{ id: w.sessionId, title: "Untitled", worker: id, updatedAt: w.lastActiveAt, running: w.turns.some((t) => t.status === "in_progress"), state: {}, isDefault: true, waiting: [] }];
+      const main = workers.get(id);
+      if (main === undefined || main.teammate.takesTasks) return [];
+      const others = beside.filter((w) => w.teammate.id === id).reverse().sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+      return [main, ...others].map((w) => ({
+        id: w.sessionId, title: w.title ?? "Untitled", worker: id, updatedAt: w.lastActiveAt, running: w.turns.some((t) => t.status === "in_progress"), state: {}, isDefault: w === main, closed: w !== main && w.metadata?.workforceClosed === true,
+      }));
     },
+    inbox,
     sessionTurns,
     workerMessages,
     delegates: (_input, sessionId) => delegatesOf(ofSession(sessionId)),
@@ -650,16 +689,16 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     },
   };
 
-  const sessionSummary = (w: ScriptedWorker) => ({ id: w.sessionId, flowKind: "agent", userId: "you", updatedAt: w.lastActiveAt, createdAt: 1, state: {} });
+  const sessionSummary = (w: ScriptedWorker) => ({ id: w.sessionId, flowKind: "agent", userId: "you", updatedAt: w.lastActiveAt, createdAt: 1, state: {}, ...(w.title === undefined ? {} : { title: w.title }), ...(w.metadata === undefined ? {} : { metadata: w.metadata }) });
   /** A request summary, as the session's requests read lists one. */
   const requestSummary = (t: Turn) => ({ id: t.id, actionName: t.action, status: t.status, source: t.source, startedAtMs: t.startedAt });
   const flow = (address: string) => ({
     identity: async () => ({ userId: "you", orgId: "org" }),
-    // A worker's conversation is at its own id here, whatever the client derived: the one conversation the screen opens.
-    createSession: async ({ state = {} }: { state?: Record<string, unknown> } = {}) => {
+    // A worker's main conversation is at its own id here, whatever the client derived. One started with no id is a new one beside it.
+    createSession: async ({ sessionId, state = {} }: { sessionId?: string; state?: Record<string, unknown> } = {}) => {
       const w = [...workers.values()].find((candidate) => Object.values(state).includes(candidate.teammate.id));
       if (w === undefined) throw refused(400, `no worker in ${JSON.stringify(state)}`);
-      return sessionSummary(w);
+      return sessionSummary(sessionId === undefined ? openBeside(w.teammate.id) : w);
     },
     async send(action: string, input: { message?: string }, sendOptions: { sessionId: string; requestId?: string; stream?: boolean; attachments?: FileContent[] }) {
       // Harness-manager's pass over the recorded pull requests: the stand-in records none, so it reads none.
@@ -787,6 +826,14 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       async get(sessionId: string) {
         return sessionSummary(ofSession(sessionId));
       },
+      // A name replaces the last one, and `metadata` merges, as the server's call does.
+      async updateMetadata(sessionId: string, { title, metadata }: { title?: string; metadata?: Record<string, unknown> }) {
+        const w = ofSession(sessionId);
+        if (title !== undefined) w.title = title;
+        if (metadata !== undefined) w.metadata = { ...w.metadata, ...metadata };
+        notify();
+        return sessionSummary(w);
+      },
       // No conversation is listed at the client's derived address: an open always makes it, here at its own id.
       async list() {
         return [];
@@ -864,6 +911,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     sends,
     pullRequestRefreshes,
     conversationOf: (id) => worker(id).sessionId,
+    startSession: (id, title) => openBeside(id, title).sessionId,
     send: async (sessionId, text, attachments = []) => void door(sessionId, text, attachments),
     followed: (sessionId) => followedSessions.has(sessionId),
     setConnection(state) {

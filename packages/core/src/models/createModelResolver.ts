@@ -26,18 +26,18 @@ import {
   INTENT_NAME_REGEX,
   canonicalizeIntentName,
   GATEWAY_ENV_VARS,
-  NOT_ALLOWED,
   PROVIDER_ENV_VARS,
   type ParsedModelString,
 } from "./providerDetection";
 import { createFallbackModel, type FallbackModelEntry } from "./fallbackModel";
-import { modelKey, routesInOrder } from "./model-list";
+import { modelKey, NOT_ALLOWED, routesInOrder } from "./model-list";
 import { moveOnFor, Rests, type ModelFallback } from "./move-on";
 import { wrapAiSdkModel } from "./createAiSdkModelResolver";
 import { keyEnding, paidFrom } from "./model-account";
 import { markEvaluationModelAccount, markEvaluationModelGateway, onEvaluationFailure } from "./evaluationModelGateway";
 import { reorderByPreference, normalizePreference } from "./reorderByPreference";
 import { warnOnceDev } from "../helpers/deprecation";
+import { modelStallOf } from "../errors/model-stall";
 import { UnresolvedIntentError } from "../errors/unresolved-intent-error";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
@@ -520,7 +520,7 @@ function parseConfigModelString(
  */
 function spelledFor(via: string, providerName: string, modelId: string): string {
   if (providerName !== "anthropic") return modelId;
-  return via === DIRECT ? modelId.replaceAll(".", "-") : modelId.replace(/(\d)-(\d{1,2})(?!\d)/, "$1.$2");
+  return via === DIRECT ? modelId.replace(/(\d)\.(\d{1,2})(?!\d)/, "$1-$2") : modelId.replace(/(\d)-(\d{1,2})(?!\d)/, "$1.$2");
 }
 
 /** OpenRouter's own ids for evaluation models that go by another name in a model string. The `~` id is its newest Jev. */
@@ -1176,6 +1176,7 @@ export function createModelResolver(
       // Direct: provider/model
       const providerName = parsed.provider;
       const modelId = parsed.modelId;
+      const directId = spelledFor(DIRECT, providerName, modelId);
       const identity = { requested: identityOverrides?.requested ?? modelString };
 
       const explicit = explicitProviders?.get(providerName);
@@ -1183,7 +1184,7 @@ export function createModelResolver(
       let directError: unknown;
       if (explicit !== undefined) {
         try {
-          directLanguageModel = explicit(modelId);
+          directLanguageModel = explicit(directId);
         } catch (err) {
           // Explicit factory threw (e.g. a provider that isn't loadable in a
           // bundled runtime). Don't poison directLoadFailed — that set is for
@@ -1201,7 +1202,7 @@ export function createModelResolver(
         // (dynamic import) on first generate/stream.
         const loaded = createLazyGeneratorModel(modelString, async () => {
           const providerResolver = await loadPackageProvider(providerName);
-          return wrapAiSdkModel(providerResolver(modelId), modelString, identity);
+          return wrapAiSdkModel(providerResolver(directId), modelString, identity);
         });
         model = paidFrom(loaded, providerAccount(providerName));
       } else {
@@ -1608,7 +1609,9 @@ export function createModelResolver(
     );
     return onEvaluationFailure(model, (error) => {
       const why = moveOnFor(error);
-      if (why !== undefined) rests.rest(place, why);
+      if (why === undefined) return;
+      // An evaluator that ran past its limit says its model is slow, not that the account is out: every reply there would move for it.
+      rests.rest(place, modelStallOf(error) === undefined ? why : { ...why, kind: "model" });
     });
   }
 
@@ -1636,7 +1639,7 @@ export function createModelResolver(
     // author passes to the evaluator. This is the one place the evaluation
     // path's precedence departs from a generator string's.
     if (!GATEWAY_ONLY_EVALUATION_PROVIDERS.has(providerName)) {
-      const fromProvider = await evaluationFromProvider(providerName, modelId, modelString);
+      const fromProvider = await evaluationFromProvider(providerName, spelledFor(DIRECT, providerName, modelId), modelString);
       if (fromProvider !== undefined) return fromProvider;
     }
     const gw = findGatewayForProvider(providerName);

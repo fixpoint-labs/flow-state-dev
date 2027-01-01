@@ -47,6 +47,7 @@ import {
   type OwnHold,
 } from "../tasks";
 import { TaskWriteRefusedError } from "../tasks/collection/refused-write";
+import { isTaskStatus } from "../tasks/schema/task-status";
 import type { TaskUpdateField } from "../tasks/collection/field-rules";
 import { withoutNoticeMarkers, cancelledDependents } from "../tasks/notice/task-notice";
 import { MAX_STEERS } from "../tasks/schema/steer";
@@ -100,7 +101,8 @@ const taskNotFoundError = (id: string) => ({ ok: false as const, error: "task_no
 
 /**
  * The longest input or output `getTask` returns, in characters of JSON. A tool's output is
- * recorded on the turn, so a longer value comes back cut, with `inputCut` / `outputCut` set.
+ * recorded on the turn, so a longer value comes back cut, with `inputCut` / `outputCut` set;
+ * a cut output also says its whole length, and `outputFrom` reads on from there.
  */
 export const READ_OUTPUT_LIMIT = 20_000;
 
@@ -137,11 +139,15 @@ function withCurrentId(current: Task | undefined): { current?: { id: string } } 
   return current === undefined ? {} : { current: { id: current.id } };
 }
 
-/** A value as `getTask` returns it: whole, or its JSON cut to {@link READ_OUTPUT_LIMIT}. */
-export function readable(value: unknown): { value: unknown; cut: boolean } {
+/**
+ * A value as `getTask` returns it: whole, or {@link READ_OUTPUT_LIMIT} characters of its text
+ * (itself when a string, else its JSON) starting at `from`. `cut` says text is left after the
+ * slice; `length` is the whole text's, so a reader can page to its end.
+ */
+export function readable(value: unknown, from = 0): { value: unknown; cut: boolean; length: number } {
   const text = typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
-  if (text.length <= READ_OUTPUT_LIMIT) return { value, cut: false };
-  return { value: text.slice(0, READ_OUTPUT_LIMIT), cut: true };
+  if (from === 0 && text.length <= READ_OUTPUT_LIMIT) return { value, cut: false, length: text.length };
+  return { value: text.slice(from, from + READ_OUTPUT_LIMIT), cut: from + READ_OUTPUT_LIMIT < text.length, length: text.length };
 }
 
 /** What a task waits on now: its open holds. */
@@ -177,11 +183,14 @@ async function oneFilingAtATime<T>(board: string, file: () => Promise<T>): Promi
 
 /**
  * One task as `getTask` reads it, with input, output and metadata each cut to
- * {@link READ_OUTPUT_LIMIT}. Exported so a woken turn can show an ending in the tool's shape.
+ * {@link READ_OUTPUT_LIMIT}; its output read from character `outputFrom`. Exported so a woken
+ * turn can show an ending in the tool's shape.
  */
-export function readTaskView(t: Task, rows: readonly Task[]) {
+export function readTaskView(t: Task, rows: readonly Task[], outputFrom = 0) {
   const taskInput = t.input === undefined ? undefined : readable(t.input);
-  const output = t.output === undefined ? undefined : readable(t.output);
+  const output = t.output === undefined ? undefined : readable(t.output, outputFrom);
+  // Its whole length whenever this read is not all of it, so the reader knows where it ends.
+  const paged = output !== undefined && (output.cut || outputFrom > 0);
   const metadata = t.metadata === undefined ? undefined : readable(t.metadata);
   const current = currentFor(t, latestCompletedByRoot(rows).get(t.followUpOf ?? t.id));
   const currentOutput = current?.output === undefined ? undefined : readable(current.output);
@@ -202,7 +211,9 @@ export function readTaskView(t: Task, rows: readonly Task[]) {
     ...(t.resultTo !== undefined ? { resultTo: t.resultTo } : {}),
     ...(t.target !== undefined ? { target: t.target } : {}),
     ...(taskInput !== undefined ? { input: taskInput.value, ...(taskInput.cut ? { inputCut: true as const } : {}) } : {}),
-    ...(output !== undefined ? { output: output.value, ...(output.cut ? { outputCut: true as const } : {}) } : {}),
+    ...(output !== undefined
+      ? { output: output.value, ...(output.cut ? { outputCut: true as const } : {}), ...(paged ? { outputLength: output.length } : {}) }
+      : {}),
     ...(t.checkpointed === true ? { checkpoint: true as const } : {}),
     ...(t.statusNote !== undefined ? { statusNote: t.statusNote } : {}),
     ...(t.error !== undefined ? { error: t.error } : {}),
@@ -756,10 +767,26 @@ function ownQuestionsOf(questions: UserQuestions, deadline: number | undefined):
   });
 }
 
+/**
+ * A stop that ended with no answer: its question was withdrawn, or its task cancelled. It says the
+ * turn is over, since the model reads here only what this turn was asked, never what the user said
+ * meanwhile, and would put the same question again as its reply.
+ */
+const QUESTION_CALLED_OFF = {
+  ok: true as const,
+  cancelled: true as const,
+  note: "This was called off while you waited: the user doesn't need it any more and has been told. Do nothing more for it, don't ask again, and end your turn without writing a reply.",
+};
+
+/** Beside a question the user skipped: without it the model puts the same question again as its reply. */
+const QUESTION_SKIPPED_NOTE =
+  "The user skipped a question: they chose not to answer it. Don't ask it again, here or in your reply. Go on without the answer if you can; if you can't, say in one line what you left undone.";
+
 /** The answer to one question asked by a stop. */
 const stopAnswerSchema = z.union([
   z.object({ prompt: z.string(), answered: z.literal(true), answer: z.unknown() }),
   z.object({ prompt: z.string(), answered: z.literal(false), deadline: z.literal(true) }),
+  z.object({ prompt: z.string(), answered: z.literal(false), skipped: z.literal(true) }),
 ]);
 
 /**
@@ -773,7 +800,7 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
   const words = (q: { prompt: string; title?: string }) => ({ prompt: q.prompt, ...(q.title !== undefined ? { title: q.title } : {}), ...wait });
   if (first.kind === "approval") {
     const answer = await ctx.suspendForUser({ kind: "approval", ...words(first) });
-    if (answer.cancelled) return { ok: true as const, cancelled: true as const };
+    if (answer.cancelled) return QUESTION_CALLED_OFF;
     const said = {
       ok: true as const,
       kind: "approval" as const,
@@ -790,7 +817,7 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
   if (first.kind === "review") {
     try {
       const answer = await ctx.suspendForUser({ kind: "review", ...words(first), data: first.data });
-      if (answer.cancelled) return { ok: true as const, cancelled: true as const };
+      if (answer.cancelled) return QUESTION_CALLED_OFF;
       return { ok: true as const, kind: "review" as const, answered: true as const, answer: answer.answer };
     } catch (error) {
       if (!(error instanceof SuspensionTimeoutError)) throw error;
@@ -801,15 +828,20 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
   const answers: z.infer<typeof stopAnswerSchema>[] = [];
   for (const ask of questions) {
     try {
-      const answer = await ctx.suspendForUser({ kind: "input", ...words(ask) });
-      if (answer.cancelled) return { ok: true as const, cancelled: true as const };
+      const answer = await ctx.suspendForUser({ kind: "input", optional: true, ...words(ask) });
+      if (answer.cancelled) return QUESTION_CALLED_OFF;
+      if ("skipped" in answer) {
+        answers.push({ prompt: ask.prompt, answered: false as const, skipped: true as const });
+        continue;
+      }
       answers.push({ prompt: ask.prompt, answered: true as const, answer: answer.answer });
     } catch (error) {
       if (!(error instanceof SuspensionTimeoutError)) throw error;
       answers.push({ prompt: ask.prompt, answered: false as const, deadline: true as const });
     }
   }
-  return { ok: true as const, kind: "question" as const, answers };
+  const skipped = answers.some((one) => "skipped" in one);
+  return { ok: true as const, kind: "question" as const, answers, ...(skipped ? { note: QUESTION_SKIPPED_NOTE } : {}) };
 }
 
 /**
@@ -867,8 +899,8 @@ export function createUserQuestionTool(options: TaskTurnToolOptions) {
       z.object({ ok: z.literal(true), kind: z.literal("approval"), approved: z.boolean(), deadline: z.literal(true).optional(), answer: z.unknown().optional(), taskCancelled: z.literal(true).optional() }),
       z.object({ ok: z.literal(true), kind: z.literal("review"), answered: z.literal(true), answer: z.unknown() }),
       z.object({ ok: z.literal(true), kind: z.literal("review"), answered: z.literal(false), deadline: z.literal(true) }),
-      z.object({ ok: z.literal(true), kind: z.literal("question"), answers: z.array(stopAnswerSchema) }),
-      z.object({ ok: z.literal(true), cancelled: z.literal(true) }),
+      z.object({ ok: z.literal(true), kind: z.literal("question"), answers: z.array(stopAnswerSchema), note: z.string().optional() }),
+      z.object({ ok: z.literal(true), cancelled: z.literal(true), note: z.string() }),
       z.object({ ok: z.literal(false), error: z.string() }),
     ]),
     execute: async (input, ctx) => {
@@ -1616,7 +1648,14 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       .passthrough(),
     outputSchema: z.union([
       // A cancel names the dependents it took along; a kept message says what didn't follow it (`note`).
-      z.object({ ok: z.literal(true), cancelled: z.array(z.string()).optional(), note: z.string().optional() }),
+      // A discard of a row under an old status says so, and names the open tasks left waiting on it (`stranded`).
+      z.object({
+        ok: z.literal(true),
+        cancelled: z.array(z.string()).optional(),
+        note: z.string().optional(),
+        discarded: z.literal(true).optional(),
+        stranded: z.array(z.string()).optional(),
+      }),
       z.object({ ok: z.literal(false), error: z.string(), taskId: z.string().optional() }),
     ]),
     execute: async (input, ctx) => {
@@ -1675,6 +1714,22 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       const current = collection.get(input.id);
       if (!current) return taskNotFoundError(input.id);
 
+      // A row stored under a status the board no longer knows refuses every write by that word, a
+      // cancel included: a person's or an app's cancel discards it, with the holds and wait on it.
+      // A model's cancel keeps the refusal.
+      if (input.status === "cancelled" && via === "action" && !isTaskStatus(current.status) && collection.discard !== undefined) {
+        // A delete: only for a caller who reaches the row, by the request's verified identity, as a retry.
+        if (!callerReaches(ctx, current)) return taskNotFoundError(input.id);
+        const discarded = await collection.discard(input.id);
+        if (discarded.outcome === "declined") return declinedWriteToolError(input.id, discarded, STATUS_CLAUSE);
+        // No cascade: that would read the old row as ended. The open tasks that named it, as a
+        // dependency or as their parent, stay as they are, so the caller is told which.
+        const stranded = collection
+          .list()
+          .filter((task) => !isTerminalStatus(task.status) && (task.deps?.includes(input.id) === true || task.parent === input.id))
+          .map((task) => task.id);
+        return { ok: true as const, discarded: true as const, ...(stranded.length > 0 ? { stranded } : {}) };
+      }
       if (input.status === "cancelled") {
         try {
           // A model's own cancel in its own turn: the call's result tells its filer, so it owes no notice.
@@ -1940,7 +1995,11 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       "context and input), every field you can edit before it starts, how it stands, its " +
       "worker's latest status note, and its output: the result so far while it runs, or its " +
       "result once it completed. checkpoint: true means the output came from a reported " +
-      "checkpoint. Its error when it failed. holds are what it waits on now: a question " +
+      "checkpoint. An output longer than " +
+      `${READ_OUTPUT_LIMIT.toLocaleString("en-US")} characters (of its JSON, when not text) comes ` +
+      "back cut: outputCut is true and outputLength is its whole length; read the rest with " +
+      "outputFrom, the character to start at, before you answer from it. Its error when it " +
+      "failed. holds are what it waits on now: a question " +
       "(answer it with updateTask, naming it), or a stop for the user. current is the latest follow-up in its chain that completed, with its output: " +
       "the version that stands now; output stays the task's own. steers are the messages sent " +
       "into it, oldest first, each marked taken once its work read it. When this read is how you " +
@@ -1953,6 +2012,12 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     inputSchema: z
       .object({
         id: z.string(),
+        outputFrom: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe("Read the output from this character on: the next part of an output that came back cut."),
         ...(wait
           ? {
               wait: z.boolean().optional().describe("Wait until the task ends, or until the deadline, before reading it."),
@@ -1992,8 +2057,10 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           inputCut: z.literal(true).optional(),
           /** The task's output: its result, or its worker's latest checkpoint; a string, cut, when too long to return. */
           output: z.unknown().optional(),
-          /** True when `output` was cut to {@link READ_OUTPUT_LIMIT} characters. */
+          /** True when text of the output is left after this read's {@link READ_OUTPUT_LIMIT} characters. */
           outputCut: z.literal(true).optional(),
+          /** The output's whole length in characters, when this read is not all of it: page to it with `outputFrom`. */
+          outputLength: z.number().optional(),
           /** True when `output` is a checkpoint its worker reported (`reportProgress`). */
           checkpoint: z.literal(true).optional(),
           /** Its worker's last one-line progress note. */
@@ -2038,7 +2105,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       z.object({ ok: z.literal(false), error: z.string(), taskId: z.string().optional() }),
     ]),
     execute: async (raw, ctx) => {
-      const input = raw as { id: string; wait?: unknown; deadline?: unknown };
+      const input = raw as { id: string; outputFrom?: number; wait?: unknown; deadline?: unknown };
       // Before the schema could drop them: a wait this request can't make is refused by name.
       if (!wait && (input.wait !== undefined || input.deadline !== undefined)) {
         return {
@@ -2113,7 +2180,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       await collection.loadFollowUpsOf?.(t.followUpOf ?? t.id);
       return {
         ok: true as const,
-        task: readTaskView(t, collection.list()),
+        task: readTaskView(t, collection.list(), input.outputFrom),
         ...(cancelled.length > 0 ? { cancelled } : {}),
       };
     },
@@ -2123,13 +2190,13 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   if (!claimless) return [createTask, getTask, listTasks, updateTask];
 
   /**
-   * Retry a failed or cancelled task: back to waiting with its id, history and spend, one more
+   * Retry a failed, cancelled or stuck task: back to waiting with its id, history and spend, one more
    * attempt counted. A person's or app's move, so only an action offers it.
    */
   const retryTask = defineTool({
     name: named("retryTask"),
     description:
-      "Retry a task that failed or was cancelled: the same task goes back to waiting and runs again, " +
+      "Retry a task that failed, was cancelled, or is stuck (open, with no run working on it): the same task goes back to waiting and runs again, " +
       "keeping its id, its messages, its output so far and what it has spent, with one more try. " +
       "A completed task isn't retried: file a follow-up. A refusal names the rule.",
     inputSchema: z.object({ id: z.string() }),
@@ -2182,7 +2249,7 @@ function retryDeclinedError(task: Task, reason: TaskWriteDeclineReason, lookup: 
       if (task.status === "done") {
         return refuse("task_finished", `task "${task.id}" completed, and a completed task's output never changes. File a follow-up with createTask({ followUpOf: "${task.id}" }) for more work.`);
       }
-      return refuse("not_finished", `task "${task.id}" is ${task.status}: only a task that failed or was cancelled is retried. Cancel it, or send it a message, while it is open.`);
+      return refuse("not_finished", `task "${task.id}" is ${task.status}: only a task that failed, was cancelled, or has no run working on it is retried. Cancel it, or send it a message, while it is open.`);
   }
 }
 

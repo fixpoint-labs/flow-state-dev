@@ -8,7 +8,7 @@
  */
 // The run's clock, moved between beats: imported first, so every module reads it.
 import { moveTo } from "../../webhook-routing/polls-each-event-once-without-a-webhook/clock.mts";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -16,33 +16,35 @@ import { createClient, type Client, type ClientFetch } from "@flow-state-dev/cli
 import { serve, type ServeHandle } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import { LIST_ROUTINES_ACTION, ROSTER_FLOW, routinesOfView } from "@flow-state-dev/workforce/browser";
-import { REPO_ROOT, goalTmpDir, loadFixture, silentLogger, sleep } from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, silentLogger, sleep } from "../../lib/index.mts";
 import { type ModulePatch } from "../../lib/module-patch.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import * as contract from "../../../labs/test-support/contract.ts";
 import type { ScriptedCall, ScriptedStep } from "../../../labs/test-support/contract.ts";
 import type { ListedRoutine as Routine } from "@flow-state-dev/workforce/browser";
 import { openWorkstation } from "../../../packages/workstation/host.mts";
-import { openClaudeCodeStyle } from "../../../labs/claude-code-style/host.mts";
-import { LAB_USERS, openLab as openDevTeam } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { selectHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { LAB_USERS, openLab as openDevTeam } from "../../lib/devteam/host.mts";
+import { selectHarness } from "../../lib/devteam/harness.mts";
 import { startStubGitHub, type StubPull } from "./stub-github.mts";
 
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 /** `GOAL_LEG=scripted` runs legs a–f alone, `GOAL_LEG=real` leg g alone; unset, both. A control runs a–f. */
 const LEG = CONTROL !== "" ? "scripted" : (process.env.GOAL_LEG ?? "");
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("routines-in-the-labs");
-const HOSTS = ["packages/workstation/host.mts", "labs/claude-code-style/host.mts", "packages/shift-manager/teams/devteam/host.mts"];
+const HOSTS = ["packages/workstation/host.mts", "goals/lib/devteam/host.mts"];
 
 /** The controls: each degrades one behaviour in the hosts under test, as they load. */
 const PATCHES: Record<string, ModulePatch[]> = {
   // The hosts don't poll: GitHub's service flow is built without its poll.
-  "no-poll": HOSTS.map((module) => ({ module, from: String.raw`githubServiceFlow\(\{ provider: github, installation, poll: true \}\)`, to: "githubServiceFlow({ provider: github, installation })" })),
+  "no-poll": HOSTS.map((module) => ({ module, from: String.raw`gitHubKit\(\{ provider: github, poll: true \}\)`, to: "gitHubKit({ provider: github })" })),
   // The hosts give the roster no clock index: nothing ticks a clock routine.
-  "no-clock-index": HOSTS.map((module) => ({ module, from: String.raw`index: scheduleIndexAt\(clockDb\),`, to: "" })),
-  // The operator's token reads GitHub for every user of the host. The Claude Code-style and Workstation labs
-  // read GitHub through workforce's `operatorGitHub`, so their patch lands there, once.
-  "shared-token": [...new Set(HOSTS.map((host) => (host === "packages/shift-manager/teams/devteam/host.mts" ? host : "packages/workforce/src/service-flows/github/operator.ts")))].map((module) => ({
+  "no-clock-index": [
+    { module: "packages/workstation/host.mts", from: String.raw`routines: \{ index: sqliteScheduleIndex\(\{ filename: beside\("clock"\) \}\), `, to: "routines: { " },
+    { module: "goals/lib/devteam/host.mts", from: String.raw`index: scheduleIndexAt\(clockDb\),`, to: "" }
+  ],
+  // The operator's token reads GitHub for every user of the host. The Workstation lab
+  // reads GitHub through the GitHub package's `operatorGitHub`, so its patch lands there.
+  "shared-token": ["packages/github/src/operator.ts", "goals/lib/devteam/host.mts"].map((module) => ({
     module,
     from: String.raw`const reads = \(ctx[^)]*\) => [^;]+;`,
     to: "const reads = () => true;"
@@ -51,7 +53,7 @@ const PATCHES: Record<string, ModulePatch[]> = {
 
 // ---- the fixture ------------------------------------------------------------
 
-type HostName = "workstation" | "claude-code-style" | "devteam";
+type HostName = "workstation" | "devteam";
 interface HostEntry {
   worker: string;
   flow: string;
@@ -69,7 +71,7 @@ interface Fixture {
   realModel: { follow: string; list: string; stop: string };
 }
 const F = loadFixture<Fixture>(import.meta.url, "hosts.json");
-/** `GOAL_HOSTS=devteam` (comma-separated) runs those hosts alone; unset, all three. */
+/** `GOAL_HOSTS=devteam` (comma-separated) runs those hosts alone; unset, both. */
 const NAMES = (process.env.GOAL_HOSTS?.split(",") ?? Object.keys(F.hosts)) as HostName[];
 const threadOf = (pr: StubPull) => `github:${pr.owner}/${pr.repo}#${pr.number}`;
 const tokenOf = (name: HostName) => `tok-${name}`;
@@ -159,7 +161,6 @@ interface Host {
 async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, scripted: boolean): Promise<Host> {
   mkdirSync(dir, { recursive: true });
   const entry = F.hosts[name];
-  const github = { githubToken: tokenOf(name), githubApiUrl: stub.apiUrl };
   const script = scriptedHost(name === "devteam" ? entry.worker : undefined);
   const model = scripted ? { modelResolver: script.resolver } : {};
   let state: any;
@@ -174,11 +175,7 @@ async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, s
     writeFileSync(join(workdir, ".gitignore"), ".flow-state/data/\n");
     store = join(dir, "workstation.sqlite");
     clockIndex = join(dir, "workstation-clock.sqlite");
-    state = await openWorkstation({ store, model: "openai/gpt-6-luna", userId: operator, workdir, runsRoot: join(dir, "runs"), scriptedHarnessStepMs: 50, ...model, ...github } as never);
-  } else if (name === "claude-code-style") {
-    store = join(dir, "lab.db");
-    clockIndex = join(dir, "clock.db");
-    state = (await openClaudeCodeStyle({ data: dir, userId: operator, model: "openai/gpt-6-luna", utilityModel: "openai/gpt-6-luna", repositories: [], scriptedStepMs: 50, ...model, ...github } as never)).flowState;
+    state = await openWorkstation({ store, model: "openai/gpt-6-luna", userId: operator, workdir, runsRoot: join(dir, "runs"), scriptedHarnessStepMs: 50, ...model, github: { token: tokenOf(name) }, githubApiUrl: stub.apiUrl } as never);
   } else {
     store = join(dir, "devteam.sqlite");
     clockIndex = join(dir, "devteam-clock.sqlite");
@@ -195,7 +192,8 @@ async function openHost(name: HostName, dir: string, stub: { apiUrl: string }, s
       logger: silentLogger,
       scheduleIndexes: { clock: join(dir, "devteam-clock.sqlite"), poll: join(dir, "devteam-poll.sqlite") },
       ...model,
-      ...github
+      githubToken: tokenOf(name),
+      githubApiUrl: stub.apiUrl
     } as never);
     state = lab.state;
   }
@@ -240,10 +238,10 @@ async function settled(host: Host): Promise<void> {
 type Row = { cell: string; key: string; state: Record<string, any> };
 
 /** Every user-scope row under `prefix` in `host`'s store, read from the SQLite file itself. */
-function rows(host: Host, prefix: string): Row[] {
+function rows(host: Host, prefix: string, scopes: readonly ("user" | "session")[] = ["user"]): Row[] {
   const db = new Database(host.store, { readonly: true, fileMustExist: true });
   try {
-    return (db.prepare("SELECT scope_id, resource_key, state FROM resource_state WHERE scope_type = 'user' AND resource_key LIKE ?").all(`${prefix}%`) as Array<{ scope_id: string; resource_key: string; state: string }>).map((r) => ({
+    return (db.prepare("SELECT scope_id, resource_key, state FROM resource_state WHERE scope_type IN (SELECT value FROM json_each(?)) AND resource_key LIKE ?").all(JSON.stringify(scopes), `${prefix}%`) as Array<{ scope_id: string; resource_key: string; state: string }>).map((r) => ({
       cell: r.scope_id,
       key: r.resource_key,
       state: JSON.parse(r.state)
@@ -273,7 +271,7 @@ const serviceMessages = (host: Host, sessionId: string) =>
 const heard = (host: Host, sessionId: string, text: string) => serviceMessages(host, sessionId).filter((m) => String(m.text).includes(text)).length;
 /** Every stored task row whose goal is `goal`, any user, any board. */
 const tasksFor = (host: Host, goal: string) =>
-  rows(host, "").filter((r) => /(^|\/)tasks?\//.test(r.key) && r.state?.goal === goal);
+  rows(host, "", ["user", "session"]).filter((r) => /(^|\/)tasks?\//.test(r.key) && r.state?.goal === goal);
 
 // ---- why a tick did nothing -------------------------------------------------
 
@@ -371,7 +369,7 @@ await goal("routines › sessions in the labs manage their routines", { model: "
   .control("no-clock-index", { patches: PATCHES["no-clock-index"], mustFail: ["e:files-one-task"] })
   .control("shared-token", { patches: PATCHES["shared-token"], mustFail: ["f:second-refused"], alsoRed: ["f:names-the-token"] })
   .setup(async ({ defer }) => {
-    for (const entry of ["workstation", "claude-code-style", "devteam", "real"]) rmSync(join(SCRATCH, entry), { recursive: true, force: true });
+    for (const entry of ["workstation", "devteam", "real"]) rmSync(join(SCRATCH, entry), { recursive: true, force: true });
     mkdirSync(SCRATCH, { recursive: true });
     const stub = await startStubGitHub({
       tokens: Object.fromEntries(NAMES.map((name) => [tokenOf(name), F.operatorLogin])),
@@ -415,7 +413,7 @@ await goal("routines › sessions in the labs manage their routines", { model: "
     evidence(`a: ${madeEvent.size} hosts saved an event routine and a clock routine through the worker's tools`);
     if (madeEvent.size === 0) return;
 
-    // ---- (b) the roster's listRoutines, read through Workforce's routinesOfView (what Shift Manager's Routines view draws from) ----
+    // ---- (b) the roster's listRoutines, read through Workforce's routinesOfView (what a Routines page draws from) ----
     const listed = async (h: Host): Promise<Routine[]> => {
       const roster = (await h.as(h.operator).flow(ROSTER_FLOW).createSession({})).id;
       return routinesOfView(await h.act(h.operator, ROSTER_FLOW, roster, LIST_ROUTINES_ACTION, {}));

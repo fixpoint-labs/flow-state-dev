@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { utility } from "@flow-state-dev/core";
+import { warningField } from "../outside-text";
 
 // --- Provider enum ---
 
@@ -20,6 +22,7 @@ export type SearchTier = (typeof searchTiers)[number];
 // --- Normalized output ---
 
 export const searchResultSchema = z.object({
+  ...warningField,
   title: z.string(),
   url: z.string(),
   snippet: z.string(),
@@ -32,6 +35,7 @@ export const searchResultSchema = z.object({
 export type SearchResult = z.infer<typeof searchResultSchema>;
 
 export const searchOutputSchema = z.object({
+  ...warningField,
   query: z.string(),
   results: z.array(searchResultSchema),
   answer: z.string().optional(),
@@ -104,6 +108,12 @@ export interface SearchConfig {
    * `tool "search" timed out after <n>`.
    */
   timeoutMs?: number | false;
+  /**
+   * Checks each result, and the provider's own answer, for attempts to misuse the model that reads it
+   * (`utility.outsideTextCheck`). A flagged one comes with a `warning`, and so
+   * does one that couldn't be checked; the user sees a line for each. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
 }
 
 // --- Provider capability descriptor ---

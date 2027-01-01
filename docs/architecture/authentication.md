@@ -158,7 +158,9 @@ an earlier build, is ignored on read.
   `UnattributedOrgError`), with nothing written. Anyone else gets the
   unknown-id answer, and the request listings withhold it. Where nothing
   authenticates, the guard checks nothing, so each request route and listing
-  refuses it itself (`unattributedRequestResponse`). A session stored with
+  refuses it itself (`unattributedRequestResponse`; retry, continue and
+  resume answer one they never run again, such as a webhook's, as an unknown
+  id first: `loadReentrableRequest`). A session stored with
   no organization is refused the same way, whether or not anything
   authenticates: `409 migration-required` from every route that reads or
   writes it by its id (`refuseUnattributedRecord`, `resolveOwnerFlow`), and an
@@ -191,8 +193,9 @@ the work it starts should reach less than the owner could, attaches a mark
 every run it starts carries. Today that door is the webhook transport: the
 delivery's origin (`readDeliveryOrigin`) holds the delivery's runs to their
 own session through `fenceNamedReach` (`state-and-scopes.md` → "Reaching
-another session's resources"). The mark follows dispatches; a wake or a filed task from a
-webhook-born session does not carry it yet (FIX-2686 carries it). See
+another session's resources"). The mark follows dispatches and the wakes such
+a run owes. A message or a task keeps its own, on its record, and the run it
+starts is stamped from that (`DispatchSpec.outside`), however the text arrived. See
 `docs/philosophy.md` tenet 8.
 
 ### The route-auth subject

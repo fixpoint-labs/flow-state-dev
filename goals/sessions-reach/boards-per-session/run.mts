@@ -2,7 +2,7 @@
  * Goal check: boards are per session (FIX-2946). em files a task in one
  * conversation on a real model; coder works it in its own session and files a
  * sub-task there, on its own session's board; coder's task settles on the
- * conversation's board; em's turn starts once; and Shift Manager's screens,
+ * conversation's board; em's turn starts once; and the user's screens,
  * opened before any of it, show the task and the late sub-task. The rows, the
  * assertions and what the control fails are in goal.md.
  *
@@ -11,7 +11,7 @@
  * goal-local flows) and the harness kit (for the coding board view). The
  * person is one verified user; every action goes through the host's door.
  * Every screen is the client's own `watchView` (poll off) over its own socket,
- * on the views Shift Manager reads: the Inbox view (its Tasks board and Inbox),
+ * on the views a page reads: the Inbox view (its Tasks board and Inbox),
  * the conversation board view (its TASKS panel and a task's screen), the
  * coding board view. em's turns are the session turns view's answer. No grade
  * reads a filing's or a settle's return.
@@ -296,7 +296,7 @@ async function runLeg(name: "sqlite" | "postgres", attempt: number, control: str
     const person = client();
     const launch = (await person.flow("agent").createSession({ state: { workerId: EM } })).id;
 
-    // Shift Manager's Tasks board, open before anything is filed, on its own client and socket.
+    // The user's Tasks board, open before anything is filed, on its own client and socket.
     const boardOpenedAt = Date.now();
     const tasksBoard = screen<{ tasks: BoardRow[] }>(client(), inboxViewRef, {});
     screens.push(tasksBoard);
@@ -330,7 +330,7 @@ async function runLeg(name: "sqlite" | "postgres", attempt: number, control: str
       return { failures, evidence: "", filed: false };
     }
 
-    // task-shown: em's task on the launch chat's board, on Shift Manager's Tasks board within 2 s of its filing.
+    // task-shown: em's task on the launch chat's board, on the user's Tasks board within 2 s of its filing.
     const rowsOf = (value: { tasks: BoardRow[] }) => value.tasks;
     const task = firstShown(tasksBoard.seen, rowsOf, (row) => row.id === emTask.id && row.boardRef === `${launch}.tasks`);
     if (task === undefined || task.row.createdAt === null || task.at - task.row.createdAt > SHOWN_WITHIN_MS) {
@@ -408,14 +408,7 @@ function staticSweep({ fail, over }: Pick<LegContext, "fail" | "over">): string 
   );
   const index = over("no-partition-left · the byTaskId index in orchestration", filesMatching(["packages/orchestration/src"], /\bbyTaskId\b/), { emptyIs: "the claim: no task-id index" });
   if (declared.length + named.length + index.length > 0) fail("no-partition-left", `${show({ declared, named, index })}`);
-
-  // A Shift Manager screen reads a board through a session: the board's session view.
-  over("screens-read-across-sessions · Shift Manager sources read", sourcesUnder("packages/shift-manager/src"));
-  const throughSession = over("screens-read-across-sessions · a board read through a session", filesMatching(["packages/shift-manager/src"], /\btaskListViewRef\b/), {
-    emptyIs: "the claim: no screen reads a board through a session"
-  });
-  if (throughSession.length > 0) fail("screens-read-across-sessions", `${throughSession.join(", ")} read a board through a session`);
-  return `no partition left; no Shift Manager screen reads a board through a session`;
+  return "no partition left";
 }
 
 // ── the run ─────────────────────────────────────────────────────────────────
@@ -430,7 +423,7 @@ await goal("sessions-reach › boards are per session", { model: MODEL, issue: "
     defer(() => postgres?.stop());
     return {};
   })
-  .it("no board keeps a partition, and no Shift Manager screen reads a board through a session", ({ fail, over, evidence }) => {
+  .it("no board keeps a partition", ({ fail, over, evidence }) => {
     evidence(staticSweep({ fail, over }));
   })
   .it("per store, the task and the late sub-task show on every screen, and em's turn after the settle starts once", async ({ control, fail, evidence }) => {

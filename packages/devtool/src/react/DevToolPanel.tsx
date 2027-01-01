@@ -27,6 +27,7 @@ import { TraceView } from "./components/workspace/trace-view";
 import { TaskCollectionsView, type RowActions } from "./components/workspace/task-collections-view";
 import type { RowDispatch } from "./components/workspace/task-row-actions";
 import { DispatchRunNodes } from "./components/workspace/dispatch-run-nodes";
+import { CoordinationView } from "./components/workspace/coordination-view";
 import { SuspensionsView } from "./components/workspace/suspensions-view";
 import {
   InventoryProvider,
@@ -39,7 +40,7 @@ import { SessionContextPanel } from "./components/detail/session-context";
 import { TokenUsageSummary } from "./components/detail/token-usage-summary";
 import { FlowStateMark } from "./components/shared/flow-state-mark";
 import { StorageSizeReadout } from "./components/shared/storage-size";
-import { shortSessionId } from "./lib/utils";
+import { cn, shortSessionId } from "./lib/utils";
 import { DEVTOOL_THEMES, THEME_ATTRIBUTE, useDevtoolTheme, type DevtoolTheme } from "./hooks/use-devtool-theme";
 
 import { useRequestStream } from "./hooks/use-request-stream";
@@ -95,6 +96,8 @@ export type DevToolPanelProps = {
    * `readSessionAddress`). The server's ownership check still decides.
    */
   openSessionId?: string;
+  /** The theme the panel opens in until the viewer picks one in its header. Default `"night"`. */
+  defaultTheme?: DevtoolTheme;
 };
 
 export function DevToolPanel({
@@ -105,6 +108,7 @@ export function DevToolPanel({
   userIdControl = "internal",
   className,
   openSessionId,
+  defaultTheme,
 }: DevToolPanelProps) {
   const initialConfig = useMemo(() => ({ userId, bearerToken }), [userId, bearerToken]);
 
@@ -123,14 +127,14 @@ export function DevToolPanel({
           keyed on the visit — see `workspaceKey`. Debug toggles are the
           operator's preference and outlive every switch, so they stay out here.
         */}
-        <PanelContent className={className} />
+        <PanelContent className={className} defaultTheme={defaultTheme} />
       </DebugProvider>
     </DevToolProvider>
   );
 }
 
-function PanelContent({ className }: { className?: string }) {
-  const [theme, setTheme] = useDevtoolTheme();
+function PanelContent({ className, defaultTheme }: { className?: string; defaultTheme?: DevtoolTheme }) {
+  const [theme, setTheme] = useDevtoolTheme(defaultTheme);
   const {
     config,
     activeFlow,
@@ -144,6 +148,11 @@ function PanelContent({ className }: { className?: string }) {
   const [navExpanded, setNavExpanded] = useState(true);
   const [navWidth, setNavWidth] = useState(NAV_EXPANDED_WIDTH);
   const [detailWidth, setDetailWidth] = useState(DETAIL_DEFAULT_WIDTH);
+  // In a page narrower than the three columns, as inside another app, the detail column opens narrower, so the stream
+  // isn't squeezed. Once mounted, not in the first render: a server-rendered page doesn't know the width.
+  useEffect(() => {
+    setDetailWidth(Math.min(DETAIL_DEFAULT_WIDTH, Math.max(DETAIL_MIN_WIDTH, window.innerWidth - MAIN_MIN_WIDTH - NAV_EXPANDED_WIDTH)));
+  }, []);
 
   // The session under the selected instance, and nothing else. The panel used
   // to fold in a second, locally-restored "sticky" session, which meant the
@@ -504,7 +513,7 @@ function PanelContent({ className }: { className?: string }) {
   // render in which the run is open under the other instance, and the reads
   // that render fires would be addressed to the wrong copy.
   const handleOpenDispatchRun = useCallback(
-    (run: ChildSessionSummary) => {
+    (run: Pick<ChildSessionSummary, "id" | "flowId">) => {
       if (activeFlowId === null || effectiveSessionId === run.id) return;
       selectWorkspace(run.flowId ?? activeFlowId, run.id);
     },
@@ -978,6 +987,7 @@ function PanelContent({ className }: { className?: string }) {
               <TabsList>
                 <TabsTrigger value="stream">Stream</TabsTrigger>
                 <TabsTrigger value="trace">Trace</TabsTrigger>
+                <TabsTrigger value="coordination">Coordination</TabsTrigger>
                 <TabsTrigger value="tasks">Tasks</TabsTrigger>
                 <TabsTrigger value="suspensions">Suspensions</TabsTrigger>
                 <InventoryTabTrigger />
@@ -1026,6 +1036,15 @@ function PanelContent({ className }: { className?: string }) {
               />
             </TabsContent>
 
+            <TabsContent value="coordination" className="flex-1 min-h-0 m-0">
+              <CoordinationView
+                sessionId={effectiveSessionId}
+                requestGroups={requestGroups}
+                dispatchRuns={dispatchRuns}
+                onOpenSession={handleOpenDispatchRun}
+              />
+            </TabsContent>
+
             <TabsContent value="tasks" className="flex-1 min-h-0 m-0 overflow-auto">
               <TaskCollectionsView
                 items={taskItems}
@@ -1062,13 +1081,14 @@ function PanelContent({ className }: { className?: string }) {
         <div
           role="separator"
           aria-orientation="vertical"
+          hidden={activeTab === "coordination"}
           className="relative z-10 -mx-0.5 w-1 shrink-0 cursor-col-resize bg-transparent hover:bg-fs-blue"
           onMouseDown={(e) => onStartResize("detail", e.clientX)}
         />
 
-        {/* Detail panel */}
+        {/* Detail panel. The Coordination tab has a side column of its own, so it is hidden there, and kept mounted so it holds what it read. */}
         <aside
-          className="flex flex-col border-l border-fs-ink/30 bg-fs-inspector overflow-auto"
+          className={cn("flex flex-col border-l border-fs-ink/30 bg-fs-inspector overflow-auto", activeTab === "coordination" && "hidden")}
           style={{ width: `${detailWidth}px` }}
         >
           <div className="flex-1 divide-y divide-fs-ink/20 [&>*]:px-4 [&>*]:py-3.5">

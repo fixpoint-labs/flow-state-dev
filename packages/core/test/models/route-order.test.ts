@@ -78,6 +78,25 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     vi.unstubAllEnvs();
   });
 
+  // The gateways list `claude-sonnet-5.6`, and Anthropic answers only `claude-sonnet-5-6`.
+  // A model name copied from a gateway's list must work whether or not the app sets an order.
+  it("asks Anthropic for a version in Anthropic's spelling, with an order or without one", async () => {
+    for (const routeOrder of [["direct", "openrouter", "vercel"], undefined]) {
+      const { calls, options } = accounts();
+      await createModelResolver({ ...options, routeOrder })(dotted(SONNET)).generate({ messages });
+      expect(calls).toEqual(["anthropic claude-sonnet-5-6"]);
+    }
+  });
+
+  it("leaves the other dots in a model id alone, such as Bedrock's", async () => {
+    const id = "us.anthropic.claude-sonnet-4-5-20250929-v1";
+    for (const routeOrder of [["direct"], undefined]) {
+      const { calls, options } = accounts();
+      await createModelResolver({ ...options, routeOrder })(`anthropic/${id}`).generate({ messages });
+      expect(calls).toEqual([`anthropic ${id}`]);
+    }
+  });
+
   it("asks the maker's own key first, and says nothing when it answers", async () => {
     const { calls, options } = accounts();
     const result = await createModelResolver(options)(SONNET).generate({ messages });
@@ -247,6 +266,27 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     await expect(runForTest(block, "state", createMockContext({ resolveModel }))).rejects.toThrow();
     await expect(runForTest(block, "state", createMockContext({ resolveModel }))).rejects.toThrow();
     expect(asked).toEqual(["openrouter", "vercel"]);
+  });
+
+  // One slow check must not send every reply to another account, or to a backup model.
+  it("other models keep using an account after an evaluator there never answers, and move off it once it is spent", async () => {
+    const { calls, options } = accounts();
+    let answer = () => new Promise<never>(() => {});
+    const openrouter = {
+      ...(options.gateways!.openrouter as object),
+      evaluationModel: (id: string) => ({ specificationVersion: "v4", provider: "openrouter", modelId: id, supportedQuestionTypes: ["boolean"], doEvaluate: () => answer() }),
+    };
+    const resolveModel = createModelResolver({ ...options, routeOrder: ["openrouter", "vercel"], gateways: { ...options.gateways, openrouter } } as CreateModelResolverOptions);
+    const check = () => runForTest(evaluator({ name: "judge", model: "typesafe-ai/jev", questions: { ok: boolean("Is it ok?") }, timeout: { stepMs: 20 } }), "state", createMockContext({ resolveModel }));
+
+    await expect(check()).rejects.toThrow("sent no answer");
+    await resolveModel(SONNET).generate({ messages });
+    expect(calls.splice(0)).toEqual(["openrouter anthropic/claude-sonnet-5.6"]);
+
+    answer = async () => { throw new APICallError({ message: "spent", url: "https://provider.example", requestBodyValues: {}, statusCode: 402 }); };
+    await expect(runForTest(evaluator({ name: "judge", model: "openai/gpt-6-luna", questions: { ok: boolean("Is it ok?") } }), "state", createMockContext({ resolveModel }))).rejects.toThrow("spent");
+    await resolveModel(SONNET).generate({ messages });
+    expect(calls).toEqual(["vercel anthropic/claude-sonnet-5.6"]);
   });
 
   it("asks the gateway for a gateway-only evaluation model, even when the app brought its library", async () => {

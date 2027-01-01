@@ -80,10 +80,10 @@ type FlowError = Error & {
 | `ValidationError` | No | Schema validation failure |
 | `NetworkError` | Yes | Network connectivity issues |
 | `TimeoutError` | Yes | Operation exceeded timeout |
-| `RateLimitError` | Yes | Provider rate limit hit |
+| `RateLimitError` | Yes | Provider rate limit hit. An account out of budget isn't one, though its status is 429 too: it stays a plain `execution_error`, not retryable |
 | `ModelError` | Yes | Model provider error |
 | `ContextLengthError` | No | Prompt exceeded the model's context window — resending the same input fails identically, so the caller must shrink it. Core's: the generator raises it at the model call (`firstModelCall` says whether a step or tool had run), so a flow can `.rescue` it by class; `historySummary`'s `answering` compacts and answers once more. The engine's classifier reports the same class for a raw provider error |
-| `ProviderUnavailableError` | Yes | Transient upstream provider outage (5xx, gateway failure) |
+| `ProviderUnavailableError` | Yes | Transient upstream provider outage (5xx, gateway failure, no connection, a connection lost mid-answer) |
 | `ToolExecutionError` | Varies | Tool block execution failure |
 | `AmbiguousBlockNameError` | No | Block name resolution conflict |
 | `ConcurrentModificationError` | Yes | Version-checked write lost a race — either CAS driver (`runWithCAS` for scope state, `runResourceCAS` for resource state) exhausted its retry budget, or a version-checked resource `delete` conflicted, which is terminal on the first conflict (`attempts: 1`, no internal retry loop — a fact about the loop, not a claim about what a caller's own retry policy can do) |
@@ -117,18 +117,20 @@ type RetryPolicy = {
 - Non-retryable: validation errors, schema failures, deterministic input failures
 - Retryable: network/timeout/rate limit/transient model failures
 
+**A queued turn.** A BullMQ job whose run ends in a retryable error runs again from its start, up to the queue's `attempts`. Not once the run called a tool: nothing it did is replayed, so the tool would run twice. The job then fails at once, with the same error, still marked `retryable`. A block's `tool_output` item says so as the tool starts. A `providerTools` entry the AI SDK runs has no item yet at that point, so it calls `onProviderToolStart` instead. Two things do run again: a tool the provider runs, unless its result came back in a generator that shows its items, and work a step does outside a tool. `ctx.runOnce` guards the second. An answer that is cut off runs no tool it called, except the provider's own: the AI SDK starts its tools only once the answer ends.
+
 ### Moving to the next account or model
 
 A list of models (an array, an intent, or the routes and `backupModels` of a resolver with ordered routing) moves on by its own rule, `moveOnFor` in `core/src/models/move-on.ts`, the same for a streamed call and one that isn't:
 
 | The failure | What happens |
 |---|---|
-| Out of budget (each provider's own codes), a rejected key, no reply, a package that won't load | The next entry at once. The account rests 5 minutes |
+| Out of budget (each provider's own codes), a rejected key, no reply (except an evaluator past its `timeout`, below), a package that won't load | The next entry at once. The account rests 5 minutes |
 | The account doesn't serve this model | The next entry at once. That model rests there 5 minutes |
 | 408, any other 429, 5xx, no connection | Retried, then the next entry. That model rests there 1 minute |
 | Anything else: a bad request, a policy block (a 401 that names a rule and not the key included), a refusal, a cancel | The call fails. Nobody else is asked |
 
-A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with ordered routing on, which setting any of `routeOrder`, `routeFirst`, `backupModels` or `allow` does. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves.
+A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with ordered routing on, which setting any of `routeOrder`, `routeFirst`, `backupModels` or `allow` does. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves. An evaluator's failed call isn't moved; it rests what failed for the next call, and one that ran past its `timeout` rests its model there, not the account.
 
 `routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked.
 
@@ -494,7 +496,8 @@ Completed blocks are not re-executed. The runtime replays each one's recorded `b
 
 - **Answered** through the answer route (`POST /:flowKind/requests/:requestId/answer`, `routes/answer-routes.ts`). Unlike resume, it is open to every source, `task` included, because the caller sends only where the stop is and the answer. It runs resume's ownership checks (`ownsRecord`, `callerReachesRequest`) on the stop's request before it reads the stop, answers a stop that isn't the caller's, or isn't a user's, as a missing one, checks the answer against the stop's `allow` and `resumeSchema`, and records the signed-in caller as `resolvedBy`.
 - **Its deadline**: the call's `deadline`, else the host's `userDeadlineMs` (`RequestHost.userDeadlineMs`), else none; a raw `ctx.suspend` keeps its own `timeoutMs`. The sweeper expires it and re-drives the request: an approval reads as a no, a review or an input throws `SuspensionTimeoutError`. A stop with no deadline is never expired.
-- **Cancelled** (`durability/cancel-user-suspension.ts`, behind `RequestHost.resumeWait({ suspension, outcome: { cancelled: true }, first?, taskCancelled? })`): the stop resolves `cancelled` and the request continues with a `reject` whose resolution is read from the stop. `suspendForUser` returns `{ cancelled: true }`. When the cancel carries `taskCancelled: true` (recorded on the stop's resume data, so a re-drive keeps it), any later wait for a user in that continuation resolves `cancelled` at once without a stop; without it only that one stop ends, and the next wait suspends as usual. The caller must be the stop's principal (user, tenant, organization); `first` runs under the lease before the stop resolves. A `cancelled` stop whose request never continued is owed a re-drive, like a `stopped` one.
+- **Skipped**: an `input` asked with `optional: true` also allows `skip`, so its card shows Skip, and `suspendForUser` returns `{ cancelled: false, skipped: true }`. `askUser`'s questions outside a task are asked this way (FIX-3459).
+- **Cancelled** (`durability/cancel-user-suspension.ts`, behind `RequestHost.resumeWait({ suspension, outcome: { cancelled: true }, first?, taskCancelled? })`): the stop resolves `cancelled` and the request continues with a `reject` whose resolution is read from the stop. `suspendForUser` returns `{ cancelled: true }`. When the cancel carries `taskCancelled: true` (recorded on the stop's resume data, so a re-drive keeps it), any later wait for a user in that continuation resolves `cancelled` at once without a stop; without it only that one stop ends, and the next wait suspends as usual. The caller must be the stop's principal (user, tenant, organization); `first` runs under the lease before the stop resolves. Workforce's `cancelQuestion` cancels one this way, for a question of the running session only, on a turn the user's own message started (`conversation-board/question-withdrawal.ts`). A `cancelled` stop whose request never continued is owed a re-drive, like a `stopped` one.
 - **Stopped.** A run with the `task` source parked on a user's stop is not aborted before anything runs: it continues with the stop resolved `stopped` and no abort recorded, so the board's claim gate, ahead of the stop, can cancel the task (`requestResumeOf(ctx)` tells it how the request resumed), and `ctx.suspend()` then records the stop on the request and throws its abort at the stop itself (`stopsAtItsGate`). Any other parked request is stopped as before.
 
 ### Background work under replay (locked contract)
