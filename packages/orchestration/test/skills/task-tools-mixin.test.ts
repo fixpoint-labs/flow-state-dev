@@ -231,6 +231,42 @@ describe("getTask", () => {
     expect(read.task.outputCut).toBe(true);
   });
 
+  // FIX-3511.
+  it("pages a cut output with outputFrom, so a reader gets all of a long result and not only its head", async () => {
+    // A coding run's long answer: a list whose middle a head cut used to lose.
+    const answer = Array.from({ length: 900 }, (_, i) => `- PR #${i + 1}: reviewed, merge it`).join("\n");
+    expect(answer.length).toBeGreaterThan(READ_OUTPUT_LIMIT);
+    const { ctx } = buildCtx({
+      preTasks: {
+        report: { id: "report", goal: "g", status: "done", attempts: 1, output: answer, createdAt: Date.now(), updatedAt: Date.now() },
+      },
+    });
+    type Read = { task: { output: string; outputCut?: true; outputLength?: number } };
+    const first = (await runForTest(findTool("getTask"), { id: "report" }, ctx)) as Read;
+    expect(first.task).toMatchObject({ outputCut: true, outputLength: answer.length });
+    // Page on to the length the first read said, as a model told the length would.
+    let text = first.task.output;
+    for (let from = text.length; from < first.task.outputLength!; ) {
+      const next = (await runForTest(findTool("getTask"), { id: "report", outputFrom: from }, ctx)) as Read;
+      expect(next.task.outputLength).toBe(answer.length);
+      text += next.task.output;
+      from += next.task.output.length;
+      if (from < answer.length) expect(next.task.outputCut).toBe(true);
+      else expect(next.task).not.toHaveProperty("outputCut");
+    }
+    expect(text).toBe(answer);
+    expect(text).toContain("- PR #900: reviewed, merge it");
+  });
+
+  it("says no length on an output that came back whole", async () => {
+    const { ctx } = buildCtx({
+      preTasks: { small: { id: "small", goal: "g", status: "done", attempts: 1, output: { answer: "Fixed." }, createdAt: Date.now(), updatedAt: Date.now() } },
+    });
+    const read = (await runForTest(findTool("getTask"), { id: "small" }, ctx)) as { task: Record<string, unknown> };
+    expect(read.task.output).toEqual({ answer: "Fixed." });
+    expect(read.task).not.toHaveProperty("outputLength");
+  });
+
   it("cuts an input too long to return, the same way", async () => {
     const { ctx } = buildCtx({
       preTasks: {
