@@ -50,4 +50,8 @@ describe("a teammate's unread", () => {
     expect(unreadIn(linesOf(turn("q1", 10)), undefined)).toBe(0);
     expect(newestOf([])).toBe(0);
   });
+
+  it("counts the first reply of a teammate that had said nothing when you last looked", () => {
+    expect(unreadIn(linesOf(turn("q1", 10)), newestOf([]))).toBe(1);
+  });
 });
