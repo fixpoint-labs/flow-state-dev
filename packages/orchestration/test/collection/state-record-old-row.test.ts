@@ -1,70 +1,70 @@
 /**
- * A resource whose state is a map of task rows reads as empty when one row no longer parses.
+ * A state-backed board on sequencer state that holds one task under a removed status.
  *
- * The engine reads a resource's stored state through its schema and, when the whole value fails
- * the parse, reads the schema's default instead. With `tasks: z.record(z.string(), taskSchema)`
- * one row under a status the board no longer knows fails that parse, so every other row in the
- * map vanishes from the read. The row type the built-in board declares (`z.unknown()`) parses
- * whatever is stored, so the old row stays an old row and its neighbours stay readable.
+ * The sequencer checkpoints its state at each step boundary, and only after the state passes the
+ * sequencer's state schema. With `tasks: z.record(z.string(), taskSchema)` one old task fails
+ * that parse, so the checkpoint is skipped and the board is not restored on resume. Declared as
+ * `z.unknown()` values, as the task board's own schema does, the checkpoint is written and the old
+ * task stays as stored.
  *
- * Rows are seeded straight into the store, as an earlier release left them.
+ * The old task is written into the sequencer's state by the first step, as an earlier release
+ * left it in a checkpoint.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { DEFAULT_ORG_ID, defineFlow, defineResource, handler } from "@flow-state-dev/core";
-import type { JsonObject } from "@flow-state-dev/core/types";
-import { createExecutionContext, type StoreRegistry } from "@flow-state-dev/engine";
-import { createInMemoryStores } from "@flow-state-dev/engine/host";
+import { handler, sequencer } from "@flow-state-dev/core";
+import { testBlock } from "@flow-state-dev/testing";
 import { taskBoardStateSchema } from "../../src/task-board/schemas";
-import { taskSchema } from "../../src/tasks";
-
-const typedRows = defineResource({
-  scope: "session",
-  stateSchema: z.object({ tasks: z.record(z.string(), taskSchema).default({}) })
-});
-const looseRows = defineResource({ scope: "session", stateSchema: taskBoardStateSchema });
-
-function makeFlow() {
-  return defineFlow({
-    kind: "old-row-board",
-    actions: {
-      run: {
-        inputSchema: z.string(),
-        block: handler({ name: "noop", resources: { typedRows, looseRows }, execute: () => "ok" })
-      }
-    }
-  })();
-}
+import { getOrCreateTaskCollection, taskSchema } from "../../src/tasks";
 
 const stored = { attempts: 0, createdAt: 1_000, updatedAt: 1_000, revision: 1 };
-const currentRow = { ...stored, id: "current", goal: "current", status: "queued" };
+const currentTask = { ...stored, id: "current", goal: "current", status: "queued" };
 /** A status from before the rename: what an earlier release left on disk. */
-const oldRow = { ...stored, id: "old", goal: "old", status: "in_progress" };
+const oldTask = { ...stored, id: "old", goal: "old", status: "in_progress" };
 
-async function readTasks(stores: StoreRegistry, key: "typedRows" | "looseRows") {
-  await stores.resourceState.set("session", "sess_1", key, { tasks: { current: currentRow, old: oldRow } } as unknown as JsonObject, "any");
-  const ctx = await createExecutionContext({
-    orgId: DEFAULT_ORG_ID,
-    flow: makeFlow(),
-    actionName: "run",
-    requestId: "req_1",
-    sessionId: "sess_1",
-    userId: "user_1",
-    stores
+/** Runs the board and returns its output and the checkpoint writes the sequencer skipped. */
+async function runBoard(stateSchema: z.ZodTypeAny) {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const seed = handler({
+    name: "seed",
+    inputSchema: z.any(),
+    outputSchema: z.any(),
+    sequencerStateSchema: stateSchema,
+    execute: async (_input, ctx) => {
+      await ctx.sequencer!.setState({ tasks: { current: currentTask, old: oldTask } });
+      return undefined;
+    }
   });
-  const state = (ctx.resources[key] as any).state as { tasks: Record<string, unknown> };
-  return Object.keys(state.tasks).sort();
+  const read = handler({
+    name: "read",
+    inputSchema: z.any(),
+    outputSchema: z.any(),
+    sequencerStateSchema: stateSchema,
+    execute: async (_input, ctx) => {
+      const tasks = await getOrCreateTaskCollection({ ctx, backing: "state", collectionId: "plan", state: ctx.sequencer! });
+      return { current: tasks.get("current")?.status, old: tasks.get("old")?.status };
+    }
+  });
+  const board = sequencer({ name: "old-task-board", inputSchema: z.any(), outputSchema: z.any(), stateSchema }).step(seed).step(read);
+  const result = await testBlock(board, { input: undefined });
+  expect(result.error).toBeNull();
+  const skipped = warn.mock.calls.filter(([message]) => String(message).includes("checkpoint write skipped")).length;
+  warn.mockRestore();
+  return { output: result.output, skipped };
 }
 
-describe("a map of task rows read through the resource's schema", () => {
-  // Pins today's read so the hazard is visible: the engine's fallback to the default is
-  // unchanged, and the state-backed collection's docs tell callers to declare rows as
-  // `z.unknown()` so they are not exposed to it. If the fallback changes, this flips.
-  it("reads as empty when it declares rows as taskSchema and one row has a removed status", async () => {
-    expect(await readTasks(createInMemoryStores(), "typedRows")).toEqual([]);
+describe("a state-backed board on sequencer state holding a task under a removed status", () => {
+  // Pins today's behaviour so the hazard is visible: the board still reads both tasks, but the
+  // checkpoint write is skipped. If the sequencer stops skipping it, this flips.
+  it("stops checkpointing when the map declares its values as taskSchema", async () => {
+    const run = await runBoard(z.object({ tasks: z.record(z.string(), taskSchema).default({}) }));
+    expect(run.output).toEqual({ current: "queued", old: "in_progress" });
+    expect(run.skipped).toBeGreaterThan(0);
   });
 
-  it("keeps every row readable when it declares rows as z.unknown(), as the task board does", async () => {
-    expect(await readTasks(createInMemoryStores(), "looseRows")).toEqual(["current", "old"]);
+  it("keeps checkpointing when the map declares its values as z.unknown(), as the task board does", async () => {
+    const run = await runBoard(taskBoardStateSchema);
+    expect(run.output).toEqual({ current: "queued", old: "in_progress" });
+    expect(run.skipped).toBe(0);
   });
 });

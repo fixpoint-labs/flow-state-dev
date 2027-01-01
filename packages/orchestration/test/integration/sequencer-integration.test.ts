@@ -18,12 +18,10 @@ import {
   fifoClaimOrder,
   getOrCreateTaskCollection,
 } from "../../src/tasks";
+import { taskBoardStateSchema } from "../../src/task-board/schemas";
 
-const tasksStateSchema = z.object({
-  // Rows are `z.unknown()`, as the task board declares them: one row that fails `taskSchema` would
-  // otherwise make the whole map read as empty.
-  tasks: z.record(z.string(), z.unknown()).default({}),
-});
+// The board's own state shape: a task that fails `taskSchema` would stop a typed map checkpointing.
+const tasksStateSchema = taskBoardStateSchema;
 
 describe("sequencer-state integration", () => {
   it("getOrCreateTaskCollection works inside a handler with ctx.sequencer", async () => {
