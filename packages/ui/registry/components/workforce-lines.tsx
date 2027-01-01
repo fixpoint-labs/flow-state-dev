@@ -131,24 +131,46 @@ const PAUSED_WORDS = {
   limit: "Paused: agents reached their message limit, so reply to continue",
 } as const;
 
+/** What a sent message's line says, read from its value. */
+export interface SentWords {
+  /** Whether it went, and how its wait or its chain stands. */
+  state: "sent" | "waiting" | "failed" | "refused" | "paused";
+  /** That state in words, naming who it went to: *Messaged ada*. */
+  said: string;
+  /** Who it went to: a worker by its name, a task or a conversation in workforce's words. */
+  to: string;
+  /** The worker's id, when it went to one. */
+  worker: string | undefined;
+  text: string;
+  /** A waited send's answer, or why there is none yet. */
+  answer: string | null;
+  /** Why it was refused or failed. */
+  reason: string | undefined;
+}
+
+/** Read a sent message's value into its line's words, for {@link SentLine} and an app that draws a line of its own. */
+export function sentWords(value: Partial<SentMessageValue>, name: (id: string) => string): SentWords {
+  // A worker by its name; a task or a conversation in workforce's words.
+  const worker = typeof value.to === "string" ? value.to : undefined;
+  const to = worker === undefined ? sentTargetLabel(value.to) : name(worker);
+  // A waited send's line is written before the message has an id, and again if the wait fails: its wait says how it stands.
+  // A paused one is the workforce stopping a loop (`paused`), not an error: a quiet notice, never the why the model reads.
+  const state =
+    value.paused !== undefined ? "paused" : value.refused !== undefined ? "refused" : value.wait?.status === "waiting" ? "waiting" : value.wait?.status === "failed" ? "failed" : value.messageId === undefined ? "refused" : "sent";
+  const said =
+    state === "paused" ? PAUSED_WORDS[value.paused === "limit" ? "limit" : "no_progress"] : state === "refused" ? `Not sent to ${to}` : state === "waiting" ? `Asking ${to}…` : state === "failed" ? `Not answered by ${to}` : value.wait !== undefined ? `Asked ${to}` : `Messaged ${to}`;
+  const answer = state === "sent" ? waitAnswer(value.wait) : null;
+  const reason = state === "refused" ? value.refused : state === "failed" ? value.wait?.error : undefined;
+  return { state, said, to, worker, text: value.text ?? "", answer, reason };
+}
+
 /** A message this worker sent (`workforce:sent`), refused, failed and paused ones too. */
 export function SentLine({ item }: { item: DataItem }) {
   const { openMessage, sentStatusOf } = useLineContext();
   const { name, avatar } = useWorker();
   const value = item.value as Partial<SentMessageValue>;
-  // A worker by its name; a task or a conversation in workforce's words.
-  const worker = typeof value.to === "string" ? value.to : undefined;
-  const to = worker === undefined ? sentTargetLabel(value.to) : name(worker);
-  const text = value.text ?? "";
   const messageId = value.messageId;
-  // A waited send's line is written before the message has an id, and again if the wait fails: its wait says how it stands.
-  // A paused one is the workforce stopping a loop (`paused`), not an error: a quiet notice, never the why the model reads.
-  const state =
-    value.paused !== undefined ? "paused" : value.refused !== undefined ? "refused" : value.wait?.status === "waiting" ? "waiting" : value.wait?.status === "failed" ? "failed" : messageId === undefined ? "refused" : "sent";
-  const said =
-    state === "paused" ? PAUSED_WORDS[value.paused === "limit" ? "limit" : "no_progress"] : state === "refused" ? `Not sent to ${to}` : state === "waiting" ? `Asking ${to}…` : state === "failed" ? `Not answered by ${to}` : value.wait !== undefined ? `Asked ${to}` : `Messaged ${to}`;
-  const answer = state === "sent" ? waitAnswer(value.wait) : null;
-  const reason = state === "refused" ? value.refused : state === "failed" ? value.wait?.error : undefined;
+  const { state, said, to, worker, text, answer, reason } = sentWords(value, name);
   const status = messageId === undefined ? undefined : sentStatusOf?.(messageId);
   // Only a message that went to a worker, and has its id, has an exchange to open.
   const opens = state !== "refused" && state !== "paused" && worker !== undefined && messageId !== undefined && openMessage !== undefined ? () => openMessage({ to: worker, messageId, text }) : undefined;

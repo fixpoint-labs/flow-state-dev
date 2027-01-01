@@ -6,7 +6,7 @@
 
 **Input:** the app copied to scratch and built by its own Vite config, served by its own command on a fresh store, with no model credential, and seeded through its own screens and actions:
 
-- **Workstation** with its scripted harness (`GOAL_HARNESS=stub`), whose runs end with a report this goal writes (a scratch patch, applied as the lab loads, has the scripted coder read its last message from a file): two coding tasks filed on Chief of Staff's board, one accepted and one left waiting for review. Views: Chief of Staff's conversation and panel with the "Needs you" card on the review; that conversation with the accepted task's result line unfolded; the accepted task's popup (its Result); the waiting task's popup (the review); a second teammate's conversation. A user's line is sent from each conversation's composer (no model answers it). Dark only: the lab has no light theme.
+- **Workstation** with its scripted harness (`GOAL_HARNESS=stub`), whose runs end with a report this goal writes (a scratch patch, applied as the lab loads, has the scripted coder read its last message from a file): two coding tasks filed on Chief of Staff's board, one accepted and one left waiting for review. Views: Chief of Staff's conversation and panel with the "Needs you" card on the review; that conversation with the accepted task's own entry unfolded to its result; the accepted task's popup (its Result); the waiting task's popup (the review); a second teammate's conversation. A user's line is sent from each conversation's composer (no model answers it). Dark only: the lab has no light theme.
 
 The lines, titles and project are the goal's own; no app names them. **Held-out:** any other line or task title must pass.
 

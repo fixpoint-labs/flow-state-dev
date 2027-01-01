@@ -14,6 +14,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { goal } from "../../lib/goal.mts";
 import { stopProcessGroup } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { openSettingsSection, saveSettings } from "../../lib/workstation-screens.mts";
 import { itemsOf, serveWorkstationFolder, sleep, startWorkstation, workstationFolder } from "../../workstation-lab/lab.mts";
 import { standIns } from "../providers.mts";
 
@@ -115,7 +116,7 @@ await goal("model-providers › it gives each key one job", { model: "stand-ins"
     const browser = await launchChromium();
     defer(() => browser.close());
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 1600 } })).newPage();
-    await page.goto(`${lab.origin}/?screen=settings`);
+    await openSettingsSection(page, lab.origin, "Accounts");
     await page.getByRole("list", { name: "Order" }).waitFor({ timeout: 60_000 });
     await page.getByRole("heading", { name: "Harnesses" }).waitFor();
     const sections = Object.fromEntries(
@@ -132,7 +133,7 @@ await goal("model-providers › it gives each key one job", { model: "stand-ins"
     await page.screenshot({ path: join(scratch, "settings.png"), fullPage: true });
 
     await page.getByRole("button", { name: "Move OpenRouter up" }).click();
-    await page.getByRole("form", { name: "Direct API" }).getByRole("button", { name: "Save" }).click();
+    await saveSettings(page);
     const file = join(workdir, ".flow-state", "settings.json");
     for (const until = Date.now() + 30_000; Date.now() < until && !(existsSync(file) && readFileSync(file, "utf8").includes("routeOrder")); ) await sleep(200);
 

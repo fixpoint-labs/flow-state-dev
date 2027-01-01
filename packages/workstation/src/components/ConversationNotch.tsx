@@ -6,7 +6,7 @@
  * and, for a teammate with coders, how many of them can run here. A click opens it, never a hover: it
  * would grow under a pointer on its way to Pin. Open, it shows the rest: the whole status, the description, the settings line, the
  * coders (or, for a teammate with none, that it can't hand coding work on), and the teammate's actions (Edit, and ⋯ for one you hired). Pin / Unpin sits on the
- * notch's own row, so pinning a teammate to the rail is one click.
+ * notch's own row, so pinning the teammate, or the open session beside its main one, to the rail is one click.
  * Escape or a click outside closes it. What would make a coding task fail
  * here stays on it, open or closed. What waits on you never shows here, open
  * or closed, and never turns it yellow: the conversation's cards, the
@@ -58,6 +58,9 @@ function WorkingRing({ working, children }: { working: boolean; children: ReactN
   );
 }
 
+/** What Pin says it does. */
+const pinWords = ({ what, pinned }: { what: "teammate" | "session"; pinned: boolean }) => `${pinned ? "Unpin" : "Pin"} ${what === "session" ? "this session " : ""}${pinned ? "from" : "to"} the rail`;
+
 export function ConversationNotch({
   name,
   look,
@@ -98,8 +101,8 @@ export function ConversationNotch({
   model?: string;
   /** The teammate's actions, shown open. */
   actions: ReactNode;
-  /** Pin / Unpin to the rail, on the notch's own row; none without it. */
-  pin?: { readonly pinned: boolean; readonly onToggle: () => void };
+  /** Pin / Unpin what is open (the teammate, or one of its sessions) to the rail, on the notch's own row; none without it. */
+  pin?: { readonly what: "teammate" | "session"; readonly pinned: boolean; readonly onToggle: () => void };
   /** The button that opens and closes it. */
   toggleRef?: Ref<HTMLButtonElement>;
 }) {
@@ -194,8 +197,8 @@ export function ConversationNotch({
                 type="button"
                 onClick={pin.onToggle}
                 aria-pressed={pin.pinned}
-                aria-label={pin.pinned ? "Unpin from the rail" : "Pin to the rail"}
-                title={pin.pinned ? "Unpin from the rail" : "Pin to the rail"}
+                aria-label={pinWords(pin)}
+                title={pinWords(pin)}
                 className={cn(
                   "relative z-20 -my-1 grid size-7 shrink-0 place-items-center rounded-full hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
                   pin.pinned ? "text-foreground" : "text-text-3",

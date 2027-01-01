@@ -147,6 +147,7 @@ describe("the DEFERRED list", () => {
       "cursor",
       "devtool",
       "harness-manager",
+      "github",
     ]) {
       expect(deferred, dir).not.toHaveProperty(dir);
     }

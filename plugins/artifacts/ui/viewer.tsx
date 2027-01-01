@@ -715,7 +715,7 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
             versions,
           )
         : null}
-      {artifact.sample || content === undefined ? null : <Beside places={added} artifact={artifact} version={version.n} content={content} drawn={body} ask={ask} />}
+      {artifact.sample || content === undefined ? null : <Beside places={added} artifact={artifact} version={version.n} content={content} drawn={body} ask={ask} onShow={bench.turn} />}
     </>
   );
 }

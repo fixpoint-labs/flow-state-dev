@@ -21,6 +21,9 @@ import { errorText } from "@flow-state-dev/core/helpers";
  *
  * `too_large` is a response body past the built-in providers' byte cap: the
  * request worked, but the page is more than the tool will read.
+ *
+ * `unsupported` is a response that is not text, such as an image or a PDF: the
+ * request worked, but the built-in providers have no page to return from it.
  */
 export type FetchErrorType =
   | "http"
@@ -30,6 +33,7 @@ export type FetchErrorType =
   | "parse"
   | "blocked"
   | "too_large"
+  | "unsupported"
   | "unknown";
 
 /** Max characters of a non-2xx response body retained for error reporting. */
@@ -218,4 +222,24 @@ export function responseTooLargeFetchError(provider: string, url: string, cause:
       url,
     },
   });
+}
+
+/**
+ * Build the `FlowError` thrown when a response is binary, such as an image, a
+ * PDF or an archive, which the built-in providers cannot return as text. Never
+ * retryable: the same URL serves the same type.
+ */
+export function unsupportedContentFetchError(provider: string, url: string, contentType: string): FlowError {
+  return new FlowError(
+    `${provider} fetch failed: ${url} is ${contentType}, a binary file, not a page that can be read as text`,
+    {
+      code: "fetch_unsupported_content",
+      retryable: false,
+      details: {
+        errorType: "unsupported" satisfies FetchErrorType,
+        contentType,
+        url,
+      },
+    }
+  );
 }

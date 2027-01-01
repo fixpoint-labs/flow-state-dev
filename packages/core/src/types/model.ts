@@ -286,6 +286,8 @@ export type GeneratorModelCallOptions = {
   messages: unknown[];
   tools?: GeneratorModelTool[];
   providerTools?: ProviderTool[];
+  /** @internal Called just before the AI SDK runs a `providerTools` entry's own `execute`. */
+  onProviderToolStart?: () => void;
   outputSchema?: ZodTypeAny;
   maxTokens?: number;
   signal?: AbortSignal;
