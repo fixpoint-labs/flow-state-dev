@@ -358,8 +358,10 @@ export interface ClaudeCodeAgentOptions {
    * outside service on a credential the host holds), served like `mcpTools`
    * to a `read-only` run only, which drops every other tool. The host is the
    * judge of "reads only"; nothing here checks a tool's effect. Any other run
-   * has a shell and is handed `mcpTools` alone. Absent: a read-only run has
-   * the three reading tools and nothing else.
+   * has a shell and is handed `mcpTools` alone. The host owns these: a
+   * server's `close` is never called, since the host may serve them to the
+   * next run. Absent: a read-only run has the three reading tools and nothing
+   * else.
    */
   readTools?: ClaudeCodeMcpTools;
   /** Mixins installed on the block, forwarded to `handler()`'s `uses`. */
@@ -516,9 +518,10 @@ export interface ClaudeCodeAgentOptions {
    * `undefined` (or no resolver) is this block's options as they are. Each
    * level wins over anything these options set (`claudeCodeAccessOptions`).
    * `"read-only"` runs the SDK with its `tools` ceiling at `Read`, `Grep` and
-   * `Glob`, in `dontAsk` mode, with no `onToolApproval` seam, no relayed MCP
-   * tools and no MCP server but none (`strictMcpConfig`, the account's
-   * connectors off), no setting sources and every hook off. `"contained"`
+   * `Glob`, in `dontAsk` mode, with no `onToolApproval` seam, no `mcpTools`
+   * and no MCP server but the host's vouched `readTools`, if any
+   * (`strictMcpConfig`, the account's connectors off), no setting sources and
+   * every hook off. `"contained"`
    * runs in the containment sandbox on the working directory alone, failing
    * rather than unsandboxed, with no relocation tool, no setting sources and a
    * hook that refuses a file tool's write outside the directory; it needs
@@ -969,9 +972,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // throw, abort, and any throw before the return, so nothing can skip it.
       try {
         // Resolved late and raced against the signal (`resolveMcpTools`). A
-        // read-only run relays no MCP tools, so nothing is connected.
-        // A read-only run keeps only the tools the host vouched for (`readTools`).
-        handedTools = readOnly ? readTools : typeof mcpTools === "function" ? await resolveMcpTools(mcpTools, ctx) : mcpTools;
+        // read-only run relays none of `mcpTools`: its set is the host's vouched
+        // `readTools`, or empty, built here once.
+        handedTools = readOnly ? (readTools ?? {}) : typeof mcpTools === "function" ? await resolveMcpTools(mcpTools, ctx) : mcpTools;
         if (handedTools !== undefined) {
           Object.assign(queryOptions, mcpQueryOptions(handedTools, runSettings));
           // With `mcpTools` set, the relayed tools are allowed without asking.
@@ -981,13 +984,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           handedServers = new Set(Object.keys(handedTools));
         }
         // The level's limits, over everything the block built (`./access`).
-        queryOptions = claudeCodeAccessOptions(
-          level,
-          queryOptions,
-          workingDirectory,
-          () => mcpQueryOptions(readTools ?? {}, runSettings),
-          readTools === undefined ? [] : relayedToolNames(readTools),
-        );
+        queryOptions = claudeCodeAccessOptions(level, queryOptions, workingDirectory, relayedToolNames(readTools ?? {}));
         try {
           // The loop is RACED against the block's signal, not awaited: the
           // vendor's stream may not close promptly on abort, which would bound
@@ -1321,7 +1318,8 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         } catch {
           // Deliberately empty: see above.
         }
-        await closeMcpTools(handedTools);
+        // The host's `readTools` are its own, and it may serve them to the next run: never closed here.
+        if (!readOnly) await closeMcpTools(handedTools);
       }
     },
   }), { stopsOnAbort: true as const, accepts: CLAUDE_CODE_ACCEPTS, enforcesAccess: CLAUDE_CODE_ACCESS });

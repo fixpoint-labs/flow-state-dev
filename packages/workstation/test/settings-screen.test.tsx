@@ -638,10 +638,10 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root).codexSandbox).toBe(true), LOAD);
   });
 
-  it("lets plan runs read GitHub only once it is switched on", async () => {
+  it("lets read-only runs read GitHub only once it is switched on", async () => {
     const { root } = await drawn(<SettingsScreen />);
     await openSection("Coding");
-    const box = await toggle("Let plan runs read GitHub");
+    const box = await toggle("Let read-only runs read GitHub");
     expect(isOn(box)).toBe(false);
     fireEvent.click(box);
     saveAll();

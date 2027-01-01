@@ -92,7 +92,7 @@ describe("Workstation's coding agents", () => {
     expect(on.settings.disableAllHooks).toBe(true);
   });
 
-  // A plan run has no shell, so GitHub reads are one tool its host serves; the token stays in the server.
+  // A read-only turn has no shell, so GitHub reads are one tool its host serves; the token stays in the server.
   it("give Claude Code's runs a GitHub reader only when the setting is on, and no coder's run the token", async () => {
     vi.stubEnv("GITHUB_TOKEN", "from-the-server-env");
     const built = async (githubReads?: { token: string | undefined }) => {
@@ -108,6 +108,23 @@ describe("Workstation's coding agents", () => {
     expect(on.codex.readTools).toBeUndefined();
     expect(on.cursor.readTools).toBeUndefined();
     for (const env of [on.claude.env, on.codex.client.env, on.cursor.env]) expect(JSON.stringify(env)).not.toContain("ghp_operator");
+  });
+
+  // A `full` run's `gh` acts as the agent account when there is one; a read-only turn reading as the operator would see more than the run that carries its plan out.
+  it("read GitHub as the agents' account when there is one, else as the operator", async () => {
+    const seenAuth: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => (seenAuth.push((init.headers as Record<string, string>).authorization!), Response.json({})));
+    try {
+      const readAs = async (account?: Parameters<typeof codingAgents>[0]) => {
+        for (const harness of (await codingAgents(account, [], { githubReads: { token: "ghp_operator" } })).harnesses()) harness.agent(feeds);
+        await seen.claude.readTools.github.tools[0].call({ path: "/repos/o/r/pulls/1" }, {});
+        return seenAuth.at(-1);
+      };
+      expect(await readAs()).toBe("Bearer ghp_operator");
+      expect(await readAs({ token: "ghp_agent", name: "Agent", email: "agent@example.com" })).toBe("Bearer ghp_agent");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   // Off, Codex reaches what Claude Code does (Linear, the PR's branch); on, it still commits and has the network, and writes only its own folders.

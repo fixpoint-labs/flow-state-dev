@@ -108,6 +108,25 @@ describe("a read-only Claude Code run", () => {
       expect((await optionsFor("full", { ...KIT, readTools })).mcpServers).toBeUndefined();
     });
 
+    // The host serves these to every run it starts: a run that ends must not shut what the next one uses.
+    it("never closes them, but still closes the tools a run that isn't read-only was handed", async () => {
+      let readClosed = 0;
+      let handedClosed = 0;
+      const owned = { github: { ...readTools.github, close: () => void (readClosed += 1) } };
+      const handed = { other: { ...writeTools.other, close: () => void (handedClosed += 1) } };
+      await optionsFor("read-only", { ...KIT, readTools: owned, mcpTools: handed });
+      expect([readClosed, handedClosed]).toEqual([0, 0]);
+      await optionsFor("full", { ...KIT, readTools: owned, mcpTools: handed });
+      expect([readClosed, handedClosed]).toEqual([0, 1]);
+    });
+
+    it("builds the read-only MCP set once: one in-process server per tool set", async () => {
+      const options = await optionsFor("read-only", { ...KIT, readTools });
+      const servers = Object.values(options.mcpServers ?? {}) as Array<{ instance?: unknown }>;
+      expect(servers).toHaveLength(1);
+      expect(options.settings).toMatchObject({ disableAllHooks: true, disableClaudeAiConnectors: true });
+    });
+
     it("a read-only run with none is as before: no MCP server", async () => {
       expect((await optionsFor("read-only", { ...KIT, mcpTools: writeTools })).mcpServers).toEqual({});
     });

@@ -144,7 +144,7 @@ describe("the workstation kit's settings", () => {
   });
 
   // It gives a run more, so it is never on by the folder's word alone: the operator confirms it, or pins it by variable.
-  it("reads whether plan runs may read GitHub: off by default, WORKSTATION_GITHUB_READS over it, and a folder's own only once confirmed", async () => {
+  it("reads whether read-only runs may read GitHub: off by default, WORKSTATION_GITHUB_READS over it, and a folder's own only once confirmed", async () => {
     expect(resolveSettings({}, {}).githubReads).toBe(false);
     expect(resolveSettings({ githubReads: true }, {}).githubReads).toBe(true);
     expect(resolveSettings({ githubReads: true }, { WORKSTATION_GITHUB_READS: "false" }).githubReads).toBe(false);

@@ -72,24 +72,19 @@ const FILE_WRITES: Record<string, "file_path" | "notebook_path"> = {
   NotebookEdit: "notebook_path",
 };
 
-/** What the block's MCP set comes to for a read-only run: the host's vouched read tools, or none. */
-export type StrictMcpOptions = Pick<ClaudeCodeQueryOptions, "mcpServers" | "strictMcpConfig" | "settings">;
-
 /**
  * The options one run takes at `level`, laid over the ones the block built.
  *
  * @param level The level the run was fed; `undefined` for none.
  * @param built The options the block built for the run.
  * @param root The run's working directory, its real path. A contained run needs one.
- * @param noMcp The strict MCP set over the host's settings, for a read-only run: its vouched read tools, or none.
- * @param readToolNames The names a read-only run calls those tools by, allowed without asking beside the reading tools.
+ * @param readToolNames The names a read-only run calls the host's vouched read tools by, allowed without asking beside the reading tools.
  * @throws For a contained run with no folder to contain it in.
  */
 export function claudeCodeAccessOptions(
   level: HarnessAccess | undefined,
   built: ClaudeCodeQueryOptions,
   root: string | undefined,
-  noMcp: () => StrictMcpOptions,
   readToolNames: readonly string[] = [],
 ): ClaudeCodeQueryOptions {
   switch (level) {
@@ -97,15 +92,14 @@ export function claudeCodeAccessOptions(
       return built;
     case "read-only": {
       // The `tools` ceiling: `allowedTools` alone is widened by a checkout's own `permissions.allow` under `dontAsk`.
-      const mcp = noMcp();
+      // The MCP set is the one the block built: the strict set of `readTools`, or empty.
       return {
         ...built,
-        ...mcp,
         tools: [...READ_ONLY_TOOLS],
         allowedTools: [...READ_ONLY_TOOLS, ...readToolNames],
         permissionMode: "dontAsk",
         settingSources: [],
-        settings: { ...mcp.settings, disableAllHooks: true },
+        settings: { ...built.settings, disableAllHooks: true },
       };
     }
     case "contained": {

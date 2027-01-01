@@ -1,7 +1,7 @@
 /**
- * The tool a read-only coding run reads GitHub with (`workstation.githubReads`). A plan run has no shell, so this is
- * its only way to GitHub, and it must stay that: one GET, on GitHub's API, of a repository's path, on a token the
- * run never sees. Each case is a way the token or a write could otherwise get out.
+ * The tool a read-only coding run reads GitHub with (`workstation.githubReads`). Such a run has no shell, so this is
+ * its only way to GitHub, and it must stay that: one GET, on GitHub's API, of a pull request, issue, check or Actions
+ * run, on a token the run never sees. Each case is a way the token, a secret or a write could otherwise get out.
  */
 import { describe, expect, it, vi } from "vitest";
 import { githubReadTools, GITHUB_READ_SERVER } from "../src/lib/github-read-tools";
@@ -28,6 +28,53 @@ describe("readGitHub", () => {
   });
 
   it.each([
+    ["a pull request", "/repos/o/r/pulls/12"],
+    ["a pull request's review comments", "/repos/o/r/pulls/12/comments?per_page=100"],
+    ["a review's comments", "/repos/o/r/pulls/12/reviews/34/comments"],
+    ["an issue's comments", "/repos/o/r/issues/12/comments"],
+    ["a commit's check runs, by SHA", "/repos/o/r/commits/0123abcd/check-runs"],
+    ["a check run's annotations", "/repos/o/r/check-runs/99/annotations"],
+    ["an Actions run's jobs", "/repos/o/r/actions/runs/7/jobs"],
+  ])("reads %s", async (_what, path) => {
+    const { fetch, read } = setup();
+    expect((await read(path)).status).toBe(200);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  // GitHub answers these with the value itself, and what a run reads goes into its transcript.
+  it.each([
+    ["secret-scanning alerts", "/repos/o/r/secret-scanning/alerts"],
+    ["Actions variables", "/repos/o/r/actions/variables"],
+    ["Actions secrets", "/repos/o/r/actions/secrets"],
+    ["the repository's files", "/repos/o/r/contents/.env"],
+    ["deploy keys", "/repos/o/r/keys"],
+    ["the repository itself", "/repos/o/r"],
+    ["an Actions run's logs", "/repos/o/r/actions/runs/7/logs"],
+    ["a commit by branch name", "/repos/o/r/commits/main/check-runs"],
+    ["a path with a trailing piece", "/repos/o/r/pulls/12/reviews/"],
+    ["a path with something after a number", "/repos/o/r/pulls/12x"],
+  ])("refuses %s, and sends no request", async (_what, path) => {
+    const { fetch, read } = setup();
+    await expect(read(path)).rejects.toThrow(/readGitHub reads/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  // `new URL` keeps a percent escape as written, and a server or proxy that decodes it reads another path.
+  it.each([
+    ["an encoded dot segment", "/repos/%2e%2e/user"],
+    ["an encoded dot segment, upper case", "/repos/%2E%2E/user"],
+    ["an encoded slash", "/repos/o/r/pulls%2F12/reviews"],
+    ["an encoded slash in the name", "/repos/o%2Fx/r/pulls/12"],
+    ["a backslash", "/repos/o/r/pulls/12\\..\\..\\user"],
+    ["a dot segment inside the path", "/repos/o/r/pulls/../../../user"],
+    ["a dot segment that names the repository", "/repos/o/../pulls/12"],
+  ])("refuses %s, and sends no request", async (_what, path) => {
+    const { fetch, read } = setup();
+    await expect(read(path)).rejects.toThrow(/readGitHub reads/);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
     ["the operator's account", "/user"],
     ["their notifications", "/notifications"],
     ["another host, by a double slash", "//evil.example/repos/o/r"],
@@ -39,6 +86,28 @@ describe("readGitHub", () => {
     const { fetch, read } = setup();
     await expect(read(path)).rejects.toThrow(/readGitHub reads/);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("bounds the request in time and stops with the run's own signal, so a GitHub that never answers holds nobody", async () => {
+    const timeout = new AbortController();
+    const spy = vi.spyOn(AbortSignal, "timeout").mockReturnValue(timeout.signal);
+    try {
+      const fetch = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason))));
+      const tool = githubReadTools({ token: TOKEN, fetch: fetch as never })[GITHUB_READ_SERVER]!.tools[0]!;
+      const stalled = tool.call({ path: "/repos/o/r/pulls/1" }, {});
+      timeout.abort(new DOMException("timed out", "TimeoutError"));
+      await expect(stalled).rejects.toThrow(/timed out/);
+      expect(spy).toHaveBeenCalledWith(20_000);
+
+      // A fresh timeout for the next request: the first one is spent.
+      spy.mockReturnValue(new AbortController().signal);
+      const run = new AbortController();
+      const cancelled = tool.call({ path: "/repos/o/r/pulls/1" }, { signal: run.signal });
+      run.abort(new Error("run stopped"));
+      await expect(cancelled).rejects.toThrow(/run stopped/);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("refuses a redirect rather than follow it with the token", async () => {

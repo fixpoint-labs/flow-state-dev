@@ -23,8 +23,8 @@ import { githubReadTools } from "./github-read-tools";
  * does; with `codexSandbox` it writes only its checkout, its git directories and temp folders. `outsideText` checks what each reads
  * from outside by itself, but for Codex's and Cursor's own web tools, which their runs are told. Claude Code thinks at high effort unless the
  * task's model names another. Each agent runs on its own key when one is set, else on its own sign-in.
- * With `githubReads`, Claude Code's read-only runs (its plan runs) can read GitHub's REST API through one GET-only tool on that
- * token (`./github-read-tools`); the token stays in the server. Codex and Cursor runs have no such tool.
+ * With `githubReads`, Claude Code's read-only turns can read GitHub's REST API through one GET-only tool, as the account when
+ * there is one and else on the operator's token (`./github-read-tools`); the token stays in the server. Codex and Cursor runs have no such tool.
  */
 export async function codingAgents(account: GitHubAccount | undefined, pass: readonly string[] = [], options: { claudeUserSettings?: boolean; codexSandbox?: boolean; githubReads?: Parameters<typeof githubReadTools>[0]; outsideText?: utility.OutsideTextCheck } = {}) {
   const [{ claudeCodeHarness, claudeCodeStateRemover }, { codexHarness }, { cursorHarness, cursorStateRemover }] = await Promise.all([
@@ -35,7 +35,8 @@ export async function codingAgents(account: GitHubAccount | undefined, pass: rea
   const handed = harnessEnv({ pass });
   const extraEnv = { ...handed, ...(account === undefined ? {} : gitHubAccountEnv(account)) };
   const runAs = Object.keys(extraEnv).length === 0 ? {} : { extraEnv };
-  const reads = options.githubReads === undefined ? {} : { readTools: githubReadTools(options.githubReads) };
+  // The agent account's own token when there is one: a read-only run reads no more than the run that carries its plan out.
+  const reads = options.githubReads === undefined ? {} : { readTools: githubReadTools({ ...options.githubReads, token: account?.token ?? options.githubReads.token }) };
   const checked = options.outsideText === undefined ? {} : { outsideText: options.outsideText };
   return {
     passed: pass.map((name) => ({ name, set: name in handed })),
