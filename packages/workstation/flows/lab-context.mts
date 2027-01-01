@@ -53,7 +53,7 @@ const appContextSchema = z.object({
   setup: z.string().nullable(),
   /** The commands a coding run's worktree must pass before its task is done (`WORKSTATION_CHECKS`). Display only, like `setup`. */
   checks: z.array(z.string()),
-  /** The server's variables every coding run is handed by name (`workstation.pass`), each with whether it is set on the server. Names only, never a value. */
+  /** The server's variables every coding run is handed by name (`workstation.pass`), each with whether it is set on the server, with coding on or off (off, no run is handed them). Names only, never a value. */
   pass: z.array(z.object({ name: z.string(), set: z.boolean() })),
   /** Each worker's declared delegates, by worker id: ids, or `"all"`. A worker with none is absent. */
   delegates: z.record(z.string(), z.union([z.literal("all"), z.array(z.string())])),

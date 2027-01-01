@@ -416,7 +416,7 @@ describe("the grant is server-written, never input (BR-6)", () => {
     }
   });
 
-  it("ignores a delegate list on an action's input: a worker the session doesn't list is refused", async () => {
+  it("refuses a delegate list on an action's input, and a worker the session doesn't list", async () => {
     const h = host();
     try {
       const talk = await agentSession(h, "alice", "ana");
@@ -427,9 +427,9 @@ describe("the grant is server-written, never input (BR-6)", () => {
         { goal: "sneak it in", assignee: "eng.writer", delegates: [{ worker: "eng.writer" }] },
         "agent"
       );
-      const output = forged.output as { ok?: boolean; error?: string } | undefined;
-      // Refused either by the input schema or by the roster: nothing stored.
-      if (forged.error === undefined) expect(output?.error).toMatch(/^unknown_assignee: "eng\.writer"/);
+      expect((forged.output as { error?: string }).error).toMatch(/^unknown_field: createTask takes no delegates\./);
+      const unlisted = await h.act("alice", talk, "createTask_tasks", { goal: "sneak it in", assignee: "eng.writer" }, "agent");
+      expect((unlisted.output as { error?: string }).error).toMatch(/^unknown_assignee: "eng\.writer"/);
       const run = await h.act("alice", talk, "respond", { message: "hi", delegates: ["eng.writer"] }, "agent");
       expect(run.error).toBeDefined();
       expect(await h.rows("alice")).toEqual([]);

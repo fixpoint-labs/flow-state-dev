@@ -10,9 +10,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createLocalFsSandbox } from "../src/bash/adapters/local-fs";
 
 const SECRET_KEY = "FSD_LOCAL_BASH_TEST_SECRET";
@@ -150,11 +150,24 @@ describe("local-fs bash: timeout", () => {
       // contract; untrusted commands need the moat adapter or a container.
       // If this starts failing because the escapee died, the adapter gained
       // descendant tracking and the docs can promise more.
-      const sandbox = createLocalFsSandbox({ cwd, execTimeoutMs: 500 });
+      //
+      // The escapee is started by Node's detached spawn (the setsid(2)
+      // syscall), not the `setsid` command, which util-linux ships and
+      // macOS lacks. Node's directory goes on PATH so the command can call
+      // `node` without an absolute path the workspace guard would reject.
+      await writeFile(
+        join(cwd, "detach.cjs"),
+        `require("node:child_process").spawn("sh", ["-c", "echo $$ > pid; exec sleep 30"], ` +
+          `{ detached: true, stdio: "ignore" }).unref();\n`,
+      );
+      const sandbox = createLocalFsSandbox({
+        cwd,
+        execTimeoutMs: 500,
+        env: { PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}` },
+      });
 
       const result = await sandbox.executeCommand(
-        `setsid sh -c 'echo $$ > pid; exec sleep 30' > /dev/null 2>&1 & ` +
-          `while [ ! -s pid ]; do sleep 0.05; done; sleep 30`,
+        `node detach.cjs; while [ ! -s pid ]; do sleep 0.05; done; sleep 30`,
       );
 
       expect(result.exitCode).toBe(124);

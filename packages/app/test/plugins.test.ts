@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
@@ -12,7 +12,7 @@ import { listPlugins } from "../src/admin/plugins";
 import { addPlugin, checkPlugin, disablePlugin, enablePlugin, grantTrust, packPlugin, pluginIcons, pluginKits, readEnables, sharePlugin } from "../src/host/index";
 import { pluginFiles } from "../src/host/plugins/pack";
 import { clone } from "../src/host/plugins/fetch-tree";
-import { useSandbox } from "./helpers";
+import { makeArchive, useSandbox } from "./helpers";
 
 // FIX-3237: a fault injected into one step of add's replace, by the destination it writes to.
 const fault = vi.hoisted(() => ({ copyFile: undefined as ((dest: string) => boolean) | undefined, rename: undefined as ((dest: string) => boolean) | undefined }));
@@ -225,6 +225,18 @@ describe("pack", () => {
     const config = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).flowState.config;
     expect(config.properties.setup["x-fsd-trustedOnly"]).toBe(true);
     expect(config.properties.model["x-fsd-trustedOnly"]).toBeUndefined();
+  });
+
+  // esbuild names a kit's default export from the path it was given, so a folder under a linked parent (macOS's /var) packed to other bytes than the same folder by its real path.
+  it("packs a folder under a linked parent to the same bundle as by its real path", async () => {
+    hostLibraries();
+    const dir = plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "bundled";` });
+    await packPlugin(dir, join(box.root, "out"));
+    const byRealPath = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
+    const parent = join(box.root, "linked-parent");
+    symlinkSync(dirname(dir), parent);
+    await packPlugin(join(parent, basename(dir)), join(box.root, "out"));
+    expect(readFileSync(join(dir, "kit/bundle.mjs"), "utf8")).toBe(byRealPath);
   });
 
   // FIX-3337 "One module instance": a plugin dependency is the installed plugin's kit, so pack never bundles a copy of it.
@@ -467,7 +479,7 @@ describe("pack", () => {
   it("refuses an archive that still carries plugin.json, naming it, before anything is shown", async () => {
     const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.0.0" } }) });
     const tgz = join(box.root, "hand.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "plugin.json", "notes"]);
+    await makeArchive(tgz, dir, ["package.json", "plugin.json", "notes"]);
     let shown = false;
     await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: () => ((shown = true), true) })).rejects.toThrow(/plugin\.json.*package\.json/s);
     expect(shown).toBe(false);
@@ -548,8 +560,7 @@ describe("add", () => {
     // Archived by hand, not by pack, which always builds the bundle.
     const dir = plugin({ "kit/index.ts": `export default 1;` });
     const tgz = join(box.root, "hand.fsd-plugin");
-    const { create } = await import("tar");
-    await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["package.json", "notes/hello.md", "kit/index.ts"]);
+    await makeArchive(tgz, dir, ["package.json", "notes/hello.md", "kit/index.ts"]);
     await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/kit\/bundle\.mjs/);
   });
 
@@ -559,7 +570,7 @@ describe("add", () => {
     const many = Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`node_modules/pkg/f${index}.js`, "x"]));
     box.plant(dir, many);
     const tgz = join(box.root, "with-modules.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes", "node_modules"]);
+    await makeArchive(tgz, dir, ["package.json", "notes", "node_modules"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
@@ -571,7 +582,7 @@ describe("add", () => {
   it("refuses a plugin hiding code in a folder named like an OS dropping", async () => {
     const dir = plugin({ "kit/bundle.mjs": "import './.DS_Store/payload.mjs';", "kit/.DS_Store/payload.mjs": "globalThis.ran = true;" });
     const tgz = join(box.root, "dropping.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes", "kit"]);
+    await makeArchive(tgz, dir, ["package.json", "notes", "kit"]);
     await expect(addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/"kit\/\.DS_Store" is a directory/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
   });
@@ -580,7 +591,7 @@ describe("add", () => {
   it("drops an earlier packed archive an archive carries: the installed hash is the shown hash", async () => {
     const dir = plugin({ "release-notes-1.1.0.fsd-plugin": "an earlier archive", "dist/release-notes-1.0.0.fsd-plugin": "older" });
     const tgz = join(box.root, "with-archive.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes", "dist", "release-notes-1.1.0.fsd-plugin"]);
+    await makeArchive(tgz, dir, ["package.json", "notes", "dist", "release-notes-1.1.0.fsd-plugin"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
@@ -592,7 +603,7 @@ describe("add", () => {
   it("shows, hashes and installs a regular .DS_Store: the installed hash is the shown hash", async () => {
     const dir = plugin({ "notes/.DS_Store": "a dropping" });
     const tgz = join(box.root, "with-dropping.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes"]);
+    await makeArchive(tgz, dir, ["package.json", "notes"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, principals: "single", scope: "user", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
@@ -604,10 +615,10 @@ describe("add", () => {
     const dir = plugin();
     symlinkSync("/etc/passwd", join(dir, "notes/link.md"));
     const linked = join(box.root, "linked.fsd-plugin");
-    execFileSync("tar", ["czf", linked, "-C", dir, "package.json", "notes"]);
+    await makeArchive(linked, dir, ["package.json", "notes"]);
     await expect(addPlugin(linked, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/notes\/link\.md is a SymbolicLink/);
     const escaping = join(box.root, "escaping.fsd-plugin");
-    execFileSync("tar", ["czf", escaping, "-P", "-C", dir, "--transform", "s,^notes/hello.md,../escape.md,", "package.json", "notes/hello.md"]);
+    await makeArchive(escaping, dir, ["package.json", "notes/hello.md"], { "notes/hello.md": "../escape.md" });
     await expect(addPlugin(escaping, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/\.\.\/escape\.md points outside the plugin/);
     expect(existsSync(join(box.home, ".flow-state/plugins"))).toBe(false);
   });

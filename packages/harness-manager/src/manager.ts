@@ -148,6 +148,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
+import { declinedQuestion } from "./declined";
 import { flowStateChangeProblem, RUN_FILES_EXCLUDE_RULE } from "./run-files";
 import { planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
@@ -1040,10 +1041,11 @@ function openPullRequestLine(open: ExistingPullRequest, tip: ExistingPullRequest
 /** The most characters a pull request's title keeps. */
 const PULL_REQUEST_TITLE_CHARS = 72;
 
-/** An accepted run's pull request title and body. */
+/** A landed run's pull request title and body. Only a run a user accepted (`accepted`) says it was reviewed. */
 function pullRequestText(
   state: ManagerState,
   decision: NonNullable<ManagerState["decided"]>,
+  accepted: boolean,
 ): { title: string; body: string } {
   const subjects = decision.changes?.subjects ?? [];
   const goal = (state.goal ?? "").trim();
@@ -1054,7 +1056,7 @@ function pullRequestText(
   if (subjects.length > 0) body.push("Commits:", ...subjects.map((subject) => `- ${subject}`), "");
   const checks = decision.checks ?? null;
   if (checks !== null && checks.length > 0) body.push(`${commandChecksSummary(checks)}.`, "");
-  body.push("Opened from a coding run a person reviewed and accepted.");
+  body.push(accepted ? "Opened from a coding run a user reviewed and accepted." : "Opened from a coding run. Nobody reviewed it first.");
   return { title, body: body.join("\n") };
 }
 
@@ -2374,6 +2376,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       cost: z
         .object({ usd: z.number(), basis: z.string() })
         .nullable(),
+      declined: z.array(z.object({ toolName: z.string(), touches: z.string().nullable(), by: z.string() })).optional(),
     }),
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
@@ -2504,7 +2507,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // **This run's marker path, never a fixed one**: an earlier run's question
       // file survives on disk and would read as this run asking.
-      const question = await readAskMarker(state.workspacePath, identity.attempt, state.run!);
+      // Its own question first; else one the run's harness refused with no one asked, which the run obeyed by stopping.
+      const question = (await readAskMarker(state.workspacePath, identity.attempt, state.run!)) ?? declinedQuestion(handle.declined);
       // Why the phase's check said not done, when it said (`ModeDoneVerdict.reason`).
       let notDoneReason: string | undefined;
 
@@ -3529,7 +3533,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           const unasked = !askedPerson && !filed;
           const onNamed = !unasked && answer.land === "pull-request" && named !== null;
           // Once per round, so a resume that runs this again doesn't push or merge twice.
-          const outcome = await landOnce(ctx, state, decision, answer.land!, `land:${state.steerSteps ?? 0}:${round}`, unasked || onNamed);
+          const outcome = await landOnce(ctx, state, decision, answer.land!, `land:${state.steerSteps ?? 0}:${round}`, askedPerson, unasked || onNamed);
           if ("error" in outcome) {
             if ((unasked || onNamed) && outcome.reason === "pull-request-gone") workPullRequest = null;
             // The pull request the review named closed since: asked again without it, so an accept may open one.
@@ -3754,6 +3758,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     decision: NonNullable<ManagerState["decided"]>,
     how: LandHow,
     key: string,
+    accepted: boolean,
     onlyExisting = false,
   ): Promise<{ landed: Landed } | { error: string; reason?: string }> => {
     const attempt = async (): Promise<{ landed: Landed } | { error: string; reason?: string }> => {
@@ -3777,7 +3782,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ? await host.land(target, { kind: "merge" })
             : await host.land(target, {
                 kind: "pull-request",
-                ...pullRequestText(state, decision),
+                ...pullRequestText(state, decision, accepted),
                 ...(onlyExisting ? { onlyExisting: true } : {}),
               });
         return { landed };
