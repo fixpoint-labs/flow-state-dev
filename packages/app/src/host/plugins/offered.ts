@@ -210,7 +210,7 @@ async function copyState(from: ReadFrom, plugin: OfferedPlugin, installed: Insta
  * How `installed` stands against `plugin`, the folder's own of its name: whether it follows the folder,
  * whether someone changed it, and the folder's version when it has one to offer, with why it isn't in.
  * `undefined` for one linked in developer mode, which runs from its source folder. Its `next-start` is
- * before the version is asked what it needs: {@link pluginStandings} and {@link updatePlugins} each ask.
+ * before what the version needs is known: {@link pluginStandings} and {@link updatePlugins} each find out.
  */
 async function pluginStanding(from: ReadFrom, folder: string, plugin: OfferedPlugin, installed: InstalledPlugin, record: PluginRecord | undefined): Promise<PluginStanding | undefined> {
   const version = plugin.manifest?.version;
@@ -236,8 +236,8 @@ async function pluginStanding(from: ReadFrom, folder: string, plugin: OfferedPlu
   return offer("next-start");
 }
 
-/** `standing` with its `next-start` version asked what it needs: still that, or `asks`, or why it can't be installed. */
-async function askedStanding(from: ReadFrom, principals: "single" | "multi", folder: string, plugin: OfferedPlugin, installed: InstalledPlugin, standing: PluginStanding): Promise<PluginStanding> {
+/** `standing` once what its `next-start` version needs is known: still that, or `asks`, or why it can't be installed. */
+async function checkedStanding(from: ReadFrom, principals: "single" | "multi", folder: string, plugin: OfferedPlugin, installed: InstalledPlugin, standing: PluginStanding): Promise<PluginStanding> {
   const { update } = standing;
   if (update?.why !== "next-start" || update.problem !== undefined) return standing;
   try {
@@ -269,7 +269,7 @@ async function installedFrom(from: ReadFrom, principals: "single" | "multi", off
   });
 }
 
-/** How installed plugin `name` in `scope` stands against `folder`'s, without asking what a newer version needs. */
+/** How installed plugin `name` in `scope` stands against `folder`'s, without finding out what a newer version needs. */
 export async function standingOf(from: ReadFrom, principals: "single" | "multi", folder: string, scope: SettingsScope, name: string): Promise<PluginStanding | undefined> {
   const offers = (await offeredPlugins(folder)).filter((plugin) => plugin.name === name);
   const found = (await installedFrom(from, principals, offers)).find(({ installed }) => installed.scope === scope);
@@ -284,7 +284,7 @@ export async function pluginStandings(from: ReadFrom, principals: "single" | "mu
     const id = `${installed.scope}/${installed.name}`;
     const was = updated.get(id);
     const failure = failed.get(id);
-    if (standing !== undefined) standings.set(id, { ...(await askedStanding(from, principals, folder, plugin, installed, standing)), ...(was === undefined ? {} : { updatedFrom: was }), ...(failure === undefined ? {} : { failure }) });
+    if (standing !== undefined) standings.set(id, { ...(await checkedStanding(from, principals, folder, plugin, installed, standing)), ...(was === undefined ? {} : { updatedFrom: was }), ...(failure === undefined ? {} : { failure }) });
   }
   return standings;
 }
