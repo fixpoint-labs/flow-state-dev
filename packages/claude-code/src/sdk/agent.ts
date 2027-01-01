@@ -1328,7 +1328,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
 }
 
 /** The file, command or pattern a call's JSON arguments name, or `null`. */
-export function touchedBy(argumentsJson: string | undefined): string | null {
+function touchedBy(argumentsJson: string | undefined): string | null {
   if (argumentsJson === undefined) return null;
   try {
     const input = JSON.parse(argumentsJson) as Record<string, unknown>;

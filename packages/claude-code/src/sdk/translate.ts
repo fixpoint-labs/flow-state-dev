@@ -303,7 +303,7 @@ function clipStatus(text: string): string {
  * reads. Its own refusal text says "the user doesn't want this", which is
  * never who decided here: a mode or a rule did.
  */
-export function declinedBy(type: string | undefined, reason: string | undefined): string {
+function declinedBy(type: string | undefined, reason: string | undefined): string {
   const who =
     type === "rule"
       ? "a permission rule"
