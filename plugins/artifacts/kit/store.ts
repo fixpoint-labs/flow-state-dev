@@ -3,7 +3,7 @@ import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Artifact, add, addVersion, dropped, EMPTY, find, latest, type Library, type NewVersion, Refused, wrongWith } from "../ui/rules";
+import { type Artifact, add, addVersion, applyData, type Data, type DataChange, dropped, EMPTY, find, gone, latest, type Library, type NewVersion, Refused, wrongWith } from "../ui/rules";
 
 export const versionSchema = z.object({ n: z.number(), key: z.string(), at: z.number(), by: z.string(), note: z.string(), size: z.number(), session: z.string(), reply: z.string(), model: z.string().optional() });
 export const artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean() });
@@ -13,10 +13,13 @@ const librarySchema = z.object({ artifacts: z.array(artifactSchema) });
 export const resources = {
   artifacts: defineResource({ scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY as z.infer<typeof librarySchema> }),
 } as const;
-/** The same, with the versions' content. Read one version at a time. */
+/** What an app kept: its localStorage, as text, one record per artifact. */
+export const dataSchema = z.object({ data: z.record(z.string()) });
+/** The same, with the versions' content and what each app kept. Read one version, or one app's data, at a time. */
 export const contentResources = {
   ...resources,
   artifactContent: defineResourceCollection({ pattern: "artifact-content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) }),
+  artifactData: defineResourceCollection({ pattern: "artifact-data/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: dataSchema }),
 } as const;
 
 type Contents = {
@@ -24,6 +27,9 @@ type Contents = {
   upsert(key: string, state: { text: string }): Promise<unknown>;
   delete(key: string): Promise<void>;
 };
+type Kept = { readonly state: { readonly data: Data } };
+type Datas = { getOptional(key: string): Promise<Kept | undefined>; create(key: string, state: { data: Data }): Promise<Kept>; delete(key: string): Promise<void> };
+const datasOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifactData: Datas }).artifactData;
 // The context a tool gets isn't typed by the resources it declares, so the casts are here once.
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifacts: { readonly state: Library } }).artifacts;
 export const contentsOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifactContent: Contents }).artifactContent;
@@ -43,8 +49,29 @@ export async function change(ctx: BlockContext, next: (now: Library) => Library)
     }),
   )) as Library;
   // The list is saved by now. A content that won't go is one no version leads to, not a failed save.
-  await Promise.allSettled(dropped(before, after).map((key) => contentsOf(ctx).delete(key)));
+  // What an app kept goes with its artifact, whichever way the artifact left: deleted, joined into another, or the sample replaced by a first real one.
+  await Promise.allSettled([...dropped(before, after).map((key) => contentsOf(ctx).delete(key)), ...gone(before, after).map((id) => datasOf(ctx).delete(id))]);
   return after;
+}
+
+/** What the app of artifact `id` kept. Nothing, for an app that kept nothing. */
+export const readData = async (ctx: BlockContext, id: string): Promise<Data> => (await datasOf(ctx).getOptional(id))?.state.data ?? {};
+
+/**
+ * Change what the app of artifact `id` kept, by key, so two windows of one app don't undo each
+ * other. The one place the record is written, and where the limit holds. An artifact that is gone
+ * gets no record, so a late write can't bring one back.
+ */
+export async function changeData(ctx: BlockContext, id: string, changes: readonly DataChange[]): Promise<void> {
+  find(read(ctx), id);
+  await retryOnConflict(async () => {
+    // Two windows can write the first one at once: the later finds it made.
+    const kept = (await datasOf(ctx).getOptional(id)) ?? (await datasOf(ctx).create(id, { data: {} }).catch(async (error: unknown) => (await datasOf(ctx).getOptional(id)) ?? Promise.reject(error)));
+    return updateStateWith(kept as never, (now: unknown) => {
+      const state = { data: applyData((now as { data: Data }).data, changes) };
+      return { state, result: state } as never;
+    });
+  });
 }
 
 /** Run `work`, with a refusal as an answer instead of a failure. */

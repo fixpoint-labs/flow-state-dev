@@ -2,10 +2,10 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { around, find, type KindFacts, latest, type Library, listed, moveInto, readable, Refused, remove, rename } from "../ui/rules";
+import { around, find, type KindFacts, latest, LIMITS, type Library, listed, moveInto, MOST_CHANGES, readable, Refused, remove, rename } from "../ui/rules";
 import { sample } from "./sample";
 import { changeTemplate, worded } from "../ui/templates";
-import { answering, artifactSchema, change, contentResources, putSample, read, readContent, resources, save } from "./store";
+import { answering, artifactSchema, change, changeData, contentResources, putSample, read, readContent, readData, resources, save } from "./store";
 import { changeTemplates, draftTemplate, readTemplates, removeTemplate, saveTemplate, templateResources, templateSchema } from "./templates";
 
 /** `ok`, or `said`: why not, in words. `code` is "gone" when the artifact was deleted. */
@@ -53,6 +53,25 @@ const content = defineView({
     execute: async (input, ctx) => ({ text: (await readContent(ctx, input.key)) ?? null }),
   }),
 });
+
+const data = defineView({
+  scope: "user",
+  description: "What the app of one artifact kept, as text by key. Nothing for an app that kept nothing.",
+  block: handler({
+    name: "data",
+    inputSchema: z.object({ artifact: id }),
+    outputSchema: z.object({ data: z.record(z.string()) }),
+    resources: contentResources,
+    execute: async (input, ctx) => ({ data: await readData(ctx, input.artifact) }),
+  }),
+});
+
+/** What an app did to its storage. The limit is the whole record's, and is held where it is written. */
+const dataChange = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("set"), key: z.string().max(LIMITS.data), value: z.string().max(LIMITS.data) }),
+  z.object({ op: z.literal("remove"), key: z.string().max(LIMITS.data) }),
+  z.object({ op: z.literal("clear") }),
+]);
 
 const templates = defineView({
   scope: "user",
@@ -139,6 +158,28 @@ export function createFlow(kinds: readonly KindFacts[]) {
       execute: (input, ctx) => changing(ctx, (now) => moveInto(now, input.id, input.into)),
     }),
     handler({
+      name: "changeData",
+      inputSchema: z.object({ artifact: id, changes: z.array(dataChange).max(MOST_CHANGES) }),
+      outputSchema: answer,
+      resources: contentResources,
+      execute: (input, ctx) =>
+        answering(async () => {
+          await changeData(ctx, input.artifact, input.changes);
+          return {};
+        }),
+    }),
+    handler({
+      name: "clearData",
+      inputSchema: z.object({ artifact: id }),
+      outputSchema: answer,
+      resources: contentResources,
+      execute: (input, ctx) =>
+        answering(async () => {
+          await changeData(ctx, input.artifact, [{ op: "clear" }]);
+          return {};
+        }),
+    }),
+    handler({
       name: "loadSample",
       inputSchema: z.object({}),
       outputSchema: answer,
@@ -192,6 +233,6 @@ export function createFlow(kinds: readonly KindFacts[]) {
     actions: Object.fromEntries(actions.map((block) => [block.name, entry(block)])) as never,
     // What another plugin's server can have done, with no page open: core's `dispatcher({ flowKind: "artifacts", action: "save" })`.
     internal: { actions: { save: entry(saving) } } as never,
-    views: { list, one, content, search, templates },
+    views: { list, one, content, data, search, templates },
   })({ id: "artifacts" });
 }
