@@ -796,7 +796,7 @@ const ANSWERED: Partial<Record<string, { said: string; verb: string; Icon: typeo
 
 /**
  * An approval you answered, as one quiet line: how you answered and what
- * was asked. It unfolds to what the answer let through: the call it held
+ * was asked, by its first line. It unfolds to what the answer let through: the call it held
  * (its tool, then each argument) when the conversation has it, else the
  * stop's own details.
  */
@@ -809,11 +809,14 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
   const { approveOptions: _options, ...data } = (item.data ?? {}) as Record<string, unknown>;
   const details = call !== undefined ? detailsOf(argumentsOf(call)) : detailsOf(data);
   const opens = call !== undefined || details.length > 0;
+  const asked = item.message?.split("\n").find((line) => line.trim() !== "");
+  // An MCP tool's own name is for machines: the approval's title says the service and the tool in words.
+  const tool = call?.toolCall.name.startsWith("mcp__") === true ? item.title : undefined;
   const label = (
     <>
       <answer.Icon aria-hidden className={cn("size-3.5 shrink-0", answer.tone)} />
       <span className="shrink-0 font-medium text-text-2">{answer.said}</span>
-      {item.message ? <span className="min-w-0 truncate">{item.message}</span> : null}
+      {asked === undefined ? null : <MarkdownText inline text={asked} className="size-auto min-w-0" />}
     </>
   );
   return (
@@ -836,7 +839,7 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
             {call === undefined ? null : (
               <div>
                 <dt className="text-xs text-text-3">Tool</dt>
-                <dd className="font-mono text-xs">{call.toolCall.name}</dd>
+                {tool === undefined ? <dd className="font-mono text-xs">{call.toolCall.name}</dd> : <dd>{tool}</dd>}
               </div>
             )}
             {details.map(({ path, label: name, value }) => (
