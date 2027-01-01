@@ -84,10 +84,17 @@ export function useAddNote(onDone?: () => void) {
 
 - `useLive(flow, view, input?, { enabled, every }?)` reads a view and keeps it current, so a change a
   teammate's tool makes mid-turn shows. `value` is `undefined` until the first read: draw `<Loading />`.
-  `failed` says why the last read failed, in words, while `value` keeps the last answer.
+  `failed` says why the last read failed, in words, while `value` keeps the last answer. A screen
+  opened again starts from the last answer it had and reads anew behind it, so the first `value` can
+  be an old one. Show it, but wait for `answered` before the screen starts work by itself on it.
 - `useRun(flow)` gives `run(action, input)`, which resolves with the action's answer and rejects with
   its reason: show it with `<Problem>{errorText(error)}</Problem>`. After it, call the view's
   `refresh`, so the change shows at once.
+- `useAnswer(flow, action, input?, { staleAfter, when }?)` is for what no view has, such as a list another
+  service holds. It runs the action, shows the last answer at once, and reads it again behind that
+  once it is a minute old (`staleAfter`, in milliseconds) or when the string `when` changes. It gives
+  `{ value, failed, busy, at, again }`: put `again` on a refresh button, and `at` beside it. It runs
+  without a press, so name only an action that reads.
 - `newId("note")` makes an id. `crypto.randomUUID` is missing when Workstation is opened from another
   machine over plain HTTP.
 
@@ -101,7 +108,7 @@ import { messageTeammate } from "@flow-state-dev/workstation/plugin-ui";
 
 export const useTasks = () => useView(inboxViewRef, { done: true }).value?.tasks ?? [];
 
-export function useAskTeammate() {
+export function useAnswerTeammate() {
   const client = useClient();
   return (worker: string, message: string) => messageTeammate(client, worker, message);
 }
@@ -124,6 +131,9 @@ A panel tab lists things the way *Tasks* lists tasks. Draw each one as Workstati
 A click opens the `notes/note` sheet beside the panel, on that note, and marks the card; a second
 click closes it. The sheet gets `{ item: note.id }` and reads that one note from the view.
 `openSheet("notes/all")` opens a sheet from a button that isn't a card.
+
+Details always open in the sheet, never inside the list: the list keeps its place, and the details get
+more space. The card is a button, so a button of its own, such as a star, goes beside it, not in it.
 
 ## Looks
 
