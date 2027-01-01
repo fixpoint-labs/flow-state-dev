@@ -1,5 +1,5 @@
 /** How a plugin's screen reads and writes: its flow's views and actions, the team, and a message to a teammate, all through the page's one client. */
-import { useCallback, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { viewRef, type Client } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useClient, useView } from "@flow-state-dev/react";
@@ -20,15 +20,34 @@ export function newId(prefix: string): string {
   return `${prefix}-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
+/** How many answers a page keeps: enough for every tab the user goes between. */
+const MOST_KEPT = 200;
+/** The last answers read through each client, the one used longest ago first, so a screen that is opened again starts from them. */
+const answers = new WeakMap<Client, Map<string, unknown>>();
+
+function keep(client: Client, key: string, value: unknown): void {
+  const kept = answers.get(client) ?? new Map<string, unknown>();
+  answers.set(client, kept);
+  kept.delete(key);
+  kept.set(key, value);
+  if (kept.size > MOST_KEPT) kept.delete(kept.keys().next().value!);
+}
+
 /**
- * The view `name` of flow `flow`, kept current. `value` keeps the last answer; `failed` says why the
- * last read failed, while it is out of date. `answered` is false until a first read lands or fails.
+ * The view `name` of flow `flow`, kept current. `value` keeps the last answer, also while the screen
+ * is closed: opened again, it starts from that one and reads anew behind it. `failed` says why the
+ * last read failed, while it is out of date. `answered` is false until there is an answer or a failure.
  * `enabled: false` reads nothing, and `every` is the milliseconds between reads (2,000).
  */
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}, { enabled = true, every = 2_000 }: { enabled?: boolean; every?: number } = {}) {
   const client = useClient();
-  const { value, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: every, enabled });
-  return { value: value as T | undefined, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: value !== undefined || failure !== undefined, refresh };
+  const { value: read, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: every, enabled });
+  const key = JSON.stringify([flow, name, input]);
+  useEffect(() => {
+    if (read !== undefined) keep(client, key, read);
+  }, [client, key, read]);
+  const value = (read !== undefined || !enabled ? read : answers.get(client)?.get(key)) as T | undefined;
+  return { value, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: value !== undefined || failure !== undefined, refresh };
 }
 
 /** Run an action of flow `flow`: resolves with its answer once it finished, and rejects with its reason. */

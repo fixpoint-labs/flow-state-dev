@@ -110,6 +110,62 @@ describe("reads and actions", () => {
   });
 });
 
+describe("a screen opened again", () => {
+  /** Two tabs over the notes, one on screen at a time, as the right panel draws them. */
+  function Tabs() {
+    const [tab, setTab] = useState("notes");
+    return (
+      <>
+        <button onClick={() => setTab("notes")}>Notes tab</button>
+        <button onClick={() => setTab("other")}>Other tab</button>
+        {tab === "notes" ? <Notes /> : <p>Other</p>}
+      </>
+    );
+  }
+  const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+
+  it("shows what it held at once, then what changed since", async () => {
+    const real = notes();
+    let held: Promise<void> | undefined;
+    const fetcher: typeof fetch = async (input, init) => (await held, real(input, init));
+    render(<FlowProvider userId="alice" baseUrl="" fetcher={fetcher}><Tabs /></FlowProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Notes: milk")).toBeTruthy();
+    press("Other tab");
+    await real("/api/flows/notes/actions/add", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: "alice", sessionId: "elsewhere", input: { text: "eggs" } }) });
+    let release = () => {};
+    held = new Promise((done) => (release = done));
+    press("Notes tab");
+    // No read has answered yet.
+    expect(screen.getByText("Notes: milk")).toBeTruthy();
+    release();
+    expect(await screen.findByText("Notes: milk, eggs")).toBeTruthy();
+  });
+
+  it("says so when what it held can't be read anew", async () => {
+    const real = notes();
+    let down = false;
+    const fetcher: typeof fetch = (input, init) => (down ? Promise.reject(new TypeError("Failed to fetch")) : real(input, init));
+    render(<FlowProvider userId="alice" baseUrl="" fetcher={fetcher}><Tabs /></FlowProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Notes: milk")).toBeTruthy();
+    press("Other tab");
+    down = true;
+    press("Notes tab");
+    expect(await screen.findByText("Workstation isn't answering. Try again in a moment.", {}, { timeout: 5_000 })).toBeTruthy();
+    expect(screen.getByText("Notes: milk")).toBeTruthy();
+  });
+
+  it("never shows one user what another read", async () => {
+    const shown = render(<FlowProvider userId="alice" baseUrl="" fetcher={notes()}><Notes /></FlowProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    expect(await screen.findByText("Notes: milk")).toBeTruthy();
+    shown.unmount();
+    render(<FlowProvider userId="bob" baseUrl="" fetcher={notes()}><Notes /></FlowProvider>);
+    expect(screen.getByText("Waiting")).toBeTruthy();
+  });
+});
+
 describe("Icon", () => {
   // Two copies with one id share the first one's gradient, and hiding the first blanks the second.
   it("gives each copy ids of its own, and points its fills at them", () => {

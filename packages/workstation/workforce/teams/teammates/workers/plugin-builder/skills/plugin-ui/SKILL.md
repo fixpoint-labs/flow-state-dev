@@ -84,7 +84,9 @@ export function useAddNote(onDone?: () => void) {
 
 - `useLive(flow, view, input?, { enabled, every }?)` reads a view and keeps it current, so a change a
   teammate's tool makes mid-turn shows. `value` is `undefined` until the first read: draw `<Loading />`.
-  `failed` says why the last read failed, in words, while `value` keeps the last answer.
+  `failed` says why the last read failed, in words, while `value` keeps the last answer. A screen
+  opened again starts from the last answer it had and reads anew behind it, so the first `value` can
+  be an old one: show it, but start nothing by itself on it.
 - `useRun(flow)` gives `run(action, input)`, which resolves with the action's answer and rejects with
   its reason: show it with `<Problem>{errorText(error)}</Problem>`. After it, call the view's
   `refresh`, so the change shows at once.
@@ -124,6 +126,9 @@ A panel tab lists things the way *Tasks* lists tasks. Draw each one as Workstati
 A click opens the `notes/note` sheet beside the panel, on that note, and marks the card; a second
 click closes it. The sheet gets `{ item: note.id }` and reads that one note from the view.
 `openSheet("notes/all")` opens a sheet from a button that isn't a card.
+
+Details always open in the sheet, never inside the list: the list keeps its place, and the details get
+more space. The card is a button, so a button of its own, such as a star, goes beside it, not in it.
 
 ## Looks
 
