@@ -124,7 +124,7 @@ type Box = ComponentProps<typeof Composer>;
  */
 export function ConversationBody({
   worker, sessionId, workers, nameOf, lookOf, isCoding, openTask, openMessage, onViewTasks, top, empty, composer, children,
-  name, beside = false, log, people, renderers = workstationRenderers, readSent, onSend, onStop, busy = false,
+  name, flow: runsOn, beside = false, log, people, renderers = workstationRenderers, readSent, onSend, onStop, busy = false,
 }: {
   worker: RosterEntry;
   /** The session it shows; none until the first line is sent. */
@@ -150,6 +150,8 @@ export function ConversationBody({
   children?: ReactNode;
   /** What the worker is called here, when that isn't its name. */
   name?: string;
+  /** The flow `sessionId` runs on, when the page didn't open it. */
+  flow?: string;
   /** It stands beside something else, in a narrow place: no chapters, and less around it. */
   beside?: boolean;
   /** What a screen reader calls the lines. */
@@ -179,7 +181,7 @@ export function ConversationBody({
   // The flow the conversation runs on: what an approval's answer goes through (react's `useApproval`).
   const { conversations } = useAppClient();
   // A session beside the main one is on the worker's own flow: the view lists no other.
-  const flow = (sessionId === undefined ? undefined : conversations.flows.get(sessionId)) ?? worker.flow;
+  const flow = runsOn ?? (sessionId === undefined ? undefined : conversations.flows.get(sessionId)) ?? worker.flow;
   const said = view?.lines ?? NO_LINES;
   const { lines, abouts } = useMemo(() => readAbouts(beside ? stepsFirst(said) : said, readSent), [said, beside, readSent]);
   // The worker's open messages, and the answers to the newest lines it sent: an older line shows no status, never a wrong one.

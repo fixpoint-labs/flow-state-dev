@@ -3,7 +3,7 @@
  * Workstation's own `ConversationBody`, over a session the plugin names. The page hands it down with
  * {@link PluginChatProvider}, so a plugin's screen has the page's team and its one client.
  */
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { FileContent } from "@flow-state-dev/core/items";
 import type { RendererRegistry } from "@flow-state-dev/react";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
@@ -123,6 +123,7 @@ function Followed({
   const openTask = useCallback((taskId: string) => sessionId !== undefined && links.openTask({ sessionId, taskId }), [links, sessionId]);
   const mentioned = useMemo(() => people?.map(({ id, name: word, teammate: of }) => ({ id, name: word, face: <Face who={{ id, name: word, teammate: of }} /> })), [people]);
   const offered = useMemo(() => (mentioned === undefined || mentioned.length < 2 ? mentioned : [...mentioned, EVERYONE]), [mentioned]);
+  const flow = useFlowOf(sessionId);
   const loading = sessionId !== undefined && followed?.view === undefined;
   return (
     <section aria-label={called} className="wsp-chat flex h-full min-h-0 flex-1 flex-col bg-card text-foreground">
@@ -131,6 +132,7 @@ function Followed({
         beside
         worker={teammate}
         sessionId={sessionId}
+        flow={flow}
         {...team}
         name={called}
         log={`Conversation with ${called}`}
@@ -149,6 +151,24 @@ function Followed({
     </section>
   );
 }
+/** The flow `sessionId` runs on, which can be the plugin's own: an approval is answered there. Absent until it is read. */
+function useFlowOf(sessionId: string | undefined): string | undefined {
+  const { client } = useAppClient();
+  const [read, setRead] = useState<{ session: string; flow: string }>();
+  useEffect(() => {
+    if (sessionId === undefined) return;
+    let live = true;
+    client.sessions.get(sessionId).then(
+      (session) => live && setRead({ session: sessionId, flow: session.flowId ?? session.flowKind }),
+      () => {}, // The feed says what is wrong with the conversation.
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, sessionId]);
+  return read?.session === sessionId ? read?.flow : undefined;
+}
+
 const NO_WORDS = {};
 const EVERYONE = { id: "everyone", name: "everyone" };
 

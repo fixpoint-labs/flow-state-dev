@@ -3,8 +3,8 @@ import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { useMemo, useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { FlowProvider, useClient, type ItemLine } from "@flow-state-dev/react";
+import { createWorkforceClient, ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
+import { FlowProvider, useClient, useFlowContext, type ItemLine } from "@flow-state-dev/react";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { Chat, ChatSpeaker, type ChatProps, Screen, Split, SplitToggle, useSplit } from "../plugin-ui";
 import { parkedOn, stepsFirst, timedLines } from "../src/components/ConversationBody";
@@ -54,7 +54,7 @@ async function draw(props: Partial<ChatProps>, steps: Parameters<typeof scripted
   );
   const { rerender } = render(at(props));
   await screen.findByRole("log", {}, SLOW);
-  return { calls, rerender: (next: Partial<ChatProps>) => rerender(at(next)) };
+  return { calls, app, rerender: (next: Partial<ChatProps>) => rerender(at(next)) };
 }
 const box = () => screen.getByRole(/* With people to offer it is a combobox. */ screen.queryByRole("combobox") === null ? "textbox" : "combobox") as HTMLTextAreaElement;
 function type(text: string) {
@@ -115,6 +115,14 @@ describe("a plugin's chat", () => {
     type("Something else");
     rerender({ prefill: { text: "Change the second line: ", n: 1 } });
     expect(box().value).toBe("Something else");
+  }, 60_000);
+
+  it("answers what its turns ask on the flow its session runs on, when that isn't the teammate's", async () => {
+    const On = () => <p>On {useFlowContext().flowKind}</p>;
+    const { app, rerender } = await draw({ children: <On /> });
+    const own = await app.client().flow(ROSTER_FLOW).createSession();
+    rerender({ children: <On />, sessionId: own.id });
+    expect(await screen.findByText(`On ${ROSTER_FLOW}`, {}, SLOW)).toBeTruthy();
   }, 60_000);
 
   it("with several speaking: offers them after an @, draws each under their name, and stops what answers elsewhere", async () => {
