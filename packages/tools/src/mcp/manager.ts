@@ -129,20 +129,22 @@ export function redactSecrets(text: string, secrets: readonly (string | undefine
  * so a credential a client echoed in its error never reaches the catalog or a
  * log line. Each value is removed whole, and so is each of its credential
  * words, however short: every word but a leading scheme (`Bearer` in
- * `Bearer <key>`), which is left so the message still reads.
+ * `Bearer <key>`), which is left so the message still reads. What a sign-in
+ * holds (`authProvider`) goes too.
  */
-function withoutHeaderValues(message: string, config: MCPServerConfig): string {
+async function withoutHeaderValues(message: string, config: MCPServerConfig): Promise<string> {
   const headers = (config.transport as { headers?: Record<string, string> }).headers ?? {};
   const secrets = Object.values(headers).flatMap((value) => {
     const words = value.trim().split(/\s+/);
     return [value, ...(words.length > 1 ? words.slice(1) : words)];
   });
-  return redactSecrets(message, secrets);
+  const tokens = await config.transport.authProvider?.tokens();
+  return redactSecrets(message, [...secrets, tokens?.access_token, tokens?.refresh_token]);
 }
 
 /** A failed call's message as the outside-text check may read it: without the server's address or its header values. */
-function withoutConnection(message: string, config: MCPServerConfig): string {
-  return redactSecrets(withoutHeaderValues(message, config), [config.transport.url]);
+async function withoutConnection(message: string, config: MCPServerConfig): Promise<string> {
+  return redactSecrets(await withoutHeaderValues(message, config), [config.transport.url]);
 }
 
 async function defaultCreateClient(config: MCPServerConfig): Promise<MCPClient> {
@@ -152,6 +154,7 @@ async function defaultCreateClient(config: MCPServerConfig): Promise<MCPClient> 
       type: config.transport.type,
       url: config.transport.url,
       headers: config.transport.headers,
+      authProvider: config.transport.authProvider,
     },
   }) as unknown as MCPClient;
 }
@@ -255,7 +258,7 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
         try {
           await connect(entry);
         } catch (err) {
-          const message = withoutHeaderValues(errorText(err), entry.config);
+          const message = await withoutHeaderValues(errorText(err), entry.config);
           entry.status = "errored";
           entry.error = message;
           console.warn(`[mcp] Failed to connect to "${entry.config.name}": ${message}`);

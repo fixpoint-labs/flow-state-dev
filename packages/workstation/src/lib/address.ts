@@ -13,6 +13,8 @@
  * `&plugins=preview` is a one-off request from another window (the desktop, after
  * it stages a dropped pack): the Plugins screen opens its install dialog at that
  * preview, and the request leaves the address once read.
+ * `?state=&code=` (or `error=`) is a connector's service sending the browser back from its sign-in page:
+ * the Plugins screen opens and takes it off the address.
  */
 import { SESSION_ADDRESS_PARAM } from "@flow-state-dev/devtool/react";
 
@@ -47,7 +49,7 @@ export function readAddress(): Address {
   const search = new URLSearchParams(window.location.search);
   const session = param(search, SESSION_ADDRESS_PARAM);
   const task = param(search, TASK);
-  const screen = param(search, SCREEN);
+  const screen = signInAnswer(search) === undefined ? param(search, SCREEN) : PLUGINS;
   const named: Address = session === undefined ? { worker: param(search, WORKER) } : { worker: param(search, WORKER), session, ...(task === undefined ? {} : { task }) };
   const page = param(search, PAGE);
   // A screen and a page take the same place: a screen wins an address that names both.
@@ -102,6 +104,34 @@ export function clearPluginsRequest(): void {
   if (!url.searchParams.has(PLUGINS)) return;
   url.searchParams.delete(PLUGINS);
   window.history.replaceState(window.history.state, "", url);
+}
+
+/** What a service's sign-in page sent the browser back with (OAuth), for the connector its `state` starts with. */
+export interface SignInAnswer {
+  connector: string;
+  state: string;
+  /** Unset when the service gave none: the person said no, or it failed. */
+  code?: string;
+  issuer?: string;
+}
+
+function signInAnswer(search: URLSearchParams): SignInAnswer | undefined {
+  const state = param(search, "state");
+  const connector = state === undefined ? undefined : /^([a-z0-9-]+)\.[0-9a-f-]{36}$/i.exec(state)?.[1];
+  const code = param(search, "code");
+  if (state === undefined || connector === undefined || (code === undefined && !search.has("error"))) return undefined;
+  const issuer = param(search, "iss");
+  return { connector, state, ...(code === undefined ? {} : { code }), ...(issuer === undefined ? {} : { issuer }) };
+}
+
+/** Take a sign-in's answer off the address, so a reload or Back never sends it again. */
+export function takeSignInAnswer(): SignInAnswer | undefined {
+  const url = new URL(window.location.href);
+  const answer = signInAnswer(url.searchParams);
+  if (answer === undefined) return undefined;
+  for (const name of ["state", "code", "iss", "error", "error_description", "error_uri"]) url.searchParams.delete(name);
+  window.history.replaceState(window.history.state, "", url);
+  return answer;
 }
 
 /**
