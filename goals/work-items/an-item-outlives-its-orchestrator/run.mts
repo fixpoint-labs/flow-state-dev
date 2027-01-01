@@ -272,7 +272,7 @@ await goal("work-items › an item outlives its orchestrator", { model: "n/a (sc
   })
   .leg("h", "a task it files twice is there once, and a refused one says so on the item", async ({ app, add, alice, check, equal, evidence }: Leg) => {
     const [good, bad] = [`${fixture.teammate}: Look up ${word()}`, `teammates.${word()}: Look up ${word()}`];
-    const item = await add({ files: true, plan: () => [good, bad], judge: ({ item: now }) => (Object.keys(now.filed).length === 2 ? met() : notYet("Not filed yet.", true)) });
+    const item = await add({ files: true, plan: () => [good, bad], judge: ({ item: now }) => (Object.values(now.filed).filter((filing) => !("sent" in filing)).length === 2 ? met() : notYet("Not filed yet.", true)) });
     await item.press(alice, "start");
     const done = await item.once((now) => now.outcome !== null);
     const filed = done.filed[good] as { task: string; session: string } | undefined;
