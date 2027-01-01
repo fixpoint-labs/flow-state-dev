@@ -192,15 +192,17 @@ describe("artifacts screens", () => {
 
   it("offers a second reply as the next version, and nothing under a short answer", async () => {
     type Reply = { workerId: string; sessionId: string; replyId: string; text: string; openPage: () => void; ReplyButton: (props: { onClick: () => void; children: ReactNode }) => ReactNode };
-    const [app, Keep] = await Promise.all([openPlugin(SLUG), loadScreen<Reply>(SLUG, "keep-button.tsx")]);
+    const [app, Keep, Next] = await Promise.all([openPlugin(SLUG), loadScreen<Reply>(SLUG, "keep-button.tsx"), loadScreen<Reply>(SLUG, "next-button.tsx")]);
     const reply = { workerId: "teammates.writer", sessionId: "s-1", openPage: () => undefined, ReplyButton: ({ onClick, children }: { onClick: () => void; children: ReactNode }) => <button onClick={onClick}>{children}</button> };
-    render(over(app, <><Keep {...reply} replyId="r-1" text="# Plan" /><hr /><Keep {...reply} replyId="r-2" text="Yes." /></>));
+    render(over(app, <><Keep {...reply} replyId="r-1" text="# Plan" /><Next {...reply} replyId="r-1" text="# Plan" /><hr /><Keep {...reply} replyId="r-2" text="Yes." /></>));
     await press("Save to Artifacts");
     await screen.findByRole("button", { name: "Open in Artifacts" });
     expect(screen.getAllByRole("button")).toHaveLength(1);
     cleanup();
-    render(over(app, <Keep {...reply} replyId="r-3" text="# Plan, again" />));
+    // Each has a fill of its own, so each has its own icon.
+    render(over(app, <><Keep {...reply} replyId="r-3" text="# Plan, again" /><Next {...reply} replyId="r-3" text="# Plan, again" /></>));
     expect(await screen.findByRole("button", { name: "Save as version 2 of “Plan”" })).toBeTruthy();
+    expect(screen.getAllByRole("button").map((one) => one.textContent)).toEqual(["Save to Artifacts", "Save as version 2 of “Plan”"]);
   });
 
   it("brings back unsaved changes, and says when a newer version came meanwhile", async () => {

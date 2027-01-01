@@ -5,7 +5,7 @@ import { useAct, useList } from "./api";
 import { useKinds } from "./kinds";
 import { oneLine, worthKeeping } from "./rules";
 
-interface ReplyProps {
+export interface ReplyProps {
   readonly openPage: (key: string, item?: string) => void;
   readonly workerId: string;
   readonly sessionId: string;
@@ -14,7 +14,8 @@ interface ReplyProps {
   readonly ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }>;
 }
 
-export default function KeepButton({ workerId, sessionId, replyId, text, openPage, ReplyButton }: ReplyProps) {
+/** With `next`, the button that saves over the last one kept from this conversation. It has a fill of its own, as an icon belongs to a fill. */
+export default function KeepButton({ workerId, sessionId, replyId, text, openPage, ReplyButton, next = false }: ReplyProps & { readonly next?: boolean }) {
   const { artifacts, refresh } = useList();
   const kinds = useKinds();
   const act = useAct();
@@ -32,7 +33,7 @@ export default function KeepButton({ workerId, sessionId, replyId, text, openPag
   );
   // More than one stands in the list, newest first.
   if (kept.length > 0)
-    return (
+    return next ? null : (
       <>
         <ReplyButton disabled={state === "saving"} onClick={() => open(kept.length === 1 ? kept[0]!.id : undefined)}>
           Open in Artifacts
@@ -58,16 +59,12 @@ export default function KeepButton({ workerId, sessionId, replyId, text, openPag
   };
   // The list is newest first, so this is the last one kept from this conversation.
   const before = several ? undefined : artifacts.find((one) => one.sessions.includes(sessionId) && one.kind === found[0]!.kind && !one.sample);
+  if (next && before === undefined) return null;
   return (
     <>
-      <ReplyButton disabled={state === "saving"} onClick={() => void save()}>
-        {state === "saving" ? "Saving" : several ? `Save ${found.length} to Artifacts` : "Save to Artifacts"}
+      <ReplyButton disabled={state === "saving"} onClick={() => void save(next ? before?.id : undefined)}>
+        {state === "saving" ? "Saving" : next ? `Save as version ${before!.n + 1} of “${oneLine(before!.title, 32)}”` : several ? `Save ${found.length} to Artifacts` : "Save to Artifacts"}
       </ReplyButton>
-      {before === undefined ? null : (
-        <ReplyButton disabled={state === "saving"} onClick={() => void save(before.id)}>
-          Save as version {before.n + 1} of “{oneLine(before.title, 32)}”
-        </ReplyButton>
-      )}
       {failed}
     </>
   );
