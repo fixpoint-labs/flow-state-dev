@@ -69,10 +69,12 @@ export function useAsk<T>(flow: string, action: string, input: Record<string, un
   useEffect(() => {
     const look = () => {
       const now = answers.get(key);
-      const stale = !now.busy && !document.hidden && Date.now() - (now.triedAt ?? 0) >= staleAfter;
-      if (now.triedAt === undefined || now.when !== when || stale) again();
+      if (!now.busy && !document.hidden && Date.now() - (now.triedAt ?? 0) >= staleAfter) again();
     };
-    look();
+    // `when` is compared once, not at each look: two screens with a different one would take turns reading.
+    const first = answers.get(key);
+    if (first.triedAt === undefined || first.when !== when) again();
+    else look();
     const timer = setInterval(look, LOOK_MS);
     return () => clearInterval(timer);
   }, [answers, key, when, staleAfter, again]);

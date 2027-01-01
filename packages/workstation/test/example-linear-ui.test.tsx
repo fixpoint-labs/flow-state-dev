@@ -23,6 +23,7 @@ afterEach(async () => {
   cleanup();
   await closePlugins();
   await linear.close();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -119,7 +120,6 @@ describe("linear panel", () => {
     awayAndBack();
     expect(screen.getByText("Checkout fails on an expired card")).toBeTruthy(); // Still there while it is read again.
     expect(await screen.findByText("Checkout fails on any card", undefined, soon)).toBeTruthy();
-    vi.restoreAllMocks();
   });
 
   it("opens an issue in the sheet, with what Linear says now", async () => {
