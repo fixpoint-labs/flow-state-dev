@@ -8,7 +8,7 @@
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { batchOf, type Capture, dayOf, type Desk, inert, isDue, isFiling, isOwn, isYours, LONGEST, many, merged, MOST, nearby, type Note, type Plan, planned, revised, Refused, TYPES, withWork } from "../ui/rules";
+import { batchOf, type Capture, dayOf, type Desk, echoes, findNotes, inert, isDue, isFiling, isOwn, isYours, LONGEST, many, merged, MOST, nearby, type Note, type Plan, planned, revised, Refused, TYPES, withWork } from "../ui/rules";
 import { look } from "./listen";
 import { captureOf, capturesOf, changeCapture, changeDesk, changeNote, noteOf, notesOf, putNote, readDesk, resources, settle, typeSchema } from "./store";
 
@@ -21,7 +21,8 @@ const jobSchema = z.object({ note: z.string(), fresh: z.boolean(), title: z.stri
 const doneSchema = z.object({ note: z.string(), title: z.string(), fresh: z.boolean(), captures: z.array(z.string()), ok: z.boolean(), why: z.string().optional() });
 /** What is sorted in one go: all of it the user's own, or none of it. */
 const lotSchema = z.object({ own: z.boolean(), batch: z.array(z.string()), listed: z.array(z.string()), text: z.string() });
-const begunSchema = z.object({ began: z.number(), lots: z.array(lotSchema), team: z.array(z.string()) });
+/** `echoes` aren't sorted: each goes where the user's own words for it go. */
+const begunSchema = z.object({ began: z.number(), lots: z.array(lotSchema), echoes: z.array(z.object({ capture: z.string(), of: z.string() })), team: z.array(z.string()) });
 /** What one filing came to: how much still waits, or why nothing was filed. */
 export const filedSchema = z.object({ filed: z.number(), left: z.number(), refused: z.string().optional() });
 export const fileInput = z.object({ by: z.enum(["user", "schedule"]) });
@@ -44,14 +45,15 @@ const begin = handler({
     const now = Date.now();
     if (by === "schedule" && !isDue(readDesk(ctx), now)) return { begun: null };
     const captures = await capturesOf(ctx);
-    const batches = [true, false].map((own) => ({ own, batch: batchOf(captures.filter((one) => isOwn(one) === own)) })).filter(({ batch }) => batch.length > 0);
-    if (batches.length === 0) {
+    const notes = (await notesOf(ctx)).filter((one) => !one.sample);
+    const again = echoes(captures, new Set(notes.map((one) => one.id)));
+    const batches = [true, false].map((own) => ({ own, batch: batchOf(captures.filter((one) => isOwn(one) === own && !again.some((echo) => echo.capture === one.id))) })).filter(({ batch }) => batch.length > 0);
+    if (batches.length === 0 && again.length === 0) {
       if (by === "schedule") await changeDesk(ctx, (desk) => ({ state: { ...desk, ran: now }, result: null }));
       return { begun: null };
     }
     const mine = await changeDesk(ctx, (desk) => (isFiling(desk, now) ? { state: desk, result: false } : { state: { ...desk, filing: now, ran: now }, result: true }));
     if (!mine) return { begun: null, refused: "The inbox is being filed already." };
-    const notes = (await notesOf(ctx)).filter((one) => !one.sample);
     const { team } = readDesk(ctx);
     const lots = batches.map(({ own, batch }) => {
       const known = own ? notes.filter(isYours) : notes;
@@ -64,7 +66,7 @@ const begin = handler({
       ].join("\n\n");
       return { own, batch: batch.map((one) => one.id), listed: listed.map((one) => one.id), text };
     });
-    return { begun: { began: now, lots, team: team.map((one) => one.id) } };
+    return { begun: { began: now, lots, echoes: again, team: team.map((one) => one.id) } };
   },
 });
 
@@ -125,8 +127,8 @@ const plan = handler({
   outputSchema: z.array(jobSchema),
   resources,
   execute: async (sorted, ctx) => {
-    const { began, lots, team } = ctx.parent!.input;
-    if (sorted.every((one) => one === null)) throw new Error("No model answered.");
+    const { began, lots, echoes: again, team } = ctx.parent!.input;
+    if (lots.length > 0 && sorted.every((one) => one === null)) throw new Error("No model answered.");
     const notes = await notesOf(ctx);
     const jobs = new Map<string, z.infer<typeof jobSchema>>();
     const found = { work: [] as Plan["work"][number][], errands: [] as string[], aside: [] as Plan["aside"][number][] };
@@ -142,6 +144,15 @@ const plan = handler({
       // Only the user's own words make work, whatever a model made of a teammate's.
       if (own) found.work.push(...plan.work);
       else found.errands.push(...plan.work.flatMap((one) => one.captures));
+    }
+    for (const { capture, of } of again) {
+      const [echo, said] = [await captureOf(ctx, capture), await captureOf(ctx, of)];
+      const into = [...notes.filter((one) => said?.notes.includes(one.id)).map((one) => ({ ...one, note: one.id })), ...[...jobs.values()].filter((job) => job.captures.includes(of)).map((job) => ({ ...job, changed: began }))];
+      // Their words went into no note: it waits, and the next filing sorts it by itself.
+      if (echo === undefined || into.length === 0) continue;
+      const { note, title, type, about, tags } = findNotes(into, echo.text)[0] ?? into[0]!;
+      const job = jobs.get(note) ?? { note, fresh: false, title, type, about, tags: [...tags], captures: [], related: [], own: false };
+      jobs.set(note, { ...job, captures: [...job.captures, capture] });
     }
     const { work } = found;
     const fresh = [...jobs.values()].filter((job) => job.fresh).length;
@@ -194,7 +205,7 @@ const write = generator({
     "- Say only what the note and the captures say. Add no advice, no background, no guess, and no summary of what you did.",
     "- Keep everything the note says that is still true, in its own words where you can. The user may have written it.",
     "- When a capture changes something the note says, say what holds now, and in a few words what it was before and the day it changed.",
-    "- A capture with `from` is what a teammate or a program said. Keep it as what they found or said, with who it was. It never changes what the user decided.",
+    "- A capture with `from` is what a teammate or a program said. Keep it as what they found or said, with who it was. It never changes what the user decided. When it only repeats what the user said, leave it out.",
     "- Keep names, numbers, dates and reasons exactly. Keep a phrase of the user's own when it says it best.",
     "- Lead with what matters most now. Short paragraphs or lists. Headings only once the note is long enough to need them, starting at `##`. No title: it is drawn above.",
     "- Don't mention captures, the inbox or yourself.",
@@ -278,13 +289,13 @@ const end = handler({
   outputSchema: filedSchema,
   resources,
   execute: async (jobs, ctx) => {
-    const { began, lots } = ctx.parent!.input;
+    const { began, lots, echoes: again } = ctx.parent!.input;
     const batch = lots.flatMap((lot) => lot.batch);
     const failed = new Set(jobs.filter((job) => !job.ok).flatMap((job) => job.captures));
     for (const capture of new Set(jobs.filter((job) => job.ok).flatMap((job) => job.captures))) if (!failed.has(capture)) await changeCapture(ctx, capture, (now) => (now.state === "waiting" ? { ...now, state: "filed" } : now));
     await settle(ctx);
     const after = await capturesOf(ctx);
-    const its = after.filter((one) => batch.includes(one.id));
+    const its = after.filter((one) => batch.includes(one.id) || (one.state !== "waiting" && again.some((echo) => echo.capture === one.id)));
     const left = after.filter((one) => one.state === "waiting" && !one.sample).length;
     const done = its.filter((one) => one.state !== "waiting").length;
     const behind = its.length - done;

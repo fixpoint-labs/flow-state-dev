@@ -15,6 +15,7 @@ export const captureSchema = z.object({
   situation: z.string(),
   conversation: z.string(),
   topic: z.string(),
+  turn: z.string().optional(),
   by: z.enum(["you", "reply", "heard", "teammate", "outside"]),
   name: z.string(),
   at: z.number(),
@@ -69,7 +70,7 @@ export const deskSchema = z.object({
   looked: z.object({ day: z.string(), seen: z.number(), kept: z.number() }).default(EMPTY_DESK.looked),
 }) satisfies z.ZodType<Desk, z.ZodTypeDef, unknown>;
 
-export const heardSchema = z.object({ id, said: z.string(), answer: z.string(), who: z.string(), task: z.string(), conversation: z.string(), at: z.number(), taken: z.number(), tries: z.number() }) satisfies z.ZodType<Heard>;
+export const heardSchema = z.object({ id, said: z.string(), answer: z.string(), who: z.string(), task: z.string(), conversation: z.string(), turn: z.string().optional(), at: z.number(), taken: z.number(), tries: z.number() }) satisfies z.ZodType<Heard>;
 const linkSchema = z.object({ a: z.string(), b: z.string(), why: z.string() });
 export const chartSchema = z.object({
   at: z.number(),
@@ -149,7 +150,7 @@ export async function changeCapture(ctx: BlockContext, key: string, next: (now: 
   if (ref !== undefined) await update(ref, (now) => ({ state: next(now), result: null }));
 }
 
-export type Keeping = Pick<Capture, "text" | "by" | "name"> & Partial<Pick<Capture, "id" | "kind" | "situation" | "conversation" | "topic" | "occurred" | "state" | "why">>;
+export type Keeping = Pick<Capture, "text" | "by" | "name"> & Partial<Pick<Capture, "id" | "kind" | "situation" | "conversation" | "topic" | "turn" | "occurred" | "state" | "why">>;
 /** Keep `one` in the inbox, word for word. The same capture sent twice is kept once. */
 export async function keep(ctx: BlockContext, one: Keeping): Promise<{ capture: Capture; again: boolean }> {
   if (one.text.trim() === "") throw new Refused("There is nothing to keep.");
@@ -165,6 +166,7 @@ export async function keep(ctx: BlockContext, one: Keeping): Promise<{ capture: 
     situation: (one.situation ?? "").slice(0, LONGEST.situation),
     conversation: one.conversation ?? "",
     topic: (one.topic ?? "").slice(0, LONGEST.topic),
+    ...(one.turn === undefined ? {} : { turn: one.turn }),
     by: one.by,
     name: oneLine(one.name, LONGEST.name),
     at: Date.now(),

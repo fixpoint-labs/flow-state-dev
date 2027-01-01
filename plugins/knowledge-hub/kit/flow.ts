@@ -71,7 +71,7 @@ async function edit(ctx: BlockContext, input: Edit): Promise<Outcome> {
       const capture = await captureOf(ctx, input.id);
       if (capture === undefined) throw new Refused("That capture isn’t here any more.");
       for (const note of capture.notes) if ((await noteOf(ctx, note)) !== undefined) await changeNote(ctx, note, (one) => ({ ...one, sources: one.sources.filter((source) => source !== input.id) }));
-      await changeCapture(ctx, input.id, (one) => ({ ...one, state: "waiting", notes: [], why: "" }));
+      await changeCapture(ctx, input.id, (one) => ({ ...one, state: "waiting", notes: [], why: "", turn: undefined }));
       return {};
     }
     case "newNote": {

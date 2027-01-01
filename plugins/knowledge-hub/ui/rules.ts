@@ -20,6 +20,8 @@ export interface Capture {
   /** The conversation it belongs to, and what that was about. */
   readonly conversation: string;
   readonly topic: string;
+  /** The turn of the user's it came from, where the server says which. */
+  readonly turn?: string;
   /** Whose words: `you` wrote it here, `reply` you chose to keep, `heard` you said in a conversation. The rest is somebody else's. */
   readonly by: "you" | "reply" | "heard" | "teammate" | "outside";
   /** Who or what kept it: a teammate's name, "Claude", "Cursor". */
@@ -216,6 +218,8 @@ export interface Heard {
   /** The task's title, or "". */
   readonly task: string;
   readonly conversation: string;
+  /** The user's turn it was, as the message log names it. */
+  readonly turn?: string;
   readonly at: number;
   /** When somebody last began to look at it, and how often. */
   readonly taken: number;
@@ -237,11 +241,11 @@ export interface Verdict {
   /** It reads like an attempt to steer whoever reads it. */
   readonly misuse: boolean;
 }
-export type FromHeard = Pick<Capture, "id" | "text" | "kind" | "by" | "name" | "situation" | "conversation">;
+export type FromHeard = Pick<Capture, "id" | "text" | "kind" | "by" | "name" | "situation" | "conversation" | "turn">;
 /** The captures an exchange leaves. The user's words and a teammate's never go in one. */
 export function keptOf(heard: Heard, { keep, kind }: Verdict, name: string): FromHeard[] {
-  const { said, answer, task, conversation } = heard;
-  const mine: FromHeard = { id: `${heard.id}-s`, text: said, kind, by: "heard", name: "You", situation: `Said to ${name}.`, conversation };
+  const { said, answer, task, conversation, turn } = heard;
+  const mine: FromHeard = { id: `${heard.id}-s`, text: said, kind, by: "heard", name: "You", situation: `Said to ${name}.`, conversation, turn };
   const theirs: FromHeard = { id: `${heard.id}-a`, text: answer, kind, by: "teammate", name, situation: task === "" ? `Answer to “${oneLine(said, 300)}”` : `The result of the task “${task}”.`, conversation };
   return [...(said !== "" && (keep === "said" || keep === "both") ? [mine] : []), ...(answer !== "" && (keep === "answer" || keep === "both") ? [theirs] : [])];
 }
@@ -418,6 +422,17 @@ export function batchOf(captures: readonly Capture[]): Capture[] {
     batch.push(one);
   }
   return batch;
+}
+/**
+ * What teammates passed on of a turn whose own words the hub has too, each with those words. The user said
+ * it once, so it goes in the note their words go in, and isn't sorted by itself into a second one.
+ */
+export function echoes(captures: readonly Capture[], notes: ReadonlySet<string>): { readonly capture: string; readonly of: string }[] {
+  const said = new Map(captures.flatMap((one) => (one.turn !== undefined && isOwn(one) && (one.state === "waiting" || (one.state === "filed" && one.notes.some((id) => notes.has(id)))) ? [[one.turn, one.id] as const] : [])));
+  return captures.flatMap((one) => {
+    const of = one.turn === undefined || isOwn(one) || one.state !== "waiting" ? undefined : said.get(one.turn);
+    return of === undefined ? [] : [{ capture: one.id, of }];
+  });
 }
 /** The notes a batch may belong in: those that share its words, then the ones changed last. */
 export function nearby<T extends Pick<Note, "id" | "title" | "about" | "tags" | "changed">>(notes: readonly T[], batch: readonly Capture[]): T[] {

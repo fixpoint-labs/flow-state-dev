@@ -282,6 +282,45 @@ describe("knowledge-hub plugin", () => {
     expect(asked).toHaveLength(before);
   }, 60_000);
 
+  it("makes one note of what the user said once, though a teammate passed it on too", async () => {
+    const { attach } = evaluation(() => ({ keep: "said", kind: "decision", misuse: false }));
+    // Chief of Staff passes each on in words of its own, which sorted by themselves would be another note.
+    const passed = { first: "The user chose a single tier, for the sake of phones.", then: "The user moved to two tiers." };
+    const lead = (messages: readonly { role: string; content?: unknown }[]) => {
+      const from = messages.map((one) => one.role).lastIndexOf("user");
+      if (messages.slice(from).some((one) => one.role === "tool")) return say("I told the Librarian.");
+      const last = JSON.stringify(messages[from]);
+      return callTool("tell", { to: "knowledge-hub.librarian", text: last.includes("two plans") ? passed.then : passed.first });
+    };
+    const { resolver } = librarianModel([{ has: "I decided", note: "Plans" }, { has: "tier", note: "Tiers" }], undefined, lead);
+    const app = await openPlugin(SLUG, { model: attach(resolver) });
+    await edit(app, { do: "fileBy", auto: "off" });
+    const alice = app.client();
+    const workforce = createWorkforceClient(alice);
+    const session = await workforce.ensureWorkerSession({ worker: "teammates.chief-of-staff" });
+    const turn = async (words: string, echo: string) => {
+      const { requestId } = await workforce.send(session.id, words);
+      await alice.flow(session.flowId ?? session.flowKind).request(requestId).result();
+      await expect.poll(async () => (await show(app)).waiting.some((one) => one.text === echo), { timeout: 15_000 }).toBe(true);
+      await expect.poll(async () => (await show(app)).heard, { timeout: 15_000 }).toBe(1);
+      await run(app, "file", { by: "user" });
+    };
+    await turn("I decided on one plan because phones are hard.", passed.first);
+    const [only, ...others] = (await show(app)).notes;
+    expect(others).toEqual([]);
+    expect(only).toMatchObject({ title: "Plans", yours: true, sources: 2 });
+    expect(await show(app)).toMatchObject({ waits: 0, aside: [] });
+    // So a change of mind reaches all that the hub says of it.
+    await turn("I decided on two plans after all, from May.", passed.then);
+    const hub = await show(app);
+    expect(hub.notes).toMatchObject([{ title: "Plans", sources: 4 }]);
+    // Put back by the user, it isn't tied to their words any more, and is sorted for itself.
+    const echo = (await read(app, only!.id)).sources.find((one) => one.text === passed.then)!;
+    await edit(app, { do: "putBack", id: echo.id });
+    await run(app, "file", { by: "user" });
+    expect((await show(app)).notes.map((one) => one.title).sort()).toEqual(["Plans", "Tiers"]);
+  }, 60_000);
+
   it("asks the small model when the evaluator can't answer", async () => {
     const { attach } = evaluation(() => undefined);
     const { resolver } = librarianModel([], (kind) => (kind === "judge" ? { keep: "said", kind: "goal", misuse: false } : undefined), () => say("Good luck with that plan."));

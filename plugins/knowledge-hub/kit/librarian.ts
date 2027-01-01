@@ -41,7 +41,7 @@ const takeTask = handler({
   },
 });
 
-type Messages = { getOptional(id: string): Promise<{ readonly state: { readonly text: string; readonly deadlineAt?: number } } | undefined> };
+type Messages = { getOptional(id: string): Promise<{ readonly state: { readonly text: string; readonly deadlineAt?: number; readonly hop: number; readonly chain?: string } } | undefined> };
 /** Read from the message log, because what a turn is handed has instructions for a model around it. */
 const takeMessage = handler({
   name: "takeHubMessage",
@@ -52,8 +52,10 @@ const takeMessage = handler({
     const id = (ctx.request.state as { workforceReceivedMessageId: string }).workforceReceivedMessageId;
     const row = (await (ctx.resources as unknown as { workforceMessages: Messages }).workforceMessages.getOptional(id))?.state;
     if (row === undefined) return say(ctx, "This message is gone.");
+    // Told by whoever the user was talking to, in that same turn: the hub may have the user's own words for it too.
+    const turn = row.hop === 1 ? row.chain : undefined;
     // Only a question has a time its sender waits until.
-    return say(ctx, row.deadlineAt === undefined ? await kept(ctx, { id: keyOf("m", id), text: row.text, by: "teammate", name: "Your team" }) : await answered(ctx, row.text));
+    return say(ctx, row.deadlineAt === undefined ? await kept(ctx, { id: keyOf("m", id), text: row.text, by: "teammate", name: "Your team", turn }) : await answered(ctx, row.text));
   },
 });
 const line = z.object({ message: z.string() });

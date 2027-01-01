@@ -37,12 +37,12 @@ export const hear = handler({
   resources,
   execute: async ({ requestId, actionName, status, output }, ctx) => {
     if (status !== "completed" || actionName !== "respond" || typeof output !== "string") return {};
-    const { workerId } = ctx.session.state as { workerId?: unknown };
+    const { workerId, workforceMessageChain: turn } = ctx.session.state as { workerId?: unknown; workforceMessageChain?: unknown };
     if (typeof workerId !== "string") return {};
     const items = ctx.session.items.all({ itemTypes: ["message"] } as never) as unknown as readonly Item[];
     const said = items.filter((one) => one.requestId === requestId && one.role === "user" && one.agentName === undefined).map((one) => textOf(one.payload)).join("\n\n");
     // A turn nobody is known to have begun isn't the user's.
-    if (said.trim() !== "") await hearOne(ctx, { id: keyOf("h", requestId), said, answer: output, who: workerId, task: "", conversation: ctx.session.identity.id });
+    if (said.trim() !== "") await hearOne(ctx, { id: keyOf("h", requestId), said, answer: output, who: workerId, task: "", conversation: ctx.session.identity.id, ...(typeof turn === "string" ? { turn } : {}) });
     return {};
   },
 });

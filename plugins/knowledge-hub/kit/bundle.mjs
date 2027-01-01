@@ -73,8 +73,8 @@ var worthALook = (said, answer) => !SECRET.test(`${said}
 ${answer}`) && wordsOf(said === "" ? answer : said).length >= ENOUGH;
 var clipped = (text) => text.trim().length <= LONGEST.heard ? text.trim() : `${text.trim().slice(0, LONGEST.heard - 1)}\u2026`;
 function keptOf(heard, { keep: keep2, kind }, name) {
-  const { said, answer, task: task2, conversation } = heard;
-  const mine = { id: `${heard.id}-s`, text: said, kind, by: "heard", name: "You", situation: `Said to ${name}.`, conversation };
+  const { said, answer, task: task2, conversation, turn } = heard;
+  const mine = { id: `${heard.id}-s`, text: said, kind, by: "heard", name: "You", situation: `Said to ${name}.`, conversation, turn };
   const theirs = { id: `${heard.id}-a`, text: answer, kind, by: "teammate", name, situation: task2 === "" ? `Answer to \u201C${oneLine(said, 300)}\u201D` : `The result of the task \u201C${task2}\u201D.`, conversation };
   return [...said !== "" && (keep2 === "said" || keep2 === "both") ? [mine] : [], ...answer !== "" && (keep2 === "answer" || keep2 === "both") ? [theirs] : []];
 }
@@ -186,6 +186,13 @@ function batchOf(captures) {
     batch.push(one);
   }
   return batch;
+}
+function echoes(captures, notes) {
+  const said = new Map(captures.flatMap((one) => one.turn !== void 0 && isOwn(one) && (one.state === "waiting" || one.state === "filed" && one.notes.some((id2) => notes.has(id2))) ? [[one.turn, one.id]] : []));
+  return captures.flatMap((one) => {
+    const of = one.turn === void 0 || isOwn(one) || one.state !== "waiting" ? void 0 : said.get(one.turn);
+    return of === void 0 ? [] : [{ capture: one.id, of }];
+  });
 }
 function nearby(notes, batch) {
   const alike = findNotes(notes, batch.map((one) => `${one.text} ${one.topic}`).join(" "));
@@ -351,6 +358,7 @@ var captureSchema = z.object({
   situation: z.string(),
   conversation: z.string(),
   topic: z.string(),
+  turn: z.string().optional(),
   by: z.enum(["you", "reply", "heard", "teammate", "outside"]),
   name: z.string(),
   at: z.number(),
@@ -404,7 +412,7 @@ var deskSchema = z.object({
   tell: z.boolean().default(true),
   looked: z.object({ day: z.string(), seen: z.number(), kept: z.number() }).default(EMPTY_DESK.looked)
 });
-var heardSchema = z.object({ id, said: z.string(), answer: z.string(), who: z.string(), task: z.string(), conversation: z.string(), at: z.number(), taken: z.number(), tries: z.number() });
+var heardSchema = z.object({ id, said: z.string(), answer: z.string(), who: z.string(), task: z.string(), conversation: z.string(), turn: z.string().optional(), at: z.number(), taken: z.number(), tries: z.number() });
 var linkSchema = z.object({ a: z.string(), b: z.string(), why: z.string() });
 var chartSchema = z.object({
   at: z.number(),
@@ -477,6 +485,7 @@ async function keep(ctx, one) {
     situation: (one.situation ?? "").slice(0, LONGEST.situation),
     conversation: one.conversation ?? "",
     topic: (one.topic ?? "").slice(0, LONGEST.topic),
+    ...one.turn === void 0 ? {} : { turn: one.turn },
     by: one.by,
     name: oneLine(one.name, LONGEST.name),
     at: Date.now(),
@@ -528,11 +537,11 @@ var hear = handler({
   resources,
   execute: async ({ requestId, actionName, status, output }, ctx) => {
     if (status !== "completed" || actionName !== "respond" || typeof output !== "string") return {};
-    const { workerId } = ctx.session.state;
+    const { workerId, workforceMessageChain: turn } = ctx.session.state;
     if (typeof workerId !== "string") return {};
     const items = ctx.session.items.all({ itemTypes: ["message"] });
     const said = items.filter((one) => one.requestId === requestId && one.role === "user" && one.agentName === void 0).map((one) => textOf(one.payload)).join("\n\n");
-    if (said.trim() !== "") await hearOne(ctx, { id: keyOf("h", requestId), said, answer: output, who: workerId, task: "", conversation: ctx.session.identity.id });
+    if (said.trim() !== "") await hearOne(ctx, { id: keyOf("h", requestId), said, answer: output, who: workerId, task: "", conversation: ctx.session.identity.id, ...typeof turn === "string" ? { turn } : {} });
     return {};
   }
 });
@@ -648,7 +657,7 @@ var REWRITTEN = 12e3;
 var jobSchema = z3.object({ note: z3.string(), fresh: z3.boolean(), title: z3.string(), type: typeSchema, about: z3.string(), tags: z3.array(z3.string()), captures: z3.array(z3.string()), related: z3.array(z3.string()), own: z3.boolean() });
 var doneSchema = z3.object({ note: z3.string(), title: z3.string(), fresh: z3.boolean(), captures: z3.array(z3.string()), ok: z3.boolean(), why: z3.string().optional() });
 var lotSchema = z3.object({ own: z3.boolean(), batch: z3.array(z3.string()), listed: z3.array(z3.string()), text: z3.string() });
-var begunSchema = z3.object({ began: z3.number(), lots: z3.array(lotSchema), team: z3.array(z3.string()) });
+var begunSchema = z3.object({ began: z3.number(), lots: z3.array(lotSchema), echoes: z3.array(z3.object({ capture: z3.string(), of: z3.string() })), team: z3.array(z3.string()) });
 var filedSchema = z3.object({ filed: z3.number(), left: z3.number(), refused: z3.string().optional() });
 var fileInput = z3.object({ by: z3.enum(["user", "schedule"]) });
 var attr = (text) => inert(text).replace(/["\n]/g, " ");
@@ -670,14 +679,15 @@ var begin = handler2({
     const now = Date.now();
     if (by2 === "schedule" && !isDue(readDesk(ctx), now)) return { begun: null };
     const captures = await capturesOf(ctx);
-    const batches = [true, false].map((own2) => ({ own: own2, batch: batchOf(captures.filter((one) => isOwn(one) === own2)) })).filter(({ batch }) => batch.length > 0);
-    if (batches.length === 0) {
+    const notes = (await notesOf(ctx)).filter((one) => !one.sample);
+    const again = echoes(captures, new Set(notes.map((one) => one.id)));
+    const batches = [true, false].map((own2) => ({ own: own2, batch: batchOf(captures.filter((one) => isOwn(one) === own2 && !again.some((echo) => echo.capture === one.id))) })).filter(({ batch }) => batch.length > 0);
+    if (batches.length === 0 && again.length === 0) {
       if (by2 === "schedule") await changeDesk(ctx, (desk) => ({ state: { ...desk, ran: now }, result: null }));
       return { begun: null };
     }
     const mine = await changeDesk(ctx, (desk) => isFiling(desk, now) ? { state: desk, result: false } : { state: { ...desk, filing: now, ran: now }, result: true });
     if (!mine) return { begun: null, refused: "The inbox is being filed already." };
-    const notes = (await notesOf(ctx)).filter((one) => !one.sample);
     const { team } = readDesk(ctx);
     const lots = batches.map(({ own: own2, batch }) => {
       const known = own2 ? notes.filter(isYours) : notes;
@@ -696,7 +706,7 @@ ${batch.map((one, i) => quoted(one, i + 1, (id2) => titles.get(id2))).join("\n\n
       ].join("\n\n");
       return { own: own2, batch: batch.map((one) => one.id), listed: listed.map((one) => one.id), text };
     });
-    return { begun: { began: now, lots, team: team.map((one) => one.id) } };
+    return { begun: { began: now, lots, echoes: again, team: team.map((one) => one.id) } };
   }
 });
 var sortedSchema = z3.object({
@@ -753,8 +763,8 @@ var plan = handler2({
   outputSchema: z3.array(jobSchema),
   resources,
   execute: async (sorted, ctx) => {
-    const { began, lots, team } = ctx.parent.input;
-    if (sorted.every((one) => one === null)) throw new Error("No model answered.");
+    const { began, lots, echoes: again, team } = ctx.parent.input;
+    if (lots.length > 0 && sorted.every((one) => one === null)) throw new Error("No model answered.");
     const notes = await notesOf(ctx);
     const jobs = /* @__PURE__ */ new Map();
     const found2 = { work: [], errands: [], aside: [] };
@@ -768,6 +778,14 @@ var plan = handler2({
       found2.aside.push(...plan2.aside);
       if (own2) found2.work.push(...plan2.work);
       else found2.errands.push(...plan2.work.flatMap((one) => one.captures));
+    }
+    for (const { capture, of } of again) {
+      const [echo, said] = [await captureOf(ctx, capture), await captureOf(ctx, of)];
+      const into = [...notes.filter((one) => said?.notes.includes(one.id)).map((one) => ({ ...one, note: one.id })), ...[...jobs.values()].filter((job2) => job2.captures.includes(of)).map((job2) => ({ ...job2, changed: began }))];
+      if (echo === void 0 || into.length === 0) continue;
+      const { note, title, type, about, tags } = findNotes(into, echo.text)[0] ?? into[0];
+      const job = jobs.get(note) ?? { note, fresh: false, title, type, about, tags: [...tags], captures: [], related: [], own: false };
+      jobs.set(note, { ...job, captures: [...job.captures, capture] });
     }
     const { work } = found2;
     const fresh = [...jobs.values()].filter((job) => job.fresh).length;
@@ -816,7 +834,7 @@ var write = generator2({
     "- Say only what the note and the captures say. Add no advice, no background, no guess, and no summary of what you did.",
     "- Keep everything the note says that is still true, in its own words where you can. The user may have written it.",
     "- When a capture changes something the note says, say what holds now, and in a few words what it was before and the day it changed.",
-    "- A capture with `from` is what a teammate or a program said. Keep it as what they found or said, with who it was. It never changes what the user decided.",
+    "- A capture with `from` is what a teammate or a program said. Keep it as what they found or said, with who it was. It never changes what the user decided. When it only repeats what the user said, leave it out.",
     "- Keep names, numbers, dates and reasons exactly. Keep a phrase of the user's own when it says it best.",
     "- Lead with what matters most now. Short paragraphs or lists. Headings only once the note is long enough to need them, starting at `##`. No title: it is drawn above.",
     "- Don't mention captures, the inbox or yourself.",
@@ -889,13 +907,13 @@ var end = handler2({
   outputSchema: filedSchema,
   resources,
   execute: async (jobs, ctx) => {
-    const { began, lots } = ctx.parent.input;
+    const { began, lots, echoes: again } = ctx.parent.input;
     const batch = lots.flatMap((lot) => lot.batch);
     const failed = new Set(jobs.filter((job) => !job.ok).flatMap((job) => job.captures));
     for (const capture of new Set(jobs.filter((job) => job.ok).flatMap((job) => job.captures))) if (!failed.has(capture)) await changeCapture(ctx, capture, (now) => now.state === "waiting" ? { ...now, state: "filed" } : now);
     await settle(ctx);
     const after = await capturesOf(ctx);
-    const its = after.filter((one) => batch.includes(one.id));
+    const its = after.filter((one) => batch.includes(one.id) || one.state !== "waiting" && again.some((echo) => echo.capture === one.id));
     const left = after.filter((one) => one.state === "waiting" && !one.sample).length;
     const done = its.filter((one) => one.state !== "waiting").length;
     const behind = its.length - done;
@@ -1271,7 +1289,7 @@ async function edit(ctx, input2) {
       const capture = await captureOf(ctx, input2.id);
       if (capture === void 0) throw new Refused("That capture isn\u2019t here any more.");
       for (const note of capture.notes) if (await noteOf(ctx, note) !== void 0) await changeNote(ctx, note, (one) => ({ ...one, sources: one.sources.filter((source) => source !== input2.id) }));
-      await changeCapture(ctx, input2.id, (one) => ({ ...one, state: "waiting", notes: [], why: "" }));
+      await changeCapture(ctx, input2.id, (one) => ({ ...one, state: "waiting", notes: [], why: "", turn: void 0 }));
       return {};
     }
     case "newNote": {
@@ -1520,7 +1538,8 @@ var takeMessage = handler6({
     const id2 = ctx.request.state.workforceReceivedMessageId;
     const row = (await ctx.resources.workforceMessages.getOptional(id2))?.state;
     if (row === void 0) return say(ctx, "This message is gone.");
-    return say(ctx, row.deadlineAt === void 0 ? await kept(ctx, { id: keyOf("m", id2), text: row.text, by: "teammate", name: "Your team" }) : await answered(ctx, row.text));
+    const turn = row.hop === 1 ? row.chain : void 0;
+    return say(ctx, row.deadlineAt === void 0 ? await kept(ctx, { id: keyOf("m", id2), text: row.text, by: "teammate", name: "Your team", turn }) : await answered(ctx, row.text));
   }
 });
 var line = z7.object({ message: z7.string() });
