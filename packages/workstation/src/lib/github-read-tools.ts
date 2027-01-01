@@ -20,23 +20,20 @@ const MAX_BODY_CHARS = 60_000;
 /** The most of GitHub's answer downloaded, streamed and refused past it. */
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
-/** What {@link githubReadTools} is built with. */
-export interface GitHubReadToolsOptions {
-  /** The operator's token. Without one every read says how to set it. */
-  readonly token: string | undefined;
-  /** GitHub's REST API root. Default `https://api.github.com`. */
-  readonly apiUrl?: string;
-  /** The `fetch` it calls. Default the global one. */
-  readonly fetch?: typeof fetch;
-}
-
 const NO_TOKEN = "GitHub reads need the operator's token: set GITHUB_TOKEN, or sign in with `gh auth login`, and start Workstation again.";
 
 /** The server name a run sees the tool under: `mcp__github__readGitHub`. */
 export const GITHUB_READ_SERVER = "github";
 
 /** The tool set a read-only run is handed when `workstation.githubReads` is on: `readTools` for `claudeCodeHarness`. */
-export function githubReadTools(options: GitHubReadToolsOptions): ClaudeCodeMcpTools {
+export function githubReadTools(options: {
+  /** The operator's token. Without one every read says how to set it. */
+  readonly token: string | undefined;
+  /** GitHub's REST API root. Default `https://api.github.com`. */
+  readonly apiUrl?: string;
+  /** The `fetch` it calls. Default the global one. */
+  readonly fetch?: typeof fetch;
+}): ClaudeCodeMcpTools {
   const api = new URL(`${(options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "")}/`);
   const call = async (args: Record<string, unknown>, { signal }: { signal?: AbortSignal }): Promise<unknown> => {
     const path = args.path;

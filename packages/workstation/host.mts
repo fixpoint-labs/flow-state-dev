@@ -82,9 +82,7 @@ export interface WorkstationOptions extends CodingPlaceOptions {
   githubApiUrl?: string;
   agentGitHub?: GitHubAccount; /** Names of the server's keys every coding run gets (`workstation.pass` / `WORKSTATION_PASS`). */ pass?: readonly string[];
   /** Claude Code runs also load the operator's own `~/.claude` settings (`workstation.claudeUserSettings`). Default off. */
-  claudeUserSettings?: boolean;
-  /** Claude Code's read-only runs can read GitHub, GET only, on the operator's token (`workstation.githubReads`). Default off. */
-  githubReads?: boolean;
+  claudeUserSettings?: boolean; /** Claude Code's read-only runs can read GitHub, GET only, on the operator's token (`workstation.githubReads`). Default off. */ githubReads?: boolean;
   /** Codex runs write only their checkout, its git directories and temp folders (`workstation.codexSandbox`). Default off. */
   codexSandbox?: boolean;
   /** Opens the engine's debug reads, which show a caller everything the server holds: only for a server nobody but this machine reaches. Otherwise they are as the `FSDEV_DEBUG_*` variables of whoever started it say. */

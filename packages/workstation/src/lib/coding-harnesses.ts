@@ -7,7 +7,7 @@
  */
 import type { utility } from "@flow-state-dev/core";
 import { gitHubAccountEnv, harnessEnv, type GitHubAccount } from "@flow-state-dev/core/harness";
-import { githubReadTools, type GitHubReadToolsOptions } from "./github-read-tools";
+import { githubReadTools } from "./github-read-tools";
 
 /**
  * The coding agents as `account`, or as the operator when there is none:
@@ -26,7 +26,7 @@ import { githubReadTools, type GitHubReadToolsOptions } from "./github-read-tool
  * With `githubReads`, Claude Code's read-only runs (its plan runs) can read GitHub's REST API through one GET-only tool on that
  * token (`./github-read-tools`); the token stays in the server. Codex and Cursor runs have no such tool.
  */
-export async function codingAgents(account: GitHubAccount | undefined, pass: readonly string[] = [], options: { claudeUserSettings?: boolean; codexSandbox?: boolean; githubReads?: GitHubReadToolsOptions; outsideText?: utility.OutsideTextCheck } = {}) {
+export async function codingAgents(account: GitHubAccount | undefined, pass: readonly string[] = [], options: { claudeUserSettings?: boolean; codexSandbox?: boolean; githubReads?: Parameters<typeof githubReadTools>[0]; outsideText?: utility.OutsideTextCheck } = {}) {
   const [{ claudeCodeHarness, claudeCodeStateRemover }, { codexHarness }, { cursorHarness, cursorStateRemover }] = await Promise.all([
     import("@flow-state-dev/claude-code"),
     import("@flow-state-dev/codex"),
