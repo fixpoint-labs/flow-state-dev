@@ -13,4 +13,5 @@ const many = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const ideas = (line: Line): string => (line.drawing ? "Drawing ideas…" : line.ideas === 0 ? "No ideas yet" : [many(line.ideas, "idea"), ...(line.builds > 0 ? [many(line.builds, "build")] : [])].join(", "));
 export const standing = (line: Line): string => [ideas(line), day(line.at), ...(line.sample ? ["Sample"] : [])].join(" · ");
 
-export const newest = (lines: readonly Line[]): Line[] => [...lines].sort((a, b) => b.at - a.at);
+/** The lines in the archive, or those that aren't, newest first. */
+export const newest = (lines: readonly Line[], archived = false): Line[] => lines.filter((line) => (line.archived ?? false) === archived).sort((a, b) => b.at - a.at);

@@ -58,7 +58,7 @@ const list = (ctx: BlockContext, one: Brainstorm) =>
   changeList(ctx, (now) => (now.some((line) => line.id === one.id && line.rev >= one.rev) ? now : [...now.filter((line) => line.id !== one.id), lineOf(one)]));
 
 export async function add(ctx: BlockContext, one: Brainstorm): Promise<void> {
-  if (readList(ctx).length >= MOST.brainstorms) throw new Refused(`You have ${MOST.brainstorms} brainstorms. Delete some you no longer need.`);
+  if (readList(ctx).filter((line) => !line.archived).length >= MOST.brainstorms) throw new Refused(`You have ${MOST.brainstorms} brainstorms. Archive or delete some first.`);
   await recordsOf(ctx).create(one.id, one);
   await list(ctx, one);
 }

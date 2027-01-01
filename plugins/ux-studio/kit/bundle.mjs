@@ -10,6 +10,7 @@ import { z as z3 } from "zod";
 
 // ../../plugins/ux-studio/ui/rules.ts
 var MOST = {
+  /** Those in the archive don't count. */
   brainstorms: 40,
   screens: 6,
   /** Pictures given in its conversation. The oldest make place for new ones. */
@@ -53,6 +54,7 @@ var lineOf = (one2) => ({
   builds: one2.builds.length,
   drawing: drawing(one2) !== void 0,
   unseen: one2.rounds.filter((round2) => round2.endedAt !== null).length > one2.seen,
+  archived: one2.archived,
   sample: one2.sample
 });
 var ideasOf = (one2) => one2.rounds.flatMap((round2) => round2.ideas);
@@ -99,6 +101,9 @@ function made(one2, change2) {
       return { ...one2, chosen: [...new Set(change2.ideas)] };
     case "seen":
       return change2.rounds > one2.seen ? { ...one2, seen: Math.min(change2.rounds, one2.rounds.length) } : one2;
+    case "archive":
+      if (one2.sample) throw new Refused("This is the sample. Remove it instead.");
+      return one2.archived === change2.on ? one2 : { ...one2, archived: change2.on };
     case "screens":
       if (one2.screens.length + change2.screens.length > MOST.screens) throw new Refused(`A brainstorm holds ${MOST.screens} pictures. Start another one for more.`);
       return { ...one2, screens: [...one2.screens, ...change2.screens] };
@@ -746,6 +751,7 @@ var brainstormSchema = z.object({
   builds: z.array(build),
   chosen: z.array(id),
   seen: z.number(),
+  archived: z.boolean().default(false),
   sample: z.boolean()
 });
 var line2 = z.object({
@@ -761,6 +767,7 @@ var line2 = z.object({
   builds: z.number(),
   drawing: z.boolean(),
   unseen: z.boolean(),
+  archived: z.boolean().optional(),
   sample: z.boolean()
 });
 var listSchema = z.object({ brainstorms: z.array(line2) });
@@ -793,7 +800,7 @@ async function needOne(ctx, id2) {
 var changeList = (ctx, next) => retryOnConflict(() => updateStateWith(listOf(ctx), (now) => ({ state: { brainstorms: next(now.brainstorms) }, result: void 0 })));
 var list = (ctx, one2) => changeList(ctx, (now) => now.some((line3) => line3.id === one2.id && line3.rev >= one2.rev) ? now : [...now.filter((line3) => line3.id !== one2.id), lineOf(one2)]);
 async function add(ctx, one2) {
-  if (readList(ctx).length >= MOST.brainstorms) throw new Refused(`You have ${MOST.brainstorms} brainstorms. Delete some you no longer need.`);
+  if (readList(ctx).filter((line3) => !line3.archived).length >= MOST.brainstorms) throw new Refused(`You have ${MOST.brainstorms} brainstorms. Archive or delete some first.`);
   await recordsOf(ctx).create(one2.id, one2);
   await list(ctx, one2);
 }
@@ -976,7 +983,7 @@ async function loadSample(ctx) {
   if (there !== void 0) return there;
   const at2 = Date.now();
   const kept2 = JSON.parse(await readFile(join3(folder, "sample.json"), "utf8"));
-  const one2 = { ...kept2, given: [], chat: null, id: SAMPLE, at: at2, screens: kept2.screens.map((screen2) => ({ ...screen2, at: at2 })), rounds: kept2.rounds.map((round2) => ({ ...round2, at: at2, endedAt: at2 })) };
+  const one2 = { ...kept2, given: [], chat: null, archived: false, id: SAMPLE, at: at2, screens: kept2.screens.map((screen2) => ({ ...screen2, at: at2 })), rounds: kept2.rounds.map((round2) => ({ ...round2, at: at2, endedAt: at2 })) };
   await add(ctx, one2);
   return one2;
 }
@@ -1181,7 +1188,7 @@ async function begin(ctx, from) {
   const wish = from.wish.trim().slice(0, MOST.wish);
   try {
     const { screens, title } = from.source.from === "new" ? { screens: [notYet(wish, from.source.size)], title: "" } : await pictures(ctx, id2, from.source, from.by === "teammate");
-    const one2 = { id: id2, title: titleFor(from.source.from === "new" ? wish.split(/\n|(?<=[.!?])\s/)[0] : wish, title, screens[0].url), wish, by: from.by, at: Date.now(), rev: 1, screens, given: [], chat: null, rounds: [], builds: [], chosen: [], seen: 0, sample: false };
+    const one2 = { id: id2, title: titleFor(from.source.from === "new" ? wish.split(/\n|(?<=[.!?])\s/)[0] : wish, title, screens[0].url), wish, by: from.by, at: Date.now(), rev: 1, screens, given: [], chat: null, rounds: [], builds: [], chosen: [], seen: 0, archived: false, sample: false };
     await add(ctx, one2);
     return one2;
   } catch (error) {
@@ -1281,6 +1288,7 @@ var edit = handler({
       z3.object({ do: z3.literal("rename"), title: z3.string().max(400) }),
       z3.object({ do: z3.literal("choose"), idea: id, on: z3.boolean() }),
       z3.object({ do: z3.literal("seen"), rounds: z3.number().int().min(0) }),
+      z3.object({ do: z3.literal("archive"), on: z3.boolean() }),
       z3.object({ do: z3.literal("filed"), key: z3.string().max(120), task: filedSchema }),
       z3.object({ do: z3.literal("buildAgain"), id, was: z3.number() }),
       z3.object({ do: z3.literal("buildFailed"), id, was: z3.number(), why: z3.string().max(600) })
@@ -1390,7 +1398,7 @@ var apps = defineView({
 var waiting = defineView({
   scope: "user",
   description: "How many brainstorms have ideas the user hasn't seen.",
-  block: handler({ name: "waiting", inputSchema: z3.object({}), outputSchema: z3.number(), resources: listResources, execute: (_input, ctx) => readList(ctx).filter((line3) => line3.unseen).length })
+  block: handler({ name: "waiting", inputSchema: z3.object({}), outputSchema: z3.number(), resources: listResources, execute: (_input, ctx) => readList(ctx).filter((line3) => line3.unseen && !line3.archived).length })
 });
 var createFlow = () => defineFlow({
   kind: "ux-studio",
@@ -1597,7 +1605,7 @@ var chooseUxIdeas = handler3({
 });
 var none = (n, failed) => `Set ${n} brought no ideas, so there is nothing of it on the page. Why: ${JSON.stringify(failed ?? "Unknown")}`;
 async function lately(ctx) {
-  const recent = [...readList(ctx)].filter((line3) => !line3.sample && line3.rounds > 0).sort((a, b) => b.at - a.at).slice(0, 3);
+  const recent = [...readList(ctx)].filter((line3) => !line3.sample && !line3.archived && line3.rounds > 0).sort((a, b) => b.at - a.at).slice(0, 3);
   const lines = [];
   for (const { id: id2 } of recent) {
     const one2 = await readOne(ctx, id2);

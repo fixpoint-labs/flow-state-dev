@@ -191,6 +191,34 @@ describe("ux-studio screens", () => {
     expect(await screen.findByRole("button", { name: "Remove sample" }, { timeout: 10_000 })).toBeTruthy();
   });
 
+  it("archives a brainstorm from its card or its own page, and brings it back from either", { timeout: 60_000 }, async () => {
+    const app = await open();
+    for (const wish of ["Orders", "Refunds"]) await act(app.client(), "start", { wish, source: image });
+    await show({ list: true, app });
+    const side = within(await screen.findByRole("navigation"));
+    const wait = { timeout: 10_000 };
+    fireEvent.click(await screen.findByRole("button", { name: "Archive: Orders" }, wait));
+    await waitFor(() => expect(side.queryByRole("button", { name: /Orders/ })).toBeNull(), wait);
+    expect(await side.findByRole("button", { name: /Refunds/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Archive: Orders" })).toBeNull();
+
+    fireEvent.click(side.getByRole("button", { name: /Refunds/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Archive" }, wait));
+    expect(await side.findByText("All of them are archived.", {}, wait)).toBeTruthy();
+    // Not the welcome of a new user: theirs are all still there.
+    expect(await screen.findByText("All of your brainstorms are archived.", {}, wait)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show me a sample" })).toBeNull();
+
+    fireEvent.click(await side.findByRole("button", { name: "Archived (2)" }, wait));
+    fireEvent.click(await screen.findByRole("button", { name: "Bring back: Orders" }, wait));
+    expect(await side.findByRole("button", { name: /Orders/ }, wait)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /^Refunds/ }, wait));
+    fireEvent.click(await screen.findByRole("button", { name: "Bring it back" }, wait));
+    expect(await side.findByRole("button", { name: /Refunds/ }, wait)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Archive" }, wait)).toBeTruthy();
+    expect(side.queryByRole("button", { name: /Archived/ })).toBeNull();
+  });
+
   it("shows an idea's build in place of its checkbox, and says which one an update left behind", { timeout: 60_000 }, async () => {
     const idea = (id: string, title: string) => ({ id, screen: "s-1", title, why: "It helps.", changes: [], effort: "small", width: 1440, height: 900, noPicture: "No browser", broke: null });
     const ideas = [idea("i-1", "Search on top"), idea("i-2", "Fewer columns"), idea("i-3", "Bigger rows")];
@@ -212,7 +240,7 @@ describe("ux-studio screens", () => {
         inbox: (value: { tasks: object[] }) => ({ ...value, tasks: [task("d-running", "@ux-studio.designer", "running"), task("d-left", "@teammates.ux-studio-designer", "queued"), ...value.tasks] }),
       },
     });
-    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
     const card = (title: string) => within(screen.getAllByText(title).map((each) => each.closest<HTMLElement>(".ux-idea-card")).find((each) => each !== null)!);
     // Being built: no way to ask for it a second time.
     await waitFor(() => expect(card("Search on top").getByText("Being built")).toBeTruthy(), { timeout: 10_000 });
@@ -262,7 +290,7 @@ describe("ux-studio screens", () => {
     await ended(client, one!.id);
 
     await show({ app });
-    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
     fireEvent.click(await screen.findByRole("checkbox", { name: "Build: Search on top" }, { timeout: 10_000 }));
     fireEvent.change(await screen.findByLabelText("Anything to add for the build?"), { target: { value: "On phones too" } });
     await waitFor(() => expect((screen.getByRole("button", { name: "Build it" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 10_000 });
@@ -310,7 +338,7 @@ describe("ux-studio screens", () => {
       return app.fetcher(input, init);
     };
     await show({ app: { ...app, fetcher } });
-    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
     const box = () => screen.getByRole("checkbox", { name: "Build: Search on top" }) as HTMLInputElement;
     await screen.findByRole("checkbox", { name: "Build: Search on top" }, { timeout: 10_000 });
     fireEvent.click(box());
@@ -373,7 +401,7 @@ describe("ux-studio screens", () => {
       return app.fetcher(input, init);
     };
     await show({ app: { ...app, fetcher } });
-    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
     const box = async () => (await screen.findByRole("textbox", { name: "Message to UX Studio" }, { timeout: 10_000 })) as HTMLTextAreaElement;
     const send = async (words: string) => {
       fireEvent.change(await box(), { target: { value: words } });
@@ -423,7 +451,7 @@ describe("ux-studio screens", () => {
     // Opened again, it is the same conversation.
     cleanup();
     await show({ app });
-    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
     expect(await screen.findByText("The first one.", {}, { timeout: 10_000 })).toBeTruthy();
   });
 
@@ -452,7 +480,7 @@ describe("ux-studio screens", () => {
     const app = await open(Object.assign(() => model, { resolveId: (id: string) => id }) as never);
     const { one } = await act(app.client(), "start", { wish: "Orders", source: image });
     await show({ app });
-    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
     const send = async (words: string) => {
       fireEvent.change(await screen.findByRole("textbox", { name: "Message to UX Studio" }, { timeout: 10_000 }), { target: { value: words } });
       fireEvent.click(screen.getByRole("button", { name: "Send to UX Studio" }));
@@ -465,7 +493,7 @@ describe("ux-studio screens", () => {
     expect(await screen.findByText("Noted.", {}, { timeout: 15_000 })).toBeTruthy();
     cleanup();
     await show({ app });
-    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
     expect(await screen.findByText("Noted.", {}, { timeout: 15_000 })).toBeTruthy();
     expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 15_000 })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));

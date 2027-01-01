@@ -43,7 +43,7 @@ export async function begin(ctx: BlockContext, from: { wish: string; source: Sta
   const wish = from.wish.trim().slice(0, MOST.wish);
   try {
     const { screens, title } = from.source.from === "new" ? { screens: [notYet(wish, from.source.size)], title: "" } : await pictures(ctx, id, from.source, from.by === "teammate");
-    const one: Brainstorm = { id, title: titleFor(from.source.from === "new" ? wish.split(/\n|(?<=[.!?])\s/)[0]! : wish, title, screens[0]!.url), wish, by: from.by, at: Date.now(), rev: 1, screens, given: [], chat: null, rounds: [], builds: [], chosen: [], seen: 0, sample: false };
+    const one: Brainstorm = { id, title: titleFor(from.source.from === "new" ? wish.split(/\n|(?<=[.!?])\s/)[0]! : wish, title, screens[0]!.url), wish, by: from.by, at: Date.now(), rev: 1, screens, given: [], chat: null, rounds: [], builds: [], chosen: [], seen: 0, archived: false, sample: false };
     await add(ctx, one);
     return one;
   } catch (error) {

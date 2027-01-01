@@ -46,7 +46,7 @@ const talk = handler({
   resources,
   execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, { do: "talk", session: chatOf(input.id, randomBytes(16).toString("hex")) }) })) as never,
 });
-/** Changes that need no work: a name, a tick, a set looked at, a task filed. */
+/** Changes that need no work: a name, a tick, a set looked at, one put away, a task filed. */
 const edit = handler({
   name: "edit",
   inputSchema: z.object({
@@ -55,6 +55,7 @@ const edit = handler({
       z.object({ do: z.literal("rename"), title: z.string().max(400) }),
       z.object({ do: z.literal("choose"), idea: id, on: z.boolean() }),
       z.object({ do: z.literal("seen"), rounds: z.number().int().min(0) }),
+      z.object({ do: z.literal("archive"), on: z.boolean() }),
       z.object({ do: z.literal("filed"), key: z.string().max(120), task: filedSchema }),
       z.object({ do: z.literal("buildAgain"), id, was: z.number() }),
       z.object({ do: z.literal("buildFailed"), id, was: z.number(), why: z.string().max(600) }),
@@ -171,7 +172,7 @@ const apps = defineView({
 const waiting = defineView({
   scope: "user",
   description: "How many brainstorms have ideas the user hasn't seen.",
-  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources: listResources, execute: (_input, ctx) => readList(ctx).filter((line) => line.unseen).length }),
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources: listResources, execute: (_input, ctx) => readList(ctx).filter((line) => line.unseen && !line.archived).length }),
 });
 
 export const createFlow = () =>

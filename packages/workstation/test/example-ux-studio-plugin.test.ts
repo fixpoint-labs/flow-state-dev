@@ -499,6 +499,41 @@ describe("ux-studio plugin", () => {
     expect((await act(app.client(), "ask", { id: one!.id, coder: CODER })).refused).toMatch(/deleted/);
   });
 
+  it("puts a brainstorm away whole, out of what counts and out of the limit, and brings it back", { timeout: 90_000 }, async () => {
+    const turns: string[] = [];
+    const step = async (options: { messages: unknown[] }) => (turns.push(JSON.stringify(options.messages)), say("Ok."));
+    const model = { modelId: "scripted/designer", generate: step, generateStep: step };
+    const app = await open(Object.assign(() => model, { resolveId: (id: string) => id }) as never);
+    const client = app.client();
+    const waiting = async () => (await client.view(viewRef(SLUG, "waiting"), {} as never)).value;
+    const archive = (id: string, on: boolean, as = client) => act(as, "edit", { id, change: { do: "archive", on } });
+    const told = async (ask: string) => {
+      const workforce = createWorkforceClient(client);
+      await workforce.send((await workforce.ensureWorkerSession({ worker: WORKER })).id, ask);
+      return vi.waitFor(() => turns.find((turn) => turn.includes(ask)) ?? Promise.reject(new Error("not asked yet")), { timeout: 20_000 });
+    };
+    const { one } = await act(client, "start", { wish: "Orders", source: image });
+    const { file } = await act(client, "ask", { id: one!.id, coder: CODER });
+    await draw(client, file!, () => ({}));
+    await ended(client, one!.id);
+    expect(await waiting()).toBe(1);
+    expect(await told("How is it going?")).toContain("The newest set of each recent UX Studio brainstorm");
+
+    expect((await archive(one!.id, true, app.client("bob"))).refused).toMatch(/deleted/);
+    const { one: away } = await archive(one!.id, true);
+    expect(away!.rounds).toHaveLength(1);
+    expect(await waiting()).toBe(0);
+    expect(await told("And now?")).not.toContain("The newest set of each recent UX Studio brainstorm");
+    await archive(one!.id, false);
+    expect(await waiting()).toBe(1);
+
+    // What is in the archive leaves place for another one.
+    for (let more = 1; more < 40; more += 1) await act(client, "start", { wish: `More ${more}`, source: image });
+    expect((await act(client, "start", { wish: "One too many", source: image })).refused).toMatch(/Archive or delete some/);
+    await archive(one!.id, true);
+    expect((await act(client, "start", { wish: "Fits now", source: image })).refused).toBeUndefined();
+  });
+
   it("refuses what isn't a picture, in words", async () => {
     const app = await open();
     const { refused } = await act(app.client(), "start", { wish: "", source: { from: "images", images: [{ ...image.images[0], base64: Buffer.from("<svg onload=x>").toString("base64") }] } });

@@ -19,6 +19,7 @@ You need:
 ## What it does
 
 - **A brainstorm** starts from the app's address, or from images you choose, drop or paste. For a screen that doesn't exist yet, it starts from what you say it must do, and the ideas go about it in different ways. Each one is kept with all of its sets, up to 20. The list on the left has them all, and marks the ones with new ideas.
+- **Archive** a brainstorm you are done with, on its card or its own page. It leaves the lists and the count of new ideas, and keeps its sets, pictures and conversation. **Archived** has them all, each with **Bring back**. Up to 40 can be open at once, and the archive doesn't count.
 - **A set** is up to four ideas. Each has a picture, why it helps, what changes and how big a job it is. Open one to drag between the screen now and the idea.
 - **Try** an idea before it is built. Tick **Ideas I can try** when you ask for a set, and each of its up to three ideas is a page you can press and type in, with made-up data. **Try it** opens one over the whole window, with the others of its set a press away. **Make it work** on an idea you only have a picture of brings that one back as a page that works.
 - **Copy** any picture, of an idea or of the screen now, and paste it into a chat or a document. Where the browser won't copy images, as when Workstation is open from another computer over plain HTTP, the button saves the file instead.
