@@ -19,7 +19,7 @@ import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection } from "@flow-st
 import { requireRequestHost } from "@flow-state-dev/core/internal";
 import type { AcrossSessionsCollection, BlockContext } from "@flow-state-dev/core/types";
 import { inboxItems, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
-import { listedTaskSchema, readable, TASK_PHASE_INDEX, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
+import { listedTaskSchema, READ_OUTPUT_LIMIT, TASK_PHASE_INDEX, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus, leaseLapsed, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
 import { answerTextOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import {
@@ -40,7 +40,7 @@ import { screenshotCaptureSchema } from "../screenshots";
 import { CODER_FLOW } from "../coder-flow-name";
 import { landedOf, landedWorkSchema } from "../landed-work";
 import { pullRequestWait, SESSION_PULL_REQUESTS_PAGE, sessionPullRequestOf, type SessionPullRequest } from "../pull-request-wait";
-import { runReport, type RunReport } from "../run-report";
+import { keepReport, runReport, type RunReport } from "../run-report";
 
 /** The conversation board's ledger id and its `updateTask` action, where a task's own questions are answered. */
 const BOARD = "tasks";
@@ -95,8 +95,9 @@ const codingTaskSchema = listedTaskSchema.extend({
   runFlow: z.string().nullable(),
   /**
    * Only on the row the input's `taskId` names, `null` on every other: what it
-   * came back with (a teammate's text, a coding run's `answer`), cut as
-   * `getTask` cuts output, with `answerCut` set when it was.
+   * came back with (a teammate's text, a coding run's `answer`), cut at the
+   * length `getTask` cuts output at, keeping a run's report at its end
+   * (`keepReport`), with `answerCut` set when it was.
    */
   detail: z.object({ answer: z.string().nullable(), answerCut: z.boolean() }).nullable(),
   /**
@@ -356,21 +357,27 @@ function requestsOf(task: Task | undefined): string[] {
   return [...new Set(current === undefined ? ids : [...ids, current])];
 }
 
-/** An open task's answer once it ended, cut by `getTask`'s own cut so the two never differ. */
+/**
+ * An answer as a card draws it: whole up to `getTask`'s cut, and past it cut
+ * there by `keepReport`, so a long answer's report survives the cut.
+ */
+function cardAnswer(answer: string): { answer: string; answerCut: boolean } {
+  return answer.length <= READ_OUTPUT_LIMIT ? { answer, answerCut: false } : { answer: keepReport(answer, READ_OUTPUT_LIMIT), answerCut: true };
+}
+
+/** An open task's answer once it ended, cut as {@link cardAnswer} cuts it. */
 function detailOf(task: Task | undefined): { answer: string | null; answerCut: boolean } {
   // Only an ended task's output is its answer: a retried one keeps its last attempt's output while it runs again.
   const answer = task !== undefined && isTerminalStatus(task.status) ? answerTextOf(task.output) : undefined;
   if (answer === undefined) return { answer: null, answerCut: false };
-  const { value, cut } = readable(answer);
-  return { answer: value as string, answerCut: cut };
+  return cardAnswer(answer);
 }
 
 /** A task's kept result as the opened task answers it, its words cut as {@link detailOf} cuts them. */
 function resultOf(kept: TaskResult | undefined): NonNullable<CodingBoardTask["result"]> | null {
   if (kept === undefined) return null;
-  const { value, cut } = readable(kept.answer);
-  const answer = value as string | null;
-  return { answer, answerCut: cut, report: runReport(answer), branch: kept.branch, checks: kept.checks, screenshots: kept.screenshots };
+  const { answer, answerCut } = kept.answer === null ? { answer: null, answerCut: false } : cardAnswer(kept.answer);
+  return { answer, answerCut, report: runReport(answer), branch: kept.branch, checks: kept.checks, screenshots: kept.screenshots };
 }
 
 /** The coding board view, as {@link codingBoardView} builds it. Import as a type in client code. */
