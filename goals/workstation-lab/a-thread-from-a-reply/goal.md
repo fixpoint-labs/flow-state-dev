@@ -55,3 +55,4 @@
 | 2026-12-26 | df39ee817 + main at 5606669a7 (Teammates 0.8.0) | scripted | PASS (legs a to e) | the plugin takes any `@flow-state-dev/core` version |
 | 2026-12-28 | e7ec04c47 + main at 0569c3585 + the tab's icon | scripted | PASS (legs a to e) | `b:icon` is new, and failed before the change: the button showed "T" |
 | 2026-12-30 | 02d7d3ecc + main at 19005702f (Workstation) + the plugin on the new names | scripted | PASS (legs a to e) | the app, its slots and this folder were renamed on main (PR 7000) |
+| 2027-01-01 | ae17aa236 + main at 4c20a9bab + the button's icon | scripted | PASS (legs a to e) | before the icon, `a:label`, `b:list` and `c:kept` failed: main now draws a reply's buttons as icons, and ours showed "S" |

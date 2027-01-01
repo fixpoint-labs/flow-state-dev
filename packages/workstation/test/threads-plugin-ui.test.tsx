@@ -12,12 +12,14 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it } from "vitest";
 import { bundleEntry } from "@flow-state-dev/app/kit";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { createClient } from "@flow-state-dev/client";
 import * as core from "@flow-state-dev/core";
 import * as coreHelpers from "@flow-state-dev/core/helpers";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
 import { FlowProvider } from "@flow-state-dev/react";
 import * as zod from "zod";
+import { AppProvider } from "../src/app";
 import { workstationRenderers } from "../src/components/lines";
 
 const { defineFlow, defineView, handler } = core;
@@ -127,7 +129,12 @@ async function boot() {
       </FlowProvider>
     );
   }
-  render(<Page />);
+  // Workstation's own line for a message reads the app's client.
+  render(
+    <AppProvider client={createClient({ userId: "alice", baseUrl: "", fetcher })}>
+      <Page />
+    </AppProvider>,
+  );
   return { sent, down, lost, reads };
 }
 
@@ -239,8 +246,8 @@ it("names the main conversation and other teammates in what a thread passes on, 
   fireEvent.keyDown(box, { key: "Enter" });
   const sheet = within(screen.getByRole("dialog"));
   // That conversation got the user's line, so the teammate's own words aren't shown as what was sent.
-  const sent = (await sheet.findByText("Messaged your main conversation:", {}, { timeout: 4_000 })).closest("[data-line]");
-  expect(sent?.textContent).toContain("only what you typed goes there");
+  const sent = (await sheet.findByRole("button", { name: /Messaged your main conversation: only what you typed goes there$/ }, { timeout: 4_000 })).closest("[data-line]");
+  expect(sent?.textContent).toContain("your main conversation");
   expect(await sheet.findByRole("region", { name: "Reply from Your main conversation" })).toBeTruthy();
   expect(await sheet.findByRole("region", { name: "Reply from Writer" }, { timeout: 4_000 })).toBeTruthy();
   expect(screen.getByRole("dialog").textContent).not.toMatch(/conversation main|teammates\./);

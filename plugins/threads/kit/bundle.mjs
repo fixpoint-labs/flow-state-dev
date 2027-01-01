@@ -210,7 +210,7 @@ var index_default = defineKit({
   contributes: () => ({
     [WORKFORCE.slots.uses]: [threadsMixin],
     [WORKFORCE.slots.requestStarted]: [holdToUser],
-    [WORKSTATION.slots.replyButtons]: { threads: { title: "Start thread", entry: ui("thread-button.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { threads: { title: "Start thread", icon: "message", entry: ui("thread-button.tsx") } },
     [WORKSTATION.slots.panelTabs]: { threads: { title: "Threads", icon: "message", entry: ui("threads-tab.tsx") } },
     [WORKSTATION.slots.sheets]: { "threads/thread": { title: "Thread", entry: ui("thread.tsx") } }
   }),
