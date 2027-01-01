@@ -20,6 +20,7 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
+import type { PluginAdd } from "../../server/plugin-adds.ts";
 import { pluginAddsView } from "../../server/plugin-adds-ref.ts";
 import { useAppClient } from "../app";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
@@ -568,7 +569,7 @@ function PluginPanel({
   ...actions
 }: RowActions & {
   plugins: readonly Listed[];
-  adds: readonly { kind: "sidebar" | "page" | "connector"; key: string; title: string; icon?: string }[];
+  adds: readonly PluginAdd[];
   teammates: readonly string[];
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;

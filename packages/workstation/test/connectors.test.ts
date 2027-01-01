@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient, viewRef } from "@flow-state-dev/client";
-import { DEFAULT_ORG_ID, defineFlow, defineKit, generator, type KitInstance } from "@flow-state-dev/core";
+import { DEFAULT_ORG_ID, defineFlow, defineKit, defineMixin, generator, handler, type KitInstance } from "@flow-state-dev/core";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import type { GeneratorModelResult } from "@flow-state-dev/core/types";
 import { createInProcessFetch, runAction } from "@flow-state-dev/engine";
@@ -13,7 +13,7 @@ import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
 import { connectors, defineConnector, type ConnectorOptions, type ConnectorView } from "@flow-state-dev/tools/connectors";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { createWorkforceClient, inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { openWorkstation } from "../host.mts";
 import { callTool, say, scriptedModel } from "./example-plugin-host";
@@ -110,6 +110,30 @@ async function open(steps: GeneratorModelResult[], { key = KEY, tools }: { key?:
     },
     answer: (hold: Parameters<typeof inbox.answerOne>[0], approved: boolean) => inbox.answerOne(hold, { approved }),
   };
+}
+
+const notesAlone = () => {
+  const connector = defineConnector({ name: "notes", title: "Notes", server: { type: "http", url: notes.url, headers: { Authorization: `Bearer ${KEY}` } }, tools: { list_notes: {}, add_note: { permission: "allow" } } });
+  cleanups.push(() => connector.server!.close());
+  return connector;
+};
+/** One turn of a flow that retries its tools, with the connector's tools and a `wait` that does nothing. */
+async function runAlone(steps: GeneratorModelResult[], connector = notesAlone()) {
+  const { resolver, calls } = scriptedModel(steps);
+  const wait = handler({ name: "wait", description: "Waits.", inputSchema: z.object({}), execute: () => "waited" });
+  const chat = generator({ name: "chat", inputSchema: z.any(), model: "scripted", prompt: "Keep the notes.", uses: [defineMixin({ name: "wait", presets: { tools: { tools: [wait] }, default: ["tools"] } }), connector.mixin.with({ tools: true } as never)] });
+  const result = await runAction({
+    orgId: DEFAULT_ORG_ID,
+    flow: defineFlow({ kind: "retrying", tools: { defaults: { timeoutMs: 1_000, retry: { maxAttempts: 3, baseDelayMs: 0 } } }, actions: { run: { block: chat, inputSchema: z.any() } } })(),
+    actionName: "run",
+    input: "Add eggs",
+    requestId: "req_retry",
+    userId: "alice",
+    sessionId: "sess_retry",
+    stores: createInMemoryStores(),
+    runtimeConfig: { modelResolver: resolver },
+  });
+  return { result, calls };
 }
 
 describe("a connector", () => {
@@ -255,24 +279,34 @@ describe("a connector", () => {
 
   it.each(["silent", "slow"] as const)("sends a change once in a flow that retries its tools, when the service goes %s", async (how) => {
     notes.set[how] = true;
-    const connector = defineConnector({ name: "notes", title: "Notes", server: { type: "http", url: notes.url, headers: { Authorization: `Bearer ${KEY}` } }, tools: { add_note: { permission: "allow" } } });
-    cleanups.push(() => connector.server!.close());
-    const { resolver, calls } = scriptedModel([call("add_note", { text: "Eggs" }), say("Not sure.")]);
-    const chat = generator({ name: "chat", inputSchema: z.any(), model: "scripted", prompt: "Keep the notes.", uses: [connector.mixin.with({ tools: true } as never)] });
-    const result = await runAction({
-      orgId: DEFAULT_ORG_ID,
-      flow: defineFlow({ kind: "retrying", tools: { defaults: { timeoutMs: 1_000, retry: { maxAttempts: 3, baseDelayMs: 0 } } }, actions: { run: { block: chat, inputSchema: z.any() } } })(),
-      actionName: "run",
-      input: "Add eggs",
-      requestId: "req_retry",
-      userId: "alice",
-      sessionId: "sess_retry",
-      stores: createInMemoryStores(),
-      runtimeConfig: { modelResolver: resolver },
-    });
+    const { result, calls } = await runAlone([call("add_note", { text: "Eggs" }), say("Not sure.")]);
     expect(result.error).toBeUndefined();
     expect(calls).toHaveLength(2);
     expect(notes.calls).toEqual(["add_note"]);
+  });
+
+  it("tries a service that can't be reached once in a turn, however many steps the turn has", async () => {
+    notes.set.refuse = true;
+    const warned = vi.spyOn(console, "warn");
+    cleanups.push(() => warned.mockRestore());
+    const { result, calls } = await runAlone([callTool("wait", {}), callTool("wait", {}), say("It can't be reached.")]);
+    expect(result.error).toBeUndefined();
+    expect(calls).toHaveLength(3);
+    expect(warned.mock.calls.filter(([line]) => String(line).includes("Failed to connect"))).toHaveLength(1);
+  });
+
+  it("tries again by itself in a later turn, once a minute has passed", async () => {
+    notes.set.refuse = true;
+    const connector = notesAlone();
+    await runAlone([say("It can't be reached.")], connector);
+    notes.set.refuse = false;
+    const soon = await runAlone([say("Still not.")], connector);
+    expect(soon.calls[0]!.tools).not.toContain("mcp__notes__add_note");
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now + 61_000);
+    cleanups.push(() => vi.restoreAllMocks());
+    const later = await runAlone([say("Hi.")], connector);
+    expect(later.calls[0]!.tools).toContain("mcp__notes__add_note");
   });
 
   it("says what is wrong with no key or a refused one, never the key, and connects on Try again", async () => {

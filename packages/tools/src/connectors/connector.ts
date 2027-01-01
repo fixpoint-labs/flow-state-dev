@@ -4,6 +4,7 @@
  * and the user can change that for each one, or turn it off.
  */
 import { defineMixin, FlowError, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
+import { logicalBlockIdOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import { createMcpManager, getMcpToolMeta, MCP_TOOL_META, type MCPManager, type MCPTransportConfig } from "../mcp";
 import { answered, waitOnUser, askedName, chosenPermission, connectorResources, endCall, freshRecordOf, recordOf, type ConnectorRecord, type ToolPermission } from "./permissions";
@@ -104,15 +105,15 @@ const wordsOf = (name: string) => {
 /** A "no" to the model that a flow's retries leave alone: trying again could ask the user, or change something, twice. */
 const refusal = (message: string, cause?: unknown) => new FlowError(message, { retryable: false, ...(cause === undefined ? {} : { cause }) });
 
-/**
- * `ctx.idempotencyKey` isn't set for a tool a model calls, so a call is known by where it stands in its
- * request. The last part of that id counts the tries, and every try of a call is the same call.
- */
+/** The call's id, the same on each try of it and once the user answered. */
 function callIdOf(ctx: BlockContext): string {
-  const id = ctx._blockIdentity?.blockInstanceId;
+  const id = logicalBlockIdOf(ctx);
   if (id === undefined) throw refusal("This call can't be told from another, so nothing was sent.");
-  return id.slice(0, id.lastIndexOf(":"));
+  return id;
 }
+
+/** How long a failed connection is left alone by the turns that want its tools: each step of a turn asks for them. */
+const RETRY_AFTER_MS = 60_000;
 
 /**
  * A connector for one outside service.
@@ -136,17 +137,23 @@ export function defineConnector({ name, title, server, tools: picked, resources:
     // The server's own words stay in the log: they can hold anything.
     return /\b401\b|unauthori[sz]ed|invalid.token/i.test(entry.error ?? "") ? `${title} didn't accept the key.` : `${title} can't be reached.`;
   };
-  let again: Promise<unknown> | undefined;
-  const connect = async (): Promise<string | undefined> => {
+  /** When the last try to connect ended. */
+  let triedAt = 0;
+  const tryNow = async () => {
+    await manager?.getTools();
+    triedAt = Date.now();
+  };
+  let trying: Promise<void> | undefined;
+  const load = () => (trying ??= tryNow());
+  /** Connects if it isn't, trying a failed one again only when it failed `after` milliseconds ago or more. */
+  const connect = async (after = 0): Promise<string | undefined> => {
     if (manager === undefined) return `There is no key for ${title}.`;
-    await manager.getTools();
-    if (problemOf() === undefined) return undefined;
+    const first = load();
+    await first;
+    if (problemOf() === undefined || Date.now() - triedAt < after) return problemOf();
     // A failed connection is kept until it is closed. Two callers share one new try.
-    again ??= manager
-      .close()
-      .then(() => manager.getTools())
-      .finally(() => (again = undefined));
-    await again;
+    if (trying === first) trying = manager.close().then(tryNow);
+    await trying;
     return problemOf();
   };
 
@@ -201,7 +208,7 @@ export function defineConnector({ name, title, server, tools: picked, resources:
     presets: {
       tools: {
         tools: async (ctx) => {
-          if (manager === undefined || (await connect()) !== undefined) return [];
+          if (manager === undefined || (await connect(RETRY_AFTER_MS)) !== undefined) return [];
           const all = await manager.getTools();
           const record = recordOf(ctx);
           const waiting = new Set(Object.values(record.asked));
@@ -224,10 +231,10 @@ export function defineConnector({ name, title, server, tools: picked, resources:
     title,
     mixin,
     server: manager,
-    connect,
+    connect: () => connect(),
     look: (ctx) => {
       if (manager === undefined) return { status: "no-key", problem: null, tools: [] };
-      void manager.getTools();
+      void load();
       const problem = problemOf();
       const record = recordOf(ctx);
       const connected = manager.getCatalog().servers[0]?.status === "connected";
