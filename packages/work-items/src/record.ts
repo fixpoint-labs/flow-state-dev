@@ -2,56 +2,164 @@
  * The record: one per piece of work, in the org, at `work-items/<type>:<key>`. It outlives every
  * task and session that works on it.
  *
- * Only this package's functions write it. Opening makes it, and a look saves facts, outcome, time
- * and reason. Every rule is checked inside the write, against the record it's about to change. A
- * browser reads it through the flow's view, never directly, so its stored shape is no promise.
+ * Only this package's functions write it: here opening and a look, and in `writes.ts` everything a
+ * user, a model or the holder may change. Every rule is checked inside the write, against the
+ * record it's about to change. A browser reads it through the flow's view, never directly, so its
+ * stored shape is no promise.
+ *
+ * Every field but the first ones starts empty, so an item saved before a field existed is read and
+ * written like any other: {@link recordOf} fills what it lacks.
  */
 import { defineResourceCollection, type DeclaredResources } from "@flow-state-dev/core";
+import { edgeListSchema, type Edge } from "@flow-state-dev/core/graph";
 import { collectionAt, readCommitted, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, JsonValue, ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import { sha256Hex } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import type { DefinedWorkItemType } from "./type";
+import { readsSource, type DefinedWorkItemType } from "./type";
 
 /** Which item: its type's name, and which one it is. */
 export const workItemRefSchema = z.object({ type: z.string().min(1), key: z.string().min(1) });
 /** {@link workItemRefSchema}'s type. */
 export type WorkItemRef = z.infer<typeof workItemRefSchema>;
 
+/** How urgent, the highest first. It means the same on every type. */
+export const prioritySchema = z.enum(["P0", "P1", "P2", "P3"]);
+/** The statuses an item stores. `done` and `cancelled` are read from its outcome and its cancel. */
+export const openStatusSchema = z.enum(["proposed", "defined", "planned", "inProgress"]);
+/** How one item touches another. */
+export const linkSchema = z.enum(["parent", "blockedBy", "relates"]);
+/** {@link linkSchema}'s type. */
+export type WorkItemLinkName = z.infer<typeof linkSchema>;
+
+const jsonSchema = z.custom<JsonValue>((value) => value !== undefined);
 const lookFailedSchema = z.object({ why: z.string(), at: z.string() });
+/** Who wrote something, as a user id, and when. */
+const writtenSchema = z.object({ by: z.string(), at: z.string() });
+const goalSchema = writtenSchema.extend({ text: z.string() });
+const criteriaSchema = writtenSchema.extend({ items: z.array(z.string()) });
+const planSchema = writtenSchema.extend({ lines: z.array(z.string()) });
+const noteSchema = z.object({ text: z.string(), at: z.string() });
+/** What the holder asks, under a number of its own, so an answer to an older one can be told. */
+const questionSchema = z.object({ number: z.number().int(), text: z.string(), options: z.array(z.string()), at: z.string() });
+/** A goal somebody proposed. `replaces` is how many versions the goal had then, so a yes to it can't land on another. */
+const proposedGoalSchema = goalSchema.extend({ why: z.string().nullable(), replaces: z.number().int().nonnegative() });
+const cancelledSchema = writtenSchema.extend({ why: z.string().nullable() });
+/** `by` is null when the item's own check changed it. */
+const historyLineSchema = z.object({ by: z.string().nullable(), at: z.string(), what: z.string() });
 
 const recordSchema = workItemRefSchema.extend({
-  status: z.literal("inProgress"),
+  status: openStatusSchema,
   outcome: z.string().nullable(),
-  cancelled: z.null(),
-  forUser: z.string(),
-  facts: z.custom<JsonValue>((value) => value !== undefined),
+  cancelled: cancelledSchema.nullable(),
+  /** Nobody, for work from outside that no one here has started. */
+  forUser: z.string().nullable(),
+  facts: jsonSchema,
   lookedAt: z.string().nullable(),
   lookFailed: lookFailedSchema.nullable(),
   /** How many looks have saved. A look saves only while this is what it was before it read. */
   saves: z.number().int().nonnegative(),
+
+  title: z.string().nullable().default(null),
+  /** The title that counts when a user names the item in chat: the one it was added with, or the last one a user wrote. */
+  spokenTitle: z.string().nullable().default(null),
+  /** Every version, the latest last. */
+  goals: z.array(goalSchema).default([]),
+  proposedGoal: proposedGoalSchema.nullable().default(null),
+  /** Every version, the latest last. */
+  criteria: z.array(criteriaSchema).default([]),
+  priority: prioritySchema.nullable().default(null),
+  /** What the type's own `fields` hold. */
+  fields: z.record(jsonSchema).default({}),
+  plan: planSchema.nullable().default(null),
+  milestone: z.string().nullable().default(null),
+  /** How many times each milestone has run. */
+  rounds: z.record(z.number().int().nonnegative()).default({}),
+  note: noteSchema.nullable().default(null),
+  question: questionSchema.nullable().default(null),
+  /** How many questions there have been. */
+  questions: z.number().int().nonnegative().default(0),
+  /** The user whose run has it now. */
+  holder: z.string().nullable().default(null),
+  /** How many times it was started or taken over. A run's write names the number it started under. */
+  starts: z.number().int().nonnegative().default(0),
+  /** What people wanted changed, in their own words. */
+  requests: z.array(goalSchema).default([]),
+  /** Who added it: a user or their task, and the item whose orchestrator did, when one did. */
+  added: writtenSchema.extend({ item: z.string().nullable(), task: z.string().nullable() }).nullable().default(null),
+  edges: edgeListSchema.default([]),
+  /** What changed, the latest last, as far back as {@link HISTORY_LINES}. */
+  history: z.array(historyLineSchema).default([]),
 });
-type WorkItemRecord = z.infer<typeof recordSchema>;
+/** One item as it's saved. */
+export type WorkItemRecord = z.output<typeof recordSchema>;
+
+/** How many lines of history an item keeps. Goals and criteria keep every version, beside these. */
+const HISTORY_LINES = 200;
+/** `record` with a line more of history. */
+const withLine = (record: WorkItemRecord, line: z.output<typeof historyLineSchema>): WorkItemRecord => ({ ...record, history: [...record.history, line].slice(-HISTORY_LINES) });
+
+/** One end of a link, as a reader gets it. */
+const linkedSchema = workItemRefSchema.extend({ link: linkSchema, title: z.string().nullable(), status: z.string() });
 
 /** What a reader gets of one item. */
 export const workItemSchema = workItemRefSchema.extend({
-  /** `done` once it has an outcome. */
-  status: z.enum(["inProgress", "done"]),
+  /** `done` once it has an outcome, and `cancelled` once someone cancelled it. */
+  status: openStatusSchema.or(z.enum(["done", "cancelled"])),
   /** One of its type's outcomes, or null while it's open. */
   outcome: z.string().nullable(),
-  /** The user whose task made it, and whose access it listens with. */
-  forUser: z.string(),
-  /** What its source last said, in its type's shape. Null before the first look that worked, or when this app can't read what was saved. */
+  /** The user it's for, whose access it listens with. Null for work from outside that no one here has started. */
+  forUser: z.string().nullable(),
+  /** What its source last said, in its type's shape. Null before the first look that worked, for a type with no source, or when this app can't read what was saved. */
   facts: z.unknown(),
   /** When its source last answered, as an ISO timestamp. */
   lookedAt: z.string().nullable(),
   /** Why the last look couldn't read the source, and when. Null once one works. */
   lookFailed: lookFailedSchema.nullable(),
+  title: z.string().nullable(),
+  /** What should be true at the end. `by` and `at` are null when it's its type's default. `version` counts up with each new one. */
+  goal: z.object({ text: z.string(), by: z.string().nullable(), at: z.string().nullable(), version: z.number().int() }).nullable(),
+  /** A goal that waits for the yes of the user the item is for. */
+  proposedGoal: proposedGoalSchema.nullable(),
+  /** How anyone can tell it's finished, and which version this is. */
+  criteria: criteriaSchema.extend({ version: z.number().int() }).nullable(),
+  priority: prioritySchema.nullable(),
+  /** The type's own fields. */
+  fields: z.record(z.unknown()),
+  plan: planSchema.nullable(),
+  milestone: z.string().nullable(),
+  rounds: z.record(z.number().int()),
+  note: noteSchema.nullable(),
+  question: questionSchema.nullable(),
+  /** The user whose run has it now, or null. */
+  holder: z.string().nullable(),
+  /** How many times it was started or taken over. */
+  starts: z.number().int(),
+  cancelled: cancelledSchema.nullable(),
+  /** What people wanted changed, in their own words. */
+  requests: z.array(goalSchema),
+  /** What it names: its parent, what blocks it, and what it relates to. */
+  links: z.array(linkedSchema),
+  /** What names it. A `parent` here is an item under this one, and a `blockedBy` one that waits on it. */
+  linkedFrom: z.array(linkedSchema),
+  /** Whether something that blocks it is still open. */
+  blocked: z.boolean(),
+  /** What changed, the latest last. */
+  history: z.array(historyLineSchema),
 });
 /** One item, as a reader gets it. */
 export type WorkItem<TFacts = unknown> = Omit<z.infer<typeof workItemSchema>, "facts"> & { facts: TFacts | null };
 
 const WORK_ITEMS = "workItems";
+
+/** The title in the shape two titles are compared in. */
+const plainTitle = (title: string): string => title.toLowerCase().replace(/\s+/g, " ").trim();
+
+/** An edge that still counts. */
+const active = (edge: Edge): boolean => edge.validUntil === null;
+
+/** Whether the record has neither an outcome nor a cancel. */
+export const isOpen = (record: Pick<WorkItemRecord, "outcome" | "cancelled">): boolean => record.outcome === null && record.cancelled === null;
 
 /** What a block that opens or reads an item declares as its `resources`. Read and write through this package's functions, never the collection. */
 export const workItemResources: DeclaredResources = {
@@ -61,14 +169,29 @@ export const workItemResources: DeclaredResources = {
     flowIsolation: false,
     prefetchMode: "lazy",
     stateSchema: recordSchema,
+    // An item saved before a field existed reaches these without it.
+    indexes: {
+      linksTo: (_key: string, state: Partial<WorkItemRecord>) => (state.edges ?? []).filter(active).map((edge) => edge.to),
+      open: (_key: string, state: Partial<WorkItemRecord>) => (state.outcome === null && state.cancelled === null ? true : null),
+      spokenTitle: (_key: string, state: Partial<WorkItemRecord>) => (state.spokenTitle == null ? null : plainTitle(state.spokenTitle)),
+    } as never,
   }),
 };
 
-/** An item's id: its key encoded, since keys hold `/` and `#`. */
-const itemId = ({ type, key }: WorkItemRef): string => `${type}:${encodeURIComponent(key)}`;
+/** An item's id: its key encoded, since keys hold `/` and `#`. Links name an item by it. */
+export const itemId = ({ type, key }: WorkItemRef): string => `${type}:${encodeURIComponent(key)}`;
+
+/** The item an id names. */
+export function refOfId(id: string): WorkItemRef {
+  const colon = id.indexOf(":");
+  return { type: id.slice(0, colon), key: decodeURIComponent(id.slice(colon + 1)) };
+}
 
 const recordsOf = (ctx: BlockContext): ResourceCollectionRef<WorkItemRecord> =>
   collectionAt(ctx, WORK_ITEMS, () => "This block reads work items: declare `resources: workItemResources` on it.");
+
+/** The record, with what it lacks filled in: one saved before a field existed reads as if that field were empty. */
+const recordOf = (state: unknown): WorkItemRecord => recordSchema.parse(state);
 
 /** The running user and org: from the verified principal, never from a call's input. */
 export function principalOf(ctx: BlockContext): { userId: string; orgId: string } {
@@ -77,71 +200,164 @@ export function principalOf(ctx: BlockContext): { userId: string; orgId: string 
   return { userId, orgId };
 }
 
-/** Make the item's record, for `userId`, or find the one that's there. When two callers race, one record is made and both get it. */
-export async function makeOrFind(ctx: BlockContext, item: WorkItemRef, userId: string): Promise<WorkItemRecord> {
-  const ref = await recordsOf(ctx).getOrCreate(itemId(item), {
-    type: item.type,
-    key: item.key,
-    status: "inProgress",
-    outcome: null,
-    cancelled: null,
-    forUser: userId,
-    facts: null,
-    lookedAt: null,
-    lookFailed: null,
-    saves: 0,
-  });
-  return ref.state;
+/** What an item starts as. */
+export const newRecord = (item: WorkItemRef, over: Partial<WorkItemRecord>): WorkItemRecord =>
+  recordSchema.parse({ ...item, status: "proposed", outcome: null, cancelled: null, forUser: null, facts: null, lookedAt: null, lookFailed: null, saves: 0, ...over });
+
+/**
+ * Make the record of work that's already under way at its source, for `userId`, or find the one
+ * that's there. When two callers race, one record is made and both get it.
+ */
+export async function makeOrFind(ctx: BlockContext, item: WorkItemRef, userId: string, task: string | null): Promise<WorkItemRecord> {
+  const added = { by: userId, at: new Date().toISOString(), item: null, task };
+  const ref = await recordsOf(ctx).getOrCreate(itemId(item), newRecord(item, { status: "inProgress", forUser: userId, added }));
+  return recordOf(ref.state);
+}
+
+/** Save a new item. @throws when one with its key is there. */
+export async function createRecord(ctx: BlockContext, record: WorkItemRecord): Promise<void> {
+  await recordsOf(ctx).create(itemId(record), record);
 }
 
 /** The record as this request reads it, or undefined when there's none. All a view may do: it writes nothing. */
 export async function savedRecord(ctx: BlockContext, item: WorkItemRef): Promise<WorkItemRecord | undefined> {
-  return (await recordsOf(ctx).getOptional(itemId(item)))?.state;
+  const ref = await recordsOf(ctx).getOptional(itemId(item));
+  return ref === undefined ? undefined : recordOf(ref.state);
 }
 
 /** The record as it's committed now, not as this request first read it, or undefined when there's none. */
 export async function committedRecord(ctx: BlockContext, item: WorkItemRef): Promise<WorkItemRecord | undefined> {
   const ref = await recordsOf(ctx).getOptional(itemId(item));
-  return ref === undefined ? undefined : readCommitted(ref, (state) => state);
+  return ref === undefined ? undefined : readCommitted(ref, recordOf);
+}
+
+/** Every item under an index. */
+const foundBy = async (ctx: BlockContext, index: string, value: string | boolean): Promise<WorkItemRecord[]> =>
+  (await recordsOf(ctx).findBy(index, value)).map((ref) => recordOf(ref.state));
+
+/** Every item that's neither done nor cancelled. */
+export const openRecords = (ctx: BlockContext): Promise<WorkItemRecord[]> => foundBy(ctx, "open", true);
+
+/** Every item, open or not, that a user would call `title`. */
+export const recordsCalled = (ctx: BlockContext, title: string): Promise<WorkItemRecord[]> => foundBy(ctx, "spokenTitle", plainTitle(title));
+
+/** A change inside a write: the next record and a line for its history, null for nothing to change, or why it's refused. */
+export type Change = { readonly next: WorkItemRecord; readonly what: string } | { readonly refused: string } | null;
+
+/** What a write came to. */
+export type Written = { readonly record: WorkItemRecord } | { readonly refused: string };
+
+/**
+ * The one way a saved item changes, beside a look. `change` sees the record as it is when the write
+ * commits, and runs again when another write got there first, so a rule it checks holds.
+ */
+export async function writeRecord(ctx: BlockContext, item: WorkItemRef, by: string, change: (record: WorkItemRecord, at: string) => Change): Promise<Written> {
+  const ref = await recordsOf(ctx).getOptional(itemId(item));
+  if (ref === undefined) return { refused: `There's no ${item.type} "${item.key}".` };
+  const at = new Date().toISOString();
+  const written = await updateStateWith<WorkItemRecord, Written>(ref, (state) => {
+    const record = recordOf(state);
+    const changed = change(record, at);
+    if (changed === null) return { state, result: { record } };
+    if ("refused" in changed) return { state, result: changed };
+    const next = withLine(changed.next, { by, at, what: changed.what });
+    return { state: next, result: { record: next } };
+  });
+  return written ?? { refused: "It couldn't be saved just now." };
 }
 
 /** What a look came to: what the source said, or why it couldn't be read. */
 export type LookResult = { readonly facts: JsonValue; readonly outcome: string | null } | { readonly failed: string };
+
+/** What an item drops as it closes: its holder, so a run left over is refused at once, and a question nobody has to answer now. */
+export const LET_GO = { holder: null, question: null } as const;
+/** What an item that opens again starts over with. Its history stays. */
+export const OPEN_AGAIN = { outcome: null, cancelled: null, milestone: null, rounds: {} } as const;
 
 /**
  * Save a look, unless a newer one has saved since it began: `saves` is the count it noted then.
  * Facts and outcome go in together. A failure keeps the facts, their time and the outcome. It isn't
  * counted either: it has no facts, so it must never send away a look that read some, such as a merge.
  *
+ * The source decides the outcome of a type that reads one, so there "not yet" opens a closed item
+ * again. With no source (`hasSource` false), "not yet" leaves an outcome a user gave it.
+ *
  * @returns Whether it was saved.
  */
-export async function saveLook(ctx: BlockContext, item: WorkItemRef, saves: number, look: LookResult): Promise<boolean> {
+export async function saveLook(ctx: BlockContext, item: WorkItemRef, saves: number, look: LookResult, hasSource: boolean): Promise<boolean> {
   const ref: ResourceRef<WorkItemRecord> = await recordsOf(ctx).get(itemId(item));
   const at = new Date().toISOString();
   const saved = await updateStateWith(ref, (state) => {
     if (state.saves !== saves) return { state, result: false };
-    const next =
-      "failed" in look
-        ? { ...state, lookFailed: { why: look.failed, at } }
-        : { ...state, facts: look.facts, outcome: look.outcome, lookedAt: at, lookFailed: null, saves: saves + 1 };
-    return { state: next, result: true };
+    if ("failed" in look) return { state: { ...state, lookFailed: { why: look.failed, at } }, result: true };
+    const record = recordOf(state);
+    const outcome = look.outcome ?? (hasSource ? null : record.outcome);
+    const looked = { ...record, facts: look.facts, outcome, lookedAt: at, lookFailed: null, saves: saves + 1 };
+    if (outcome === record.outcome) return { state: looked, result: true };
+    const turned = outcome === null ? { ...looked, ...OPEN_AGAIN, cancelled: record.cancelled } : { ...looked, ...LET_GO };
+    return { state: withLine(turned, { by: null, at, what: outcome === null ? "opened again" : `closed: ${outcome}` }), result: true };
   });
   return saved === true;
 }
 
+/** An item's status: an outcome says done, whatever else it says, since that's what its check found. */
+export const statusOf = (record: WorkItemRecord): WorkItem["status"] => (record.outcome !== null ? "done" : record.cancelled !== null ? "cancelled" : record.status);
+
+/** The item's links that count, out of its own record. */
+export const linksOf = (record: WorkItemRecord): { link: WorkItemLinkName; to: string }[] =>
+  record.edges.filter(active).flatMap((edge) => {
+    const link = linkSchema.safeParse(edge.type);
+    return link.success ? [{ link: link.data, to: edge.to }] : [];
+  });
+
+/** The id of the item above, or null. */
+export const parentOf = (record: WorkItemRecord): string | null => linksOf(record).find(({ link }) => link === "parent")?.to ?? null;
+
 /** What a reader gets of `record`. `type` is undefined when this app no longer has it. */
-export function itemOf(record: WorkItemRecord, type: DefinedWorkItemType | undefined): WorkItem {
+export async function itemOf(ctx: BlockContext, record: WorkItemRecord, type: DefinedWorkItemType | undefined): Promise<WorkItem> {
   // Saved facts are read in today's shape, or not at all: the next look fills them.
-  const facts = record.facts === null ? undefined : type?.facts.safeParse(record.facts);
+  const facts = record.facts === null || type === undefined || !readsSource(type) ? undefined : type.facts.safeParse(record.facts);
+  const end = (link: WorkItemLinkName, other: WorkItemRecord) => ({ link, type: other.type, key: other.key, title: other.title, status: statusOf(other) });
+  // A target that's gone is skipped.
+  const links = (
+    await Promise.all(
+      linksOf(record).map(async ({ link, to }) => {
+        const other = await savedRecord(ctx, refOfId(to));
+        return other === undefined ? [] : [{ ...end(link, other), open: isOpen(other) }];
+      }),
+    )
+  ).flat();
+  const id = itemId(record);
+  const linkedFrom = (await foundBy(ctx, "linksTo", id)).flatMap((other) => linksOf(other).flatMap(({ link, to }) => (to === id ? [end(link, other)] : [])));
+  const [goal, criteria] = [record.goals.at(-1), record.criteria.at(-1)];
   return {
     type: record.type,
     key: record.key,
-    status: record.outcome === null ? record.status : "done",
+    status: statusOf(record),
     outcome: record.outcome,
     forUser: record.forUser,
     facts: facts?.success === true ? facts.data : null,
     lookedAt: record.lookedAt,
     lookFailed: record.lookFailed,
+    title: record.title,
+    goal: goal !== undefined ? { ...goal, version: record.goals.length } : type?.goal === undefined ? null : { text: type.goal, by: null, at: null, version: 0 },
+    proposedGoal: record.proposedGoal,
+    criteria: criteria === undefined ? null : { ...criteria, version: record.criteria.length },
+    priority: record.priority,
+    fields: record.fields,
+    plan: record.plan,
+    milestone: record.milestone,
+    rounds: record.rounds,
+    note: record.note,
+    question: record.question,
+    holder: record.holder,
+    starts: record.starts,
+    cancelled: record.cancelled,
+    requests: record.requests,
+    links: links.map(({ open: _open, ...link }) => link),
+    linkedFrom,
+    blocked: links.some((link) => link.link === "blockedBy" && link.open),
+    history: record.history,
   };
 }
 
@@ -155,7 +371,7 @@ export async function readWorkItem<TFacts extends z.ZodTypeAny>(
   key: string,
 ): Promise<WorkItem<z.output<TFacts>> | null> {
   const record = await savedRecord(ctx, { type: type.name, key });
-  return record === undefined ? null : (itemOf(record, type as DefinedWorkItemType) as WorkItem<z.output<TFacts>>);
+  return record === undefined ? null : ((await itemOf(ctx, record, type as DefinedWorkItemType)) as WorkItem<z.output<TFacts>>);
 }
 
 /**

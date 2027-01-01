@@ -1,0 +1,28 @@
+{
+  "people": ["alice", "bob"],
+  "chief": "teammates.chief-of-staff",
+  "teammate": "teammates.researcher",
+  "phase1": {
+    "savedBy": "ed7e95cf1, before FIX-3535: a pull request a task recorded, read from the store",
+    "state": {
+      "type": "pull-request",
+      "key": "github.com/acme/api/412",
+      "status": "inProgress",
+      "outcome": null,
+      "cancelled": null,
+      "forUser": "alice",
+      "facts": {
+        "title": "Rename the handler",
+        "url": "https://github.com/acme/api/pull/412",
+        "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "state": "open",
+        "checks": "green",
+        "conflicts": false,
+        "reviews": { "said": "approved", "by": [{ "login": "bob", "said": "approved", "onHead": false }] }
+      },
+      "lookedAt": "2027-01-01T18:41:04.477Z",
+      "lookFailed": null,
+      "saves": 1
+    }
+  }
+}

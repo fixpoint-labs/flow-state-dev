@@ -1093,12 +1093,6 @@ async function recordLandedPullRequest(ctx: BlockContext, landed: { readonly url
   }
 }
 
-/** The run a follower is handed: the task it works, so that task's failure or cancel ends what the follower made. */
-function followingRun(ctx: Pick<ManagerContext, "sequencer">): FollowingRun {
-  const taskId = ctx.sequencer?.state.taskId;
-  return taskId == null ? {} : { taskId };
-}
-
 /** Read the manager's state, or throw rather than derive a wrong directory. */
 function managerState<TState extends Record<string, unknown>>(state: TState | undefined): TState & { workspacePath: string } {
   if (typeof state?.workspacePath !== "string") {
@@ -1520,6 +1514,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       );
     }
     return board;
+  };
+
+  /** The run a follower is handed: the task it works, so that task's failure or cancel ends what the follower made, and a way to say on the task what came of it. */
+  const followingRun = (ctx: ManagerContext): FollowingRun => {
+    const taskId = ctx.sequencer?.state.taskId;
+    if (taskId == null) return {};
+    return { taskId, patchMetadata: async (patch) => (await runBoard(ctx)).patchMetadata(taskId, patch) };
   };
 
   /**
