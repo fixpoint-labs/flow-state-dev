@@ -160,6 +160,7 @@ export {
 
 export {
   useJumpToLatest,
+  type FeedLineMark,
   type JumpToLatest,
   type JumpToLatestOptions,
   type SentLineMark

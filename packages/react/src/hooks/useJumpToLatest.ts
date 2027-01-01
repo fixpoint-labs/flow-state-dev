@@ -17,10 +17,16 @@
  *   landing, a line from someone else: none of it scrolls the feed, even while
  *   the reader is at the end. `atEnd` turns `false` instead, so the app can
  *   show a jump-to-latest button that calls {@link JumpToLatest.jump}. Both
- *   look at content only: the kept space is not "more below". An app that wants
- *   the view to keep up instead passes `follow`: while the reader is at the end
- *   the feed stays there as content grows, and a reader who has scrolled up, or
- *   has just opened something in the feed, is left where they are.
+ *   look at content only: the kept space is not "more below".
+ * - **Or it brings it into view.** With `follow`, a feed whose reader is at the
+ *   end shows them what arrives, moving as little as it can. What fits in view
+ *   moves nothing. What runs past the bottom edge is scrolled up to, smoothly,
+ *   but never so far that its first words leave the view: a reply taller than
+ *   the view rests with its top near the top, or stays where it is when half
+ *   the view already shows it, and the rest waits behind the jump-to-latest
+ *   button. A reader who goes to the end of such a reply is kept there as it
+ *   grows. One who has scrolled up, or has just opened something in the feed,
+ *   is left where they are.
  * - **Any scroll by the person is theirs**, in any direction: wheel, touch,
  *   scroll keys, or a press on the scrollbar. A move the hook makes itself is
  *   not.
@@ -38,6 +44,12 @@ const DEFAULT_GAP_ABOVE_LINE = 16;
 
 /** The attribute {@link JumpToLatest.mine} puts on the person's lines. */
 const MINE = "data-sent-line";
+
+/** The attribute {@link JumpToLatest.line} puts on every line. */
+const ANY = "data-feed-line";
+
+/** How much of the view must already show a reply too tall for it, for the view to stay where it is. */
+const SHOWN_ENOUGH = 0.5;
 
 /** Keys a feed's scroll by: what a person does to scroll it themselves. */
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
@@ -66,16 +78,19 @@ export type JumpToLatestOptions = {
    */
   gapAboveLine?: number;
   /**
-   * Keep a reader who is at the end there as new content arrives. Off by
-   * default: new content stays below, behind the jump-to-latest button. A line
-   * the person sends still rises first; the view follows once the reply under
-   * it reaches the bottom edge.
+   * Show a reader who is at the end what arrives, without taking its top out
+   * of view. Off by default: new content stays below, behind the
+   * jump-to-latest button. Mark each line with {@link JumpToLatest.line}, so
+   * the feed knows where one starts.
    */
   follow?: boolean;
 };
 
 /** What {@link JumpToLatest.mine} returns: spread it on the element that is the person's line. */
 export type SentLineMark = { [MINE]: string };
+
+/** What {@link JumpToLatest.line} returns: spread it on the element that is a line. */
+export type FeedLineMark = { [ANY]: string };
 
 export type JumpToLatest = {
   /** Attach to the scrolling element. */
@@ -98,6 +113,8 @@ export type JumpToLatest = {
    * `<div {...feed.mine(line.id)}>`.
    */
   mine: (key: string) => SentLineMark;
+  /** Mark an element as one line of the feed, whoever's it is, for `follow`. `key` is as for {@link JumpToLatest.mine}. */
+  line: (key: string) => FeedLineMark;
   /** Bring the line marked `key` near the top, smoothly, as the reader's own scroll: nothing follows until they are back at the end. */
   show: (key: string) => void;
 };
@@ -109,6 +126,7 @@ function scrollToTop(el: HTMLElement, top: number, behavior: "instant" | "smooth
 }
 
 const mine = (key: string): SentLineMark => ({ [MINE]: key });
+const line = (key: string): FeedLineMark => ({ [ANY]: key });
 
 /** What the scrolling element's hook does, for the calls that come from outside its effect. */
 type Feed = { claim: () => void; jump: () => void; show: (key: string) => void; reset: (toEnd: boolean) => void };
@@ -154,10 +172,12 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
     // Where the view last was, and whether the person has scrolled since their line rose.
     let lastTop = node.scrollTop;
     let held = false;
-    // For `follow`: whether the reader is at the end, so new content keeps them there, and the frame that ends
+    // For `follow`: whether the reader is at the end, so what arrives is shown to them, and the frame that ends
     // the wait after a press in the feed, whose own growth (a fold opening) is not new content.
     let pinned = startAtEnd;
     let pressed: number | undefined;
+    // What a reader at the end has been shown: the last line of it, where that line's top was, and where the content ended.
+    let read: { last: string | undefined; top: number; end: number } = { last: undefined, top: 0, end: 0 };
 
     const marked = () => Array.from(node.querySelectorAll<HTMLElement>(`[${MINE}]`));
     const showAll = () => {
@@ -187,16 +207,63 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       if (top < lastTop - 0.5) pinned &&= node.scrollHeight - top - node.clientHeight <= 1;
       else if (top > lastTop + 0.5) pinned ||= near();
     };
-    /** Keep a reader at the end there: down to where the content now ends, never up. */
+    const lines = () => Array.from(node.querySelectorAll<HTMLElement>(`[${ANY}]`));
+    /** All there is now has been shown to the reader. */
+    const caughtUp = (last = lines().at(-1), end = contentHeight()) => {
+      if (follow) read = { last: last?.getAttribute(ANY) ?? undefined, top: last === undefined ? 0 : topOf(last), end };
+    };
+    /** What grew above the last line shown, such as an image loading, is not new: the view keeps its place on what is below it. */
+    const shiftDown = () => {
+      const last = lines().find((el) => el.getAttribute(ANY) === read.last);
+      const by = last === undefined ? 0 : topOf(last) - read.top;
+      if (by === 0) return;
+      read = { ...read, top: read.top + by, end: read.end + by };
+      const back = read.end - node.clientHeight;
+      if (by > 0 && back > node.scrollTop + 0.5) scrollToTop(node, back, "instant");
+    };
+    /**
+     * Where what the reader has not been shown starts: the top of the first line past the last one shown, or of
+     * the first that runs past the bottom edge, or the last one, such as a reply still being written. A reply
+     * starts at the person's line it answers, while that is in view and leaves the reply most of it. A line whose
+     * top the reader has already left behind goes on from where it ended.
+     */
+    const newFrom = () => {
+      const all = lines().filter((el) => el.getBoundingClientRect().height > 0);
+      const past = all.findIndex((el) => el.getAttribute(ANY) === read.last) + 1;
+      const bottom = node.scrollTop + node.clientHeight;
+      const first = all.find((el, i) => (past > 0 && i >= past) || topOf(el) + el.getBoundingClientRect().height > bottom + 0.5) ?? all.at(-1);
+      if (first === undefined) return read.end;
+      const top = topOf(first);
+      const passed = (at: number) => at < node.scrollTop + gapAboveLine - 1;
+      const asked = all[all.indexOf(first) - 1];
+      if (asked?.hasAttribute(MINE) && !passed(topOf(asked)) && top - topOf(asked) < node.clientHeight * SHOWN_ENOUGH) return topOf(asked);
+      return passed(top) ? Math.max(top, read.end) : top;
+    };
+    /** Show a reader at the end what has arrived: down as far as it needs, never past where it starts. */
     const keepUp = () => {
-      if (!follow || !pinned || pressed !== undefined || gliding !== undefined || waiting.current) return;
+      if (!follow || pressed !== undefined || gliding !== undefined || waiting.current) return;
+      // What held the view back has gone, and the reader has not moved: they are at the end again.
+      if (!pinned && !held && near()) pinned = true;
+      if (!pinned) return;
+      shiftDown();
       const end = contentHeight() - node.clientHeight;
-      if (end > node.scrollTop + 0.5) scrollToTop(node, end, "instant");
+      if (end > node.scrollTop + 0.5) {
+        const from = newFrom();
+        const fits = end <= from - gapAboveLine;
+        const shown = node.scrollTop + node.clientHeight - from;
+        // Too tall to show whole: the reader starts at its top, and the rest is theirs to scroll to.
+        if (!fits) pinned = near();
+        if (fits || shown < node.clientHeight * SHOWN_ENOUGH) glide(Math.min(end, from - gapAboveLine), "smooth");
+      }
+      if (pinned) caughtUp();
     };
 
-    /** End the opening a frame after the feed overflows; a feed emptied before then, such as one switching conversations, keeps opening. */
+    /**
+     * End the opening a frame after the feed overflows, or, for one that follows, after it has a line: a reply that lands
+     * in a short conversation is shown from its top. A feed emptied before then, such as one switching conversations, keeps opening.
+     */
     const closeOpening = () => {
-      if (node.scrollHeight <= node.clientHeight) {
+      if (node.scrollHeight <= node.clientHeight && !(follow && lines().length > 0)) {
         if (frame.current !== undefined) cancelAnimationFrame(frame.current);
         frame.current = undefined;
         return;
@@ -260,6 +327,8 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       showAll();
       fitSpace();
       glide(topOf(line) - gapAboveLine, "smooth");
+      // Only the line itself: a reply that landed with it is still to be shown.
+      caughtUp(line, topOf(line) + line.getBoundingClientRect().height);
       setAtEnd(near());
     };
 
@@ -277,6 +346,7 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
         scrollToTop(node, node.scrollHeight, "instant");
         lastTop = node.scrollTop;
         pinned = true;
+        caughtUp();
         closeOpening();
         setAtEnd(true);
         return;
@@ -303,12 +373,19 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
     /** The hook's own move is over: catch up with what arrived on the way. */
     const arrive = () => {
       gliding = undefined;
-      pinned ||= near();
+      if (!pinned && near()) {
+        pinned = true;
+        caughtUp();
+      }
       keepUp();
       lastTop = node.scrollTop;
     };
     const onScroll = () => {
-      if (gliding === undefined) readPinned();
+      if (gliding === undefined) {
+        const was = pinned;
+        readPinned();
+        if (pinned && !was) caughtUp();
+      }
       lastTop = node.scrollTop;
       if (gliding !== undefined) {
         if (Math.abs(node.scrollTop - gliding) > 1) return;
@@ -383,6 +460,7 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
         waiting.current = false;
         held = true;
         pinned = true;
+        caughtUp();
         setAtEnd(true);
         glide(contentHeight() - node.clientHeight, "smooth");
       },
@@ -400,6 +478,7 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
         pinned = toEnd;
         if (toEnd) scrollToTop(node, node.scrollHeight, "instant");
         else setAtEnd(near());
+        caughtUp();
       },
     };
     return () => {
@@ -456,5 +535,5 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
 
   const show = useCallback((key: string) => feed.current?.show(key), []);
 
-  return { ref: setNode, atEnd, jump, sent, mine, show };
+  return { ref: setNode, atEnd, jump, sent, mine, line, show };
 }

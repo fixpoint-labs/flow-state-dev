@@ -236,16 +236,17 @@ export function Conversation({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const laterMessages = useMemo(() => later, [laterKey]);
   const card = (w: Waiting) => (
-    <WaitingCard
-      key={w.key}
-      task={w.task}
-      hold={w.hold}
-      sessionId={sessionId}
-      who={isCoding(workerOf(w.task)) ? "The coding task" : nameOf(workerOf(w.task))}
-      answered={answers[w.key]?.line}
-      onAnswered={(line) => setGiven((was) => ({ session: sessionId, all: { ...(was.session === sessionId ? was.all : {}), [w.key]: { line, openedAt: w.openedAt, task: w.task } } }))}
-      onOpen={() => onOpen({ kind: "task", sessionId, taskId: w.task.id })}
-    />
+    <div key={w.key} {...feed.line(w.key)}>
+      <WaitingCard
+        task={w.task}
+        hold={w.hold}
+        sessionId={sessionId}
+        who={isCoding(workerOf(w.task)) ? "The coding task" : nameOf(workerOf(w.task))}
+        answered={answers[w.key]?.line}
+        onAnswered={(line) => setGiven((was) => ({ session: sessionId, all: { ...(was.session === sessionId ? was.all : {}), [w.key]: { line, openedAt: w.openedAt, task: w.task } } }))}
+        onOpen={() => onOpen({ kind: "task", sessionId, taskId: w.task.id })}
+      />
+    </div>
   );
   // A lost feed may be out of date: the bot and the pill both drop to idle, the words stay, dimmed.
   const shown = stale ? "idle" : status.state;
@@ -393,6 +394,7 @@ export function Conversation({
                       // Each line of yours starts a turn: the space around it is what separates one from the next.
                       className={cn("empty:hidden", line.kind === "user" && "mt-7 mb-3 first:mt-0", i < markAt && "opacity-60")}
                       data-in-window={markAt < 0 || i >= markAt ? "true" : "false"}
+                      {...feed.line(line.id)}
                       {...(line.kind === "user" ? feed.mine(line.id) : {})}
                     >
                       <Line line={line} />
