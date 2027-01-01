@@ -82,7 +82,7 @@ describe("the Plugins screen", () => {
     drawn(server({ settings: settings(FOLDER) }));
     await screen.findByRole("region", { name: "Productivity" }, LOAD);
     // Connectors first, a category nobody is in left out, and a plugin that names none last. A plugin that is off keeps its place.
-    const groups = [...document.querySelectorAll("[data-plugin-category]")].map((el) => [el.getAttribute("aria-label"), [...el.querySelectorAll("[data-plugin-row]")].map((row) => row.getAttribute("data-plugin-row"))]);
+    const groups = [...document.querySelectorAll("[data-plugin-category]")].map((el) => [el.getAttribute("aria-label"), [...el.querySelectorAll("[data-plugin-row]")].map((plugin) => plugin.getAttribute("data-plugin-row"))]);
     expect(groups).toEqual([["Connectors", ["weekly-report"]], ["Productivity", ["artifacts", "notes"]], ["Other", ["models-gallery"]]]);
     expect(drawnPlugin("models-gallery").textContent).toContain("your own");
     expect(screen.getByText("What extends this team: 4 installed, 2 on. A change applies on the restart you approve.")).toBeTruthy();

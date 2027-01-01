@@ -198,7 +198,7 @@ describe("a connector", () => {
     const host = await open([callTool("createTask", { title: "Add eggs", goal: "Add eggs to the notes", assignee: KEEPER }), say("Asked Keeper."), call("add_note", { text: "Eggs" }), say("Added."), say("It is added.")]);
     await (await host.turn("Put eggs on the notes", "teammates.chief-of-staff")).done();
     const hold = await host.asked();
-    expect(hold.ask).toMatchObject({ kind: "approval" });
+    expect(hold.ask.kind).toBe("approval");
     expect(hold.unanswerable).toBeNull();
     expect(notes.calls).toEqual([]);
     await host.answer(hold, true);
