@@ -6,7 +6,7 @@ import { EMPTY, type State } from "../ui/rules";
 import { parseState, stateSchema } from "./schema";
 
 export const resources = {
-  taskMonitor: defineResource({ scope: "user", flowIsolation: false, stateSchema, default: EMPTY as never }),
+  taskMonitor: defineResource({ ref: "task-monitor/record", scope: "user", flowIsolation: false, stateSchema, default: EMPTY as never }),
 } as const;
 
 type Ref = { readonly state: unknown };

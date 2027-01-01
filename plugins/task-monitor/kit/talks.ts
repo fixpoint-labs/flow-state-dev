@@ -10,7 +10,7 @@ import { keepTalk, type Talk, TALKS, type Unnumbered } from "../ui/rules";
 import { talkSchema } from "./schema";
 
 export const talkResources = {
-  taskMonitorTalks: defineResourceCollection({ pattern: "task-monitor-talks/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: talkSchema }),
+  taskMonitorTalks: defineResourceCollection({ pattern: "task-monitor/talks/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: talkSchema }),
 } as const;
 
 type Held = { readonly state: unknown };

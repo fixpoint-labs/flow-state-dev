@@ -465,7 +465,7 @@ var parseState = (value) => {
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 var resources = {
-  taskMonitor: defineResource({ scope: "user", flowIsolation: false, stateSchema, default: EMPTY })
+  taskMonitor: defineResource({ ref: "task-monitor/record", scope: "user", flowIsolation: false, stateSchema, default: EMPTY })
 };
 var refOf = (ctx) => ctx.resources.taskMonitor;
 var read = (ctx) => parseState(refOf(ctx).state);
@@ -643,7 +643,7 @@ var reviewTasks = sequencer2({ name: "reviewTasks", inputSchema: z3.object({}) }
 import { defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict as retryOnConflict2, updateStateWith as updateStateWith2 } from "@flow-state-dev/core/helpers";
 var talkResources = {
-  taskMonitorTalks: defineResourceCollection({ pattern: "task-monitor-talks/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: talkSchema })
+  taskMonitorTalks: defineResourceCollection({ pattern: "task-monitor/talks/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: talkSchema })
 };
 var recordsOf = (ctx) => ctx.resources.taskMonitorTalks;
 var keyOf = (sessionId) => Buffer.from(sessionId).toString("base64url");
