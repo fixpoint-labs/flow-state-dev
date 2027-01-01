@@ -1,6 +1,6 @@
 ---
 name: Workstation
-description: Lead, researcher and writer, each with one long conversation, who message each other when they need a hand and start coding tasks that run in the background.
+description: Lead, researcher, writer and GitHub, each with one long conversation, who message each other when they need a hand and start coding tasks that run in the background.
 ---
 
 The team works on software with the user. Their main codebase is Flow State, the

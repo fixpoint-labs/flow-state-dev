@@ -822,8 +822,19 @@ mechanisms:
     status: canonical
     doc: docs/architecture/workforce-default-worker-flow.md
 
+  - id: worker-clock
+    job: "What a worker knows of the clock. Every worker on the built-in worker flow is told the day each turn (`workerDate`, the day only, so the prompt stays the same all day); a worker that has to record when it looked, such as a routine's checked-through mark, holds the `currentTime` tool for the exact moment, UTC and local."
+    package: "@flow-state-dev/workforce"
+    anchor: currentTimeTool
+    file: packages/workforce/src/current-time-tool.ts
+    builtOn: [block, workforce]
+    overlaps:
+      - { id: bundled-tools, relation: distinct-jobs, note: "bundled-tools reach outside the server (search, fetch, crawl, bash); currentTime reads the server's own clock and needs no provider." }
+    status: canonical
+    doc: packages/workforce/src/current-time-tool.ts
+
   - id: github
-    job: "GitHub for an app built on workforce, as a kit: `github({ provider })` beside `workforce(…)` puts GitHub's service flow in workforce's `flows` slot, which takes GitHub's webhook or polls, and delivers each event to the conversations that follow it. The same package holds what an app hands the other kits: the provider (`operatorGitHub`, `githubSubscriptionProvider`), the trusted reviewers (`githubTrustedReviewers`) and the follower of a coding run's pull request (`followPullRequest`). It adds the work item type `pull-request` to the `workItems` kit, which it requires: the one record of a pull request the follower opens, kept true to GitHub after the run's task is over. An app without it installs no GitHub code."
+    job: "GitHub for an app built on workforce, as a kit: `github({ provider })` beside `workforce(…)` puts GitHub's service flow in workforce's `flows` slot, which takes GitHub's webhook or polls, and delivers each event to the conversations that follow it. The same package holds what an app hands the other kits: the provider (`operatorGitHub`, `githubSubscriptionProvider`), the trusted reviewers (`githubTrustedReviewers`) and the follower of a coding run's pull request (`followPullRequest`), and the two tools a worker reads GitHub's API with, read-only, on the operator's token (`operatorGitHub(…).readTools`: `readGitHub`, `readReviewConversations`). It adds the work item type `pull-request` to the `workItems` kit, which it requires: the one record of a pull request the follower opens, kept true to GitHub after the run's task is over. An app without it installs no GitHub code."
     package: "@flow-state-dev/github"
     anchor: github
     file: packages/github/src/kit.ts
