@@ -34,7 +34,7 @@ type State = z.infer<typeof stateSchema>;
 
 /** Declared by every block and mixin that touches the list. */
 export const threadResources = {
-  threadsPlugin: defineResource({ scope: "user", flowIsolation: false, stateSchema, default: { threads: [] } }),
+  threadsPlugin: defineResource({ ref: "threads/list", scope: "user", flowIsolation: false, stateSchema, default: { threads: [] } }),
 };
 
 const listOf = (ctx: BlockContext) => (ctx.resources as unknown as { threadsPlugin: UpdateStateRunner<State> & { readonly state: State } }).threadsPlugin;

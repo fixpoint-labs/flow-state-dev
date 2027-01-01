@@ -35,7 +35,7 @@ var keptSchema = threadSchema.extend({ reply: z.string(), said: z.array(z.object
 var openSchema = keptSchema.omit({ createdAt: true, closedAt: true, said: true });
 var stateSchema = z.object({ threads: z.array(keptSchema) });
 var threadResources = {
-  threadsPlugin: defineResource({ scope: "user", flowIsolation: false, stateSchema, default: { threads: [] } })
+  threadsPlugin: defineResource({ ref: "threads/list", scope: "user", flowIsolation: false, stateSchema, default: { threads: [] } })
 };
 var listOf = (ctx) => ctx.resources.threadsPlugin;
 var listed = ({ reply: _reply, said: _said, ...thread }) => thread;
