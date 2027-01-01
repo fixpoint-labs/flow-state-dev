@@ -7,7 +7,7 @@ One place for the work you hand to your team. It shows what needs you, what is u
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/my-work --out /tmp`
-2. In Workstation, open **Plugins** on the left rail and press **Install plugin**. Choose `/tmp/my-work-1.8.1.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Plugins** on the left rail and press **Install plugin**. Choose `/tmp/my-work-1.0.0.fsd-plugin`, approve it and restart.
 3. Open **My Work**, the briefcase on the left rail. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
 4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
 5. When an answer comes back, it is marked **New** under **Recently completed**. Press it to read it, and **Ask for a change** to send it back. There is nothing to put away.
