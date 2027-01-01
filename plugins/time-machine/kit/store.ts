@@ -11,7 +11,7 @@ export const linksSchema = z.object({ links: z.array(z.object({ failure: key, sa
 export const linkSchema = z.object({ failure: key, said: key.nullable() });
 
 export const resources = {
-  timeMachine: defineResource({ scope: "user", flowIsolation: false, stateSchema: linksSchema, default: NO_LINKS as z.infer<typeof linksSchema> }),
+  timeMachine: defineResource({ ref: "time-machine/links", scope: "user", flowIsolation: false, stateSchema: linksSchema, default: NO_LINKS as z.infer<typeof linksSchema> }),
 } as const;
 
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { timeMachine: { readonly state: Links } }).timeMachine;
