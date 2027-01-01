@@ -31,7 +31,7 @@ export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "
 /**
  * Its run opened pull requests and waits on them to merge or close: the
  * board's `pullRequests`, filled only while that wait is open and unanswered.
- * The panel, the card and the popup all read *PR open* from this one fact.
+ * The panel, the card and the popup all read *Waiting on PR* from this one fact.
  */
 export const waitsOnPullRequest = (task: Pick<CodingBoardTask, "status" | "pullRequests">): boolean =>
   task.status === "waiting" && task.pullRequests.length > 0;
@@ -80,6 +80,12 @@ export function waitsFor(task: Pick<CodingBoardTask, "asks">): "question" | "rev
   const kind = holdOf(task)?.ask.kind;
   return kind === undefined ? undefined : kind === "question" || kind === "review" ? kind : "other";
 }
+
+/** A task no run has started, waiting for your yes to start: a teammate filed it for a wider place than the folder's own. */
+export const startsOnYes = (task: Pick<CodingBoardTask, "asks" | "run">): boolean => {
+  const hold = holdOf(task);
+  return hold !== undefined && hold.source.kind === "task" && hold.ask.kind === "approval" && task.run == null;
+};
 
 /**
  * Text as one plain line: control characters, line and paragraph separators
@@ -156,13 +162,22 @@ export function waitsOnLine(task: Pick<CodingBoardTask, "status" | "pullRequests
 /** The harness a coding task runs on, by the screen's name for it; none for a teammate's task. */
 export const harnessOf = (task: Pick<CodingBoardTask, "harness">): string | undefined => (task.harness == null ? undefined : harnessName(task.harness));
 
+/** The kind of place a task was filed to: what its card and its sheet each put in words. */
+export function placeOf(to: NonNullable<CodingBoardTask["destination"]>): "current-branch" | "temp-folder" | "pull-request" | "local-branch" | "new-pull-request" {
+  if (to.workIn !== "worktree") return to.workIn;
+  if (to.pullRequest !== null) return "pull-request";
+  return to.landOn === "local-branch" ? "local-branch" : "new-pull-request";
+}
+
 /** Where a coding task works or its commits go, for its card, until it lands somewhere; none in an app that settles neither. */
 export function destinationLabel(task: Pick<CodingBoardTask, "destination" | "landed" | "status">): string | undefined {
   const to = task.destination;
   if (to == null || task.landed != null) return undefined;
-  if (to.workIn === "current-branch") return "current branch";
-  if (to.pullRequest !== null) return `for #${to.pullRequest}`;
-  if (to.landOn === "local-branch") return "local branch";
+  const place = placeOf(to);
+  if (place === "current-branch") return "current branch";
+  if (place === "temp-folder") return "temp folder";
+  if (place === "pull-request") return `for #${to.pullRequest}`;
+  if (place === "local-branch") return "local branch";
   // Ended with none opened (it changed nothing, or failed), the card promises none.
   return taskStatus(task) === "running" ? "new pull request" : undefined;
 }
@@ -261,13 +276,13 @@ export function attemptRunningMs(task: Pick<CodingBoardTask, "asks" | "run" | "s
 /**
  * What a re-run sets over the task it copies: its brief (read whole,
  * `context`) with one line added naming the task it re-runs, by title, so the
- * old brief is kept and the link shows, the `coder` it goes to, and where the
+ * old brief is kept and the link shows, then the `words` typed for it, the `coder` it goes to, and where the
  * task worked and landed: filed without it, work asked for on a pull request would open another.
  */
-export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | "harness" | "destination">, context: string | undefined, coder: string): RefileOverrides {
+export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | "harness" | "destination">, context: string | undefined, coder: string, words = ""): RefileOverrides {
   const ended = task.status === "cancelled" ? "was cancelled" : "failed";
   const on = harnessOf(task);
-  const line = `This re-runs the task "${task.title}", which ${ended}${on === undefined ? "" : ` on ${on}`}.`;
+  const line = `This re-runs the task "${task.title}", which ${ended}${on === undefined ? "" : ` on ${on}`}.${words.trim() === "" ? "" : `\n\n${words.trim()}`}`;
   const to = task.destination;
   const input = to == null ? undefined : to.pullRequest !== null ? { pullRequest: to.pullRequest } : { workIn: to.workIn, ...(to.landOn === null ? {} : { landOn: to.landOn }) };
   return { assignee: coder, context: context === undefined || context === "" ? line : `${context}\n\n${line}`, ...(input === undefined ? {} : { input }) };
@@ -275,8 +290,8 @@ export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | 
 
 /**
  * Your answer to what a task waits on, as the Inbox client's answer: the
- * words to a question, or a review's verdict. An accept's `words` (the note
- * on Open a PR or Retry) go with it, so a failed landing hands them on.
+ * words to a question, or a review's verdict. An accept's `words` go
+ * with it, so a failed landing hands them on.
  */
 export function inboxAnswerOf(answer: { text: string } | ReviewAnswer): InboxAnswer {
   if ("text" in answer) return { text: answer.text };

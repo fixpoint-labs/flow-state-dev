@@ -4,7 +4,8 @@
  * Split from mixin.ts so enrichment, context, and filter modules can
  * import types without pulling the factory and its transitive dependencies.
  */
-import type { MixinPresetCtx, GeneratorTool } from "@flow-state-dev/core";
+import type { MixinPresetCtx, GeneratorTool, utility } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
 
 // ---------------------------------------------------------------------------
 // Server configuration
@@ -101,6 +102,12 @@ export type AiSdkMcpTool = {
 export type MCPCallToolOptions = {
   /** Aborts the call: handed to the server's client, which cancels the request. */
   signal?: AbortSignal;
+  /**
+   * The calling block's `ctx`. With it, the answer is checked when the manager
+   * has {@link CreateMcpManagerOptions.outsideText}. A relay to a coding run
+   * leaves it out: the run's own check reads the answer.
+   */
+  ctx?: BlockContext;
 };
 
 export type MCPManager = {
@@ -127,6 +134,12 @@ export type MCPManager = {
 
 export type CreateMcpManagerOptions = {
   servers: MCPServerConfig[];
+  /**
+   * Checks what every server's tools answer for attempts to misuse the model
+   * that reads it (`utility.outsideTextCheck`). A flagged answer starts with a
+   * warning, and so does one that couldn't be checked. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
   /** Test-only / advanced escape hatch. */
   _createClient?: (config: MCPServerConfig) => Promise<MCPClient>;
 };

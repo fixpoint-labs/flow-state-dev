@@ -1,0 +1,113 @@
+<svg viewBox="0 0 940 490" role="img" aria-label="D3, which screens read the shared record before phase 2. Chosen: the task&#x27;s sheet only. Instead of: the Pull Requests tab and the cards too. It comes down to what the tab needs: every pull request&#x27;s state at once, which is the list the epic puts in phase 2. The price is that the tab can say something older than the sheet, and a reopened pull request still reads closed there. Locks in: two records on one page until phase 2. Flips if: the two disagree during the release&#x27;s ten asks."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="490"/>
+
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D3 · THE CALL</text>
+    <text class="t-q" x="32" y="52">Which screens read the shared record before phase 2?</text>
+  </g>
+
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">The task’s sheet only</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">The tab and the cards too</text>
+  </g>
+
+  <g id="row-1">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="t-lbl" x="32" y="156">WHAT IT NEEDS</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">A few items, by their keys</text>
+    <text class="t-s" x="248" y="179">the record answers one at a time</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">Every item’s state at once</text>
+    <text class="t-s" x="612" y="179">that’s phase 2’s list, built early</text>
+  </g>
+
+  <g id="row-2">
+    <line class="row" x1="16" y1="258" x2="924" y2="258"/>
+    <text class="t-lbl" x="32" y="218">DO THE SCREENS</text>
+    <text class="t-lbl" x="32" y="231">AGREE</text>
+    <text class="mark minus" x="228" y="224">−</text>
+    <text class="t-b" x="248" y="223">Not always</text>
+    <text class="t-s" x="248" y="241">the tab can be minutes behind the sheet</text>
+    <text class="mark plus" x="592" y="224">+</text>
+    <text class="t-b" x="612" y="223">Yes</text>
+    <text class="t-s" x="612" y="241">one record behind every screen</text>
+  </g>
+
+  <g id="row-3">
+    <line class="row" x1="16" y1="320" x2="924" y2="320"/>
+    <text class="t-lbl" x="32" y="280">A REOPENED ONE,</text>
+    <text class="t-lbl" x="32" y="293">IN THE TAB</text>
+    <text class="mark minus" x="228" y="286">−</text>
+    <text class="t-b" x="248" y="285">Still reads closed</text>
+    <text class="t-s" x="248" y="303">as it does today</text>
+    <text class="mark plus" x="592" y="286">+</text>
+    <text class="t-b" x="612" y="285">Reads open</text>
+    <text class="t-s" x="612" y="303">once someone has looked</text>
+  </g>
+
+  <g id="row-4">
+    <text class="t-lbl" x="32" y="342">FROM BEFORE</text>
+    <text class="t-lbl" x="32" y="355">THE UPGRADE</text>
+    <text class="mark plus" x="228" y="348">+</text>
+    <text class="t-b" x="248" y="347">Still listed, as today</text>
+    <text class="t-s" x="248" y="365">from the run’s own copy</text>
+    <text class="mark minus" x="592" y="348">−</text>
+    <text class="t-b" x="612" y="347">Missing, or a second copy</text>
+    <text class="t-s" x="612" y="365">the record has no item for them</text>
+  </g>
+
+  <g id="locks-in">
+    <rect class="foot" x="16" y="396" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="416">LOCKS IN</text>
+    <text class="t-b" x="32" y="436">Two records of a pull request’s state on one page,</text>
+    <text class="t-b" x="32" y="454">until phase 2’s list replaces the older one.</text>
+  </g>
+
+  <g id="flips-if">
+    <rect class="foot" x="478" y="396" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="416">FLIPS IF</text>
+    <text class="t-b" x="494" y="436">The tab and the sheet disagree during</text>
+    <text class="t-b" x="494" y="454">the release’s ten asks.</text>
+  </g>
+</svg>

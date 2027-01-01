@@ -1,5 +1,6 @@
 /** What a reply says when another account, or a backup model, answered in place of the first choice. */
 import type { MessageItem } from "@flow-state-dev/core/items";
+import { NOT_ALLOWED } from "@flow-state-dev/core/helpers";
 
 type Identity = NonNullable<MessageItem["model"]>;
 
@@ -16,13 +17,18 @@ export const makerOf = (model: string) => MAKERS[model.split("/")[0]!] ?? model.
 
 /**
  * "Answered through OpenRouter. Your Anthropic key: out of budget (402)." for a reply that moved,
- * naming the model too when a backup answered; `undefined` for one that didn't.
+ * naming the model too when another answered, and where to change a model that is off; `undefined` for one that didn't.
  */
 export function movedLine(model: Identity | undefined): string | undefined {
   const moved = model?.fellBackFrom ?? [];
   if (model === undefined || moved.length === 0) return undefined;
   const through = model.gateway === undefined ? "your own key" : (GATEWAYS[model.gateway] ?? model.gateway);
-  const backup = !isSame(model.actual, moved[0]!.model); // The first is the model asked for; a later one can be the backup itself, on another account.
+  const first = moved[0]!;
+  // The first is the model asked for; a later one can be the backup itself, on another account. One passed over before any call (no `via`) gave way to the next model asked for, not a backup.
+  const other = isSame(model.actual, first.model) ? "" : first.via === undefined ? `by ${model.actual} ` : `by the backup model ${model.actual} `;
   const why = moved.map(({ model: asked, via, reason }) => `${via === undefined ? asked : via === "direct" ? `Your ${makerOf(asked)} key` : (GATEWAYS[via] ?? via)}: ${reason}.`);
-  return [`Answered ${backup ? `by the backup model ${model.actual} ` : ""}through ${through}.`, ...why].join(" ");
+  const off = moved.find(({ via, reason }) => via === undefined && reason === NOT_ALLOWED);
+  const where = model.requested?.startsWith("intent/") === true ? "under Models by type of work" : "in Edit teammate";
+  const fix = off === undefined ? [] : [`To use ${off.model}, turn it on in Settings under Enabled models, or pick another model ${where}.`];
+  return [`Answered ${other}through ${through}.`, ...why, ...fix].join(" ");
 }

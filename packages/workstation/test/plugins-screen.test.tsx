@@ -1,0 +1,325 @@
+// @vitest-environment happy-dom
+/**
+ * The Plugins screen. What each case guards:
+ *
+ * - **Nothing changes on a click.** A switch or a Remove only joins the batch the bar at the top
+ *   counts; the guarded flow is called once, on *Review and restart*'s Approve, with every change
+ *   in it, then the restart. A switch flipped back takes its change out.
+ * - **Each row says what it is.** Grouped by where it is installed, with its version, what it adds
+ *   (the rail tabs and pages its kit filled, the teammates it came with), who needs it, and a plugin
+ *   that is enabled but doesn't load marked, with its reason and a way to review it.
+ * - **The panel.** One plugin's switch, what it adds, what it needs and what stops without it, and
+ *   the enable it is held to.
+ * - **Install shows before it applies, and applies what it shows.** A pack is uploaded and
+ *   previewed in the app kit's approval with the changes waiting: the full hash, each tree it pulls
+ *   in, each library, and an install-script switch off until turned on. Its one Apply names the
+ *   hashes shown and the scripts allowed, and makes exactly the changes listed.
+ *
+ * The server is stood in for at the client's fetch (`stub-server.ts`); the guarded flow's real
+ * actions are `packages/app`'s admin tests'.
+ */
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AppProvider } from "../src/app";
+import { PluginsScreen } from "../src/components/PluginsScreen";
+import { lookOf } from "../src/lib/looks";
+import { stubServer, type Posted } from "./stub-server";
+
+afterEach(cleanup);
+beforeEach(() => window.sessionStorage.clear());
+
+const LOAD = { timeout: 5_000 };
+vi.setConfig({ testTimeout: 15_000 });
+
+const nameOf = (posted: Posted) => posted.path.split("/").at(-1)!;
+/** The guarded and admin calls the page made, in order. Reads of a view are left out. */
+const adminCalls = (posts: readonly Posted[]) =>
+  posts.filter((posted) => posted.path.includes("app-admin") && !posted.path.includes("/views/")).map((posted) => ({ action: nameOf(posted), input: posted.body.input }));
+
+const settings = (plugins: unknown[] = [], over: Record<string, unknown> = {}) => ({
+  app: null,
+  plugins,
+  changed: false,
+  canRestart: true,
+  lastFailure: null,
+  folderSettingsFile: "/w/.flow-state/settings.json",
+  canStageGit: true,
+  folderTrusted: true,
+  ...over,
+});
+const listed = (name: string, state: string, over: Record<string, unknown> = {}) => ({ name, scope: "folder", key: `plugins.${name}`, state, problem: null, config: null, value: null, ...over });
+
+/** A folder with Artifacts (a rail tab and a teammate, needed by Notes), Notes (needs Artifacts), Weekly Report (off) and Gallery (changed since it was added). */
+const FOLDER = [
+  listed("artifacts", "ready", { version: "0.8.0", enabled: { hash: "aaaa1111bbbb", source: "pack artifacts-0.8.0.fsd-plugin" }, stopsLoading: ["notes"] }),
+  listed("notes", "ready", { version: "0.2.0", enabled: { hash: "cccc2222" }, needs: ["artifacts"] }),
+  listed("weekly-report", "refused", { version: "0.2.4", problem: "weekly-report isn't enabled." }),
+  listed("models-gallery", "refused", { scope: "user", version: "0.2.2", enabled: { hash: "dddd3333" }, problem: "Its files changed since it was added, so it isn't loaded." }),
+];
+const CONTEXT = { plugins: { "workstation.maker": "artifacts" } };
+/** What each plugin adds to the rail, as the start recorded it. */
+const ADDS = { artifacts: [{ kind: "sidebar", key: "artifacts", title: "Artifacts", icon: "layers" }] };
+
+function server(answers: Record<string, unknown>) {
+  const all: Record<string, unknown> = { context: CONTEXT, adds: ADDS, ...answers };
+  return stubServer({ answer: (posted) => (typeof all[nameOf(posted)] === "function" ? (all[nameOf(posted)] as (posted: Posted) => unknown)(posted) : all[nameOf(posted)]) });
+}
+
+function drawn(stand: ReturnType<typeof stubServer>, { strict = false } = {}) {
+  const ui = <PluginsScreen nameOf={(id) => (id === "workstation.maker" ? "Maker" : id)} lookOf={(id) => lookOf({ id, name: id })} />;
+  return render(
+    <AppProvider client={stand.client} connection={{ basePath: "", fetcher: stand.fetcher }} pollIntervalMs={100}>
+      {strict ? <StrictMode>{ui}</StrictMode> : ui}
+    </AppProvider>,
+  );
+}
+
+const drawnPlugin = (name: string) => document.querySelector(`[data-plugin-row="${name}"]`) as HTMLElement;
+
+describe("the Plugins screen", () => {
+  it("lists each plugin under where it is installed, with its version, what it adds, who needs it, and what needs a look", async () => {
+    drawn(server({ settings: settings(FOLDER) }));
+    const folder = await screen.findByRole("region", { name: "This folder" }, LOAD);
+    expect([...folder.querySelectorAll("[data-plugin-row]")].map((el) => el.getAttribute("data-plugin-row"))).toEqual(["artifacts", "notes", "weekly-report"]);
+    expect(within(screen.getByRole("region", { name: "Your own" })).getByText("Models Gallery")).toBeTruthy();
+    expect(screen.getByText("What extends this team: 4 installed, 2 on. A change applies on the restart you approve.")).toBeTruthy();
+    await waitFor(() => expect(drawnPlugin("artifacts").textContent).toContain("Rail tab"), LOAD);
+    expect(drawnPlugin("artifacts").textContent).toContain("artifacts · 0.8.0");
+    expect(drawnPlugin("artifacts").textContent).toContain("TeammateMaker");
+    expect(drawnPlugin("artifacts").textContent).toContain("Needed by Notes");
+    expect(within(drawnPlugin("artifacts")).getByRole("switch", { name: "Artifacts on" }).getAttribute("aria-checked")).toBe("true");
+    expect(within(drawnPlugin("weekly-report")).getByRole("switch", { name: "Weekly Report on" }).getAttribute("aria-checked")).toBe("false");
+    // Enabled, but its files changed: marked, with why, and reviewed rather than switched.
+    expect(drawnPlugin("models-gallery").textContent).toContain("Needs a look");
+    expect(drawnPlugin("models-gallery").textContent).toContain("Its files changed since it was added");
+    expect(within(drawnPlugin("models-gallery")).queryByRole("switch")).toBeNull();
+    expect(within(drawnPlugin("models-gallery")).getByRole("button", { name: "Review and turn on" })).toBeTruthy();
+    // The filter counts and narrows.
+    fireEvent.click(screen.getByRole("tab", { name: /Needs a look/ }));
+    expect(drawnPlugin("artifacts")).toBeNull();
+    expect(drawnPlugin("models-gallery")).not.toBeNull();
+  });
+
+  it("changes nothing on a switch: the change waits in the bar, a switch flipped back takes it out, and Discard drops them all", async () => {
+    const stand = server({ settings: settings(FOLDER) });
+    drawn(stand);
+    fireEvent.click(await screen.findByRole("switch", { name: "Notes on" }, LOAD));
+    const bar = await screen.findByText(/1 change waits for your approval/);
+    expect(bar.closest("[data-plugin-waiting]")?.textContent).toContain("Notes turns off when Workstation restarts.");
+    expect(drawnPlugin("notes").textContent).toContain("Off on restart");
+    fireEvent.click(within(drawnPlugin("notes")).getByRole("switch", { name: "Notes on" }));
+    expect(screen.queryByText(/waits for your approval/)).toBeNull();
+    fireEvent.click(within(drawnPlugin("notes")).getByRole("switch", { name: "Notes on" }));
+    await screen.findByText(/1 change waits/);
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.queryByText(/waits for your approval/)).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(adminCalls(stand.posts)).toEqual([]);
+  });
+
+  it("makes every change in the batch on Review and restart's one Approve", async () => {
+    const stand = server({ settings: settings(FOLDER), turnPluginOff: { ok: true }, turnPluginOn: { ok: true, hash: "eeee4444", files: ["package.json"], workingRootFiles: [] } });
+    drawn(stand);
+    fireEvent.click(await screen.findByRole("switch", { name: "Notes on" }, LOAD));
+    // Turning one on shows its tree first: the approval enables it by that hash.
+    fireEvent.click(within(drawnPlugin("weekly-report")).getByRole("switch", { name: "Weekly Report on" }));
+    await screen.findByText(/2 changes wait for your approval/, undefined, LOAD);
+    expect(adminCalls(stand.posts)).toEqual([{ action: "turnPluginOn", input: { scope: "folder", name: "weekly-report" } }]);
+    fireEvent.click(screen.getByRole("button", { name: "Review and restart" }));
+    const review = await screen.findByRole("dialog", { name: "Review and restart" });
+    fireEvent.click(within(review).getByRole("button", { name: "Approve and restart" }));
+    await waitFor(() => expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["turnPluginOn", "turnPluginOff", "turnPluginOn", "restart"]), LOAD);
+    expect(adminCalls(stand.posts)[2]!.input).toEqual({ scope: "folder", name: "weekly-report", hash: "eeee4444" });
+  });
+
+  it("opens one plugin's panel: its switch, what it adds, what it needs, what stops without it, and its enable", async () => {
+    drawn(server({ settings: settings(FOLDER) }));
+    fireEvent.click(await within(await screen.findByRole("region", { name: "This folder" }, LOAD)).findByText("Artifacts"));
+    const panel = await screen.findByRole("region", { name: "Artifacts" });
+    expect(within(panel).getByText("artifacts · 0.8.0 · this folder")).toBeTruthy();
+    expect(within(panel).getByText("Loads when Workstation starts. Turning it off applies on the restart you approve.")).toBeTruthy();
+    expect(within(panel).getByText("Rail tab")).toBeTruthy();
+    expect(within(panel).getByText("Maker")).toBeTruthy();
+    expect(within(panel).getByText("No other plugin.")).toBeTruthy();
+    expect(within(panel).getByText("Notes needs it, and stops loading when Artifacts is turned off.")).toBeTruthy();
+    expect(within(panel).getByText("aaaa1111")).toBeTruthy();
+    expect(within(panel).getByText("pack artifacts-0.8.0.fsd-plugin")).toBeTruthy();
+    // Notes names the plugin it needs, and that nothing needs it.
+    fireEvent.click(screen.getByRole("button", { name: /^Notes/ }));
+    const notes = await screen.findByRole("region", { name: "Notes" });
+    expect(within(notes).getByText("Nothing else needs Notes, so it is safe to turn off.")).toBeTruthy();
+    expect(within(notes).getAllByText("Artifacts").length).toBeGreaterThan(0);
+  });
+
+  it("sets a plugin's key on its own panel, through the keys route, and shows only that plugin's keys", async () => {
+    const keys = [{ name: "GITHUB_TOKEN", from: null, ending: null }, { name: "NOTES_API_KEY", from: null, ending: null, plugins: [{ plugin: "notes", title: "OpenAI", sentTo: "https://api.notes.example/v1" }] }];
+    const stand = server({ settings: settings([listed("notes", "ready", { version: "0.2.0", enabled: { hash: "cccc2222" }, keys: [{ name: "NOTES_API_KEY" }] })]), keys: { keys, keyFile: "/w/.flow-state/.env" } });
+    const saved: unknown[] = [];
+    const fetcher = stand.fetcher;
+    stand.fetcher = (async (url: string, init?: RequestInit) => {
+      if (!String(url).endsWith("/api/flows/app-admin-keys")) return fetcher(url, init);
+      saved.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    drawn(stand);
+    fireEvent.click(await within(await screen.findByRole("region", { name: "This folder" }, LOAD)).findByText("Notes"));
+    const panel = await screen.findByRole("region", { name: "Notes" });
+    expect(await within(panel).findByText('Notes uses it and calls it "OpenAI". It says it sends it to api.notes.example.', undefined, LOAD)).toBeTruthy();
+    expect(within(panel).queryByText("GITHUB_TOKEN")).toBeNull();
+    // The title is the plugin's word, so the row and its button go by the variable: no plugin's key passes for OpenAI's.
+    fireEvent.click(within(panel).getByRole("button", { name: "Add NOTES_API_KEY key" }));
+    fireEvent.change(within(panel).getByLabelText("NOTES_API_KEY"), { target: { value: " notes-secret " } });
+    fireEvent.click(within(panel).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(saved).toEqual([{ keys: { NOTES_API_KEY: "notes-secret" } }]), LOAD);
+  });
+
+  /** A stand-in whose upload route takes any pack, and the preview and Apply that follow it. */
+  const installing = (preview: Record<string, unknown>, answers: Record<string, unknown> = {}) => {
+    const stand = server({ settings: settings(FOLDER), previewPlugin: { ok: true, replaces: {}, safeMode: true, ...preview }, applyPlugin: { ok: true }, ...answers });
+    // The upload is a route of its own, outside the guarded flow's actions.
+    const fetcher = stand.fetcher;
+    const uploads: string[] = [];
+    stand.fetcher = (async (url: string, init?: RequestInit) => {
+      if (!String(url).includes("app-admin-plugin-upload")) return fetcher(url, init);
+      uploads.push(String(url));
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    return { stand, uploads };
+  };
+  const pickPack = async (name: string) => {
+    fireEvent.click(await screen.findByRole("button", { name: "Install plugin" }, LOAD));
+    const dialog = await screen.findByRole("dialog", { name: "Install a plugin" });
+    fireEvent.change(within(dialog).getByLabelText("Plugin pack"), { target: { files: [new File([new Uint8Array(2048)], name)] } });
+    const approval = await waitFor(() => {
+      const drawn = dialog.querySelector<HTMLElement>("[data-plugin-approval]");
+      if (drawn === null) throw new Error("no approval drawn yet");
+      return drawn;
+    }, LOAD);
+    return { dialog, approval };
+  };
+
+  it("installs a pack only on Approve, showing the full hash, each library and the tree it pulls in, with install scripts off until allowed", async () => {
+    const { stand, uploads } = installing({
+      name: "decision-log",
+      version: "0.3.0",
+      files: ["kit/index.ts", "package.json"],
+      workingRootFiles: [],
+      hash: "4b9e1c7a99",
+      source: "pack decision-log-0.3.0.fsd-plugin",
+      libraries: [{ name: "better-sqlite3", version: "11.0.0", installScript: true }],
+      dependencies: [{ name: "tally", version: "2.1.3", hash: "7a7a7a7a7a", files: ["notes/tally.md"], source: "npm:tally@2.1.3", turnsOn: false, pulledInBy: ["decision-log"], libraries: [{ name: "left-pad", version: "1.3.0", installScript: false }] }],
+    });
+    drawn(stand);
+    const { dialog, approval } = await pickPack("decision-log-0.3.0.fsd-plugin");
+    expect(uploads).toHaveLength(1);
+    expect(within(dialog).getByText("2 KB · opened just now")).toBeTruthy();
+    // What the person approves: the whole hash, the pulled-in tree by its own hash and files, every library by name and version.
+    expect(approval.querySelector('[data-change-kind="install"] [data-hash]')?.getAttribute("data-hash")).toBe("4b9e1c7a99");
+    expect(approval.querySelector('[data-dependency="tally"] [data-hash]')?.getAttribute("data-hash")).toBe("7a7a7a7a7a");
+    expect(approval.querySelector('[data-dependency="tally"] [data-file="notes/tally.md"]')).not.toBeNull();
+    expect(approval.querySelector('[data-library="better-sqlite3"]')?.textContent).toBe("better-sqlite3 11.0.0 (install script)");
+    expect(approval.querySelector('[data-library="left-pad"]')?.textContent).toBe("left-pad 1.3.0");
+    const scripts = approval.querySelector('[data-scripts-switch="decision-log"] input') as HTMLInputElement;
+    expect(scripts.checked).toBe(false);
+    expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["previewPlugin"]);
+    fireEvent.click(scripts);
+    fireEvent.click(within(approval).getByRole("button", { name: "Approve and restart" }));
+    await waitFor(() => expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["previewPlugin", "applyPlugin", "restart"]), LOAD);
+    expect(adminCalls(stand.posts)[1]!.input).toEqual({ hash: "4b9e1c7a99", scope: "folder", dependencies: ["7a7a7a7a7a"], scripts: ["decision-log"] });
+  });
+
+  it("names the keys an install asks for, its own and a pulled-in plugin's, and where each says it goes", async () => {
+    const { stand } = installing({
+      name: "notes-sync",
+      version: "1.0.0",
+      files: ["package.json"],
+      workingRootFiles: [],
+      hash: "4b9e1c7a99",
+      source: "pack notes-sync-1.0.0.fsd-plugin",
+      keys: [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example/v1" }],
+      dependencies: [{ name: "tally", version: "2.1.3", hash: "7a7a", files: [], turnsOn: false, pulledInBy: ["notes-sync"], keys: [{ name: "TALLY_TOKEN" }] }],
+    });
+    drawn(stand);
+    const { approval } = await pickPack("notes-sync-1.0.0.fsd-plugin");
+    expect(approval.querySelector('[data-plugin-keys="notes-sync"]')?.textContent).toBe('notes-sync asks for a key: NOTES_API_KEY ("Notes"). It says it sends it to api.notes.example.');
+    expect(approval.querySelector('[data-plugin-keys="tally"]')?.textContent).toBe("tally asks for a key: TALLY_TOKEN. It doesn't say where it sends it.");
+  });
+
+  it("shows the changes waiting in the install's approval, and makes exactly what it shows", async () => {
+    const { stand } = installing({ name: "standup", version: "0.1.0", files: ["package.json"], workingRootFiles: [], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin" });
+    drawn(stand);
+    // Remove waits in the bar; the install's approval lists it before the install, and its Approve makes both.
+    fireEvent.click(await screen.findByRole("switch", { name: "Notes on" }, LOAD));
+    await screen.findByText(/1 change waits/);
+    const { approval } = await pickPack("standup-0.1.0.fsd-plugin");
+    expect([...approval.querySelectorAll("[data-change-kind]")].map((el) => `${el.getAttribute("data-change-kind")}:${el.getAttribute("data-plugin")}`)).toEqual(["off:notes", "install:standup"]);
+    fireEvent.click(within(approval).getByRole("button", { name: "Approve and restart" }));
+    await waitFor(() => expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["previewPlugin", "turnPluginOff", "applyPlugin", "restart"]), LOAD);
+  });
+
+  it("forgets a previewed install when the dialog closes, so a reopen shows none and a later review makes none", async () => {
+    const { stand } = installing({ name: "standup", version: "0.1.0", files: ["package.json"], workingRootFiles: [], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin" }, { turnPluginOff: { ok: true } });
+    drawn(stand);
+    const { approval } = await pickPack("standup-0.1.0.fsd-plugin");
+    fireEvent.click(within(approval).getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Install a plugin" })).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Install plugin" }));
+    expect((await screen.findByRole("dialog", { name: "Install a plugin" })).querySelector("[data-plugin-approval]")).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The next review makes only what it lists.
+    fireEvent.click(within(drawnPlugin("notes")).getByRole("switch", { name: "Notes on" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Review and restart" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Review and restart" })).getByRole("button", { name: "Approve and restart" }));
+    await waitFor(() => expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["previewPlugin", "turnPluginOff", "restart"]), LOAD);
+  });
+
+  it("starts each plugin's settings from its own saved value: a field typed for one never carries into the next", async () => {
+    const config = { type: "object", properties: { city: { type: "string", title: "City" } } };
+    drawn(server({ settings: settings([listed("alpha", "ready", { config }), listed("beta", "ready", { config })]) }));
+    fireEvent.click(await within(await screen.findByRole("region", { name: "This folder" }, LOAD)).findByText("Alpha"));
+    const alpha = await screen.findByRole("region", { name: "Alpha" });
+    /** The plugin's one settings field, in its panel's form. */
+    const city = (panel: HTMLElement) => waitFor(() => panel.querySelector<HTMLInputElement>("[data-plugin-settings-panel] form input")!, LOAD);
+    fireEvent.change(await city(alpha), { target: { value: "typed-for-alpha" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Beta/ }));
+    const beta = await screen.findByRole("region", { name: "Beta" });
+    expect((await city(beta)).value).toBe("");
+  });
+
+  it("offers no install on a folder that isn't trusted, and says why", async () => {
+    drawn(server({ settings: settings([listed("far", "untrusted", { problem: "/w is not a trusted folder, so its plugins aren't read." })], { folderTrusted: false }) }));
+    expect(await screen.findByText(/This folder isn't trusted, so no plugin installs into it/, undefined, LOAD)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Install plugin" })).toBeNull();
+    expect(drawnPlugin("far").textContent).toContain("Not read");
+  });
+
+  // The desktop stages a dropped pack, then opens `?screen=plugins&plugins=preview`: the install dialog
+  // opens at the staged preview, and the address forgets the request so a reload doesn't preview again.
+  for (const strict of [false, true]) {
+    it(`opened with plugins=preview${strict ? " under StrictMode" : ""}, opens the install dialog at the staged preview and takes the request off the address`, async () => {
+      window.history.replaceState(null, "", "/?screen=plugins&plugins=preview");
+      try {
+        const stand = server({ settings: settings(FOLDER), previewPlugin: { ok: true, name: "standup", version: "0.1.0", files: ["package.json"], workingRootFiles: [], hash: "ffff5555", source: "pack standup-0.1.0.fsd-plugin", replaces: {}, safeMode: true } });
+        drawn(stand, { strict });
+        const dialog = await screen.findByRole("dialog", { name: "Install a plugin" }, LOAD);
+        expect(await within(dialog).findByText(/Install standup 0\.1\.0/, undefined, LOAD)).toBeTruthy();
+        expect(new URLSearchParams(window.location.search).get("plugins")).toBeNull();
+        expect(new URLSearchParams(window.location.search).get("screen")).toBe("plugins");
+        expect(dialog.querySelector("[data-plugin-problem]")).toBeNull();
+      } finally {
+        window.history.replaceState(null, "", "/");
+      }
+    });
+  }
+
+  it("opened without the request, previews nothing", async () => {
+    const stand = server({ settings: settings(FOLDER) });
+    drawn(stand);
+    await screen.findByRole("region", { name: "This folder" }, LOAD);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(adminCalls(stand.posts)).toEqual([]);
+  });
+});

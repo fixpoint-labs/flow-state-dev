@@ -1,5 +1,4 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { waitsForRelease } from "@flow-state-dev/orchestration/tasks";
 import { ArrowUpRightIcon, ChevronRightIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
 import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
@@ -17,22 +16,21 @@ import {
 import { coderLabel, useDelegates } from "../lib/coders";
 import { takesTasks } from "../lib/roster";
 import { imageReader } from "../lib/files";
-import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
+import { workedOnBy } from "../lib/pull-requests";
 import { runPatchReader } from "../lib/run-patch";
-import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, isStuck, modelOf, taskStanding, taskStatus, workerOf } from "../lib/task";
+import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, isStuck, modelOf, startsOnYes, taskStanding, taskStatus, workerOf } from "../lib/task";
 import { useCopy } from "../lib/use-copy";
 import { useNow, useStale } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
+import { placeRefusal } from "../lib/task-button";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
 import type { Look } from "../lib/looks";
 import { Avatar } from "./Avatar";
 import { ErrorBody } from "@flow-state-dev/ui/components/error.tsx";
-import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
-import { LandedOutcome, type ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
+import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
 import { StreamingIndicator } from "@flow-state-dev/ui/components/streaming-indicator.tsx";
-import { TaskActions, type TaskActionCalls, type TaskRerunOption } from "@flow-state-dev/ui/components/task-actions.tsx";
 import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
 import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { UiFill, useUiSlot } from "@flow-state-dev/app/react";
@@ -42,7 +40,12 @@ import type { WorkstationSheetProps } from "./fill-props";
 import { RunningChanges } from "./RunningChanges";
 import { useSheetAnchored, useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
-import { appendRequest, CompactReport, Fold, ReviewBody, ReviewFooter, ReviewSkeleton, RunMeta, SteerCompose } from "./TaskReview";
+import { appendRequest, CompactReport, Fold, openCheckRequests, type SuggestedRequest } from "./task-parts";
+import { ReviewBody, ReviewSkeleton, RunMeta, shownResult } from "./TaskReview";
+import { useRunChanges } from "./use-run-changes";
+import { ResultSections } from "./ResultSections";
+import { TaskFoot, type TaskLink } from "./TaskFoot";
+import { TaskGoal, TaskPlace } from "./TaskPlace";
 import { runsOn, taskLine } from "./TaskCard";
 import { PlanChecklist } from "./PlanChecklist";
 import { useLineRenderers } from "./lines";
@@ -69,11 +72,11 @@ export function reasonLine(task: Pick<CodingBoardTask, "error">): string | undef
   return line === "" ? undefined : line;
 }
 
-/** The line a task waiting on its pull request offers, while nothing tells it of a merge. */
-export const PULL_REQUEST_HINT = "Merged? Say so here and I'll check.";
-
-/** The quick replies under the box while a run waits on its pull request: each sends as typed. */
-const PULL_REQUEST_REPLIES = ["It's merged", "Address review comments"] as const;
+/** What you may want to say to a task that waits on its pull request, as text a click puts in the box. */
+const PULL_REQUEST_WORDS: readonly SuggestedRequest[] = [
+  { label: "It's merged", text: "It's merged." },
+  { label: "Address review comments", text: "Address the review comments." },
+];
 
 /** A tool the registry's words call running a command: each harness's shell tool. */
 const isCommand = (tool: string) => knownToolVerbs(tool)?.singular === "ran a command";
@@ -199,17 +202,12 @@ function SheetPopup({ sheet, item, onClose }: { sheet: string; item: string | un
 }
 
 /**
- * A task's run session and its result (or, done with none written, a line
- * saying so). Every action on it stays out of the scrolling body: the
- * header holds **Stop** while it is open, and the pinned foot holds the rest:
- * Release while held, Try again when its run stopped partway, and Retry and a
- * Re-run per other coder the conversation can hand work to, once it failed or was cancelled. A Re-run
- * files the task again for that coder. The board decides each; the buttons show its words.
- *
- * Its foot holds one compose box: while the task is open it steers it; while
- * a coding run waits for your review it is the review's note, beside Request
- * changes, the ways to land the work and Done (`ReviewFooter`), and the review
- * itself leads the body (`ReviewBody`), the run's steps folded under it.
+ * A task's sheet, in one order for every task: what was asked, where its work
+ * goes ({@link TaskPlace}), what it came back with ({@link ReviewBody}, or a
+ * teammate's text), what plugins add under it ({@link ResultSections}) and its
+ * steps, folded once nothing runs. The header holds **Stop** until it ends, and
+ * the pinned foot holds the one box and the one button ({@link TaskFoot}):
+ * nothing in the scrolling body finishes a task.
  */
 function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, onClose, onMissing, onOpen }: {
   popup: Extract<Popup, { kind: "task" }>;
@@ -285,8 +283,6 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
           : "Not started yet.";
   // A coding task's re-runs, one per other coder this conversation can hand work to: the board takes no other.
   const coders = useDelegates(coding ? filer : undefined, popup.sessionId, workers).list?.filter((w) => takesTasks(w) && w.id !== to) ?? [];
-  const rerun: TaskRerunOption[] =
-    task === undefined || !coding ? [] : coders.map((w) => ({ label: coderLabel(w), run: () => actions.rerun(task, w.id) }));
   // A verdict you gave here stays in the feed, after the steps it was given over.
   // Each is kept with the task and run it was given on: Back can move this popup to another task, and a run's steps can be read again.
   const [given, setGiven] = useState<readonly Decision[]>([]);
@@ -308,29 +304,21 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
   ].sort((a, b) => a.after - b.after);
   const waiting = task === undefined ? undefined : waitsFor(task);
   const status = task === undefined ? undefined : taskStatus(task);
-  // What waits on you is held below the feed, which opens on the latest step, so it can't scroll out of view.
-  const pinned = task && waiting === "question" ? <QuestionPopup task={task} answer={actions.answer} /> : null;
   const pullRequestOpen = task !== undefined && waitsOnPullRequest(task);
-  // The task's pull requests, each from its run session's record, which the board's row carries: the meta line links them.
-  // The row names them by number alone, so every recorded one of that number draws, each with its own link.
-  // While its run waits on one (PR open, in the status), the compose at the foot wakes it to check for a merge.
-  const prNumbers = new Set((task?.pullRequests ?? []).flatMap((n) => (n === null ? [] : [n])));
-  const recorded = task === undefined ? [] : teammatePullRequests([task]);
-  const pullRequests = [...prNumbers].flatMap((number): { number: number; url: string | null }[] => {
-    const found = recorded.filter((pr) => pr.number === number);
-    return found.length > 0 ? found : [{ number, url: null }];
-  });
-  const answer = task?.detail?.answer ?? undefined;
+  // The pull requests it worked on, from its run session's record, which the board's row carries: the place line's badges.
+  const pullRequests = task === undefined ? [] : workedOnBy(task);
   // The compose box's words, kept per task: Back can move the popup to another, and a send that ends after
   // the move clears only its own task's words.
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const words = drafts[popup.taskId] ?? "";
   const setWords = (text: string) => setDrafts((all) => ({ ...all, [popup.taskId]: text }));
-  // A coding run's review leads the body; one it can't read leaves the foot with the hold's prompt.
+  // A coding run's review is its result; one it can't read leaves the foot with the hold's prompt.
   const review = task && waiting === "review" ? work.review : undefined;
-  // The checks the harness ran on this run: its last review stop's, only when that stop is the current run's, so a retry
-  // never shows the last attempt's: the request it stopped in is the run's.
-  const recordedChecks = task?.run?.requestId !== undefined && work.reviewRequest === task.run.requestId ? (work.review?.checks ?? null) : null;
+  // It finished and nothing works on it since: its files and commits join its result. Otherwise the run's own live line has them.
+  const finished = task !== undefined && coding && (review !== undefined || pullRequestOpen || status === "done");
+  const changes = useRunChanges(task, { pollMs: CHANGES_POLL_MS, enabled: finished && review === undefined });
+  const result = task === undefined || !coding ? undefined : shownResult(task, review, finished ? changes.value : undefined);
+  const refusal = task === undefined ? null : placeRefusal(task, review);
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
   // The current attempt's time, stopped where it began to wait on you; the live line counts only its reply.
@@ -341,113 +329,70 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
   const totalMs = status === "running" && task !== undefined ? attemptRunningMs(task, now) : undefined;
   // Open, with no run on it and nothing it waits for: it says so, and offers Try again.
   const stuck = task !== undefined && isStuck(task, now, { stale });
+  // Something is at work on it, or will be: its steps show as they happen. Once it stops, they fold.
+  const working = status === "running" && !finished && !reviewLoading && !stuck;
   // The header's status, read once: its words, and the pill's tone and mark.
   const badge: { label: ReactNode; tone: "neutral" | "info" | "success"; icon?: ReactNode } =
     // What waits on you is the highlighter's pill (`styles.css` reads `data-needs-you`); everything else keeps the overlay's tones.
     waiting === "review"
-      ? { label: <span data-needs-you>Needs your review</span>, tone: "info" }
-      : waiting === "question"
+      ? { label: <span data-needs-you>{refusal === null ? "Needs your review" : "Couldn't land"}</span>, tone: "info" }
+      : waiting === "question" || (task !== undefined && startsOnYes(task))
         ? { label: <span data-needs-you>Waiting on you</span>, tone: "info" }
         : pullRequestOpen
-          ? { label: "PR open", tone: "success", icon: <GitPullRequestArrowIcon aria-hidden /> }
+          ? { label: "Waiting on PR", tone: "neutral", icon: <GitPullRequestArrowIcon aria-hidden /> }
           : { label: stuck ? "stopped partway" : status, tone: "neutral" };
   const hold = task === undefined ? undefined : holdOf(task);
-  // Release, Try again, Retry and Re-run; Cancel is the header's Stop.
-  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} held={waitsForRelease(task)} stuck={stuck} actions={actions} rerun={rerun} cancel={false} />;
-  const answering =
-    task && waiting === "review" ? (
-      <ReviewFooter
+  // What to go on with once it ended: another coder for one that failed, its filer for one that is done.
+  const links: TaskLink[] =
+    task === undefined || status === "running"
+      ? []
+      : [
+          ...(status === "done" ? [] : coders.map((w): TaskLink => ({ label: `Try again with ${coderLabel(w)}`, press: async (said) => (await actions.rerun(task, w.id, said), `Filed again for ${coderLabel(w)}.`) }))),
+          ...(followUp === undefined || status !== "done" ? [] : [{ label: `Ask ${followUp.name} to follow up`, press: () => followUp.start(followUpText(task)) }]),
+        ];
+  const footer =
+    task === undefined ? null : (
+      <TaskFoot
         key={task.id}
+        task={task}
         review={review}
         loading={reviewLoading}
-        {...(review === undefined && !reviewLoading && hold?.ask.prompt ? { prompt: hold.ask.prompt } : {})}
+        stuck={stuck}
         words={words}
         setWords={setWords}
-        answer={async (verdict) => {
-          // The board can reach a newer round before the run's feed draws it: a verdict then would approve work
-          // nobody on this screen has seen. With no review read, the hold's own prompt shows, so it is the round.
-          if (review !== undefined && work.reviewStop !== hold?.id) throw new Error("This task has a newer review than the one shown. Look it over before you answer.");
-          await actions.answer(task, verdict);
-          decided(verdict);
+        suggestions={waiting === "review" || pullRequestOpen ? [...(pullRequestOpen ? PULL_REQUEST_WORDS : []), ...openCheckRequests(result)] : []}
+        calls={{
+          steer: (message) => actions.steer(task.id, message),
+          answer: (text) => actions.answer(task, { text }),
+          verdict: async (verdict) => {
+            // The board can reach a newer round before the run's feed draws it: a verdict then would approve work
+            // nobody on this screen has seen. With no review read, the hold's own prompt shows, so it is the round.
+            if (review !== undefined && work.reviewStop !== hold?.id) throw new Error("This task has a newer review than the one shown. Look it over before you answer.");
+            await actions.answer(task, verdict);
+            decided(verdict);
+          },
+          start: () => actions.start(task),
+          retry: () => actions.retry(task.id),
         }}
-        unanswerable={hold?.unanswerable ?? null}
-        holdId={hold?.id ?? null}
+        links={links}
       />
-    ) : pinned !== null ? (
-      pinned
-    ) : task && OPEN.has(task.status) ? (
-      <SteerCompose
-        key={task.id}
-        words={words}
-        setWords={setWords}
-        steer={async (message) => (await actions.steer(task.id, message)) ?? (stuck ? STUCK_STEER_NOTE : undefined)}
-        placeholder={pullRequestOpen ? PULL_REQUEST_HINT : undefined}
-        quickReplies={pullRequestOpen ? PULL_REQUEST_REPLIES : undefined}
-      />
-    ) : null;
-  const footer = taskButtons === null && answering === null ? null : (
-    <div className="flex flex-col gap-2">
-      {stuck ? <p data-task-stuck className="text-sm text-text-2">{STUCK_LINE}</p> : null}
-      {taskButtons}
-      {answering}
-    </div>
-  );
+    );
+  // With the run's checkout gone, what its harness recorded touching stands in for its files.
+  const summaryInResult = status === "done" && result !== undefined && result.files == null;
+  const teammateText = task === undefined || coding ? undefined : (task.detail?.answer ?? undefined);
+  const copied = result?.answer ?? teammateText ?? task?.error ?? undefined;
   const feed = (
     <>
-      {/* The result comes first, once: the steps below hold how it got there. */}
-      {task && (answer || task.landed) ? (
-        // The left edge takes the task's colour from the lab's one reader of it; the words keep the body colour.
-        // The region is already named Result, so its visible heading is hidden from the accessibility tree.
-        <section
-          aria-label="Result"
-          data-step="result"
-          data-tone={taskPresentation(task).word}
-          className={cn("flex flex-col gap-3 rounded-lg border border-l-2 border-border border-l-current bg-card px-4 py-4 shadow-(--shadow-card)", taskPresentation(task).tone)}
-        >
-          <h3 aria-hidden className="font-mono text-xs font-medium tracking-[0.08em] text-text-3 uppercase">
-            Result
-          </h3>
-          <div data-result-answer className="flex flex-col gap-3 text-foreground">
-            {/* Only a coding task's answer is a run's report; a teammate's with the same headings is its own Markdown. */}
-            <CompactReport report={coding ? task.report : null} checks={coding ? recordedChecks : null} answer={answer} />
-            {task.detail?.answerCut ? <p className="text-xs text-text-3">The answer is longer than this; only its first 20,000 characters show.</p> : null}
-            {task.landed == null ? null : task.landed.kind === "pull-request" && safePullRequestUrl(task.landed.url) === null ? (
-              // The shared line links whatever address it is handed, so a pull request elsewhere is named here instead.
-              <p data-landed={task.landed.kind} className="mt-1 text-xs">{landedLabel(task.landed, task.landed.state)}</p>
-            ) : (
-              <LandedOutcome landed={task.landed} />
-            )}
-          </div>
-        </section>
-      ) : task && status === "done" ? (
-        // Done with nothing written is not a plain success: say so, where the result would be.
-        <section aria-label="No result" data-step="no-result" className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
-          {coding ? "The coding task" : nameOf(to)} finished without writing a result. Its steps below show what it did.
-        </section>
-      ) : null}
-      {/* Whether anything checks the pull request it waits on, and when it last did; unsaid until the routines are read. */}
-      {pullRequestOpen && follows !== undefined ? (
-        <p data-step="pull-request-check" className="font-mono text-xs text-text-3">
-          <PullRequestCheckLine follows={follows} />
-        </p>
-      ) : null}
       {/* What a coding task's run changed, what it ran and how long it took, without opening a step. */}
-      {task && coding ? <TaskSummary task={task} steps={steps} /> : null}
+      {task && coding && !summaryInResult ? <TaskSummary task={task} steps={steps} /> : null}
       {task && coding && work.plan !== undefined && work.plan !== null ? (
         <PlanChecklist plan={work.plan} running={status === "running"} />
       ) : null}
-      {task && status !== "running" ? <TaskOutcomeActions task={task} followUp={followUp} /> : null}
       {/* What a coding task's runs spent, in and out apart, with the vendor's charge when it reported one. */}
       {task?.spend && coding ? (
         <div data-task-spend>
           <Spend spend={{ ...task.spend, model: modelOf(task) ?? null }} split className="text-xs" />
         </div>
-      ) : null}
-      {/* Why it failed, or the reason it was cancelled with, as an error. How the run got there is below. */}
-      {task?.error ? (
-        <section aria-label="Error" role="alert" data-step="error" className="flex flex-col gap-1 rounded-lg border border-destructive/40 bg-(--redbg) px-3 py-2 text-sm text-destructive">
-          <ErrorBody message={task.error} />
-        </section>
       ) : null}
       {earlier.map((t) => (
         <EarlierTaskLine key={t.id} title={t.title} {...(onOpen ? { open: () => onOpen({ kind: "task", sessionId: popup.sessionId, taskId: t.id }) } : {})} />
@@ -487,12 +432,9 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
       meta={
         coding ? (
           <RunMeta
-            {...(review ? { review } : {})}
-            loading={reviewLoading}
             {...(on === undefined ? {} : { on })}
             {...(spent === undefined ? {} : { tokens: spent })}
             {...(totalMs === undefined ? {} : { total: elapsedText(totalMs) })}
-            {...(pullRequests.length > 0 ? { pullRequests } : {})}
           />
         ) : undefined
       }
@@ -503,40 +445,79 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
       onClose={onClose}
       footer={footer}
     >
-      {reviewLoading ? (
-        <ReviewSkeleton />
-      ) : task && review ? (
+      {task === undefined ? (
+        reviewLoading ? <ReviewSkeleton /> : feed
+      ) : (
         <>
-          <ReviewLead key={hold?.id}>
-            <ReviewBody review={review} onDraft={(request) => setWords(appendRequest(words, request))} filesOpen={changesOpen} readImage={readImage} {...(loadPatch ? { loadPatch } : {})} {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})} />
-          </ReviewLead>
-          <Fold data-run-steps label="How it got there">
+          <Lead key={`${task.id}:${hold?.id ?? status}`} on={!working}>
+            <TaskGoal goal={task.goal} />
+          </Lead>
+          <TaskPlace key={task.id} task={task} review={review} refusal={refusal} branch={result?.branch ?? null} pullRequests={pullRequests}>
+            {/* Whether anything checks the pull request it waits on, and when it last did; unsaid until the routines are read. */}
+            {pullRequestOpen && follows !== undefined ? (
+              <p data-step="pull-request-check" className="font-mono text-xs text-text-3">
+                <PullRequestCheckLine follows={follows} />
+              </p>
+            ) : null}
+          </TaskPlace>
+          {/* Why it failed, or the reason it was cancelled with, as an error. How the run got there is in its steps. */}
+          {task.error ? (
+            <section aria-label="Error" role="alert" data-step="error" className="flex flex-col gap-1 rounded-lg border border-destructive/40 bg-(--redbg) px-3 py-2 text-sm text-destructive">
+              <ErrorBody message={task.error} />
+            </section>
+          ) : null}
+          {reviewLoading ? (
+            <ReviewSkeleton />
+          ) : result !== undefined ? (
+            <section aria-label="Result" data-step="result" data-tone={taskPresentation(task).word} className="flex flex-col gap-3">
+              {/* A newer run is at work, or stopped before it finished: this is the last one that did. */}
+              {finished ? null : <h3 className="font-mono text-xs font-medium tracking-[0.08em] text-text-3 uppercase">From its last finished run</h3>}
+              <ReviewBody
+                review={result}
+                filesOpen={changesOpen}
+                readImage={readImage}
+                {...(loadPatch ? { loadPatch } : {})}
+                {...(finished && status === "running" ? { onDraft: (request: string) => setWords(appendRequest(words, request)) } : {})}
+                {...(followUp ? { onFollowUp: (note: string) => followUp.start(`${followUpText(task)}${note}`) } : {})}
+              />
+              {(review === undefined && (task.result?.answerCut ?? task.detail?.answerCut)) ? <CutLine /> : null}
+              {summaryInResult ? <TaskSummary task={task} steps={steps} /> : null}
+            </section>
+          ) : teammateText !== undefined ? (
+            // A teammate's answer is its own Markdown, a run's report's headings or not.
+            <section aria-label="Result" data-step="result" data-tone={taskPresentation(task).word} className={cn("rounded-lg border border-l-2 border-border border-l-current bg-card px-4 py-4 shadow-(--shadow-card)", taskPresentation(task).tone)}>
+              <div data-result-answer className="flex flex-col gap-3 text-foreground">
+                <CompactReport report={null} answer={teammateText} />
+                {task.detail?.answerCut ? <CutLine /> : null}
+              </div>
+            </section>
+          ) : status === "done" ? (
+            // Done with nothing written is not a plain success: say so, where the result would be.
+            <section aria-label="No result" data-step="no-result" className="rounded-lg border border-border bg-card px-4 py-3 text-sm">
+              {coding ? "The coding task" : nameOf(to)} finished without writing a result. Its steps below show what it did.
+            </section>
+          ) : null}
+          {status !== "running" && copied !== undefined ? <CopyButton text={copied} /> : null}
+          {coding && !finished ? <RunningChanges task={task} open={changesOpen} onOpenChange={setChangesOpen} /> : null}
+          {task.run?.sessionId === undefined ? null : <ResultSections sessionId={popup.sessionId} taskId={task.id} />}
+          <Fold data-run-steps label="Steps" open={working}>
             <div className="flex flex-col gap-3">{feed}</div>
           </Fold>
         </>
-      ) : task && coding ? (
-        <>
-          <RunningChanges task={task} open={changesOpen} onOpenChange={setChangesOpen} />
-          {feed}
-        </>
-      ) : (
-        feed
       )}
     </SessionOverlay>
   );
 }
 
-/** The board statuses a task can still be steered in. */
+/** The board statuses a task can still be stopped in. */
 const OPEN = new Set(["queued", "running", "waiting"]);
 
 /** What Stop asks before it cancels: what it stops, what it keeps, and what goes with it. */
 export const STOP_CONFIRM =
   "Stops the run and closes the task as abandoned. The branch and any PR stay as they are. Tasks waiting on it are cancelled too.";
 
-/** Told in the foot of a task whose run stopped partway, beside Try again. */
-export const STUCK_LINE = "Nothing is working on this task: its run stopped partway.";
-/** Told when words are sent to one: the board keeps them, and nothing reads them until it runs again. */
-export const STUCK_STEER_NOTE = "Kept for its next run. Nothing is working on this task now: press Try again to start it.";
+/** How often a finished task's changes are read again: its branch rarely moves. */
+const CHANGES_POLL_MS = 30_000;
 
 /**
  * **Stop** in an open task's header, in view until the task ends. It asks once
@@ -545,7 +526,7 @@ export const STUCK_STEER_NOTE = "Kept for its next run. Nothing is working on th
  * The question sits in a dialog, so the popup leaves Esc to it: Esc closes it
  * and focus goes back to Stop.
  */
-function StopTask({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"] }) {
+function StopTask({ id, cancel }: { id: string; cancel: (id: string) => Promise<unknown> }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -626,15 +607,19 @@ function StopTask({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"
   );
 }
 
-/** The review, brought into view once as it arrives: the feed under it opens on its latest step. */
-function ReviewLead({ children }: { children: ReactNode }) {
+/** The sheet's top, brought into view once when nothing works on the task (`on`): the feed under it opens on its latest step. */
+function Lead({ on, children }: { on: boolean; children: ReactNode }) {
   const lead = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!on) return;
     const frame = requestAnimationFrame(() => lead.current?.scrollIntoView?.({ block: "start" }));
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [on]);
   return <div ref={lead}>{children}</div>;
 }
+
+/** Under an answer the board cut. */
+const CutLine = () => <p className="text-xs text-text-3">The answer is longer than this; only its first 20,000 characters show.</p>;
 
 /** A line's look: one line in a card, the same as a fold's. */
 const LINE = "flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-base text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
@@ -711,25 +696,18 @@ function TaskSummary({ task, steps }: { task: CodingBoardTask; steps: readonly I
   );
 }
 
-/** Once a task ended: Copy its result (else its error), and ask the worker that filed it to follow up. */
-function TaskOutcomeActions({ task, followUp }: { task: CodingBoardTask; followUp?: FollowUp }) {
-  const text = task.detail?.answer ?? task.error ?? undefined;
+/** Copy an ended task's result, else its error. */
+function CopyButton({ text }: { text: string }) {
   const { copied, copy } = useCopy();
-  if (text === undefined && followUp === undefined) return null;
-  const button = "h-7 rounded-md border border-border-strong px-2.5 text-xs font-medium text-text-2 hover:bg-surface-raised hover:text-foreground";
   return (
-    <div data-outcome-actions className="flex flex-wrap gap-1.5">
-      {text === undefined ? null : (
-        <button type="button" onClick={() => void copy(text)} className={button}>
-          {copied ? "Copied" : "Copy"}
-        </button>
-      )}
-      {followUp === undefined ? null : (
-        <button type="button" onClick={() => followUp.start(followUpText(task))} className={button}>
-          Ask {followUp.name} to follow up
-        </button>
-      )}
-    </div>
+    <button
+      type="button"
+      data-copy-result
+      onClick={() => void copy(text)}
+      className="h-7 self-start rounded-md border border-border-strong px-2.5 text-xs font-medium text-text-2 hover:bg-surface-raised hover:text-foreground"
+    >
+      {copied ? "Copied" : "Copy"}
+    </button>
   );
 }
 
@@ -743,7 +721,7 @@ export const placeDecisions = (decisions: readonly Decision[], count: number): D
 };
 
 /**
- * "Accepted", naming the way to land when the accept asked for one ("Accepted: open pull request"), or
+ * "Accepted", saying so when the accept sent the work to its pull request, or
  * "Asked for changes: …" with the words sent. The line records what was asked, not that it landed: a landing
  * that fails asks again, so a retry reads as another attempt at that way, not a second approval.
  */
@@ -752,79 +730,7 @@ const decisionLine = (answer: ReviewAnswer) =>
     ? `Asked for changes: ${answer.words}`
     : answer.land === undefined
       ? "Accepted"
-      : `Accepted: ${answer.land === "pull-request" ? "open pull request" : "merge locally"}`;
-
-/** A question the task's run asked you, with a box for your answer; the run goes on with it. */
-function QuestionPopup({ task, answer }: { task: CodingBoardTask; answer: (task: CodingBoardTask, answer: { text: string }) => Promise<void> }) {
-  const [words, setWords] = useState("");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const hold = holdOf(task);
-  const unanswerable = hold?.unanswerable ?? null;
-  const send = async () => {
-    const text = words.trim();
-    if (text === "" || pending) return;
-    setPending(true);
-    setError(null);
-    try {
-      await answer(task, { text });
-      setWords("");
-    } catch (failed) {
-      setError(errorText(failed));
-    } finally {
-      setPending(false);
-    }
-  };
-  return (
-    // A normal card: the highlighter is only its small pill.
-    <section aria-label="Waiting on you" data-step="question" className="rounded-lg border border-border bg-card px-3.5 py-3 text-base shadow-(--shadow-card)">
-      <div className="flex items-center gap-2 font-semibold">
-        <span className="rounded-full bg-attention px-1.5 font-mono text-xs leading-4 font-semibold text-attention-foreground">Needs you</span>
-        Waiting on you
-      </div>
-      {hold?.ask.prompt ? (
-        <div className="mt-0.5">
-          <MarkdownText compact text={hold.ask.prompt} />
-        </div>
-      ) : null}
-      {unanswerable !== null ? (
-        <p className="mt-1.5 text-xs text-muted-foreground">{unanswerable}</p>
-      ) : (
-        <div className="mt-2 flex flex-col gap-1.5">
-          <textarea
-            aria-label="Your answer"
-            value={words}
-            rows={2}
-            disabled={pending}
-            onChange={(e) => setWords(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                void send();
-              }
-            }}
-            className="w-full rounded-md border border-border-strong bg-background p-2 text-sm focus-visible:border-ring focus-visible:outline-none"
-          />
-          <div>
-            <button
-              type="button"
-              disabled={pending || words.trim() === ""}
-              onClick={() => void send()}
-              className="rounded-md border border-border-strong px-3 py-1 text-xs font-semibold hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              Answer
-            </button>
-          </div>
-          {error === null ? null : (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
-            </p>
-          )}
-        </div>
-      )}
-    </section>
-  );
-}
+      : "Accepted: to its pull request";
 
 /** One message: what was sent, what the worker that read it did, and its reply. */
 function MessagePopup({ popup, nameOf, lookOf, onClose }: {

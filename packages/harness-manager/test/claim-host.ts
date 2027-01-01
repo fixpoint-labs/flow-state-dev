@@ -46,6 +46,7 @@ import {
   type RunRecordState,
 } from "../src";
 import { RUNS, collectionRef } from "../src/run-record";
+import { readTaskResult, TASK_RESULTS, taskResultAt, taskResultCollection, type TaskResult } from "../src/task-result";
 import { WORKTREES, localWorkspaceHost, worktreesCollection, type WorktreeCollection, type WorktreeResourceState } from "@flow-state-dev/workspace";
 import { seedRepo } from "./fixtures";
 
@@ -447,6 +448,14 @@ export function claimHost(options: HostOptions) {
     resources: { runs: runRecordCollection },
     execute: async (input, ctx) => (await readRunRecord(ctx as never, input.topic)) ?? null,
   });
+  // What a task's latest finished run came back with.
+  const taskResult = handler({
+    name: "claim-host-task-result",
+    inputSchema: z.object({ ledgerId: z.string(), partition: z.string().optional(), id: z.string() }),
+    outputSchema: z.unknown(),
+    resources: { [TASK_RESULTS]: taskResultCollection },
+    execute: async (input, ctx) => (await readTaskResult(ctx as never, taskResultAt(input.ledgerId, input.partition, { id: input.id }))) ?? null,
+  });
   // The user's worktrees resource, as the host wrote it.
   const worktreeRows = handler({
     name: "claim-host-worktrees",
@@ -482,6 +491,7 @@ export function claimHost(options: HostOptions) {
       steer: { block: steer },
       cancel: { block: cancel },
       records: { block: records },
+      taskResult: { block: taskResult },
       worktrees: { block: worktreeRows },
       putRecord: { block: putRecordBlock },
     },
@@ -606,6 +616,15 @@ export function claimHost(options: HostOptions) {
   const worktrees = async (): Promise<WorktreeResourceState[]> =>
     (await act("worktrees", {})).output as WorktreeResourceState[];
 
+  const result = async (ledgerId: string, id: string, partition?: string): Promise<TaskResult | null> =>
+    (await act("taskResult", { ...at(ledgerId, partition), id })).output as TaskResult | null;
+
+  /** Whether the host still holds each file, by its reference. */
+  const holdsFiles = async (refs: readonly string[]): Promise<boolean[]> => {
+    const { stores: live } = await (state as unknown as { getRuntime(): Promise<{ stores: { blobs: { head(id: string): Promise<unknown> } } }> }).getRuntime();
+    return Promise.all(refs.map(async (ref) => (await live.blobs.head(ref.replace(/^fsd-blob:/, ""))) !== undefined));
+  };
+
   const putRecord = async (topic: string, state: Record<string, unknown>): Promise<void> => {
     await act("putRecord", { topic, state });
   };
@@ -621,6 +640,8 @@ export function claimHost(options: HostOptions) {
     row,
     runAttempt,
     record,
+    result,
+    holdsFiles,
     worktrees,
     putRecord,
     inOrg,

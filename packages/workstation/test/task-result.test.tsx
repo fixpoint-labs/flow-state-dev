@@ -12,7 +12,7 @@
  * than reading as a plain success with nothing under it.
  */
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { runReport, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { afterEach, describe, expect, it } from "vitest";
 import { PopupView } from "../src/components/Popups";
 import { lookOf } from "../src/lib/looks";
@@ -117,11 +117,11 @@ describe("a task's popup before its own read answers", () => {
 describe("a finished coding task's result", () => {
   const ANSWER = "## What changed\nFixed the typo.\n\n## Checks\n- passed: pnpm test — 12 tests passed";
   const checks = [{ command: "pnpm typecheck", exitCode: 0, timedOut: false, skipped: false, durationMs: 1200, tail: "" }];
-  /** The run's review stop as its session keeps it, in request `stoppedIn`. */
-  const stop = (stoppedIn: string) => ({ id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "completed", requestId: stoppedIn, itemIndex: 0, ts: 1, data: { branch: "b", commits: 1, subjects: ["fix"], checks } });
-  const open = (stoppedIn: string) => {
-    const task = doneRow(ANSWER, { assignee: "coder", run: { sessionId: "run_c", requestId: "q_run", attempt: 1, startedAt: 1 } });
-    const server = stubServer({ board: { wks_cos: [task] }, items: { run_c: [stop(stoppedIn)] } });
+  /** An earlier turn's review stop in the run's session, with the same checks: not what the task's result is read from. */
+  const stop = { id: "stop", type: "suspension", suspensionId: "s1", kind: "review", status: "completed", requestId: "q_run", itemIndex: 0, ts: 1, data: { branch: "b", commits: 1, subjects: ["fix"], checks } };
+  const open = (kept: Partial<CodingBoardTask>) => {
+    const task = doneRow(ANSWER, { assignee: "coder", run: { sessionId: "run_c", requestId: "q_run", attempt: 1, startedAt: 1 }, ...kept });
+    const server = stubServer({ board: { wks_cos: [task] }, items: { run_c: [stop] } });
     render(
       <TestProvider client={server.client}>
         <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} onClose={() => {}} />
@@ -133,13 +133,13 @@ describe("a finished coding task's result", () => {
   /** Each check line of the Result's report: its words, and whether the harness ran it. */
   const checkLines = (box: HTMLElement) => [...box.querySelectorAll("[data-check]")].map((line) => [line.querySelector("code")?.textContent ?? line.querySelector("p")?.textContent, line.hasAttribute("data-recorded")]);
 
-  it("draws the checks the harness recorded on its run in its report, before the run's own", async () => {
-    const box = await within(open("q_run")).findByRole("region", { name: "Result" });
+  it("draws the checks the harness ran, kept with its result, before the run's own", async () => {
+    const box = await within(open({ result: { answer: ANSWER, answerCut: false, report: runReport(ANSWER), branch: "b", checks, screenshots: null } })).findByRole("region", { name: "Result" });
     await waitFor(() => expect(checkLines(box)).toEqual([["pnpm typecheck", true], ["pnpm test", false]]));
   });
 
-  it("control: never a stop from another of the task's runs", async () => {
-    const box = await within(open("q_earlier")).findByRole("region", { name: "Result" });
+  it("control: never the checks of a review stop in its session, when the board keeps no result for it", async () => {
+    const box = await within(open({})).findByRole("region", { name: "Result" });
     await waitFor(() => expect(box.querySelectorAll("[data-check]")).toHaveLength(1));
     expect(box.querySelector("[data-recorded]")).toBeNull();
   });

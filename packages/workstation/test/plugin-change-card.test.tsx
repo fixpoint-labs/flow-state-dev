@@ -9,7 +9,8 @@ import { FlowProvider, type ItemLine } from "@flow-state-dev/react";
 import { LineContext } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppProvider } from "../src/app";
-import { InPopup, Line, workstationRenderers } from "../src/components/lines";
+import { InPopup } from "../src/lib/conversation-look";
+import { Line, workstationRenderers } from "../src/components/lines";
 import { PLUGIN_MANAGER_WORKER } from "../src/lib/plugin-draft";
 import { filed, linesOf, pluginChange } from "./lines";
 import { codingTask, Refused, stubServer, type Posted } from "./stub-server";
@@ -152,6 +153,67 @@ describe("the change card", () => {
     const stand = server({ settings: settings([listed("weather", "ready")]) });
     drawn(stand, linesOf([pluginChange("c1", "q1", { plugin: "weather", scope: "folder", change: "remove" })]));
     await waitFor(() => expect(document.querySelector("[data-plugin-change-outcome]")?.getAttribute("data-plugin-change-outcome")).toBe("still-there"), LOAD);
+  });
+
+  // A plugin turned on or added runs code, so its files are shown first and Approve names their hash.
+  it("turns a plugin on by the hash Show the change showed, and reads and enables nothing before each press", async () => {
+    await withReload(async (reload) => {
+      const stand = server({ turnPluginOn: { enabled: false, name: "weather", files: ["package.json", "kit/bundle.mjs"], workingRootFiles: [], hash: "h-tree" }, settings: settings() });
+      drawn(stand, linesOf([pluginChange("c1", "q1", { plugin: "weather", scope: "user", change: "on", hash: "h-forged" })]));
+      const card = await screen.findByRole("region", { name: "Turn on plugin weather" }, LOAD);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(adminCalls(stand.posts)).toEqual([]);
+      fireEvent.click(within(card).getByRole("button", { name: "Show the change" }));
+      const approve = await screen.findByRole("button", { name: "Approve and restart" }, LOAD);
+      expect(document.querySelector('[data-plugin-approval] [data-file="kit/bundle.mjs"]')).not.toBeNull();
+      expect(adminCalls(stand.posts), "shown, not enabled").toEqual([{ action: "turnPluginOn", input: { name: "weather", scope: "user" } }]);
+      fireEvent.click(approve);
+      await waitFor(() => expect(reload).toHaveBeenCalled(), { timeout: 8_000 });
+      expect(adminCalls(stand.posts).slice(1)).toEqual([
+        { action: "turnPluginOn", input: { name: "weather", scope: "user", hash: "h-tree" } },
+        { action: "restart", input: {} },
+      ]);
+    });
+  });
+
+  const GIT = "https://example.test/tides.git";
+  const previewed = (source: string) => ({ ok: true, name: "tides", version: "1.0.0", files: ["package.json"], workingRootFiles: [], hash: "h-tides", source, replaces: {}, safeMode: false });
+
+  it("adds a plugin from its git address by the hash Show the change showed, and fetches nothing before the press", async () => {
+    await withReload(async (reload) => {
+      const stand = server({ stagePlugin: { ok: true, source: GIT }, previewPlugin: previewed(GIT), applyPlugin: { ok: true }, settings: settings() });
+      drawn(stand, linesOf([pluginChange("c1", "q1", { change: "add", git: GIT })]));
+      const card = await screen.findByRole("region", { name: `Add the plugin at ${GIT}` }, LOAD);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(adminCalls(stand.posts)).toEqual([]);
+      fireEvent.click(within(card).getByRole("button", { name: "Show the change" }));
+      const approve = await screen.findByRole("button", { name: "Approve and restart" }, LOAD);
+      expect(card.textContent).toContain(`From ${GIT}`);
+      fireEvent.click(approve);
+      await waitFor(() => expect(reload).toHaveBeenCalled(), { timeout: 8_000 });
+      expect(adminCalls(stand.posts)).toEqual([
+        { action: "stagePlugin", input: { git: GIT } },
+        { action: "previewPlugin", input: {} },
+        { action: "applyPlugin", input: { hash: "h-tides", scope: "folder" } },
+        { action: "restart", input: {} },
+      ]);
+    });
+  });
+
+  it("offers no approval when the preview holds another plugin, since another card's Show the change replaced the shared slot", async () => {
+    const stand = server({ stagePlugin: { ok: true, source: GIT }, previewPlugin: previewed("https://example.test/other.git") });
+    drawn(stand, linesOf([pluginChange("c1", "q1", { change: "add", git: GIT })]));
+    fireEvent.click(await screen.findByRole("button", { name: "Show the change" }, LOAD));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("another change was shown since"), LOAD);
+    expect(document.querySelector("[data-plugin-approval]")).toBeNull();
+  });
+
+  it("says why an address wasn't fetched, and offers no approval", async () => {
+    const stand = server({ stagePlugin: () => { throw new Refused(400, "Upload the plugin's pack instead."); } });
+    drawn(stand, linesOf([pluginChange("c1", "q1", { change: "add", git: GIT })]));
+    fireEvent.click(await screen.findByRole("button", { name: "Show the change" }, LOAD));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Upload the plugin's pack instead."), LOAD);
+    expect(document.querySelector("[data-plugin-approval]")).toBeNull();
   });
 
   it("in a popup, offers no action", async () => {

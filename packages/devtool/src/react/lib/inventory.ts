@@ -30,20 +30,26 @@ export const WORKER_INVENTORY_PATTERN = "inventory/workers/*";
 const INVENTORY_PAGE_SIZE = 200;
 
 /**
- * The ref of the browser-readable worker inventory on this flow.
+ * The ref of the browser-readable collection stored under `pattern` on this
+ * flow.
  *
  * The manifest lists only collections with some client affordance, so one
  * declared with no browser read at all is indistinguishable here from one not
- * declared. Either way there is no tab.
+ * declared. Either way there is nothing to read.
  */
-export function workerInventoryRef(manifest: ResourceManifest): string | undefined {
+export function readableCollectionRef(manifest: ResourceManifest, pattern: string): string | undefined {
   const entry = manifest.resources.find(
     (resource) =>
       resource.kind === "collection" &&
-      resource.pattern === WORKER_INVENTORY_PATTERN &&
+      resource.pattern === pattern &&
       resource.client.state?.read === true,
   );
   return entry?.ref;
+}
+
+/** The ref of the browser-readable worker inventory on this flow. */
+export function workerInventoryRef(manifest: ResourceManifest): string | undefined {
+  return readableCollectionRef(manifest, WORKER_INVENTORY_PATTERN);
 }
 
 /** The outcome of reading the worker inventory. See the module header. */
@@ -75,6 +81,8 @@ export async function readEveryPage(
   client: Pick<ResourcesApi, "listCollectionResources">,
   sessionId: string,
   ref: string,
+  /** Asked between pages: `false` ends the read early, for a caller that will drop it. */
+  keepReading?: () => boolean,
 ): Promise<InventoryRead> {
   let pagesRead = 0;
   let rowsRead = 0;
@@ -87,7 +95,7 @@ export async function readEveryPage(
     },
   };
   try {
-    const items = await readEveryCollectionPage(counted, sessionId, ref, { limit: INVENTORY_PAGE_SIZE });
+    const items = await readEveryCollectionPage(counted, sessionId, ref, { limit: INVENTORY_PAGE_SIZE, ...(keepReading === undefined ? {} : { keepReading }) });
     return { status: "loaded", rows: items.map((item) => item.clientData) };
   } catch (error) {
     return { status: "failed", ...failureOf(error), pagesRead, rowsRead };

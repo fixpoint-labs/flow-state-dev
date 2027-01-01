@@ -1,0 +1,723 @@
+/**
+ * The Plugins screen, in the conversation's place (`?screen=plugins`): every plugin the app kit's
+ * settings view lists, under *This folder* and *Your own*, each with what it adds (the rail tabs and
+ * pages its kit filled at this start, the teammates it came with), whether it is on, and what needs
+ * a look. Picking one opens its panel beside the list: its switch, what it adds, the plugins it
+ * needs and those that need it, its own settings and its enable.
+ *
+ * Nothing changes on a click. A switch, a Remove or a turn-on joins one batch, which the bar at the
+ * top counts and *Review and restart* approves in the app kit's `PluginApproval`, through
+ * `usePluginChanges` (one stage, one Apply), then Workstation's restart. *Install plugin* opens
+ * `InstallPluginDialog`, which shows a staged pack's or git address's tree in the same approval,
+ * after the changes waiting, and makes them together.
+ */
+import { DropdownMenu } from "radix-ui";
+import { AlertTriangleIcon, DownloadIcon, EllipsisIcon, PlusIcon, PuzzleIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useView } from "@flow-state-dev/react";
+import { PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, usePluginChanges, type KeysAnswer, type PluginChange } from "@flow-state-dev/app/react";
+import { errorText } from "@flow-state-dev/core/helpers";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { appContextView } from "../../flows/lab-context-ref.mts";
+import { adminKeysView } from "../../server/admin-ref.ts";
+import { pluginAddsView } from "../../server/plugin-adds-ref.ts";
+import { useAppClient } from "../app";
+import { clearPluginsRequest, pluginsRequest } from "../lib/address";
+import type { Look } from "../lib/looks";
+import { titleOf } from "../lib/roster";
+import { cn } from "../lib/utils";
+import { useRestart } from "./AppScreen";
+import { KeyRow } from "./KeyRow";
+import { Avatar } from "./Avatar";
+import { InstallPluginDialog } from "./InstallPluginDialog";
+import { TabIcon } from "./TabIcon";
+import { Toggle } from "./Toggle";
+import { plain, primary } from "./TeammateForms";
+
+/** One plugin as the settings view lists it. */
+export type Listed = NonNullable<ReturnType<typeof useAppSettings>["plugins"]>[number];
+
+/** Where a plugin stands, as its row says it. */
+type Standing = "on" | "off" | "look" | "untrusted";
+
+/**
+ * A plugin's standing: `on` when the start passes it; `off` when it has no enable; `look` when it
+ * is enabled and doesn't load (its files changed, or don't read), or its settings file doesn't read;
+ * `untrusted` when its folder isn't trusted, so nothing in it is read.
+ */
+export function standingOf(listed: Listed): Standing {
+  if (listed.state === "untrusted") return "untrusted";
+  if (listed.state === "ready") return listed.problem === null ? "on" : "look";
+  if (listed.state === "unreadable") return "look";
+  return listed.enabled === undefined ? "off" : "look";
+}
+
+/** A plugin's id in the list: a name can be in both scopes. */
+const idOf = (listed: { scope: string; name: string }) => `${listed.scope}/${listed.name}`;
+
+/** What a change waiting for approval does, as the bar and a row say it. */
+const changeWords = (change: PluginChange) => (change.kind === "install" ? `${change.version} is installed` : change.kind === "off" ? "turns off" : change.kind === "on" ? "turns on" : "is removed");
+
+/** The chip a row shows for its change waiting: what it will be after the restart. */
+const AFTER: Record<PluginChange["kind"], string> = { off: "Off on restart", on: "On on restart", remove: "Removed on restart", install: "Installs on restart" };
+
+/** What the filter shows. */
+type Filter = "all" | "on" | "look";
+
+export interface PluginsScreenProps {
+  /** A teammate's name and look, by worker id, for the teammates a plugin came with. */
+  readonly nameOf: (id: string) => string;
+  readonly lookOf: (id: string) => Look;
+}
+
+export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
+  const { client, pollIntervalMs } = useAppClient();
+  const settings = useAppSettings();
+  const restart = useRestart();
+  const steps = usePluginChanges(restart);
+  const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
+  const added = useView(pluginAddsView, {}, { client, pollIntervalMs }).value;
+  // Read once, purely (StrictMode runs an initializer twice); the request leaves the address after the first commit.
+  const [previewWanted] = useState(() => pluginsRequest() === "preview");
+  useEffect(() => {
+    if (previewWanted) clearPluginsRequest();
+  }, [previewWanted]);
+  const [installing, setInstalling] = useState(previewWanted);
+  const [batch, setBatch] = useState<readonly PluginChange[]>([]);
+  const [reviewing, setReviewing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const [restartNeeded, setRestartNeeded] = useState(false);
+  const [selected, setSelected] = useState<string>();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+
+  const plugins = settings.plugins ?? [];
+  /** The teammates each plugin came with, by plugin name. */
+  const teammatesOf = useMemo(() => {
+    const by: Record<string, string[]> = {};
+    for (const [worker, plugin] of Object.entries(context?.plugins ?? {})) (by[plugin] ??= []).push(worker);
+    return by;
+  }, [context?.plugins]);
+  const addsOf = (name: string) => added?.[name] ?? [];
+  const queuedFor = (listed: Listed) => batch.find((change) => change.kind !== "install" && change.scope === listed.scope && change.name === listed.name);
+
+  /** Run `work` with the screen busy, its failure shown. */
+  const busyWhile = async (work: () => Promise<void>) => {
+    setProblem(undefined);
+    setBusy(true);
+    try {
+      await work();
+    } catch (error) {
+      setProblem(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** `change` joins the batch, in place of any already there for that plugin. */
+  // The batch holds only turn-ons, turn-offs and removes: an install is staged in the install dialog,
+  // which approves it after them (`[...batch, install]`), so a plugin's new change replaces its old one.
+  const queue = (change: PluginChange) => setBatch((before) => [...before.filter((other) => other.scope !== change.scope || other.name !== change.name), change]);
+  const unqueue = (listed: Listed) => setBatch((before) => before.filter((other) => other.scope !== listed.scope || other.name !== listed.name));
+  const shown = (listed: Listed) => ({ scope: listed.scope, name: listed.name, ...(listed.icon === undefined ? {} : { icon: listed.icon }), ...(listed.stopsLoading === undefined ? {} : { stopsLoading: listed.stopsLoading }) });
+  const turnOn = (listed: Listed, review = false) =>
+    busyWhile(async () => {
+      queue(await steps.shownTurnOn({ scope: listed.scope, name: listed.name }));
+      if (review) setReviewing(true);
+    });
+  /** The switch: a change waiting is taken back; otherwise it joins the batch. */
+  const flip = (listed: Listed) => {
+    if (queuedFor(listed) !== undefined) return unqueue(listed);
+    if (standingOf(listed) === "off") return void turnOn(listed);
+    queue({ kind: "off", ...shown(listed) });
+  };
+  const remove = (listed: Listed, withOthers = false) => queue({ kind: "remove", ...shown(listed), ...(withOthers ? { alsoRemove: listed.removeOffers ?? [] } : {}) });
+
+  /** Make `changes`, then restart; what stops is left in the batch, with why. */
+  const approve = async (changes: readonly PluginChange[]) => {
+    setProblem(undefined);
+    setBusy(true);
+    try {
+      const ended = await steps.approve(changes);
+      setBatch(ended.left.filter((change) => change.kind !== "install"));
+      setRestartNeeded(ended.restartNeeded);
+      setProblem(ended.problem);
+      // What was made is on disk now: the list shows it. A restart that went reloads the page instead.
+      if (ended.restartNeeded || ended.problem !== undefined) settings.refresh();
+      return ended;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const counts = { all: plugins.length, on: plugins.filter((p) => standingOf(p) === "on").length, look: plugins.filter((p) => standingOf(p) === "look").length };
+  const words = query.trim().toLowerCase();
+  const matches = (listed: Listed) =>
+    (filter === "all" || standingOf(listed) === filter) && (words === "" || [listed.name, titleOf(listed.name), listed.description ?? ""].some((text) => text.toLowerCase().includes(words)));
+  const open = plugins.find((listed) => idOf(listed) === selected);
+  const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
+
+  return (
+    <main aria-label="Plugins" className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
+      <header className={cn("mx-auto flex w-full items-start gap-4 px-6 pt-8 pb-4", open === undefined && "max-w-4xl")}>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl font-semibold text-foreground">Plugins</h1>
+          <p className="mt-1 text-sm text-text-2">
+            What extends this team{settings.plugins === undefined ? "" : `: ${counts.all} installed, ${counts.on} on`}. A change applies on the restart you approve.
+          </p>
+        </div>
+        {settings.folderTrusted ? (
+          <button type="button" className={cn(plain, "flex items-center gap-1.5 bg-card text-sm font-medium")} disabled={busy} onClick={() => setInstalling(true)}>
+            <PlusIcon aria-hidden className="size-4" />
+            Install plugin
+          </button>
+        ) : null}
+      </header>
+      <div className={cn("mx-auto flex w-full flex-col gap-3 px-6", open === undefined && "max-w-4xl")}>
+        {status}
+        {settings.plugins !== undefined && !settings.folderTrusted ? <p role="status" className="text-sm text-text-2">This folder isn't trusted, so no plugin installs into it. Trust it with init first.</p> : null}
+        <WaitingBar batch={batch} busy={busy} onDiscard={() => setBatch([])} onOpenReview={() => setReviewing(true)} />
+        {restartNeeded && batch.length === 0 ? <p role="status" className="text-xs text-text-3">Approved. The plugins change when Workstation next restarts.</p> : null}
+        {problem === undefined || reviewing || installing ? null : (
+          <p role="alert" data-plugin-problem="" className="text-sm whitespace-pre-wrap text-destructive">
+            {problem}
+          </p>
+        )}
+      </div>
+      {settings.plugins === undefined ? (
+        <p className="mx-auto w-full max-w-4xl px-6 pt-4 text-sm text-text-3">{settings.failure !== undefined ? `The plugins didn't load: ${settings.failure}` : "Loading…"}</p>
+      ) : (
+        <div className={cn("mx-auto flex min-h-0 w-full flex-1 gap-0 px-6 pt-3", open === undefined ? "max-w-4xl flex-col" : "flex-row")}>
+          <div className={cn("flex min-h-0 flex-col gap-3", open === undefined ? "flex-1" : "w-72 shrink-0 border-r border-border pr-4")}>
+            <div className={cn("flex items-center gap-3", open !== undefined && "flex-col items-stretch")}>
+              {open === undefined ? <FilterTabs filter={filter} counts={counts} onFilter={setFilter} /> : null}
+              <label className={cn("relative flex items-center", open === undefined && "ml-auto w-64")}>
+                <SearchIcon aria-hidden className="pointer-events-none absolute left-2.5 size-4 text-text-3" />
+                <input type="search" aria-label="Search plugins" placeholder="Search plugins" value={query} onChange={(e) => setQuery(e.target.value)} className="w-full rounded-md border border-border-strong bg-card py-1.5 pr-2 pl-8 text-sm" />
+              </label>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto pb-12">
+              {plugins.length === 0 ? (
+                <p data-plugin-empty="" className="text-sm text-text-3">
+                  No plugins installed yet.
+                </p>
+              ) : (
+                (["folder", "user"] as const).map((scope) => {
+                  const inScope = plugins.filter((listed) => listed.scope === scope);
+                  const rows = inScope.filter(matches);
+                  if (inScope.length === 0) return null;
+                  return (
+                    <section key={scope} aria-label={scope === "folder" ? "This folder" : "Your own"} className="mb-5">
+                      <h2 className="mb-2 flex items-baseline gap-2 text-xs font-medium tracking-wide text-text-2 uppercase">
+                        {scope === "folder" ? "This folder" : "Your own"}
+                        <span className="font-mono text-text-3">{inScope.length}</span>
+                        {open === undefined ? <span className="tracking-normal text-text-3 normal-case">{scope === "folder" ? "Saved with this folder" : "Follows you to every folder"}</span> : null}
+                      </h2>
+                      {rows.length === 0 ? (
+                        <p className="text-xs text-text-3">None match.</p>
+                      ) : open === undefined ? (
+                        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
+                          {rows.map((listed) => (
+                            <PluginRow
+                              key={idOf(listed)}
+                              listed={listed}
+                              adds={[...addsOf(listed.name).map((add) => ({ label: add.kind === "page" ? "Page" : "Rail tab", detail: undefined })), ...(teammatesOf[listed.name] ?? []).map((id) => ({ label: "Teammate", detail: nameOf(id) }))]}
+                              neededBy={listed.stopsLoading ?? []}
+                              waiting={queuedFor(listed)}
+                              busy={busy}
+                              onOpen={() => setSelected(idOf(listed))}
+                              onFlip={() => flip(listed)}
+                              onTurnOn={() => void turnOn(listed, true)}
+                              onRemove={(withOthers) => remove(listed, withOthers)}
+                              onExport={() => void busyWhile(() => steps.exportPlugin(listed))}
+                            />
+                          ))}
+                        </ul>
+                      ) : (
+                        <ul className="flex flex-col gap-0.5">
+                          {rows.map((listed) => (
+                            <CompactRow key={idOf(listed)} listed={listed} waiting={queuedFor(listed)} on={idOf(listed) === selected} onOpen={() => setSelected(idOf(listed))} />
+                          ))}
+                        </ul>
+                      )}
+                    </section>
+                  );
+                })
+              )}
+            </div>
+          </div>
+          {open === undefined ? null : (
+            <PluginPanel
+              // One panel per plugin: a field typed for one never carries into the next one picked.
+              key={idOf(open)}
+              listed={open}
+              plugins={plugins}
+              adds={addsOf(open.name)}
+              teammates={teammatesOf[open.name] ?? []}
+              nameOf={nameOf}
+              lookOf={lookOf}
+              waiting={queuedFor(open)}
+              busy={busy}
+              onClose={() => setSelected(undefined)}
+              onFlip={() => flip(open)}
+              onTurnOn={() => void turnOn(open, true)}
+              onRemove={(withOthers) => remove(open, withOthers)}
+              onExport={() => void busyWhile(() => steps.exportPlugin(open))}
+              onSaved={settings.refresh}
+            />
+          )}
+        </div>
+      )}
+      <Dialog open={reviewing} onOpenChange={(next) => !busy && setReviewing(next)}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+          <DialogTitle>Review and restart</DialogTitle>
+          <DialogDescription>Each change below is made when you approve, then Workstation restarts to apply them.</DialogDescription>
+          {batch.length === 0 ? (
+            <p className="text-sm text-text-3">Nothing waits for your approval.</p>
+          ) : (
+            <PluginApproval
+              changes={batch}
+              busy={busy}
+              problem={problem}
+              restarts
+              appName="Workstation"
+              onApprove={() => void approve(batch).then((ended) => ended.left.length === 0 && setReviewing(false))}
+              onDiscard={() => {
+                setBatch([]);
+                setReviewing(false);
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+      {settings.folderTrusted || previewWanted ? (
+        <InstallPluginDialog
+          open={installing}
+          onOpenChange={(next) => !busy && setInstalling(next)}
+          steps={steps}
+          canStageGit={settings.canStageGit}
+          openPreview={previewWanted}
+          waiting={batch}
+          busy={busy}
+          problem={problem}
+          onBusy={busyWhile}
+          onApprove={(changes) => void approve(changes).then((ended) => ended.left.length === 0 && setInstalling(false))}
+        />
+      ) : null}
+    </main>
+  );
+}
+
+/** The bar that gathers the changes waiting for approval. Nothing while none wait. */
+function WaitingBar({ batch, busy, onDiscard, onOpenReview }: { batch: readonly PluginChange[]; busy: boolean; onDiscard: () => void; onOpenReview: () => void }) {
+  if (batch.length === 0) return null;
+  const said = batch.map((change) => `${titleOf(change.name)} ${changeWords(change)}`).join(", ");
+  return (
+    <div role="status" data-plugin-waiting="" className="flex items-center gap-3 rounded-lg border border-border-strong bg-surface px-4 py-3 text-sm">
+      <span aria-hidden className="size-2 shrink-0 rounded-full bg-attention" />
+      <p className="min-w-0 flex-1 text-text-2">
+        <span className="font-semibold text-foreground">
+          {batch.length === 1 ? "1 change waits" : `${batch.length} changes wait`} for your approval.
+        </span>{" "}
+        {said} when Workstation restarts.
+      </p>
+      <button type="button" className={cn(plain, "text-xs")} disabled={busy} onClick={onDiscard}>
+        Discard
+      </button>
+      <button type="button" className={cn(primary, "text-xs")} disabled={busy} onClick={onOpenReview}>
+        Review and restart
+      </button>
+    </div>
+  );
+}
+
+/** All, On and Needs a look, each with its count. */
+function FilterTabs({ filter, counts, onFilter }: { filter: Filter; counts: Record<Filter, number>; onFilter: (next: Filter) => void }) {
+  const tabs: readonly [Filter, string][] = [
+    ["all", "All"],
+    ["on", "On"],
+    ["look", "Needs a look"],
+  ];
+  return (
+    <div role="tablist" aria-label="Show" className="flex items-center gap-0.5 rounded-md border border-border bg-surface p-0.5">
+      {tabs.map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={filter === key}
+          onClick={() => onFilter(key)}
+          className={cn("flex items-center gap-1.5 rounded-sm px-3 py-1 text-sm text-text-2 hover:text-foreground", filter === key && "bg-accent font-medium text-foreground")}
+        >
+          {label}
+          <span className="font-mono text-xs text-text-3">{counts[key]}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A plugin's icon in a tile: its own picture, else the same puzzle piece for every plugin without one. */
+function PluginTile({ icon, size = "md" }: { icon?: string; size?: "sm" | "md" | "lg" }) {
+  const box = size === "lg" ? "size-12" : size === "md" ? "size-9" : "size-7";
+  const mark = size === "lg" ? "size-6" : "size-4";
+  return (
+    <span aria-hidden className={cn("flex shrink-0 items-center justify-center rounded-md border border-border bg-card text-text-2", box)}>
+      {icon === undefined ? <PuzzleIcon data-plugin-icon="none" className={mark} /> : <img src={icon} alt="" data-plugin-icon="own" className={cn("rounded-sm", mark)} />}
+    </span>
+  );
+}
+
+/** A small rounded tag: what a plugin adds, or who needs it. */
+function Tag({ children, tone = "plain" }: { children: ReactNode; tone?: "plain" | "attention" | "danger" }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs whitespace-nowrap",
+        tone === "plain" && "border-border-strong text-text-2",
+        tone === "attention" && "border-transparent bg-attention font-medium text-attention-foreground",
+        tone === "danger" && "border-transparent bg-warning-soft font-medium text-warning-text",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+/** The `name · version` line under a plugin's title. */
+const idLine = (listed: Listed) => [listed.name, listed.version].filter(Boolean).join(" · ");
+
+/** What its problem says, when its standing is `look` or `untrusted`. */
+function lookWords(listed: Listed): string {
+  if (listed.state === "refused") return listed.problem ?? "Its files changed since it was added, so it isn't loaded.";
+  return listed.problem ?? `${titleOf(listed.name)} doesn't load.`;
+}
+
+interface RowActions {
+  readonly listed: Listed;
+  readonly waiting: PluginChange | undefined;
+  readonly busy: boolean;
+  readonly onFlip: () => void;
+  readonly onTurnOn: () => void;
+  readonly onRemove: (withOthers: boolean) => void;
+  readonly onExport: () => void;
+}
+
+/**
+ * The switch, or what stands in its place: a refused plugin that was on gets *Review and turn on*,
+ * one whose folder isn't trusted gets nothing, and a linked one can only be unlinked.
+ */
+function OnOff({ listed, waiting, busy, onFlip, onTurnOn }: Pick<RowActions, "listed" | "waiting" | "busy" | "onFlip" | "onTurnOn">) {
+  const standing = standingOf(listed);
+  const title = titleOf(listed.name);
+  if (standing === "untrusted") return <span className="text-xs text-text-3">Not read</span>;
+  if (standing === "look" && listed.state === "refused" && waiting === undefined) {
+    return (
+      <button type="button" className={cn(plain, "bg-card text-xs")} disabled={busy} onClick={onTurnOn}>
+        Review and turn on
+      </button>
+    );
+  }
+  const on = waiting === undefined ? standing !== "off" : waiting.kind === "on";
+  const offOnly = listed.developer === true && standing === "off";
+  return (
+    <span className="flex items-center gap-2">
+      <Toggle on={on} label={`${title} on`} disabled={busy || offOnly || waiting?.kind === "remove"} onChange={onFlip} />
+      {waiting !== undefined ? <Tag tone="attention">{AFTER[waiting.kind]}</Tag> : listed.developer === true ? <Tag>developer</Tag> : <span className="w-6 text-xs text-text-2">{on ? "On" : "Off"}</span>}
+    </span>
+  );
+}
+
+/** Export, Remove and Remove with what was added for it: what its row offers beyond the switch. */
+function MoreMenu({ listed, busy, onRemove, onExport }: Pick<RowActions, "listed" | "busy" | "onRemove" | "onExport">) {
+  const items: { label: string; act: () => void }[] = [];
+  if (listed.state === "untrusted") return <span className="size-7" />;
+  if (listed.state === "ready" && listed.developer !== true) items.push({ label: "Export", act: onExport });
+  if (listed.developer !== true) {
+    items.push({ label: "Remove", act: () => onRemove(false) });
+    if ((listed.removeOffers ?? []).length > 0) items.push({ label: `Remove with ${listed.removeOffers!.join(", ")}`, act: () => onRemove(true) });
+  }
+  if (items.length === 0) return <span className="size-7" />;
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger aria-label={`More for ${titleOf(listed.name)}`} disabled={busy} className="flex size-7 items-center justify-center rounded-md text-text-2 hover:bg-accent hover:text-foreground data-[state=open]:bg-accent">
+        <EllipsisIcon aria-hidden className="size-4" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content align="end" sideOffset={4} className="z-50 min-w-40 rounded-md border border-border-strong bg-popover p-1 text-sm text-popover-foreground shadow-lg">
+          {items.map((item) => (
+            <DropdownMenu.Item key={item.label} onSelect={item.act} className="flex h-8 cursor-default items-center rounded-sm px-2 outline-none select-none data-highlighted:bg-accent">
+              {item.label}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+/** One plugin in the full list: its tile, name and version, what it adds, who needs it, and its switch. */
+function PluginRow({ adds, neededBy, onOpen, ...actions }: RowActions & { adds: readonly { label: string; detail: string | undefined }[]; neededBy: readonly string[]; onOpen: () => void }) {
+  const { listed } = actions;
+  const standing = standingOf(listed);
+  const look = standing === "look";
+  return (
+    <li data-plugin-row={listed.name} data-scope={listed.scope} data-state={listed.state} className={cn("flex items-center gap-3 px-3 py-2.5", look && "bg-warning-soft")}>
+      <PluginTile icon={listed.icon} />
+      <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
+        <span className="flex items-center gap-2">
+          <span className="truncate font-medium text-foreground">{titleOf(listed.name)}</span>
+          {look ? (
+            <Tag tone="danger">
+              <AlertTriangleIcon aria-hidden className="size-3" />
+              Needs a look
+            </Tag>
+          ) : null}
+        </span>
+        <span className="block truncate font-mono text-xs text-text-3">{idLine(listed)}</span>
+        {look || standing === "untrusted" ? <span className={cn("block text-xs", look ? "text-warning-text" : "text-text-3")}>{lookWords(listed)}</span> : null}
+      </button>
+      <span className="hidden shrink-0 flex-wrap items-center justify-end gap-1.5 md:flex">
+        {adds.map((add, at) => (
+          <Tag key={at}>
+            {add.label}
+            {add.detail === undefined ? null : <span className="font-medium text-foreground">{add.detail}</span>}
+          </Tag>
+        ))}
+        {neededBy.length === 0 ? null : (
+          <Tag>
+            Needed by <span className="font-medium text-foreground">{neededBy.map(titleOf).join(", ")}</span>
+          </Tag>
+        )}
+      </span>
+      <span className="flex w-44 shrink-0 justify-end">
+        <OnOff {...actions} />
+      </span>
+      <MoreMenu {...actions} />
+    </li>
+  );
+}
+
+/** One plugin in the list beside an open panel: its tile, name and standing. */
+function CompactRow({ listed, waiting, on, onOpen }: { listed: Listed; waiting: PluginChange | undefined; on: boolean; onOpen: () => void }) {
+  const standing = standingOf(listed);
+  const word = waiting !== undefined ? AFTER[waiting.kind] : standing === "on" ? (listed.developer === true ? "On · developer" : "On") : standing === "off" ? "Off" : standing === "look" ? "Needs a look" : "Not read";
+  const dot = waiting !== undefined ? "bg-attention" : standing === "on" ? "bg-success" : standing === "look" ? "bg-destructive" : "bg-text-3";
+  return (
+    <li>
+      <button
+        type="button"
+        data-plugin-row={listed.name}
+        aria-current={on ? "true" : undefined}
+        onClick={onOpen}
+        className={cn("flex w-full items-center gap-2.5 rounded-md border border-transparent px-2 py-1.5 text-left hover:bg-accent", on && "border-border bg-card")}
+      >
+        <PluginTile icon={listed.icon} size="sm" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-foreground">{titleOf(listed.name)}</span>
+          <span className={cn("flex items-center gap-1.5 text-xs", standing === "look" && waiting === undefined ? "text-warning-text" : "text-text-2")}>
+            <span aria-hidden className={cn("size-1.5 rounded-full", dot)} />
+            {word}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** A heading over one part of the panel. */
+function PartHeading({ children, note }: { children: ReactNode; note?: ReactNode }) {
+  return (
+    <h3 className="mb-2 flex items-baseline gap-2 text-xs font-medium tracking-wide text-text-2 uppercase">
+      {children}
+      {note === undefined ? null : <span className="tracking-normal text-text-3 normal-case">{note}</span>}
+    </h3>
+  );
+}
+
+/** A card in the panel: a mark, a title and a line under it. */
+function Card({ mark, title, line }: { mark: ReactNode; title: ReactNode; line: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2.5">
+      {mark}
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-foreground">{title}</p>
+        <p className="truncate text-xs text-text-2">{line}</p>
+      </div>
+    </div>
+  );
+}
+
+/** The panel for one plugin: its switch, what it adds, what it needs and what needs it, its settings, and its enable. */
+function PluginPanel({
+  plugins,
+  adds,
+  teammates,
+  nameOf,
+  lookOf,
+  onClose,
+  onSaved,
+  ...actions
+}: RowActions & {
+  plugins: readonly Listed[];
+  adds: readonly { kind: "sidebar" | "page"; key: string; title: string; icon?: string }[];
+  teammates: readonly string[];
+  nameOf: (id: string) => string;
+  lookOf: (id: string) => Look;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { listed, waiting, busy } = actions;
+  const title = titleOf(listed.name);
+  const standing = standingOf(listed);
+  const on = waiting === undefined ? standing === "on" : waiting.kind === "on";
+  const needed = (listed.needs ?? []).map((name) => plugins.find((other) => other.name === name && other.scope === listed.scope) ?? plugins.find((other) => other.name === name) ?? name);
+  const removable = listed.state !== "untrusted" && listed.developer !== true;
+  return (
+    <section aria-label={title} data-plugin-panel={listed.name} className="min-h-0 flex-1 overflow-y-auto pb-16 pl-8">
+      <div className="flex items-start gap-4">
+        <PluginTile icon={listed.icon} size="lg" />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-xl font-semibold text-foreground">{title}</h2>
+          <p className="font-mono text-xs text-text-3">{[listed.name, listed.version, listed.scope === "folder" ? "this folder" : "your own"].filter(Boolean).join(" · ")}</p>
+          {listed.description === undefined ? null : <p className="mt-1 text-sm text-text-2">{listed.description}</p>}
+        </div>
+        {listed.state === "ready" && listed.developer !== true ? (
+          <button type="button" className={cn(plain, "flex items-center gap-1.5 bg-card text-xs")} disabled={busy} onClick={actions.onExport}>
+            <DownloadIcon aria-hidden className="size-3.5" />
+            Export
+          </button>
+        ) : null}
+        {removable ? (
+          <button type="button" className={cn(plain, "flex items-center gap-1.5 border-destructive/50 bg-card text-xs text-destructive")} disabled={busy || waiting?.kind === "remove"} onClick={() => actions.onRemove(false)}>
+            <Trash2Icon aria-hidden className="size-3.5" />
+            Remove
+          </button>
+        ) : null}
+        <button type="button" aria-label="Close" onClick={onClose} className="flex size-8 items-center justify-center rounded-md text-text-2 hover:bg-accent hover:text-foreground">
+          <XIcon aria-hidden className="size-4" />
+        </button>
+      </div>
+
+      <div className="mt-5 flex items-center gap-4 rounded-lg border border-border bg-surface px-4 py-3">
+        <OnOff {...actions} />
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-foreground">{standing === "untrusted" ? "Not read" : waiting !== undefined ? AFTER[waiting.kind] : on ? "On" : standing === "look" ? "Needs a look" : "Off"}</p>
+          <p className="text-xs text-text-2">
+            {standing === "untrusted"
+              ? lookWords(listed)
+              : standing === "look"
+                ? lookWords(listed)
+                : listed.developer === true
+                  ? "Loads from its author's folder on this machine. Turning it off unlinks it on the restart you approve."
+                  : on
+                    ? "Loads when Workstation starts. Turning it off applies on the restart you approve."
+                    : "Doesn't load. Turning it on applies on the restart you approve."}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <div>
+          <PartHeading>What it adds</PartHeading>
+          {adds.length === 0 && teammates.length === 0 ? (
+            <p className="text-xs text-text-3">{standing === "on" ? "Nothing on the rail or the team." : "Shown once it loads."}</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {adds.map((add) => (
+                <Card key={`${add.kind}:${add.key}`} mark={<span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card"><TabIcon icon={add.icon} title={add.title} /></span>} title={add.kind === "page" ? "Page" : "Rail tab"} line={add.title} />
+              ))}
+              {teammates.map((id) => (
+                <Card key={id} mark={<Avatar look={lookOf(id)} />} title="Teammate" line={nameOf(id)} />
+              ))}
+            </div>
+          )}
+        </div>
+        <div>
+          <PartHeading>Depends on</PartHeading>
+          <div className="flex flex-col gap-2">
+            {needed.length === 0 ? <p className="text-xs text-text-3">No other plugin.</p> : null}
+            {needed.map((other) =>
+              typeof other === "string" ? (
+                <Card key={other} mark={<PluginTile />} title={titleOf(other)} line="Not installed" />
+              ) : (
+                <Card key={idOf(other)} mark={<PluginTile icon={other.icon} />} title={titleOf(other.name)} line={[standingOf(other) === "on" ? "On" : standingOf(other) === "look" ? "Needs a look" : "Off", other.version].filter(Boolean).join(" · ")} />
+              ),
+            )}
+            <p className="text-xs text-text-2">
+              {(listed.stopsLoading ?? []).length === 0
+                ? `Nothing else needs ${title}, so it is safe to turn off.`
+                : `${listed.stopsLoading!.map(titleOf).join(", ")} ${listed.stopsLoading!.length === 1 ? "needs" : "need"} it, and stop${listed.stopsLoading!.length === 1 ? "s" : ""} loading when ${title} is turned off.`}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {listed.state === "ready" && listed.keys !== undefined ? <PluginKeys names={listed.keys.map((key) => key.name)} onSaved={onSaved} /> : null}
+
+      {listed.state === "ready" && listed.config !== null ? (
+        <div className="mt-6">
+          <PartHeading note={`saved under ${listed.key}`}>Settings</PartHeading>
+          <div data-plugin-settings-panel="" className="rounded-lg border border-border bg-surface p-4">
+            <PluginSettingsPage listed={listed} onSaved={onSaved} />
+          </div>
+        </div>
+      ) : null}
+
+      {listed.state === "untrusted" ? null : (
+        <div className="mt-6">
+          <PartHeading>Installed</PartHeading>
+          <dl className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-surface md:grid-cols-4">
+            <Fact term="Where">{listed.scope === "folder" ? "This folder" : "Your own"}</Fact>
+            <Fact term="From">{listed.developer === true ? "Its author's folder" : (listed.enabled?.source ?? "Not recorded")}</Fact>
+            <Fact term="Tree" mono>{listed.enabled === undefined ? "Off" : listed.enabled.hash.slice(0, 8)}</Fact>
+            <Fact term="Settings key" mono>{listed.key}</Fact>
+          </dl>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The keys a plugin takes, each set here as it is on the Settings screen: in the folder's key file, applied by a restart. */
+function PluginKeys({ names, onSaved }: { names: readonly string[]; onSaved: () => void }) {
+  const { client, pollIntervalMs } = useAppClient();
+  const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
+  const keys = (read.value as KeysAnswer | undefined)?.keys.filter((key) => names.includes(key.name));
+  return (
+    <div className="mt-6">
+      <PartHeading note="kept in this folder's key file, never in settings.json">Keys</PartHeading>
+      <div data-plugin-keys-panel="" className="rounded-lg border border-border bg-surface p-4">
+        {keys === undefined ? (
+          <p className="text-sm text-text-3">{read.stale ? `The keys didn't load: ${read.failure?.message ?? "no answer"}` : "Loading…"}</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-border">
+            {keys.map((key) => (
+              <KeyRow
+                key={key.name}
+                entry={key}
+                onSaved={() => {
+                  read.refresh();
+                  onSaved();
+                }}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** One installed fact: its name over its value. */
+function Fact({ term, mono = false, children }: { term: string; mono?: boolean; children: ReactNode }) {
+  return (
+    <div className="min-w-0 border-border px-3 py-2.5 not-last:border-r">
+      <dt className="text-xs text-text-3">{term}</dt>
+      <dd className={cn("truncate text-sm text-foreground", mono && "font-mono text-xs")} title={typeof children === "string" ? children : undefined}>
+        {children}
+      </dd>
+    </div>
+  );
+}

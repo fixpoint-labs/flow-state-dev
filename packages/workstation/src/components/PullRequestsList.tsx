@@ -27,12 +27,12 @@ import { PullRequestLink } from "./PullRequestLink";
 import { TaskAnchor } from "./task-anchors";
 
 /** Each state's icon and colour; an unknown state draws as open. */
-const STATES: Record<string, { icon: typeof GitMergeIcon; tone: string }> = {
+export const PULL_REQUEST_LOOKS = {
   open: { icon: GitPullRequestArrowIcon, tone: "text-success-text" },
   draft: { icon: GitPullRequestDraftIcon, tone: "text-text-3" },
   merged: { icon: GitMergeIcon, tone: "text-brand" },
   closed: { icon: GitPullRequestClosedIcon, tone: "text-destructive" },
-};
+} satisfies Record<string, { icon: typeof GitMergeIcon; tone: string }>;
 
 /** The two sections, and whether each starts open. */
 const SECTION_DEFAULTS = { open: true, ended: false } as const;
@@ -127,7 +127,7 @@ function PagedPullRequests({ id, label, list, sessionId, onOpen }: { id: string;
 }
 
 function PullRequestRow({ pr, onTask }: { pr: TeammatePullRequest; onTask: () => void }) {
-  const look = STATES[pr.state] ?? STATES.open!;
+  const look = PULL_REQUEST_LOOKS[pr.state as keyof typeof PULL_REQUEST_LOOKS] ?? PULL_REQUEST_LOOKS.open;
   const Icon = look.icon;
   return (
     <li data-pull-request={pr.number} className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-3 py-2.5 text-xs shadow-(--shadow-card)">

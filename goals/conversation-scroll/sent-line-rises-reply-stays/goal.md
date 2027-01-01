@@ -2,7 +2,7 @@
 
 **Issue:** FIX-2360; the registry surfaces FIX-2456
 
-**Outcome:** In DevTool, the Workstation lab and an app built from the registry's components, a line you send rises to near the top of the view and its reply streams in below it, where you can read it. After that, nothing you didn't do moves the view.
+**Outcome:** In DevTool, the Workstation lab and an app built from the registry's components, a line you send rises to near the top of the view and its reply streams in below it, where you can read it. After that, nothing you didn't do moves the view. Workstation's conversation is the exception: while you're at the end it follows new content, and once you scroll up it stays put.
 
 **Input:** each app's own conversation views, built by the app's own Vite config from a scratch copy of its source, with the goal's page (`pages/`) as the entry. The page mounts the app's real components with the app's stylesheet, and replaces only the data source with a script (`pages/script.ts`): two conversations of 28 earlier lines each, a send that lands the person's line 150 ms later (as a server's echo does), then a reply that streams one sentence every 70 ms. A short reply is two chunks; a long one is 72 sentences, a few screens. A line that isn't the person's is a 30-sentence block.
 
@@ -22,6 +22,12 @@
 
 - **g** (`registry/send` only): from where d left it, the page calls `sent()` and what lands is a line from someone else, so no line of the person's is marked: `scrollTop` moves no more than 1 px.
 
+`workstation/conversation` turns on the hook's `follow`, so three signals read the other way there:
+
+- **b**: as the long reply grows past the bottom edge, the view goes with it and ends at its end (1 px), with no arrow.
+- **c**: the wheel turns up mid-reply, then `scrollTop` moves no more than 1 px for the rest of the reply, and the arrow shows.
+- **d**: at the end, a line that isn't the person's lands: the view is at its end, with no arrow.
+
 The views that never send have b, d and e only; `first-send` has f.empty only.
 
 **Anti-game:** nothing reads the hook's return values or counts `scrollTo` calls. The line is found by a fresh token in its text. Each app builds from its own config, so its own CSS lays the feed out. The page replaces data, not views.
@@ -32,7 +38,8 @@ The views that never send have b, d and e only; `first-send` has f.empty only.
 
 **Controls:** `GOAL_CONTROL=<name>` on the same command. Each serves `useJumpToLatest` patched in every page's build (`build.mts`), and must fail exactly its own signals on every surface that has them, tagged `<surface>:<signal>` (`registry/send:a.short`); `--list` prints each control's tags. It prints `CONTROL HELD` and exits 0 when they all went red and nothing else did, and `CONTROL BROKEN` naming the tags left green or red outside its set otherwise. Under `GOAL_ONLY`, a control's tags are only those on the surfaces it declares.
 
-- `main-rule`: the hook as it was on `main` before this change (581142fb), plus a `mine` that only sets the attribute. A send goes to the end. Must fail **a.short** and **a.long** on all three surfaces that send, **f.empty**: the reply scrolls the view, and **g**: the old `sent()` goes to the end on the next change, whatever lands.
+- `main-rule`: the hook as it was on `main` before this change (581142fb), plus a `mine` that only sets the attribute. A send goes to the end. Must fail **a.short** and **a.long** on all three surfaces that send, **f.empty**: the reply scrolls the view, and **g**: the old `sent()` goes to the end on the next change, whatever lands. Also **b** and **d** on `workstation/conversation`: that hook has no `follow`.
+- `no-follow` (Workstation's surfaces only): the hook ignores `follow`. Must fail **b** and **d** on `workstation/conversation`; c stays green, since nothing follows after a wheel either way.
 - `main-registry` (registry surfaces only): the host's `conversation`, `request-group` and `prompt-input` put back as on `main` (f459e5fce) after the byte-equal check, and the page wired as `main`'s docs show it (`ScrollOnNewRequest`, no feed, no `sent()`). Must fail **a.short** and **a.long** on `registry/send` (the line lands over the 70dvh last group), **d** on both (`ScrollOnNewRequest` scrolls for any new request), and **g** for the same reason. The spec named a.short, a.long and d; g is the signal added with these surfaces, and it fails for d's reason. c and e stay green: `main`'s registry opens at its end, and doesn't follow the reply after a wheel. **b is not graded under this control:** `main`'s registry never follows a stream, but with no hook holding the view, the browser's layout sometimes nudges `registry/send` by up to 3 px as the reply grows, and sometimes not at all. The same code reads either way from run to run (seen 0 px three times, then 3 px four times in five). The run prints b's reading and allows it red without requiring it (`alsoRed`).
 - `no-reserve`: the hook keeps no space under the sent line. Must fail **a.short** and **a.long** on all three surfaces that send. The spec expected the short reply only; the person's line lands before its reply starts, so with no space it can't rise under either length.
 - `mount-history`: the hook counts the person's lines a feed mounts with as already shown, even with a send waiting, so the line sent before the feed existed is opened on as history. Must fail **f.empty**: the reply scrolls the view as it grows.
@@ -68,3 +75,5 @@ The views that never send have b, d and e only; `first-send` has f.empty only.
 | 2026-11-08 | e4c37df5 + this change | n/a | PASS | FIX-2607: all 54 signals on 12 surfaces. FIX-2340 deleted the labs' own frames (Claude Code-style's `Sheet`, Teammates' `SessionPopup`) for the registry's `session-overlay`, so both lab pages failed setup (`Could not resolve "../components/Sheet"`, `"../components/SessionPopup"`). The pages now mount the labs' installed `SessionOverlay` (`sheet` for the task panel and task thread, `modal` for the popup), as the labs do. The overlay's footer scrolls too, so the dialog surfaces' feed is `[role="dialog"] > div.overflow-y-auto`. Risen line 29–30px (task-thread) below the feed's top |
 | 2026-11-08 | (same tree) | n/a | FAIL (expected) | `main-rule`: a.short and a.long red on all seven sending surfaces, f red (64px, moved 19px), f.empty red (moved 27px), g red; no `WRONG:` |
 | 2026-11-08 | (same tree) | n/a | FAIL (expected) | `no-reserve`: a.short and a.long red on all seven sending surfaces, f red (64px); no `WRONG:` |
+| 2026-12-30 | 98a65fae + this change | n/a | FAIL (pre-existing) | `workstation/conversation` now follows: b, c and d read as above and PASS, as does every other signal except `workstation/popup:d` (scrollTop 1703 → 1751 with the arrow shown), which fails the same way with this change stashed |
+| 2026-12-30 | (same tree) | n/a | FAIL (expected) | `no-follow`: b and d red on `workstation/conversation`. It prints `CONTROL BROKEN` for `workstation/popup:d` alone, the red above |

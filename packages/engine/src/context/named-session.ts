@@ -137,9 +137,9 @@ export class UntrustedReachError extends Error {
  * but its own, on every verb, before anything is looked up. Keyed on the
  * run's delivery origin (`readDeliveryOrigin`), which may only restrict.
  *
- * A board's settle on its claimed task's session and a subscription delivery
- * take their session from a server-held record, not from a name, and don't
- * come through here.
+ * A board's reads and settle on the session its task was filed from
+ * (`HELD_SESSION_SEAM`) and a subscription delivery take their session from a
+ * server-held record, not from a name, and don't come through here.
  *
  * @throws {UntrustedReachError} When the run is fenced and `sessionId` isn't its own.
  */

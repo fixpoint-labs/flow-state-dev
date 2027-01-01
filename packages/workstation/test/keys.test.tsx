@@ -53,7 +53,7 @@ describe("keys", () => {
   it("Alt+↓ and Alt+↑ step through the open list, from the composer too", async () => {
     await openApp();
     fireEvent.click(screen.getByRole("button", { name: "Sessions" }));
-    fireEvent.click(within(workers()).getByRole("button", { name: /Researcher/ }));
+    fireEvent.click(within(workers()).getByRole("button", { name: /^Researcher/ }));
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Researcher")));
     press("ArrowDown", { altKey: true });
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Message Writer")));
