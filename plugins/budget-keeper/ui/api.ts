@@ -3,10 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
-import { type Catalog, STALE } from "./fit";
+import type { Catalog } from "./fit";
 import { LISTED } from "./listed";
 import { apply, begin, type DayUsage, dayOf, daysThisMonth, type Edit, EMPTY, finish, type Kept, type Period, type PriceList, type Prices, pricesOf, Refused, sameModel, shown as shownOf, type Shown, type TaskSpend, type Usage, usageOver } from "./rules";
 import { SAMPLE_ANSWERS, SAMPLE_KEPT, SAMPLE_MODELS, SAMPLE_TASKS, SAMPLE_TEAM, SAMPLE_USAGE, SAMPLE_USED } from "./sample";
+
+/** A list older than this is read again when the screen opens. */
+const STALE = 24 * 60 * 60_000;
 
 export interface Teammate {
   readonly id: string;

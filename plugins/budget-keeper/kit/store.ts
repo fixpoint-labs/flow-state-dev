@@ -54,11 +54,11 @@ export const editSchema = z.discriminatedUnion("do", [
 const scope = { scope: "user", flowIsolation: false } as const;
 /** What a block that reads or changes the record declares. */
 export const resources = {
-  budgetKeeper: defineResource({ ...scope, stateSchema: keptSchema, default: EMPTY as z.infer<typeof keptSchema> }),
+  budgetKeeper: defineResource({ ref: "budget-keeper/budget", ...scope, stateSchema: keptSchema, default: EMPTY as z.infer<typeof keptSchema> }),
 } as const;
 /** What a block that reads or changes the fetched prices declares. */
 export const priceResources = {
-  budgetKeeperPrices: defineResource({ ...scope, stateSchema: z.object({ list: listSchema.nullable().default(null) }), default: { list: null } }),
+  budgetKeeperPrices: defineResource({ ref: "budget-keeper/prices", ...scope, stateSchema: z.object({ list: listSchema.nullable().default(null) }), default: { list: null } }),
 } as const;
 
 export const catalogSchema = z.object({
@@ -67,7 +67,7 @@ export const catalogSchema = z.object({
 });
 /** What a block that reads or changes the fetched list of what models can do declares. */
 export const catalogResources = {
-  budgetKeeperCatalog: defineResource({ ...scope, stateSchema: z.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } }),
+  budgetKeeperCatalog: defineResource({ ref: "budget-keeper/catalog", ...scope, stateSchema: z.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } }),
 } as const;
 
 const usageRecord = z.object({ worker: z.string().default(""), day: z.string().default(""), sources: z.array(z.unknown()).default([]) });

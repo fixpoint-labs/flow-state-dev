@@ -582,7 +582,6 @@ var WORKS = [
   { id: "charts", label: "Charts", from: "da", field: "models/dataviz" },
   { id: "spreadsheets", label: "Spreadsheets", from: "da", field: "agents/spreadsheet" }
 ];
-var STALE = 24 * 60 * 6e4;
 
 // ../../plugins/budget-keeper/kit/catalog.ts
 var LIST = "https://openrouter.ai/api/v1/models";
@@ -711,17 +710,17 @@ var editSchema = z3.discriminatedUnion("do", [
 ]);
 var scope = { scope: "user", flowIsolation: false };
 var resources = {
-  budgetKeeper: defineResource({ ...scope, stateSchema: keptSchema, default: EMPTY })
+  budgetKeeper: defineResource({ ref: "budget-keeper/budget", ...scope, stateSchema: keptSchema, default: EMPTY })
 };
 var priceResources = {
-  budgetKeeperPrices: defineResource({ ...scope, stateSchema: z3.object({ list: listSchema.nullable().default(null) }), default: { list: null } })
+  budgetKeeperPrices: defineResource({ ref: "budget-keeper/prices", ...scope, stateSchema: z3.object({ list: listSchema.nullable().default(null) }), default: { list: null } })
 };
 var catalogSchema = z3.object({
   at: z3.number(),
   models: z3.array(z3.object({ id: z3.string(), about: z3.string(), added: z3.string().nullable(), context: z3.number().nullable(), reads: z3.array(z3.string()), tools: z3.boolean(), scores: z3.record(z3.number()) }))
 });
 var catalogResources = {
-  budgetKeeperCatalog: defineResource({ ...scope, stateSchema: z3.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } })
+  budgetKeeperCatalog: defineResource({ ref: "budget-keeper/catalog", ...scope, stateSchema: z3.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } })
 };
 var usageRecord = z3.object({ worker: z3.string().default(""), day: z3.string().default(""), sources: z3.array(z3.unknown()).default([]) });
 var usageResources = {

@@ -62,8 +62,6 @@ export interface Catalog {
   readonly at: number;
   readonly models: readonly Facts[];
 }
-/** A list older than this is read again when the screen opens. */
-export const STALE = 24 * 60 * 60_000;
 
 /** A model's id without its maker, whose name the lists spell differently: `zai` and `z-ai`. */
 const bare = (model: string) => plainId(model).replace(/^.*\//, "");

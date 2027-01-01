@@ -2,6 +2,7 @@
  * The `budget-keeper` example plugin in the real Workstation host: what is packed, what its numbers
  * mean, and the blind comparison from the job to the switch. Its screens: `example-budget-keeper-ui.test.tsx`.
  */
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -27,6 +28,13 @@ const model = (source: string, inputTokens: number, outputTokens = 0): Source =>
 const tool = (over: Partial<Source>): Source => ({ ...model("claude-code", 0), kind: "harness", ...over });
 const by = (worker: string, ...bySource: Source[]): Usage => ({ worker, gone: false, bySource });
 const name = (worker: string) => worker;
+
+it("stores its records under its own name, where a user's saved budget is looked for", () => {
+  const packed = readFileSync(new URL("../../../plugins/budget-keeper/kit/bundle.mjs", import.meta.url), "utf8");
+  const named = [...packed.matchAll(/defineResource\(\{ ref: "([^"]+)"/g)].map((one) => one[1]);
+  expect(named).toEqual(["budget-keeper/budget", "budget-keeper/prices", "budget-keeper/catalog"]);
+  expect(packed.match(/defineResource\(/g)).toHaveLength(named.length);
+});
 
 describe("what the numbers mean", () => {
   it("shares the spend by money, not by tokens, when prices are known", () => {
