@@ -16,7 +16,7 @@ describe("testbed registry drift (FIX-1477 V8)", () => {
   it("has every registry component byte-identical to its installed testbed copy", () => {
     const { compared, mismatches } = drift();
 
-    // 49 of the registry's component-directory files (all non-`.stories.tsx`
+    // 50 of the registry's component-directory files (all non-`.stories.tsx`
     // files outside `generative/`, less the two connection components and
     // the task action row) are installed here. If that count moves,
     // this test's scope moved with it and needs re-reading before trusting a

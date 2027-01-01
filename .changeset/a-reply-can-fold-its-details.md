@@ -1,5 +1,4 @@
 ---
-"@flow-state-dev/ui": patch
 "@flow-state-dev/workstation": patch
 ---
 
