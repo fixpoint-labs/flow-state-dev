@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
-const commit = (run: StubRun, file: string) => {
+const commit = (run: Pick<StubRun, "cwd">, file: string) => {
   writeFileSync(join(run.cwd, file), `${file}\n`);
   git(run.cwd, "add", file);
   git(run.cwd, "commit", "-q", "-m", `add ${file}`);
@@ -361,7 +361,7 @@ describe("where a worktree task's commits go", () => {
     });
 
     /** A first task that landed on #12, then a follow-up that does `second`. */
-    async function followUp(second: (run: StubRun) => void, after: (head: string) => void, host: Partial<WorkspaceHost> = {}) {
+    async function followUp(second: (run: StubRun) => void, after: (head: string, cwd: string) => void, host: Partial<WorkspaceHost> = {}) {
       const landed: string[] = [];
       const app = await boot({
         destination: { workIn: "worktree", landOn: "pull-request" },
@@ -370,7 +370,7 @@ describe("where a worktree task's commits go", () => {
       });
       const first = await app.file({});
       expect((await app.settled(first.id)).status).toBe("done");
-      after(landed[0]!);
+      after(landed[0]!, app.stub.runs[0]!.cwd);
       const next = await app.file({}, { assignee: undefined, followUpOf: first.id });
       expect(next.refused).toBeUndefined();
       const ended = await app.settled(next.id);
@@ -387,12 +387,20 @@ describe("where a worktree task's commits go", () => {
       expect(readFileSync(join(cwd, "notes.txt"), "utf8")).toBe("half done\n");
     }, 60_000);
 
-    it("ends with its report, landing nothing, when it commits nothing and the base holds the work", async () => {
+    it("ends with its report, landing nothing, when it commits nothing and the base holds a commit the user added and merged by hand", async () => {
       let base: string | undefined;
-      const { ended, landed } = await followUp(() => undefined, (head) => void (base = head), { baseTip: async () => base });
+      const { ended, landed } = await followUp(() => undefined, (_head, cwd) => {
+        commit({ cwd }, "by-hand.txt");
+        base = git(cwd, "rev-parse", "HEAD");
+      }, { baseTip: async () => base });
       expect(ended.status, JSON.stringify(ended)).toBe("done");
       expect(ended.output).toMatchObject({ answer: "done", landed: null });
       expect(landed).toHaveLength(1);
+    }, 60_000);
+
+    it("lands again when GitHub can't say what became of the pull request", async () => {
+      const { landed } = await followUp(() => undefined, () => undefined);
+      expect(landed).toHaveLength(2);
     }, 60_000);
 
     it("lands nothing when the pull request moved past the work before it merged, as GitHub's Update branch does", async () => {
