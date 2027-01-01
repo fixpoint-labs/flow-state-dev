@@ -31,6 +31,9 @@
  *   Whatever fails, its commits stay where they are, so the person can try again.
  * - **A run with no commits over its base lands nothing**: refused
  *   `no-commits` before anything is pushed or merged.
+ * - **Work the remote's base already holds is landed**: a pull request of it
+ *   is one GitHub refuses, so nothing is pushed or opened, and the landing
+ *   says `in-base`.
  *
  * - **A pull request goes into a branch the remote has.** When the run's base
  *   is gone from the remote (its pull request merged and the branch was
@@ -177,6 +180,14 @@ export type Landed =
       readonly checkout: string;
       /** The run's branch, merged: its own, or the one its checkout is on (see `LandTarget.baseCommit`). */
       readonly from: string;
+    }
+  | {
+      /** Asked for a pull request, and the remote's base already held the work: nothing was pushed or opened. */
+      readonly kind: "in-base";
+      /** The branch on the remote that holds it. */
+      readonly base: string;
+      /** The commit that would have landed. */
+      readonly commit: string;
     };
 
 /** What {@link landRun} needs from the host. */
@@ -338,6 +349,8 @@ export async function existingPullRequest(
  *
  * A pull request already open from the branch into its base is the
  * landing: the branch is pushed to it, and no second one is opened.
+ * A pull request of work the remote's base already holds is never asked for:
+ * it lands `in-base`, with nothing pushed.
  *
  * A run started on an open pull request (`target.pullRequest`) lands only
  * there: its `baseRef` is that pull request's branch, which its commits are
@@ -1187,6 +1200,14 @@ async function openPullRequest(
   const objects = join(await git(host.repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]), "objects");
   const cutAt = target.baseCommit == null ? undefined : { commit: target.baseCommit, objects };
   const into = await baseOnRemote(host, remote, judged, left, cutAt);
+
+  // FIX-3578. Work already on that base has nothing to open a pull request with: a follow-up that adds no commits
+  // after its branch merged still holds the merged ones past its cut, which `refuseEmpty` counts. A branch the
+  // checkout moved to may be someone else's, so its being merged says nothing of this run.
+  const landing = target.checkedCommit ?? catchUp?.tip ?? (await commitAt(git, target.cwd, `refs/heads/${target.branch}`));
+  if (movedFrom === undefined && landing !== undefined && (await remoteBranchHolds(host, judged, into.base, { commit: landing, objects }, left)) === true) {
+    return { kind: "in-base", base: into.base, commit: landing };
+  }
 
   const gh = request.gh ?? "gh";
   // gh runs in an empty directory of its own, never in a checkout whose config the run can write

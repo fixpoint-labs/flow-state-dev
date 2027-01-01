@@ -1164,6 +1164,46 @@ describe("landing a run whose work moved off its branch", () => {
 });
 
 // FIX-2858.
+// FIX-3578. A follow-up runs on its task's branch, whose pull request has merged: the merged commits are still past the
+// branch's cut, so they counted as work to land, and GitHub refused the pull request ("No commits between main and …").
+describe("landing a branch whose pull request merged", () => {
+  /** The run's commit merged into main on the remote, as GitHub merges a pull request, and the branch deleted there. */
+  async function mergedRun() {
+    const run = await runWithCommit();
+    git(run.place.cwd, "push", "-q", upstream.url, "HEAD:refs/heads/fsd/run-1");
+    const work = join(tempDir("land-merger"), "work");
+    git(join(work, ".."), "clone", "-q", upstream.url, work);
+    git(work, "merge", "-q", "--no-ff", "--no-edit", "origin/fsd/run-1");
+    git(work, "push", "-q", "origin", "main");
+    git(upstream.bare, "branch", "-D", "fsd/run-1");
+    return { ...run, target: { cwd: run.place.cwd, branch: "fsd/run-1", baseRef: run.place.repo!.baseRef, baseCommit: run.place.repo!.baseCommit } };
+  }
+
+  it("pushes nothing and asks GitHub nothing when the base holds every commit, and says so", async () => {
+    const { h, target, commit } = await mergedRun();
+
+    const landed = await h.land!({ ...target, checkedCommit: commit }, { kind: "pull-request", title: "t", body: "b", gh });
+
+    expect(landed).toEqual({ kind: "in-base", base: "main", commit });
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+    expect(ghCalls()).toEqual([]);
+  });
+
+  it("pushes the branch and opens a pull request when it gained a commit since", async () => {
+    const { h, place, target } = await mergedRun();
+    writeFileSync(join(place.cwd, "more.txt"), "more\n");
+    git(place.cwd, "add", "more.txt");
+    git(place.cwd, "commit", "-q", "-m", "More");
+    const commit = git(place.cwd, "rev-parse", "HEAD");
+
+    const landed = await h.land!({ ...target, checkedCommit: commit }, { kind: "pull-request", title: "t", body: "b", gh });
+
+    expect(landed).toMatchObject({ kind: "pull-request", url: PR_URL, base: "main" });
+    expect(upstream.rev("refs/heads/fsd/run-1")).toBe(commit);
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toHaveLength(1);
+  });
+});
+
 describe("a run whose base branch is gone from the remote", () => {
   /**
    * The person's checkout on `feature`, pushed and tracking origin/feature, then
