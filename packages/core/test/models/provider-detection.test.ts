@@ -244,6 +244,7 @@ describe("describeModelRoute", () => {
     expect(describeModelRoute("anthropic/claude-opus-5-5", env, { routeOrder: order })).toEqual({ available: true, via: "OpenRouter" });
     expect(describeModelRoute("anthropic/claude-opus-5-5", { ...env, ANTHROPIC_API_KEY: "a" }, { routeOrder: order })).toEqual({ available: true, via: "anthropic key" });
     expect(describeModelRoute("anthropic/claude-opus-5-5", env, { routeOrder: ["direct"] })).toMatchObject({ available: false });
+    expect(describeModelRoute("google/gemma-4-31b-it:free", { ...env, GOOGLE_GENERATIVE_AI_API_KEY: "g" }, { routeOrder: ["direct", ...order] })).toEqual({ available: true, via: "OpenRouter" });
   });
 
   // Settings and hire read this: it must name the account the call will really start on.
