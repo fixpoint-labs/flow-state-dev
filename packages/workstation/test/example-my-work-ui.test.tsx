@@ -27,6 +27,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   cleanup();
+  vi.unstubAllGlobals();
   await closePlugins();
 });
 
@@ -819,6 +820,143 @@ describe("my-work screens", () => {
       expect(screen.queryByText("Look at the settings page")).toBeNull();
       expect(screen.getByRole("status", { name: "Loading your work" })).toBeTruthy();
     }, 60_000);
+
+    /** The browser's own storage, as much of it as the page uses, kept over a reload. */
+    const browserKeeps = () => {
+      const rows = new Map<string, { key: string; user: string; at: number; text: string }>();
+      const answer = (result: unknown) => {
+        const request = { result } as { result: unknown; onsuccess?: () => void };
+        setTimeout(() => request.onsuccess?.());
+        return request;
+      };
+      const store = { getAll: () => answer([...rows.values()]), put: (row: { key: string; user: string; at: number; text: string }) => rows.set(row.key, row), clear: () => rows.clear() };
+      vi.stubGlobal("indexedDB", { open: () => answer({ transaction: () => ({ objectStore: () => store }) }) });
+      return rows;
+    };
+    /** What is still waiting to be kept is, as on a reload. */
+    const close = async (page: { unmount: () => void }) => {
+      window.dispatchEvent(new Event("pagehide"));
+      await act(() => new Promise<void>((done) => setTimeout(done, 50)));
+      page.unmount();
+    };
+    /** Lets nothing through that `held` names until it is let go. */
+    const holding = (fetcher: typeof fetch, held: (path: string) => boolean) => {
+      const wait = gate();
+      const through: typeof fetch = async (input, init) => {
+        if (held(new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://x").pathname)) await wait.passed;
+        return fetcher(input, init);
+      };
+      return { through, letGo: wait.open };
+    };
+    const sketch = () => screen.queryByRole("status", { name: "Loading your work" });
+    const aMoment = () => act(() => new Promise<void>((done) => setTimeout(done, 300)));
+
+    it("opens after a reload on the last list, before Workstation has said a word, and then brings it up to date", async () => {
+      browserKeeps();
+      const { app, show } = await open(helped(REPORT, () => "The settings page loads twice."));
+      const page = show();
+      await request("Look at the settings page");
+      expect(await screen.findByText("The settings page loads twice.", {}, { timeout: 20_000 })).toBeTruthy();
+      await close(page);
+
+      const title = "Look at the plugins page";
+      const sent = await messageTeammate(createClient({ userId: "alice", baseUrl: "", fetcher: app.fetcher }), LEAD, title);
+      const handed = JSON.parse(localStorage.getItem("my-work.handed")!) as { at: number }[];
+      localStorage.setItem("my-work.handed", JSON.stringify([...handed, { ...handed[0], id: sent.requestId, title, at: Date.now() }]));
+      const { through, letGo } = holding(app.fetcher, () => true);
+      show(through);
+      await aMoment();
+      expect(sketch()).toBeNull();
+      expect(buttons(await section("Worth a look"))).toEqual(["Done", "Show all", "Ask for a change", "Copy"]);
+      expect(screen.getByText("The settings page loads twice.")).toBeTruthy();
+      // What isn't there may only not have been read yet.
+      expect(screen.queryByText("Nothing else is under way.")).toBeNull();
+      letGo();
+      expect(await screen.findByText(title, {}, { timeout: 20_000 })).toBeTruthy();
+      expect(sketch()).toBeNull();
+    }, 90_000);
+
+    it("doesn't say after a long break that what was at work then has stopped responding", async () => {
+      const rows = browserKeeps();
+      const working = gate();
+      const { app, show } = await open(
+        teamModel(async ({ last, steps }) => {
+          if (last.includes("Find what rivals charge")) return await working.passed, say("$20.");
+          return last.includes("Launch week") && steps === 0 ? hand([[RESEARCHER, "Size up rivals", "Find what rivals charge"]]) : say("I handed it out.");
+        }),
+      );
+      const page = show();
+      await request("Launch week");
+      expect(await screen.findByText(/^At work for/, {}, later)).toBeTruthy();
+      await close(page);
+      // An hour goes by with the app closed. Workstation goes on with the task meanwhile.
+      const hourOlder = (text: string) => text.replace(/"(updatedAt|startedAt|createdAt)":(\d+)/g, (_, name: string, at: string) => `"${name}":${Number(at) - 3_600_000}`);
+      for (const [key, row] of rows) rows.set(key, { ...row, at: row.at - 3_600_000, text: hourOlder(row.text) });
+      const { through, letGo } = holding(app.fetcher, () => true);
+      show(through);
+      await aMoment();
+      expect(screen.getByText(/^At work for 1 h/)).toBeTruthy();
+      expect(screen.queryByText(/^Not responding/)).toBeNull();
+      letGo();
+      working.open();
+      expect(await section("Recently completed")).toBeTruthy();
+    }, 60_000);
+
+    it("says all is clear after a reload only once it has looked", async () => {
+      browserKeeps();
+      const { app, show } = await open();
+      const page = show();
+      await screen.findByRole("heading", { name: "All clear" }, later);
+      await close(page);
+      const { through, letGo } = holding(app.fetcher, () => true);
+      show(through);
+      await aMoment();
+      expect(screen.getByRole("heading", { name: "Your team’s work" })).toBeTruthy();
+      expect(screen.queryByText(/^Nothing is open/)).toBeNull();
+      letGo();
+      await screen.findByRole("heading", { name: "All clear" }, later);
+      expect(screen.getByText(/^Nothing is open/)).toBeTruthy();
+    }, 40_000);
+
+    it("starts from nothing for another user, and when the last try to open on what was kept failed", async () => {
+      const rows = browserKeeps();
+      const { app, show, Opened } = await open();
+      const page = show();
+      await screen.findByRole("heading", { name: "All clear" }, later);
+      await close(page);
+      const kept = new Map(rows);
+      expect(kept.size).toBeGreaterThan(0);
+      const { through } = holding(app.fetcher, () => true);
+
+      const bobs = render(<FlowProvider userId="bob" baseUrl="" fetcher={through}><Opened /></FlowProvider>);
+      await aMoment();
+      expect(sketch()).toBeTruthy();
+      // Nor does it stay in the browser.
+      expect(rows.size).toBe(0);
+      bobs.unmount();
+
+      for (const [key, row] of kept) rows.set(key, { ...row, text: "{" });
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const broken = show(through);
+      await expect((async () => aMoment())()).rejects.toThrow();
+      broken.unmount();
+      errors.mockRestore();
+      show(through);
+      await aMoment();
+      expect(sketch()).toBeTruthy();
+    }, 40_000);
+
+    it("shows no part of the page on the first open until all of it is there", async () => {
+      const { app, show } = await open();
+      const { through, letGo } = holding(app.fetcher, (path) => path.endsWith("/my-work/views/summaries"));
+      show(through);
+      await aWhile();
+      expect(sketch()).toBeTruthy();
+      expect(screen.queryByLabelText(/^Hand the team something big/)).toBeNull();
+      letGo();
+      await screen.findByRole("heading", { name: "All clear" }, later);
+      expect(sketch()).toBeNull();
+    }, 40_000);
 
     it("never keeps a report in sight, whatever the helper model says it asks", async () => {
       const said = "Codex’s four variations are on the UX Studio page: nested sessions, compact rows with dates, attention-first ordering and expandable session cards.";

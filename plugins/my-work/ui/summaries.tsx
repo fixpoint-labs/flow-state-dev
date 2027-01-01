@@ -1,13 +1,17 @@
 /** One line about each text, and the sentence in it that asks something of you, from the small helper model and kept, so each is read once. */
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { Client } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { errorText, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { gist } from "./gist";
-import { perClient, useSource, viewOf } from "./store";
+import { remember, remembered } from "./remember";
+import { isRead, perClient, useSource, viewOf } from "./store";
 
 const FLOW = "my-work";
 /** As many as one call takes, and as much of each as it is shown. */
 const AT_ONCE = 6;
+/** As many as are held on to here. The view has them soon after. */
+const NEWEST = 100;
 const START = 5_000;
 const END = 2_500;
 
@@ -35,13 +39,17 @@ interface Summaries {
 }
 const Shared = createContext<Summaries | undefined>(undefined);
 
+const written = (client: Client) => viewOf<{ lines: Note[] }>(client, FLOW, "summaries");
+/** Whether the lines written so far are at hand. */
+export const useWritten = () => isRead(useSource(written(useClient())));
+
 /** Writes the lines that are missing for what is drawn inside it, a few at a time. */
 export function WithSummaries({ children }: { children: ReactNode }) {
   const client = useClient();
-  const { value, current } = useSource(viewOf<{ lines: Note[] }>(client, FLOW, "summaries"));
+  const { value, current } = useSource(written(client));
   const run = useRun(FLOW);
-  // Also when the page is left before the view has them, so no card changes its place on coming back.
-  const held = perClient(client, "written", (): { notes: readonly Note[] } => ({ notes: [] }));
+  // Also when the page is left or reloaded before the view has them, so no card changes its place on coming back.
+  const held = perClient(client, "written", (): { notes: readonly Note[] } => ({ notes: JSON.parse(remembered(client, "written")?.text ?? "[]") as Note[] }));
   const [fresh, setFresh] = useState(held.notes);
   const [problem, setProblem] = useState<string>();
   const lines = useMemo(() => new Map([...(value?.lines ?? []), ...fresh].map((note) => [note.key, note])), [value, fresh]);
@@ -66,7 +74,8 @@ export function WithSummaries({ children }: { children: ReactNode }) {
     run<{ lines: Note[] }>("summarize", { items: next.map(([key, text]) => ({ key, text: shown(text) })) })
       .then(
         (done) => {
-          held.notes = [...held.notes, ...done.lines];
+          held.notes = [...held.notes, ...done.lines].slice(-NEWEST);
+          remember(client, "written", () => JSON.stringify(held.notes));
           setFresh(held.notes);
         },
         (error) => {
@@ -75,7 +84,7 @@ export function WithSummaries({ children }: { children: ReactNode }) {
         },
       )
       .finally(() => setBusy(false));
-  }, [known, busy, problem, asks, lines, run, held]);
+  }, [client, known, busy, problem, asks, lines, run, held]);
   const shared = useMemo(() => ({ lines, want }), [lines, want]);
   return (
     <Shared.Provider value={shared}>

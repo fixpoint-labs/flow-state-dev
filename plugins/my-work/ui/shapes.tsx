@@ -33,22 +33,31 @@ export function Shapes({ of, most = 2, label }: { of: "cards" | "rows"; most?: n
   );
 }
 
-/** The whole page, before anything of it is known. */
-export const PageShapes = () => (
-  <div className="of-office" data-view="work" role="status" aria-label="Loading your work">
-    <div className="of-main">
-      <div className="of-shapes" aria-hidden>
-        <Bar of={34} thick={24} />
-        <Bar of={100} thick={40} />
+/** The whole page, before anything of it is known: what will be there, where it will be. */
+export const PageShapes = ({ floor }: { floor: boolean }) => (
+  <div className="of-office of-sketch" data-view={floor ? "floor" : "work"} role="status" aria-label="Loading your work">
+    <div className="of-main" aria-hidden>
+      <div className="of-top">
+        <Bar of={30} thick={24} />
+        <b className="of-shape-views" />
       </div>
-      <div className="of-work" aria-hidden>
-        <div className="of-column">
-          <Shapes of="cards" />
-        </div>
-        <div className="of-column">
-          <Shapes of="rows" />
-        </div>
+      <div className="of-request">
+        <Bar of={52} thick={14} />
+        <b />
+        <b />
       </div>
+      {floor ? (
+        <b className="of-shape-floor" />
+      ) : (
+        <div className="of-work">
+          <div className="of-column">
+            <Shapes of="cards" />
+          </div>
+          <div className="of-column">
+            <Shapes of="rows" />
+          </div>
+        </div>
+      )}
     </div>
   </div>
 );

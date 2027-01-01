@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { lookOf } from "./bot";
-import { type Ask, type Facts, inOrder, LEAD, type Task, type Teammate, type Waiting } from "./rules";
+import { type Ask, type Facts, inOrder, LEAD, SILENT_AFTER, type Task, type Teammate, type Waiting } from "./rules";
 import { useSource, useSources, viewOf } from "./store";
 
 const TEAM = "workforce-roster";
@@ -29,6 +29,10 @@ export interface Office {
   /** Undefined until the team and its tasks were read. */
   readonly facts: Facts | undefined;
   readonly presence: Readonly<Record<string, Presence>>;
+  /** Everyone's `presence` is known too, as far as it can be read. */
+  readonly complete: boolean;
+  /** Read anew since the page was opened. Until then it is what the page showed last, and nothing missing from it is known to be missing. */
+  readonly current: boolean;
   readonly failed: string | undefined;
   readonly refresh: () => void;
 }
@@ -44,7 +48,7 @@ const BOARD_EVERY = 2_000;
 export function useOffice(everyone: boolean): Office {
   const client = useClient();
   const listed = viewOf<Listed[]>(client, TEAM, "roster");
-  const tasks = viewOf<Board>(client, TEAM, "inbox", { done: true }, BOARD_EVERY);
+  const tasks = viewOf<Board>(client, TEAM, "inbox", { done: true }, { minIntervalMs: BOARD_EVERY });
   const roster = useSource(listed);
   const board = useSource(tasks);
   const workers = useMemo(() => (roster.value ?? []).flatMap(({ id }) => (everyone || id === LEAD ? [id] : [])), [roster.value, everyone]);
@@ -68,15 +72,21 @@ export function useOffice(everyone: boolean): Office {
           ),
     [roster.value],
   );
+  const current = roster.current && board.current;
+  // From last time, a task that was at work then may have got on since: it hasn't stopped responding for all we know.
+  const tasksNow = useMemo(
+    () => (current ? board.value?.tasks : board.value?.tasks.map((task) => (task.status === "running" && board.at - (task.updatedAt ?? 0) < SILENT_AFTER ? { ...task, updatedAt: Date.now() } : task))),
+    [board.value, board.at, current],
+  );
   const facts = useMemo(
-    () => (team === undefined || board.value === undefined ? undefined : { team, tasks: board.value.tasks, waiting: board.value.items, replying: new Set(Object.keys(presence).filter((id) => presence[id]!.replying)) }),
-    [team, board.value, presence],
+    () => (team === undefined || board.value === undefined || tasksNow === undefined ? undefined : { team, tasks: tasksNow, waiting: board.value.items, replying: new Set(Object.keys(presence).filter((id) => presence[id]!.replying)) }),
+    [team, board.value, tasksNow, presence],
   );
   const refresh = useCallback(() => {
     listed.refresh();
     tasks.refresh();
   }, [listed, tasks]);
-  return { facts, presence, failed: roster.failed ?? board.failed, refresh };
+  return { facts, presence, complete: facts !== undefined && workers.every((worker) => presence[worker] !== undefined), current, failed: roster.failed ?? board.failed, refresh };
 }
 
 /** The time, read again every `every` ms. */

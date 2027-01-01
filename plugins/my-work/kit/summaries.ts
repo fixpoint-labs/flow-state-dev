@@ -11,7 +11,7 @@ const LONGEST = 220;
 const line = z.object({ key: z.string(), line: z.string(), /** What it asks of the user, in its own words. Empty when it asks nothing. */ ask: z.string() });
 const keptSchema = z.object({ lines: z.array(line) });
 type Kept = z.infer<typeof keptSchema>;
-const resources = { workAsks: defineResource({ scope: "user", flowIsolation: false, stateSchema: keptSchema, default: { lines: [] } as Kept }) } as const;
+const resources = { workAsks: defineResource({ ref: "my-work/summaries", scope: "user", flowIsolation: false, stateSchema: keptSchema, default: { lines: [] } as Kept }) } as const;
 // The context a block gets isn't typed by the resources it declares.
 const keptOf = (ctx: BlockContext) => (ctx.resources as unknown as { workAsks: { readonly state: Kept } }).workAsks;
 

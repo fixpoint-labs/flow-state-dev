@@ -11,13 +11,33 @@ import { COMPARED, SAMPLE_ASK, SAMPLE_ANSWER, SAMPLE_REQUEST, useSample, useSamp
 import { Stage, useDesks } from "./stage";
 import { type Offering, useOffers } from "./offers";
 import { PageShapes } from "./shapes";
-import { Fleeting, useLeft, useLeftPlace } from "./store";
-import { WithNote, WithSummaries } from "./summaries";
+import { useRemembered } from "./remember";
+import { Fleeting, useLast, useLeft, useLeftPlace } from "./store";
+import { useWritten, WithNote, WithSummaries } from "./summaries";
 import { useWork, type Work, WorkLine, WorkList } from "./work";
 import "./my-work.css";
 
+/** It opens on what it showed last, once the browser has handed that over, which is at once. */
+export default function MyWork(props: WorkstationPageProps) {
+  return useRemembered(useClient()) ? <Page {...props} /> : null;
+}
+
+/** With less than everything, the page opens after this long rather than stay a sketch. */
+const LATE = 8_000;
+/** Whether to draw the page rather than its sketch: once all of it is there, and from then on for good. */
+function useDrawn(has: boolean, complete: boolean): boolean {
+  const client = useClient();
+  const [late, setLate] = useState(false);
+  const last = useLast(client, "drawn", has && (complete || late) ? true : undefined) === true;
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), LATE);
+    return () => clearTimeout(timer);
+  }, []);
+  return has && (complete || last || late);
+}
+
 /** Which of its two views is open is in the address, so a reload or a link lands on it. */
-export default function MyWork({ item, openPage, ...links }: WorkstationPageProps) {
+function Page({ item, openPage, ...links }: WorkstationPageProps) {
   const view = item === "floor" ? "floor" : "work";
   const onView = useCallback((next: string) => openPage("my-work", next === "floor" ? "floor" : undefined), [openPage]);
   const live = useOffice(view === "floor");
@@ -29,7 +49,9 @@ export default function MyWork({ item, openPage, ...links }: WorkstationPageProp
   const opened = useOpenDesk();
   const now = useNow(2_000);
   const work = useWork(office, now);
-  const { offerings, putAside } = useOffers(now);
+  const { offerings, putAside, ...offers } = useOffers(now);
+  const written = useWritten();
+  const drawn = useDrawn(facts !== undefined, offers.complete && (view === "floor" ? office.complete : written && work.jobs !== undefined));
   const request = useRequest(office.presence[LEAD]?.conversation, work.hand, live.facts);
   const sampleButton = useRef<HTMLButtonElement>(null);
   const [back, setBack] = useState(false);
@@ -52,11 +74,11 @@ export default function MyWork({ item, openPage, ...links }: WorkstationPageProp
             }}
           />
         </Fleeting.Provider>
-      ) : facts === undefined ? (
-        failed === undefined ? <PageShapes /> : null
+      ) : facts === undefined || !drawn ? (
+        facts === undefined && failed !== undefined ? null : <PageShapes floor={view === "floor"} />
       ) : (
         <WithSummaries>
-        <RealOffice offerings={offerings} onOfferAside={putAside} openPage={openPage} onAside={onAside} onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} sampleButton={sampleButton} onSample={() => setSample(true)} {...links} />
+        <RealOffice checked={work.current && offers.current} offerings={offerings} onOfferAside={putAside} openPage={openPage} onAside={onAside} onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} sampleButton={sampleButton} onSample={() => setSample(true)} {...links} />
         </WithSummaries>
       )}
     </Screen>
@@ -177,6 +199,7 @@ function useRequest(conversation: string | undefined, onHand: (one: Handed) => v
 }
 
 interface RealProps extends Pick<WorkstationLinks, "openPage" | "openTask" | "openTeammate"> {
+  readonly checked: boolean;
   readonly offerings: readonly Offering[];
   readonly onOfferAside: (flow: string, id: string, away: boolean) => void;
   /** The drawing is on show, not the list of work. */
@@ -191,7 +214,7 @@ interface RealProps extends Pick<WorkstationLinks, "openPage" | "openTask" | "op
   readonly onSample: () => void;
   readonly onAside: (id: string, away: boolean) => void;
 }
-function RealOffice({ offerings, onOfferAside, onAside, onFloor, onView, work, office, facts, opened, request, sampleButton, onSample, ...links }: RealProps) {
+function RealOffice({ checked, offerings, onOfferAside, onAside, onFloor, onView, work, office, facts, opened, request, sampleButton, onSample, ...links }: RealProps) {
   // Papers only fly over the drawing.
   const still = useReducedMotion() || !onFloor;
   const { sent, land: landRequest, clear, answered, setAnswered } = request;
@@ -258,7 +281,7 @@ function RealOffice({ offerings, onOfferAside, onAside, onFloor, onView, work, o
               opener.current = from;
               setOpen(id);
             }}
-          /> : <WorkLine work={work} desks={desks} offerings={offerings} now={now} />}
+          /> : <WorkLine work={work} desks={desks} offerings={offerings} now={now} checked={checked} />}
           {onFloor || isNew ? (
             <button ref={sampleButton} type="button" className="wsp-btn" data-look={isNew ? undefined : "quiet"} onClick={onSample}>
               Watch a sample
@@ -271,7 +294,7 @@ function RealOffice({ offerings, onOfferAside, onAside, onFloor, onView, work, o
         ) : (
           <RequestBox label={onFloor ? "Hand the team something big and watch the lamps come on." : "Hand the team something big. Chief of Staff splits it up, and the answer comes back here."} form={doorway} request={request} problem={request.problem ?? (onFloor ? request.failure : undefined)} suggest={isNew && EXAMPLE_FOR.every((name) => facts.team.some((one) => one.name === name))} />
         )}
-        {onFloor ? <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} /> : <WorkList work={work} facts={facts} desks={desks} offerings={offerings} onOfferAside={onOfferAside} now={now} onAside={onAside} {...links} />}
+        {onFloor ? <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} /> : <WorkList work={work} facts={facts} desks={desks} offerings={offerings} onOfferAside={onOfferAside} now={now} checked={checked} onAside={onAside} {...links} />}
       </div>
       {onFloor ? panel : null}
       <Announce>{sent !== undefined ? "Chief of Staff has your request." : fresh ? "Your answer is ready on Chief of Staff’s desk." : ""}</Announce>
@@ -392,17 +415,17 @@ function SampleWork({ onEnd, onView, moved }: SampleProps) {
   const { desks, now } = useDesks(facts, true);
   const [marks, setMarks] = useState<Readonly<Record<string, { done?: boolean; kept?: boolean; looked?: boolean }>>>({});
   const mark = (those: readonly Job[], what: { done?: boolean; kept?: boolean; looked?: boolean }) => setMarks((was) => ({ ...was, ...Object.fromEntries(those.map(({ key }) => [key, { ...was[key], ...what }])) }));
-  const work: Work = { jobs, rescued: NOBODY, hand: nothing, settle: (those) => mark(those, { done: true, kept: false }), keep: (job) => mark([job], { done: false, kept: true }), look: (job) => mark([job], { looked: true }), markOf: ({ key }) => ({ done: false, kept: false, looked: false, ...marks[key] }) };
+  const work: Work = { jobs, current: true, rescued: NOBODY, hand: nothing, settle: (those) => mark(those, { done: true, kept: false }), keep: (job) => mark([job], { done: false, kept: true }), look: (job) => mark([job], { looked: true }), markOf: ({ key }) => ({ done: false, kept: false, looked: false, ...marks[key] }) };
   return (
     <WithNote text={COMPARED} ask={SAMPLE_ASK}>
     <div className="of-office" data-view="work" ref={top} tabIndex={-1} aria-label="Sample" role="group">
       <div className="of-main">
         <SampleNote onRemove={onEnd}>{over ? "Your answer got it finished. On your own work you can ask for changes too." : "An invented team and invented work. Answer the question to see it carry on. Nothing is sent."}</SampleNote>
         <header className="of-top">
-          <WorkLine work={work} desks={desks} now={now} />
+          <WorkLine work={work} desks={desks} now={now} checked />
           <Views onFloor={false} onView={onView} />
         </header>
-        <WorkList work={work} facts={facts} desks={desks} now={now} play={answer} />
+        <WorkList work={work} facts={facts} desks={desks} now={now} checked play={answer} />
       </div>
     </div>
     </WithNote>
