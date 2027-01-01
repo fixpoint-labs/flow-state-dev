@@ -15,7 +15,8 @@ export function namesItem(message: string, record: Pick<WorkItemRecord, "type" |
   const said = new Set(wordsOf(message));
   const key = record.key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (new RegExp(`(?<![\\p{L}\\p{N}])${key}(?![\\p{L}\\p{N}])`, "iu").test(message)) return true;
-  const number = /(?:^|\D)(\d+)$/.exec(record.key)?.[1];
+  // The `412` of `acme/api/412`, never the last digit of a key like `k2m7`.
+  const number = /(?:^|[/#-])(\d+)$/.exec(record.key)?.[1];
   if (number !== undefined && said.has(number)) return true;
   const typeWords = new Set(wordsOf(record.type));
   const title = wordsOf(record.spokenTitle ?? "").filter((word) => !SMALL_WORDS.has(word) && !typeWords.has(word));

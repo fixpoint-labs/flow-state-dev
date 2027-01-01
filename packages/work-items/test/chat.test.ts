@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { workItemTools } from "../src/index";
+import { namesItem } from "../src/named";
 import { bootApp, reportType } from "./harness";
 
 type App = Awaited<ReturnType<typeof bootApp>>;
@@ -103,6 +104,25 @@ describe("the rest of what a model may do in chat", () => {
     expect(await statusOf(login)).toBe("defined");
     // Stopping is a press of the person's own.
     expect((await alice.tell("Stop the login redirect", press("stop"))).said).toContain("buttons");
+  });
+
+  it("reopens nothing when two closed items fit what was said, also under different titles", async () => {
+    const { alice, add, statusOf } = await desk();
+    const [short, long] = [await add("Login redirect"), await add("Login page redirect")];
+    for (const { key } of [short, long]) await alice.act("press", { type: "report", key, press: "cancel" });
+    const reopen = { toolName: "changeWorkItem", args: { type: "report", key: short.key, press: "reopen" } };
+    const { said } = await alice.tell("Reopen the login page redirect", reopen);
+    expect([await statusOf(short), await statusOf(long)]).toEqual(["cancelled", "cancelled"]);
+    expect(said).toContain(long.key);
+    await alice.tell("Reopen the login redirect", reopen);
+    expect(await statusOf(short)).toBe("proposed");
+  });
+
+  it("knows an item by the number its key ends in, and not by a digit that only happens to be last", () => {
+    const named = (message: string, key: string) => namesItem(message, { type: "report", key, spokenTitle: null });
+    expect(named("cancel #412", "github.com/acme/api/412")).toBe(true);
+    expect(named("cancel 412", "FIX-412")).toBe(true);
+    expect(named("cancel the last 7 reports", "qbd4kmn2r7")).toBe(false);
   });
 
   it("keeps a change they asked for only in their own words", async () => {
