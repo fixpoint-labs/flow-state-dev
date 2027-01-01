@@ -325,7 +325,7 @@ function workingUnder(open: readonly Task[], now: number): Map<string, { leaseUn
  * query. A session the caller can't reach answers none.
  */
 async function recordedIn(ctx: BlockContext, session: string): Promise<SessionPullRequest[]> {
-  const entries = await entriesAcrossSessions(ctx.resources, OBSERVED_PULL_REQUESTS, { session }, SESSION_PULL_REQUESTS_PAGE);
+  const entries = await entriesAcrossSessions(ctx.resources, OBSERVED_PULL_REQUESTS, { session });
   return entries.flatMap((entry) => sessionPullRequestOf(entry.value) ?? []).slice(0, SESSION_PULL_REQUESTS_PAGE);
 }
 

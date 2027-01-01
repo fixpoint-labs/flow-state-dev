@@ -9,8 +9,8 @@ import type { AcrossSessionsEntry, AcrossSessionsWhere } from "../types/resource
  * Every entry of collection `name`, each with the session that holds it, or
  * none where the flow installs no such collection in session scope. `where`
  * narrows it in the store's query; `enough` stops paging once that many
- * entries are read. A page can be empty while more follow, so only an absent
- * `next` ends it.
+ * entries are read, those the caller then drops included. A page can be empty
+ * while more follow, so only an absent `next` ends it.
  *
  * `reach` is `ctx.resources`, which refuses a run a webhook started. Pass
  * `heldSessionReach(ctx)` only for a read that starts from what the server

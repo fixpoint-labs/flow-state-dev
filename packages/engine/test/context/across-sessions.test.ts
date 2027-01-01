@@ -11,7 +11,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { defineFlow, defineResourceCollection, handler } from "@flow-state-dev/core";
-import { entriesAcrossSessions, heldSessionReach } from "@flow-state-dev/core/internal";
+import { entriesAcrossSessions, heldSessionReach, type HeldSessionSeam } from "@flow-state-dev/core/internal";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { createFlowRegistry, defaultBodyUserIdPrincipalResolver, runAction } from "../../src";
 import { createInboundTransportHost, createInMemoryBus, createInMemoryStores, type PrincipalResolver } from "../../src/host";
@@ -200,7 +201,7 @@ describe("ctx.resources.acrossSessions()", () => {
     await env.seedIn(alpha, "a", Array.from({ length: 60 }, (_, i) => ({ key: String(i), text: "mine" })));
     await env.seedIn(beta, "b", [{ key: "1", text: "theirs" }]);
     await env.seedIn(beta, "bob-s", [{ key: "1", text: "bob's" }], env.as("bob"));
-    const sessions = (reach: (ctx: any) => any): Op => async (ctx) => {
+    const sessions = (reach: (ctx: BlockContext) => Pick<HeldSessionSeam, "acrossSessions">): Op => async (ctx) => {
       const entries = await entriesAcrossSessions(reach(ctx), "notes");
       return { read: entries.length, sessions: [...new Set(entries.map((entry) => entry.session))] };
     };
