@@ -26,12 +26,11 @@ import {
   INTENT_NAME_REGEX,
   canonicalizeIntentName,
   GATEWAY_ENV_VARS,
-  NOT_ALLOWED,
   PROVIDER_ENV_VARS,
   type ParsedModelString,
 } from "./providerDetection";
 import { createFallbackModel, type FallbackModelEntry } from "./fallbackModel";
-import { modelKey, routesInOrder } from "./model-list";
+import { modelKey, NOT_ALLOWED, routesInOrder } from "./model-list";
 import { moveOnFor, Rests, type ModelFallback } from "./move-on";
 import { wrapAiSdkModel } from "./createAiSdkModelResolver";
 import { keyEnding, paidFrom } from "./model-account";

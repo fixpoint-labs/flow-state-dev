@@ -57,6 +57,13 @@ export type MixinPresetCtx<TSessionState = any> = BlockContext<
   [TSessionState] extends [object] ? TSessionState : Record<string, unknown>
 >;
 
+// FIX-2686.
+/**
+ * What a generator's `disabledTools` turns off: the tools named, or, with
+ * `except`, every tool but those named, one added later included.
+ */
+export type DisabledTools = readonly string[] | { readonly except: readonly string[] };
+
 /**
  * A preset definition — a partial block config. TSessionState flows from
  * the mixin's sessionStateSchema so preset callbacks get typed ctx.
@@ -134,6 +141,16 @@ export type PresetDef<TSessionState = any> = {
    * (`{ afterRequestId }`). A function is resolved on every run.
    */
   history?: ItemQuery | ((ctx: BlockContext) => MaybePromise<ItemQuery>);
+
+  // FIX-2686.
+  /**
+   * Tools to turn off on the generator that installs the mixin, for a run:
+   * names, or `{ except }` to keep only those named. It covers every tool the
+   * generator would offer, not only the mixin's own, and can only take tools
+   * away: a tool stays on when the generator's own `disabledTools` and every
+   * mixin's leave it on. Read once, when the run starts. Generator only.
+   */
+  disabledTools?: (ctx: MixinPresetCtx<TSessionState>) => MaybePromise<DisabledTools>;
 
   /**
    * Fills for the hook blocks a consuming block places: hook name to the

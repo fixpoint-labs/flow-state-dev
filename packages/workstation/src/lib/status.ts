@@ -24,6 +24,7 @@ import type { BotStatus } from "./looks";
 import { useInbox, useWorkerSessions } from "./sessions";
 import { taskPresentation } from "./task-presentation";
 import { age, useNow } from "./use-watch";
+import { moveOf, type WorkingMove } from "./working-move";
 
 /** Everything the line is read from. */
 export interface StatusInputs {
@@ -53,6 +54,8 @@ export interface Status {
   needsYou: boolean;
   /** How its bot shows it: what the status line says, as a state (`lib/looks`). */
   state: BotStatus;
+  /** What the answering line's dots do while it lasts; the small dots when absent. */
+  move?: WorkingMove;
 }
 
 /** One thing that waits on you: its key (one per approval or question, or per hold of a task, for the notifier), what it asks, and the session it waits in. */
@@ -175,11 +178,13 @@ function argsOf(call: ToolOutputItem): unknown {
   }
 }
 
-const doing = (text: string): Status => ({ text, tone: PLAIN, needsYou: false, state: "running" });
+const doing = (text: string, move: WorkingMove = "dots"): Status => ({ text, tone: PLAIN, needsYou: false, state: "running", move });
 const WAITING_ON_YOU: Status = { text: "waiting on you", tone: NEEDS_OK, needsYou: true, state: "needs" };
 const THINKING = doing("thinking");
 /** Between steps: the one just done, and the model choosing what comes next. */
 const decidingAfter = (done: string) => doing(`${done}, deciding next`);
+/** After a step that failed: picking what to try instead. */
+const FAILED_STEP = doing("a step failed, deciding next", "bounce");
 
 /**
  * What a turn's tail says it is doing, from its lines: a steps line's call
@@ -194,11 +199,11 @@ function tailStep(last: ItemLine, nameOf: ((id: string) => string | undefined) |
   }
   if (last.kind === "data" && last.item.dataType === SENT_MESSAGE_DATA_TYPE) {
     const value = last.item.value as Partial<SentMessageValue>;
-    if (value.refused !== undefined) return decidingAfter("a step failed");
+    if (value.refused !== undefined) return FAILED_STEP;
     const target = targetOf("tell", value, nameOf);
     // A send that waits on its answer in this turn is still under way.
     const waits = value.wait?.status === "waiting" || value.wait?.status === "running";
-    return waits ? doing(`${TOOL_VERB_MAP.tell!.present}${target}`) : decidingAfter(`${TOOL_VERB_MAP.tell!.singular}${target}`);
+    return waits ? doing(`${TOOL_VERB_MAP.tell!.present}${target}`, moveOf("tell")) : decidingAfter(`${TOOL_VERB_MAP.tell!.singular}${target}`);
   }
   // A turn that is over describes nothing now: a call still marked running there never finished.
   if (last.kind !== "steps" || last.ended === true) return THINKING;
@@ -206,12 +211,12 @@ function tailStep(last: ItemLine, nameOf: ((id: string) => string | undefined) |
   for (let i = calls.length - 1; i >= 0; i--) {
     const step = stepOf(calls[i]!, false);
     if (step.state === "waiting") return WAITING_ON_YOU;
-    if (step.state === "running") return doing(`${knownToolVerbs(step.tool)?.present ?? "using a tool"}${targetOf(step.tool, argsOf(calls[i]!), nameOf)}`);
+    if (step.state === "running") return doing(`${knownToolVerbs(step.tool)?.present ?? "using a tool"}${targetOf(step.tool, argsOf(calls[i]!), nameOf)}`, moveOf(step.tool));
   }
   const done = calls.at(-1);
   if (done === undefined) return THINKING;
   const step = stepOf(done, false);
-  if (step.state === "error") return decidingAfter("a step failed");
+  if (step.state === "error") return FAILED_STEP;
   return decidingAfter(`${knownToolVerbs(step.tool)?.singular ?? "used a tool"}${targetOf(step.tool, argsOf(done), nameOf)}`);
 }
 

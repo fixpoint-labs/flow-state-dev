@@ -31,7 +31,7 @@ export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "
 /**
  * Its run opened pull requests and waits on them to merge or close: the
  * board's `pullRequests`, filled only while that wait is open and unanswered.
- * The panel, the card and the popup all read *PR open* from this one fact.
+ * The panel, the card and the popup all read *Waiting on PR* from this one fact.
  */
 export const waitsOnPullRequest = (task: Pick<CodingBoardTask, "status" | "pullRequests">): boolean =>
   task.status === "waiting" && task.pullRequests.length > 0;
@@ -163,8 +163,8 @@ export function waitsOnLine(task: Pick<CodingBoardTask, "status" | "pullRequests
 export const harnessOf = (task: Pick<CodingBoardTask, "harness">): string | undefined => (task.harness == null ? undefined : harnessName(task.harness));
 
 /** The kind of place a task was filed to: what its card and its sheet each put in words. */
-export function placeOf(to: NonNullable<CodingBoardTask["destination"]>): "current-branch" | "pull-request" | "local-branch" | "new-pull-request" {
-  if (to.workIn === "current-branch") return "current-branch";
+export function placeOf(to: NonNullable<CodingBoardTask["destination"]>): "current-branch" | "temp-folder" | "pull-request" | "local-branch" | "new-pull-request" {
+  if (to.workIn !== "worktree") return to.workIn;
   if (to.pullRequest !== null) return "pull-request";
   return to.landOn === "local-branch" ? "local-branch" : "new-pull-request";
 }
@@ -175,6 +175,7 @@ export function destinationLabel(task: Pick<CodingBoardTask, "destination" | "la
   if (to == null || task.landed != null) return undefined;
   const place = placeOf(to);
   if (place === "current-branch") return "current branch";
+  if (place === "temp-folder") return "temp folder";
   if (place === "pull-request") return `for #${to.pullRequest}`;
   if (place === "local-branch") return "local branch";
   // Ended with none opened (it changed nothing, or failed), the card promises none.

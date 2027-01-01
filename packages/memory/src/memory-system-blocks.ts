@@ -26,6 +26,7 @@ import type { ResolvedRelationsConfig } from './internal/config'
 import { memorySystemResource, DEFAULT_CONSOLIDATION_CONFIG, DEFAULT_PRUNE_CONFIG } from './memory-system'
 import type { MemorySystemState, ReadMessage } from './memory-system'
 import { findBestOverlap } from '@flow-state-dev/core/helpers'
+import { withoutOutsideTurns } from '@flow-state-dev/core/internal'
 import { canonicalizeSubject } from './internal/helpers'
 import { episodicResourceOf, semanticResourceOf } from './internal/tier-resources'
 import { createDigestMemoryResource } from './digest-memory'
@@ -480,7 +481,16 @@ function messagesAfterWatermark(
   allItems: ReadonlyArray<Record<string, any>>,
   lastProcessedIndex: number,
 ): Array<Record<string, any>> {
-  return allItems.filter((item, idx) => idx > lastProcessedIndex && item.type === 'message')
+  const fresh = new Set(allItems.slice(lastProcessedIndex + 1))
+  return keepableMessages(allItems).filter((item) => fresh.has(item))
+}
+
+/**
+ * The messages of `items` that memory may keep: none from a turn that text from outside started, whose words
+ * aren't the user's.
+ */
+function keepableMessages(items: ReadonlyArray<Record<string, any>>): Array<Record<string, any>> {
+  return withoutOutsideTurns(items).filter((item) => item.type === 'message')
 }
 
 /**
@@ -526,7 +536,7 @@ function unreadMessages(
 ): Array<Record<string, any>> {
   if (state.readMessages == null) return messagesAfterWatermark(allItems, state.lastProcessedIndex)
   const read = new Set(state.readMessages.map((message) => message.id))
-  return allItems.filter((item) => item.type === 'message' && !read.has(item.id))
+  return keepableMessages(allItems).filter((item) => !read.has(item.id))
 }
 
 /**

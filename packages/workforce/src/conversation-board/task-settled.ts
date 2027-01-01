@@ -74,6 +74,8 @@ import { noteTaskAnswer } from "@flow-state-dev/orchestration/task-board";
 import { admitOwnTask, markAdmittedTask } from "./task-admission";
 import { noteTaskEndingRead, taskEndingReadsStateSchema } from "./task-ending-read";
 import { messageTurnStateSchema } from "../messages/hop";
+import { markTurnFrom } from "../messages/outside-text";
+import { claimedTask } from "./held-task";
 import { answerTextOf, delegateAnswerMetadata } from "./delegate-answer";
 import { ENDING_FOR_THE_MODEL, resultLineOf, writeResultLine } from "./result-line";
 import type { TaskResultValue } from "../messages/line-values";
@@ -430,6 +432,8 @@ export function taskSettledEntry(options: TaskSettledOptions) {
       // Before any path that may wake a turn: the task says how that turn runs.
       const turnState = options.turnStateOf?.(row);
       if (turnState !== undefined) await ctx.request.atomicState(() => turnState);
+      // The turn an ending wakes is marked when the ended task is, or, in a task's session, the task it goes on with.
+      await markTurnFrom(ctx, row, (await claimedTask(ctx))?.row);
       await beforeAcknowledge(ctx, notice);
       if (row.resultTo === "conversation" && notice.waitedOn !== true) {
         return settleConversationResult(ctx, ref, row, notice);
