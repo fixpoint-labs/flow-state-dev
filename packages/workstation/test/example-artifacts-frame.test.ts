@@ -145,7 +145,7 @@ describe("what an app keeps, as rules", () => {
     expect(sizeOf({ ab: "cde", f: "" })).toBe(6);
     expect(applyData({}, [{ op: "set", key: "k", value: "v".repeat(LIMITS.data - 1) }])).toBeDefined();
     expect(() => applyData({}, [{ op: "set", key: "k", value: "v".repeat(LIMITS.data) }])).toThrow(/200,000/);
-    // A clear in the same change frees the room first.
+    // A clear in the same change frees the space first.
     expect(applyData({ k: "v".repeat(LIMITS.data - 1) }, [{ op: "clear" }, { op: "set", key: "n", value: "1" }])).toEqual({ n: "1" });
   });
 
