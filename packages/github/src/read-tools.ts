@@ -131,7 +131,8 @@ export function githubReadTools(options: GitHubReadToolsOptions) {
     description:
       "Read GitHub's REST API (GET only) as the operator. `path` is the part after https://api.github.com, such as " +
       "/repos/OWNER/REPO/pulls/12 (mergeable, mergeable_state \"dirty\" means conflicts, merged_by, merged_at), " +
-      "/repos/OWNER/REPO/commits/SHA/check-runs, /repos/OWNER/REPO/actions/runs/RUN_ID/jobs, or /repos/OWNER/REPO/pulls/12/reviews. " +
+      "/repos/OWNER/REPO/commits/SHA/check-runs (each check's conclusion), /repos/OWNER/REPO/commits/SHA/status (each status's state), " +
+      "/repos/OWNER/REPO/actions/runs/RUN_ID/jobs, or /repos/OWNER/REPO/pulls/12/reviews. " +
       "It can't comment, push, merge or change anything.",
     inputSchema: z.object({ path: z.string().min(1).describe("A REST path starting with /, with any query string") }),
     outputSchema: readOutputSchema,
