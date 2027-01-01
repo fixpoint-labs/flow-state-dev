@@ -183,7 +183,6 @@ export function useRule() {
 
 // --- Handing a finding on ---------------------------------------------------------------------
 
-const idsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 export interface Taker {
   readonly id: string;
   readonly name: string;
