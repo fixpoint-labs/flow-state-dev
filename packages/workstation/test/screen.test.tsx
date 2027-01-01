@@ -193,7 +193,8 @@ describe("the workstation screen", () => {
     const researcherAnswers = lab.holdNextTurn("teammates.researcher");
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
     const line = await within(conversation()).findByRole("button", { name: /^Messaged Researcher: / }, FEED_READ);
-    expect(line.querySelector("[data-sent-status]")?.textContent).toBe("delivered");
+    const status = () => line.closest("[data-line=sent]")!.querySelector("[data-task-status]")?.textContent;
+    expect(status()).toBe("told");
 
     // Opened from the keyboard: the line has focus when it opens.
     line.focus();
@@ -207,7 +208,7 @@ describe("the workstation screen", () => {
     await waitFor(() => expect(popup.querySelector('[data-line="received"]')?.textContent).toMatch(/What's our launch date\?/), { timeout: 2000 });
     await waitFor(() => expect(popup.querySelector('[data-line="sent"]')?.textContent).toMatch(/Nov 12/), { timeout: 2000 });
     await waitFor(() => expect(popup.querySelector("[data-overlay-status]")?.textContent).toBe("replied"));
-    expect(line.querySelector("[data-sent-status]")?.textContent).toBe("replied");
+    expect(status()).toBe("replied");
 
     // Modal: Tab can't leave it, and focus that strayed behind it comes back in.
     const close = within(popup).getByRole("button", { name: "Close" });
@@ -289,7 +290,7 @@ describe("the workstation screen", () => {
       timeout: 2000,
     });
     expect(within(conversation()).getByRole("status", OUTSIDE_COMPOSER).textContent).toMatch(/^Lead · thinking · /);
-    expect(entries("received")).toHaveLength(2); // only writer's two older replies so far
+    expect(entries("received")).toHaveLength(0); // writer's two older replies are told by the lines they answer
 
     // The reply lands as its own line after Lead's answer to you, and Lead's next line uses it.
     act(() => leadAnswers());
@@ -839,7 +840,7 @@ describe("the workstation screen", () => {
 
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
     const line = await within(conversation()).findByRole("button", { name: /^Messaged Researcher: / }, FEED_READ);
-    expect(look(line)).toEqual(["hex", "teal"]);
+    expect(look(line.closest<HTMLElement>("[data-line=sent]")!)).toEqual(["hex", "teal"]);
     fireEvent.click(line);
     expect(look(screen.getByRole("dialog", { name: "Messaged Researcher" }))).toEqual(["hex", "teal"]);
   });
