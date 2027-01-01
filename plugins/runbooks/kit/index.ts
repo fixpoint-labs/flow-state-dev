@@ -18,7 +18,7 @@ export default defineKit({
     [WORKFORCE.slots.workerFlows]: { [CLERK_FLOW]: clerk },
     [WORKSTATION.slots.pages]: { runbooks: { title: "Runbooks", icon: "route", entry: ui("main-page.tsx") } },
     [WORKSTATION.slots.sidebars]: { runbooks: { title: "Runbooks", icon: "route", waiting: "runbooks/waiting", opens: "runbooks", entry: ui("main-list.tsx") } },
-    [WORKSTATION.slots.replyButtons]: { "runbooks/from-reply": { title: "Make a runbook", entry: ui("reply-button.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { "runbooks/from-reply": { title: "Make a runbook", icon: "route", entry: ui("reply-button.tsx") } },
   }),
   install: () => ({ flows: [createFlow()] }),
 });
