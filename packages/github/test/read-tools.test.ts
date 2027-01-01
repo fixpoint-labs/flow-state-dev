@@ -57,6 +57,26 @@ describe("readGitHub", () => {
     expect(result.output).toEqual({ status: 200, body: '{"mergeable_state":"dirty","merged_by":null}', truncated: false });
   });
 
+  // The hourly PR check reads a head's checks, and a merge commit's on main, job by job: both reads keep their query and say each conclusion.
+  it("reads a commit's check runs and its statuses, each with its own conclusion", async () => {
+    const gh = github((sent) =>
+      sent.url.includes("/check-runs")
+        ? Response.json({ total_count: 2, check_runs: [{ name: "Test (1/4)", status: "completed", conclusion: "failure" }, { name: "Typecheck", status: "completed", conclusion: "success" }] })
+        : Response.json({ state: "pending", statuses: [{ context: "Vercel", state: "pending" }] }),
+    );
+    const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    const runs = await testBlock(readGitHub, { input: { path: "/repos/acme/app/commits/abc123/check-runs?per_page=100" } });
+    const statuses = await testBlock(readGitHub, { input: { path: "/repos/acme/app/commits/def456/status" } });
+
+    expect(gh.sent.map((s) => [s.method, s.url])).toEqual([
+      ["GET", "https://api.github.com/repos/acme/app/commits/abc123/check-runs?per_page=100"],
+      ["GET", "https://api.github.com/repos/acme/app/commits/def456/status"],
+    ]);
+    const conclusions = (JSON.parse((runs.output as { body: string }).body) as { check_runs: { name: string; conclusion: string }[] }).check_runs.map((r) => `${r.name}:${r.conclusion}`);
+    expect(conclusions).toEqual(["Test (1/4):failure", "Typecheck:success"]);
+    expect(JSON.parse((statuses.output as { body: string }).body)).toMatchObject({ state: "pending", statuses: [{ context: "Vercel", state: "pending" }] });
+  });
+
   it("hands GitHub's refusal back as an answer, so a rate limit is seen as one", async () => {
     const gh = github(() => new Response('{"message":"API rate limit exceeded"}', { status: 403 }));
     const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });

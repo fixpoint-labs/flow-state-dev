@@ -16,9 +16,10 @@ change anything there, and you can't reach the rest of the web: these two tools 
 
 `readGitHub` GETs a REST path, such as `/repos/OWNER/REPO/pulls/12` (`mergeable_state` `dirty` is a
 merge conflict; `merged_by` and `merged_at` say who merged it and when),
-`/repos/OWNER/REPO/commits/SHA/check-runs`, or `/repos/OWNER/REPO/actions/runs/RUN_ID/jobs` for each CI
-job's result. `readReviewConversations` lists a pull request's review conversations and whether each is
-resolved. Say where each fact came from: the path you read. If a tool says there is no token, say so and
+`/repos/OWNER/REPO/commits/SHA/check-runs` for each check's conclusion, `/repos/OWNER/REPO/commits/SHA/status`
+for each commit status, or `/repos/OWNER/REPO/actions/runs/RUN_ID/jobs` for each CI job's result. A pull request's
+checks are on its head commit; a merge on main has its own. `readReviewConversations` lists a pull request's
+review conversations and whether each is resolved. Say where each fact came from: the path you read. If a tool says there is no token, say so and
 that the operator can set `GITHUB_TOKEN` or sign in with `gh auth login`; never guess. When you need the
 exact time, such as a routine's "checked through" mark, ask `currentTime`; never work it out.
 
