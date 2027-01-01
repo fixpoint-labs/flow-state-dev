@@ -3,10 +3,10 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import type { Gallery, Shown, Teammate } from "./api";
 import { Add, State } from "./add";
-import { isNew, sameModel, SOURCES, WORKS } from "./rules";
-import { day, list, Out, price, SettingsLink, Tag, tokens, why } from "./words";
+import { isNew, otherWay, sameModel, SOURCES, WORKS } from "./rules";
+import { upLately, day, FreeTerms, list, Out, price, SettingsLink, Tag, tokens, why } from "./words";
 
-export function Detail({ model, gallery, onBack }: { model: Shown; gallery: Gallery; onBack: () => void }) {
+export function Detail({ model, gallery, onBack, onOpen }: { model: Shown; gallery: Gallery; onBack: () => void; onOpen: (id: string) => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   // Moves focus to the model's name when it opens, so the keyboard and a screen reader start here and not on the list that is gone.
   useEffect(() => {
@@ -17,6 +17,8 @@ export function Detail({ model, gallery, onBack }: { model: Shown; gallery: Gall
   const beside = teams === undefined || sameModel(teams.id, model.id) ? undefined : teams;
   const scored = WORKS.filter((work) => model.scores[work.id] !== undefined);
   const blocked = why(model);
+  const other = otherWay(model, gallery.models);
+  const alike = gallery.models.filter((one) => (one.free === null) === (model.free === null)).length;
   return (
     <>
       <Button look="quiet" className="mg-back" onClick={onBack}>← All models</Button>
@@ -35,12 +37,16 @@ export function Detail({ model, gallery, onBack }: { model: Shown; gallery: Gall
       {has?.state === "waiting" ? <p className="wsp-note" role="status"><span>{model.name} is saved. <SettingsLink>Restart from Settings</SettingsLink>, and then you can give it to a teammate here.</span></p> : null}
       {has?.state === "blocked" ? <p className="wsp-note"><span>{model.name} is on your list, and none of your keys reach it. You can add one in <SettingsLink>Settings</SettingsLink>.</span></p> : null}
       {model.leaves === null ? null : <Problem>OpenRouter stops serving this model on {day(Date.parse(model.leaves), "long", "UTC")}.</Problem>}
+      {model.free === null ? null : <p className="wsp-note"><FreeTerms backups={gallery.backups} /></p>}
       {model.about === "" ? null : <p className="mg-about">{model.about} <Out href={`https://openrouter.ai/${model.id}`}>More on OpenRouter</Out></p>}
       <dl className="mg-facts">
-        <Fact name="Price, read / written">{price(model)} for 1M tokens</Fact>
+        <Fact name={model.free === null ? "Price, read / written" : "Price"}>{model.free === null ? `${price(model)} for 1M tokens` : "Free"}</Fact>
+        {model.free === null ? null : <Fact name="Last half hour">{upLately(model.free)}, as of {new Date(gallery.at!).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</Fact>}
+        {model.free === null ? null : <Fact name="What you send">{model.free.keepsNothing ? "Its provider keeps nothing" : "Its provider may keep it or train on it"}</Fact>}
+        {other === undefined ? null : <Fact name={model.free === null ? "Free version" : "Paid version"}><Button look="quiet" className="mg-link" onClick={() => onOpen(other.id)}>{model.free === null ? "See its limits" : `${price(other)} for 1M tokens`}</Button></Fact>}
         {model.context === null ? null : <Fact name="Takes at once">{tokens(model.context)} tokens</Fact>}
         <Fact name="Reads">{list(["text", ...model.reads.map((kind) => ({ image: "images", file: "files" })[kind] ?? kind)])}</Fact>
-        <Fact name="Use on OpenRouter">Number {model.used} of {gallery.models.length} last week</Fact>
+        <Fact name="Use on OpenRouter">Number {model.used} of {alike}{model.free === null ? "" : " free models"} last week</Fact>
         {model.added === null ? null : <Fact name="Listed">{day(model.added)}</Fact>}
         <Fact name="Weights">{model.open ? "Open" : "Closed"}</Fact>
         {model.served.id === null ? null : <Fact name="Served by">{model.served.via!.replace(/^(\w)(\w*) key$/, (_all, first: string, rest: string) => `Your ${first.toUpperCase()}${rest} key`)}</Fact>}
@@ -68,6 +74,7 @@ export function Detail({ model, gallery, onBack }: { model: Shown; gallery: Gall
               </tbody>
             </table>
             <p className="mg-dim mg-small mg-under">
+              {model.free === null ? null : "Measured on the model, not on this free provider, which can run it in a smaller form. "}
               <Out href={SOURCES.aa.url}>Artificial Analysis</Out>: {SOURCES.aa.how} <Out href={SOURCES.da.url}>Design Arena</Out>: {SOURCES.da.how}
             </p>
           </>
