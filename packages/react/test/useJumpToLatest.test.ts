@@ -37,6 +37,7 @@ function Feed({
   composer,
   gapAboveLine,
   follow,
+  tall = {},
 }: {
   lines: number;
   /** The lines, by index, that are the person's own: marked with {@link JumpToLatest.mine}. */
@@ -52,6 +53,8 @@ function Feed({
   elementKey?: string;
   gapAboveLine?: number;
   follow?: boolean;
+  /** Lines, by index, taller than one: how many lines' height each is. */
+  tall?: Record<number, number>;
 }) {
   feed = useJumpToLatest({ startAtEnd, resetKey, gapAboveLine, follow });
   const ref = feed.ref;
@@ -62,7 +65,15 @@ function Feed({
       "data-testid": "feed",
       ref: (node: HTMLDivElement | null) => ref(node && layOut(node)),
     },
-    ...Array.from({ length: lines }, (_, i) => createElement("p", { key: i, ...(mine.includes(i) ? feed.mine(`line ${i}`) : {}) }, `line ${i}`)),
+    ...Array.from({ length: lines }, (_, i) =>
+      createElement(
+        "p",
+        { key: i, "data-tall": tall[i], ...feed.line(`line ${i}`), ...(mine.includes(i) ? feed.mine(`line ${i}`) : {}) },
+        `line ${i}`,
+        // Growing changes what the line holds, as writing does.
+        tall[i] === undefined ? null : createElement("i", { key: tall[i] }),
+      ),
+    ),
     status ? createElement("p", { key: "status" }, "answering") : null,
     composer ? createElement("textarea", { key: "composer", "aria-label": "composer" }) : null,
   );
@@ -74,7 +85,7 @@ function layOut(node: HTMLElement): HTMLElement {
   let top = 0;
   Object.defineProperties(node, {
     clientHeight: { get: () => VIEW },
-    scrollHeight: { get: () => Math.max(VIEW, node.querySelectorAll("p").length * LINE + space(node)) },
+    scrollHeight: { get: () => Math.max(VIEW, Array.from(node.querySelectorAll("p")).reduce((sum, p) => sum + heightOf(p), 0) + space(node)) },
     // As a browser does, a feed whose end comes up past the view is read at its new end.
     scrollTop: { get: () => (top = Math.max(0, Math.min(top, node.scrollHeight - VIEW))), set: (v: number) => (top = Math.max(0, Math.min(v, node.scrollHeight - VIEW))) },
   });
@@ -86,14 +97,21 @@ function layOut(node: HTMLElement): HTMLElement {
   return node;
 }
 
+/** A line's height: one line, or as many as it says. */
+const heightOf = (p: HTMLElement) => LINE * Number(p.dataset.tall ?? 1);
+
 /** The space the hook keeps below the last line, as the bottom padding it set. */
 const space = (node: HTMLElement) => Number.parseFloat(node.style.paddingBottom) || 0;
 
 // Each line's box, as a browser lays it out: 40px tall, stacked, moved up by the feed's scroll. The feed's own top is 0.
 HTMLParagraphElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
   const feedNode = this.parentElement!;
-  const top = Array.from(feedNode.querySelectorAll("p")).indexOf(this as HTMLParagraphElement) * LINE - feedNode.scrollTop;
-  return { top, bottom: top + LINE, left: 0, right: 100, width: 100, height: LINE, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  const all = Array.from(feedNode.querySelectorAll("p"));
+  const top = all.slice(0, all.indexOf(this as HTMLParagraphElement)).reduce((sum, p) => sum + heightOf(p), 0) - feedNode.scrollTop;
+  const height = heightOf(this);
+  // Not drawn, as `display: none` leaves it: nowhere at all.
+  if (height === 0) return new DOMRect(0, 0, 0, 0);
+  return { top, bottom: top + height, left: 0, right: 100, width: 100, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
 };
 
 /** Where line `i`'s top sits below the feed's top edge, in pixels. */
@@ -427,15 +445,122 @@ describe("a feed that follows", () => {
   const el = () => screen.getByTestId("feed");
   const END = (lines: number) => lines * LINE - VIEW;
 
-  it("stays at the end as lines arrive while the reader is there, at once and with no jump offered", async () => {
+  it("goes down to each line that arrives while the reader is at the end, smoothly and with no jump offered", async () => {
     const { rerender } = await opened(20, { follow });
-    for (const lines of [21, 22, 30]) {
+    for (const lines of [21, 22, 23]) {
       rerender(feedElement({ lines, follow }));
       await settle();
       expect(el().scrollTop).toBe(END(lines));
     }
+    expect(moves.map((m) => m.behavior)).toEqual(["smooth", "smooth", "smooth"]);
+    expect(feed.atEnd).toBe(true);
+  });
+
+  // The whole point of not going to the end: a reply that lands at once is read from its first words.
+  it("stops with a tall reply's top near the top when it lands at once, and offers the jump to the rest", async () => {
+    const { rerender } = await opened(20, { follow });
+    rerender(feedElement({ lines: 21, tall: { 20: 10 }, follow }));
+    await settle();
+    expect(nearTop(20)).toBe(true);
+    expect(moves).toHaveLength(1);
+    expect(moves[0]!.behavior).toBe("smooth");
+    expect(feed.atEnd).toBe(false);
+    // The reader is on it: what lands after stays below.
+    rerender(feedElement({ lines: 23, tall: { 20: 10 }, follow }));
+    await settle();
+    expect(nearTop(20)).toBe(true);
+    expect(moves).toHaveLength(1);
+  });
+
+  it("starts at the first of several lines that land together", async () => {
+    const { rerender } = await opened(20, { follow });
+    rerender(feedElement({ lines: 30, follow }));
+    await settle();
+    expect(nearTop(20)).toBe(true);
+  });
+
+  it("goes with a reply as it is written until its top is near the top, then holds", async () => {
+    const { rerender } = await opened(20, { follow });
+    for (const height of [1, 2, 3, 6, 12]) {
+      rerender(feedElement({ lines: 21, tall: { 20: height }, follow }));
+      await settle();
+      expect(lineTop(20)).toBeGreaterThanOrEqual(0);
+    }
+    expect(feed.atEnd).toBe(false);
+  });
+
+  // What sits under the last line, such as padding, crosses the bottom edge before the line itself does.
+  it("holds a growing reply's top in view with something that is no line under it", async () => {
+    const { rerender } = await opened(20, { follow, status: true });
+    act(() => feed.sent());
+    rerender(feedElement({ lines: 21, mine: [20], status: true, follow }));
+    await settle();
+    for (const height of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      rerender(feedElement({ lines: 22, mine: [20], tall: { 21: height }, status: true, follow }));
+      await settle();
+      // The line it answers stays above it.
+      expect(nearTop(20)).toBe(true);
+    }
+    expect(feed.atEnd).toBe(false);
+  });
+
+  // Workstation hides a line that draws nothing, such as a reply with no words yet.
+  it("shows a reply from its top when its line was there, hidden, before it had words", async () => {
+    const { rerender } = await opened(20, { follow });
+    rerender(feedElement({ lines: 21, tall: { 20: 0 }, follow }));
+    await settle();
+    rerender(feedElement({ lines: 21, tall: { 20: 10 }, follow }));
+    await settle();
+    expect(nearTop(20)).toBe(true);
+    expect(moves.every((m) => m.behavior === "smooth")).toBe(true);
+  });
+
+  it("shows what lands after a tall reply shrank back to the end", async () => {
+    const { rerender } = await opened(20, { follow });
+    rerender(feedElement({ lines: 21, tall: { 20: 10 }, follow }));
+    await settle();
+    rerender(feedElement({ lines: 21, tall: { 20: 2 }, follow }));
+    await settle();
+    expect(feed.atEnd).toBe(true);
+    rerender(feedElement({ lines: 22, tall: { 20: 2 }, follow }));
+    await settle();
+    expect(el().scrollTop).toBe(END(23));
+  });
+
+  it("does not move at all for a reply too tall for the view when half the view already shows it", async () => {
+    // Two lines in a view of two and a half: the reply starts 40px down, with 60px of it in view.
+    const { rerender } = await opened(1, { follow });
+    for (const height of [1, 6]) {
+      rerender(feedElement({ lines: 2, tall: { 1: height }, follow }));
+      await settle();
+    }
+    expect(el().scrollTop).toBe(0);
+    expect(moves).toEqual([]);
+    expect(feed.atEnd).toBe(false);
+  });
+
+  it("keeps the reader's place, at once, when something above what they have read grows", async () => {
+    const { rerender } = await opened(20, { follow, tall: { 3: 1 } });
+    rerender(feedElement({ lines: 20, tall: { 3: 10 }, follow }));
+    await settle();
+    expect(el().scrollTop).toBe(END(29));
     expect(moves.every((m) => m.behavior === "instant")).toBe(true);
     expect(feed.atEnd).toBe(true);
+  });
+
+  it("keeps a reader who went to the end of a tall reply there as it grows, never skipping past what they have not seen", async () => {
+    const { rerender } = await opened(20, { follow });
+    rerender(feedElement({ lines: 21, tall: { 20: 10 }, follow }));
+    await settle();
+    act(() => feed.jump());
+    rerender(feedElement({ lines: 21, tall: { 20: 11 }, follow }));
+    await settle();
+    expect(el().scrollTop).toBe(END(31));
+    const readTo = 31 * LINE;
+    rerender(feedElement({ lines: 21, tall: { 20: 30 }, follow }));
+    await settle();
+    expect(readTo - el().scrollTop).toBeGreaterThanOrEqual(0);
+    expect(readTo - el().scrollTop).toBeLessThan(VIEW);
   });
 
   it("leaves a reader who scrolled up where they are, however little they scrolled, and offers the jump", async () => {
@@ -466,12 +591,12 @@ describe("a feed that follows", () => {
     expect(el().scrollTop).toBe(END(21));
     scrollTo(100);
     act(() => feed.jump());
-    rerender(feedElement({ lines: 25, follow }));
+    rerender(feedElement({ lines: 22, follow }));
     await settle();
-    expect(el().scrollTop).toBe(END(25));
+    expect(el().scrollTop).toBe(END(22));
   });
 
-  it("raises a sent line and holds it while its reply is short, then follows once the reply passes the bottom edge", async () => {
+  it("raises a sent line and holds it while its reply is short, and through one too tall to show whole", async () => {
     const { rerender } = await opened(20, { follow });
     scrollTo(0);
     act(() => feed.sent());
@@ -481,9 +606,19 @@ describe("a feed that follows", () => {
     rerender(feedElement({ lines: 22, mine: [20], follow }));
     await settle();
     expect(el().scrollTop).toBe(risen);
-    rerender(feedElement({ lines: 30, mine: [20], follow }));
+    rerender(feedElement({ lines: 22, mine: [20], tall: { 21: 20 }, follow }));
     await settle();
-    expect(el().scrollTop).toBe(END(30));
+    expect(nearTop(20)).toBe(true);
+    expect(feed.atEnd).toBe(false);
+  });
+
+  it("shows the top of a reply that lands in the same change as the line it answers", async () => {
+    const { rerender } = await opened(20, { follow });
+    act(() => feed.sent());
+    rerender(feedElement({ lines: 22, mine: [20], tall: { 21: 20 }, follow }));
+    await settle();
+    expect(nearTop(20)).toBe(true);
+    expect(lineTop(21)).toBeLessThanOrEqual(VIEW / 2 + LINE);
   });
 
   it("does not take what a press in the feed opens for new content: the view stays on it, and stops following", async () => {

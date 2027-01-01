@@ -1,0 +1,102 @@
+<svg viewBox="0 0 940 428" role="img" aria-label="D2, what the badge says after the number. Chosen: the state that needs you first. Instead of: only GitHub&#x27;s own four states. It comes down to what you learn without pressing: that a check fails or a reviewer wants changes, while Open says the same over a red check and a green one. The price is that one word can hide another, such as a draft whose check fails. Locks in: the order of the words. Flips if: people read Checks failing on a draft as a problem to fix now."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+
+  <rect class="bg" x="0" y="0" width="940" height="428"/>
+
+  <g id="the-call">
+    <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
+    <text class="t-lbl" x="32" y="32">D2 · THE CALL</text>
+    <text class="t-q" x="32" y="52">What does the badge say after the number?</text>
+  </g>
+
+  <g id="options">
+    <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
+    <text class="t-h c-code" x="228" y="112">The state that needs you first</text>
+    <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
+    <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
+    <text class="t-h c-lost" x="592" y="112">Open, draft, merged or closed</text>
+  </g>
+
+  <g id="row-1">
+    <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
+    <rect class="bar" x="16" y="134" width="4" height="62"/>
+    <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
+    <text class="t-lbl" x="32" y="156">WHAT YOU LEARN</text>
+    <text class="t-lbl" x="32" y="169">WITHOUT PRESSING</text>
+    <text class="mark plus" x="228" y="162">+</text>
+    <text class="t-b" x="248" y="161">A check fails, or changes are asked for</text>
+    <text class="t-s" x="248" y="179">the two reasons to go and look</text>
+    <text class="mark minus" x="592" y="162">−</text>
+    <text class="t-b" x="612" y="161">That it’s open</text>
+    <text class="t-s" x="612" y="179">the same over a red check and a green one</text>
+  </g>
+
+  <g id="row-2">
+    <line class="row" x1="16" y1="258" x2="924" y2="258"/>
+    <text class="t-lbl" x="32" y="218">WHAT ONE WORD</text>
+    <text class="t-lbl" x="32" y="231">CAN HIDE</text>
+    <text class="mark minus" x="228" y="224">−</text>
+    <text class="t-b" x="248" y="223">A draft with a failing check</text>
+    <text class="t-s" x="248" y="241">says Checks failing, and only the panel says draft</text>
+    <text class="mark minus" x="592" y="224">−</text>
+    <text class="t-b" x="612" y="223">Every failing check</text>
+    <text class="t-s" x="612" y="241">and every request for changes</text>
+  </g>
+
+  <g id="row-3">
+    <text class="t-lbl" x="32" y="280">BESIDE THE</text>
+    <text class="t-lbl" x="32" y="293">TAB’S WORDS</text>
+    <text class="mark minus" x="228" y="286">−</text>
+    <text class="t-b" x="248" y="285">Two more words than the tab has</text>
+    <text class="t-s" x="248" y="303">it shows GitHub’s four states only</text>
+    <text class="mark plus" x="592" y="286">+</text>
+    <text class="t-b" x="612" y="285">The same four words</text>
+    <text class="t-s" x="612" y="303">one set to learn</text>
+  </g>
+
+  <g id="locks-in">
+    <rect class="foot" x="16" y="334" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="32" y="354">LOCKS IN</text>
+    <text class="t-b" x="32" y="374">The order: merged or closed, checks failing,</text>
+    <text class="t-b" x="32" y="392">changes requested, draft, open.</text>
+  </g>
+
+  <g id="flips-if">
+    <rect class="foot" x="478" y="334" width="446" height="74" rx="5"/>
+    <text class="t-lbl" x="494" y="354">FLIPS IF</text>
+    <text class="t-b" x="494" y="374">People read Checks failing on a draft</text>
+    <text class="t-b" x="494" y="392">as a problem to fix now.</text>
+  </g>
+</svg>

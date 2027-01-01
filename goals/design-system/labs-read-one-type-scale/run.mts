@@ -11,7 +11,7 @@
  *
  *   Workstation          Chief of Staff's conversation and panel on the scripted
  *                      harness: one coding task accepted (its popup's Result,
- *                      the conversation's result line unfolded) and one waiting
+ *                      its entry in the conversation unfolded) and one waiting
  *                      for review (its popup, the Needs you card), each run
  *                      ending in a report with sub-headings; a second
  *                      teammate's conversation; dark (its only theme)
@@ -444,7 +444,7 @@ async function workstation(browser: Browser, built: ReturnType<typeof buildLab>,
     const filer = { id: "teammates.chief-of-staff", name: "Chief of Staff" };
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: filer.id });
     const flow = session.flowId ?? session.flowKind;
-    // Two coding tasks: one accepted (its popup's Result, the conversation's result line), one left waiting for review.
+    // Two coding tasks: one accepted (its popup's Result, its entry in the conversation), one left waiting for review.
     type Task = InboxTaskInput & { run?: { sessionId: string } | null };
     const tasks = async () => (await fsd.view(taskListViewRef(flow, "tasks"), {}, { sessionId: session.id })).value as unknown as Task[];
     const reviewOf = (task: Task | undefined) => task?.holds?.find((h) => h.source.kind === "suspension" && h.ask.kind === "review");
@@ -492,6 +492,7 @@ async function workstation(browser: Browser, built: ReturnType<typeof buildLab>,
       await openTeammate(page, who);
       await page.locator("[data-entry=user]").first().waitFor();
     };
+    const doneTask = (page: Page) => page.locator("[data-entry=task]").filter({ hasText: DONE.title });
     const panel = (page: Page) => page.locator(`aside[aria-label="${filer.name}'s panel"]`);
     const views: View[] = [
       {
@@ -505,20 +506,20 @@ async function workstation(browser: Browser, built: ReturnType<typeof buildLab>,
         },
       },
       {
-        // The accepted task's result line, unfolded to its report.
-        name: "result-line",
+        // The accepted task's own entry, unfolded to its report.
+        name: "task-entry",
         open: async (page) => {
           await conversation(filer.name)(page);
-          await page.locator("[data-line=result] button[aria-expanded=false]").first().click();
-          await page.locator("[data-line=result]").getByText(DONE.changed).first().waitFor({ timeout: 30_000 });
+          await doneTask(page).locator("button[aria-expanded=false]").first().click();
+          await doneTask(page).getByText(DONE.changed).first().waitFor({ timeout: 30_000 });
         },
       },
       {
-        // The accepted task's popup, opened from its result line's title: its Result on top, its steps under it.
+        // The accepted task's popup, opened from its entry's words: its Result on top, its steps under it.
         name: "task-popup",
         open: async (page) => {
           await conversation(filer.name)(page);
-          await page.locator("[data-line=result] [data-part=label] button:not([aria-expanded])").first().click();
+          await doneTask(page).locator("[data-part=label] button:not([aria-expanded])").first().click();
           await page.locator("[role=dialog]").getByText(DONE.changed).first().waitFor({ timeout: 60_000 });
         },
       },

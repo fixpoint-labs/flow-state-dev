@@ -186,7 +186,7 @@ type ReadFoldedTurns = (turns: LLMMessage[], ctx: BlockContext) => Promise<LLMMe
  */
 function historySummarySection(
   configOf: (ctx: BlockContext) => LayerConfig,
-  modelOf: (ctx: BlockContext) => string,
+  modelOf: (ctx: BlockContext) => string | string[],
   readTurns: ReadFoldedTurns | undefined
 ) {
   const summarize = utility.summarizer({
@@ -318,8 +318,8 @@ export function workerDefaultLayer(options: {
   /** Whether the turn's worker gets the skill loader: the worker flow's own read of {@link skillLoaderOn}. */
   loaderOn: (ctx: BlockContext) => boolean;
   skillsListing: (input: unknown, ctx: BlockContext) => Promise<string | null>;
-  /** The model the turn's worker answers with, which its summary folds on. */
-  modelOf: (ctx: BlockContext) => string;
+  /** The model the turn's worker answers with, which its summary folds on: one, or one with the flow's default behind it. */
+  modelOf: (ctx: BlockContext) => string | string[];
   /** The flow's own reading of the turns its summary folds, when its history reads them its own way. */
   readFoldedTurns?: ReadFoldedTurns;
   hasAppHistorySummary: boolean;

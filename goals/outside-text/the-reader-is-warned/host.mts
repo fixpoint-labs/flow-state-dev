@@ -24,7 +24,6 @@ import { createMcpManager } from "@flow-state-dev/tools/mcp";
 import { search } from "@flow-state-dev/tools/search";
 import {
   messageReceivedEntry,
-  operatorGitHub,
   receivedMessagePrompt,
   subscriptionResources,
   workerConfigSchema,
@@ -33,8 +32,10 @@ import {
   workerTaskEntry,
   type MessageReceived
 } from "@flow-state-dev/workforce";
+import { workItems } from "@flow-state-dev/work-items";
 import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { github as gitHubKit, operatorGitHub } from "@flow-state-dev/github";
 import { z } from "zod";
 import { silentLogger, stripIntentOverrides, workforceFolders, workforceTree } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
@@ -249,7 +250,7 @@ export async function openHost(options: {
   let ticker: ScheduleTicker | undefined;
   const state = createFlowState({
     scheduler: { start: (started: ScheduleTicker) => ((ticker = started), { stop: async () => undefined }) },
-    kits: [workforce({ routines: { providers: [github], poll: { index } }, github: { provider: github, capPerHour: 10_000, poll: true } })],
+    kits: [workforce({ routines: { providers: [github], poll: { index } } }), workItems(), gitHubKit({ provider: github, capPerHour: 10_000, poll: true })],
     folders: workforceFolders(workforceTree([{ id: "eng.follower", declared: { flow: "follower", description: "Follows threads." }, body: "" }])),
     fill: { [workforce.slots.workerFlows]: { follower } },
     flows: [agent(), coder()],

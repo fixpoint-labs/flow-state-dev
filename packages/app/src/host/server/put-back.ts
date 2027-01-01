@@ -30,11 +30,11 @@ import { dirname, join } from "node:path";
 import { DATA_DIR, flowStateDataPath, PLUGINS_DIR, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
-import { readPluginTree } from "@flow-state-dev/engine/folder";
+import { DEVELOPER_SKIP, readPluginTree } from "@flow-state-dev/engine/folder";
 import { realOrResolved } from "../../real-path";
 import { resolveScopes, startWhere } from "../../scopes";
 import { readSettingsText, replaceSettingsText, settingsFileIsLink } from "../../settings";
-import { copyAllowFile, copyEnables, putBackEnables, type AllowFileCopy, type EnablesCopy } from "../../trust";
+import { copyAllowFile, copyEnables, putBackEnables, type AllowFileCopy, type EnablesCopy, type PluginEnable } from "../../trust";
 import type { SettingsScope } from "../../where";
 import type { PluginPutBack, RolledBackFile } from "../../admin/contract";
 import { recordFailure } from "./last-failure";
@@ -176,7 +176,7 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
           enables,
           allowFile,
           async (scopePath, name, enable) => {
-            const outcome = await treeOutcome(join(scopePath, PLUGINS_DIR, name), enable, scopeOf.get(scopePath) === "folder" ? dirname(scopePath) : undefined);
+            const outcome = await treeOutcome(enable.developer ?? join(scopePath, PLUGINS_DIR, name), enable, scopeOf.get(scopePath) === "folder" ? dirname(scopePath) : undefined);
             if (outcome !== "kept") plugins.push({ scope: scopeOf.get(scopePath)!, name, outcome });
             return outcome === "kept";
           },
@@ -205,12 +205,17 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
 /**
  * Whether a copied enable still fits its tree: `kept`, `replaced` (other files) or `removed` (none).
  * Hashed as the gate hashes it, with the working-root files it names (`workingRoot`, the folder
- * scope's own folder; absent in the user scope).
+ * scope's own folder; absent in the user scope), and a linked plugin's source folder (`path`)
+ * read past `DEVELOPER_SKIP`.
  */
-async function treeOutcome(path: string, enable: { readonly hash: string }, workingRoot: string | undefined): Promise<"kept" | "replaced" | "removed"> {
+async function treeOutcome(path: string, enable: PluginEnable, workingRoot: string | undefined): Promise<"kept" | "replaced" | "removed"> {
   if (!existsSync(path)) return "removed";
   try {
-    return (await readPluginTree(path, workingRoot === undefined ? {} : { workingRoot })).hash === enable.hash ? "kept" : "replaced";
+    const { hash } = await readPluginTree(path, {
+      ...(workingRoot === undefined ? {} : { workingRoot }),
+      ...(enable.developer === undefined ? {} : { skip: DEVELOPER_SKIP }),
+    });
+    return hash === enable.hash ? "kept" : "replaced";
   } catch {
     // A tree that can't be read (a link in it, say) is never enabled.
     return "replaced";

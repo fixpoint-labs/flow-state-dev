@@ -1,9 +1,9 @@
 /**
  * A teammate's sessions as the screen draws and changes them. The worker sessions view alone says
  * which there are, their names and which are closed, and the inbox view what waits on you in any of
- * them: the app keeps no list. The writes are workforce's `startSession` and `closeSession`, and the
- * client's metadata call for a name; workforce's `send`, which a line goes through, opens a closed
- * session again.
+ * them: the app keeps no list. A session is named on the server (`server/session-title.ts`). The
+ * writes are workforce's `startSession` and `closeSession`, and the client's metadata call for a
+ * name you type; workforce's `send`, which a line goes through, opens a closed session again.
  */
 import { useEffect, useMemo } from "react";
 import { useView } from "@flow-state-dev/react";
@@ -16,8 +16,6 @@ const MAIN = "Main";
 const UNTITLED = "Untitled";
 /** How many sessions beside Main a short list shows, the latest first. */
 const LATEST = 5;
-/** The longest name a first line gives a session: a sidebar entry's worth, twice over. */
-const NAME_MAX = 60;
 
 /** What a session is called: *Main*, else its title. */
 export const sessionName = (session: Pick<ListedWorkerSession, "isDefault" | "title"> | undefined): string =>
@@ -37,16 +35,6 @@ export function sessionGroups(listed: readonly ListedWorkerSession[], waitsOnYou
     short: open.filter((s) => s.isDefault || latest.has(s) || s.id === current || waitsOnYou(s.id)),
     closed: listed.filter((s) => !open.includes(s)),
   };
-}
-
-/** The name a session takes from `line`, the first one written in it: its first line with words, cut to fit; `undefined` when it has none. */
-export function nameFromLine(line: string): string | undefined {
-  const words = line.split("\n").map((each) => each.replace(/\s+/g, " ").trim()).find((each) => each !== "");
-  if (words === undefined || words.length <= NAME_MAX) return words;
-  const cut = words.slice(0, NAME_MAX - 1);
-  // At a word's end, unless that would leave little of it.
-  const space = cut.lastIndexOf(" ");
-  return `${(space > NAME_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 /** Your sessions with `worker`, Main first and the rest latest first, live; `undefined` until read. */
@@ -75,8 +63,6 @@ export function useSessionCalls() {
   const { client, workforce } = useAppClient();
   return useMemo(() => {
     const starting = new Map<string, Promise<string>>();
-    // The sessions known to have a name: read once each, so a line costs no read after the first.
-    const named = new Set<string>();
     const listedNow = async (worker: string) => (await client.view(workerSessionsViewRef(), { worker })).value;
     const start = async (worker: string) => {
       for (const session of await listedNow(worker)) {
@@ -97,22 +83,9 @@ export function useSessionCalls() {
         starting.set(worker, under);
         return under;
       },
-      /** Name a session that has no name after `line`, the line just written in it. One that has a name keeps it. */
-      async nameFrom(sessionId: string, line: string): Promise<void> {
-        const title = nameFromLine(line);
-        if (title === undefined || named.has(sessionId)) return;
-        named.add(sessionId);
-        try {
-          if ((await client.sessions.get(sessionId)).title === undefined) await client.sessions.updateMetadata(sessionId, { title });
-        } catch {
-          // Not named: the next line tries again.
-          named.delete(sessionId);
-        }
-      },
       /** Give a session the name you typed. */
       async rename(sessionId: string, title: string): Promise<void> {
         await client.sessions.updateMetadata(sessionId, { title });
-        named.add(sessionId);
       },
       /** Put a session away; nothing in it is deleted. */
       close: (sessionId: string): Promise<void> => workforce.closeSession(sessionId),

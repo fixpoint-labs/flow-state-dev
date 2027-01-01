@@ -6,18 +6,18 @@
  *   `data-state`). A switch, Remove or turn-on only joins the batch in the bar at the top
  *   (`[data-plugin-waiting]`); *Review and restart* opens the app kit's approval
  *   (`[data-plugin-approval]`), whose *Approve and restart* makes them.
- * - *Install plugin* opens a dialog: a pack picked there is staged and shown in the same approval,
- *   after any change waiting (`[data-change-kind="install"]`, its tree's `[data-hash]`), and its
+ * - *Install plugin* opens a dialog: the packs picked there are staged and shown in the same approval,
+ *   beside any change waiting (`[data-change-kind="install"]`, its tree's `[data-hash]`), and its
  *   *Approve and restart* (`[data-approve]`) makes them all.
  * - Settings shows one section at a time; one *Save changes* saves every section's changes.
  */
 import type { Locator, Page } from "playwright";
 
 /** The install dialog. */
-export const installDialog = (page: Page): Locator => page.getByRole("dialog", { name: "Install a plugin" });
+export const installDialog = (page: Page): Locator => page.getByRole("dialog", { name: "Install plugins" });
 
 /** What refuses a step on either screen: a stage, an Apply, a review. */
-export const pluginProblem = (page: Page): Locator => page.locator("[data-plugin-problem], [data-approval-problem]");
+export const pluginProblem = (page: Page): Locator => page.locator("[data-plugin-problem], [data-approval-problem], [data-pack-unread]");
 
 /** Open the Plugins screen at `origin` (a page address with or without a query) and wait for its list to read. */
 export async function openPluginsScreen(page: Page, origin: string, goto: (page: Page, url: string) => Promise<unknown> = (p, url) => p.goto(url)): Promise<void> {
@@ -40,7 +40,7 @@ export async function openInstall(page: Page): Promise<Locator> {
 /** Pick pack `file` in the install dialog and wait for its install in the approval. Throws with the page's own words when it refuses the pack. */
 export async function pickPack(page: Page, file: string): Promise<{ install: Locator; hash: string; text: string }> {
   const dialog = await openInstall(page);
-  await dialog.getByLabel("Plugin pack").setInputFiles(file);
+  await dialog.getByLabel("Plugin packs").setInputFiles(file);
   const install = dialog.locator('[data-change-kind="install"]');
   const problem = pluginProblem(page);
   await install.or(problem).first().waitFor({ timeout: 60_000 });

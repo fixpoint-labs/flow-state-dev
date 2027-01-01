@@ -25,6 +25,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../labs/test-support/contract";
 import { AppProvider } from "../src/app";
 import { SettingsScreen } from "../src/components/SettingsScreen";
+import { SEARCH_KEYS } from "../src/lib/search-keys";
 import { workstationApp } from "../server/app";
 import { canReply, enabledModels } from "../server/model-list";
 import { DEFAULT_MODEL } from "../server/work-models";
@@ -69,7 +70,7 @@ function filesHolding(dir: string, text: string): string[] {
 const savedSettings = (root: string) => (JSON.parse(readFileSync(join(root, ".flow-state", "settings.json"), "utf8")) as { workstation?: Record<string, unknown> }).workstation ?? {};
 
 /** A trusted repository opened in process as `flow-state start` opens it, and `ui` drawn over its server. */
-async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, used }: { launch?: Record<string, string>; secret?: string; settings?: Record<string, unknown>; /** What the usage view answers for the accounts, in place of the empty folder's none. */ used?: object[] } = {}) {
+async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, used, scripted = false }: { /** Coding agents that run no model and list two each, in place of the machine's. */ scripted?: boolean; launch?: Record<string, string>; secret?: string; settings?: Record<string, unknown>; /** What the usage view answers for the accounts, in place of the empty folder's none. */ used?: object[] } = {}) {
   const root = mkdtempSync(join(tmpdir(), "workstation-screens-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q", root]);
@@ -77,10 +78,12 @@ async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, us
   writeFileSync(join(root, ".flow-state", "settings.json"), `${JSON.stringify(settings === undefined ? {} : { workstation: settings })}\n`);
   await grantTrust(root, [workstation]);
   const opened = await openAppFolder({ app: "workstation", kit: workstation, workingRoot: root, principals: "single", write: () => {}, ...(secret === undefined ? {} : { startSecret: secret }) });
-  const state = await workstationApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never });
+  const state = await workstationApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never, ...(scripted ? { scriptedHarnessStepMs: 1 } : {}) });
   cleanups.push(() => state.dispose().catch(() => {}));
   const loopback = createInProcessFetch(state as never) as unknown as typeof fetch;
+  const asked: string[] = [];
   const served = (async (input, init) => {
+    asked.push(input instanceof Request ? input.url : String(input));
     const answer = await loopback(input, init);
     if (used === undefined || !answer.headers.get("content-type")?.includes("json")) return answer;
     return new Response((await answer.text()).replace('"accounts":[]', `"accounts":${JSON.stringify(used)}`), { status: answer.status, headers: answer.headers });
@@ -93,7 +96,7 @@ async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, us
     </AppProvider>
   );
   const view = render(within(ui));
-  return { root, rerender: (next: React.ReactElement) => view.rerender(within(next)) };
+  return { root, /** Every address the page has read, in order. */ asked, rerender: (next: React.ReactElement) => view.rerender(within(next)) };
 }
 
 
@@ -375,6 +378,18 @@ describe("the Settings screen", () => {
     expect(savedSettings(root).routeFirst).toEqual({ "anthropic/claude-opus-5-6": "openrouter" });
   });
 
+  // A changed count that won't go away asks the person to save what is already saved.
+  it("counts no change once the first account chosen for a model is back to the saved one", async () => {
+    await drawn(<SettingsScreen />, { settings: { routeFirst: { "anthropic/claude-opus-5-6": "openrouter", "openai/gpt-6.1-sol": "openrouter" } } });
+    await openSection("Models");
+    await modelEntry("Claude Opus 5.6");
+    const first = screen.getByLabelText("Try first for Claude Opus 5.6");
+    fireEvent.change(first, { target: { value: "vercel" } });
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    fireEvent.change(first, { target: { value: "openrouter" } });
+    expect(screen.queryByText("1 unsaved change")).toBeNull();
+  });
+
   // The two settings files can spell one model two ways, and the folder's choice stands.
   it("lets a folder change the first account the user's own settings chose, in either spelling", async () => {
     mkdirSync(join(HOME, ".flow-state"), { recursive: true });
@@ -448,7 +463,19 @@ describe("the Settings screen", () => {
     const keysIn = (section: string) => [...screen.getByRole("region", { name: section }).querySelectorAll("p")].map((p) => p.textContent ?? "").filter((text) => /^[A-Z_]+$/.test(text));
     expect(keysIn("Direct API").sort()).toEqual([...DIRECT_API_KEY_NAMES].sort());
     expect(keysIn("Harnesses")).toEqual(["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY"]);
+    expect(keysIn("Web search")).toEqual(Object.keys(SEARCH_KEYS));
     expect(keysIn("Other services")).toEqual(["GITHUB_TOKEN"]);
+  });
+
+  // Researcher said "Web search has no provider here" and Settings had nowhere to set one.
+  it("saves a web search provider's key into the folder's key file", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    await openSection("Accounts");
+    fireEvent.click(await screen.findByRole("button", { name: "Add Tavily key" }, LOAD));
+    fireEvent.change(screen.getByLabelText("TAVILY_API_KEY"), { target: { value: "tvly-for-search" } });
+    fireEvent.click(within(screen.getByRole("form", { name: "Tavily key" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(readFileSync(keyFile(root), "utf8").trim()).toBe("TAVILY_API_KEY=tvly-for-search"), LOAD);
+    await screen.findByRole("button", { name: "Remove Tavily key" }, LOAD);
   });
 
   it("saves Claude Code's own key apart from the Anthropic one", async () => {
@@ -482,6 +509,79 @@ describe("the Settings screen", () => {
     saveAll();
     await waitFor(() => expect(savedSettings(root).checks).toEqual(["pnpm test"]), LOAD);
     expect(await screen.findByText(/apply once you confirm them with flow-state init/, undefined, LOAD)).toBeTruthy();
+  });
+
+  /** The keys the server started with, as the Coding section lists them: each name with what it says of it. */
+  const listedKeys = () => Object.fromEntries([...document.querySelectorAll("[data-passed-keys] [data-key]")].map((li) => [li.getAttribute("data-key"), li.textContent?.replace(li.getAttribute("data-key")!, "")]));
+
+  // A run that reaches for a key it wasn't handed is denied or told to stop (FIX-3524): the operator must see which names runs get, and which of them the server lacks.
+  it("shows the keys coding runs are handed as set on the server or not, never a value, and saves a new name to pass", async () => {
+    const secret = `value-${Math.random().toString(36).slice(2)}`;
+    vi.stubEnv("FSD_SETTINGS_PASSED_SET", secret);
+    vi.stubEnv("FSD_SETTINGS_PASSED_UNSET", undefined);
+    try {
+      const { root } = await drawn(<SettingsScreen />, { settings: { pass: ["FSD_SETTINGS_PASSED_SET", "FSD_SETTINGS_PASSED_UNSET"] } });
+      await openSection("Coding");
+      const names = (await screen.findByLabelText("Keys for coding runs", undefined, LOAD)) as HTMLTextAreaElement;
+      expect(names.value).toBe("FSD_SETTINGS_PASSED_SET\nFSD_SETTINGS_PASSED_UNSET");
+      await waitFor(() => expect(listedKeys()).toEqual({ FSD_SETTINGS_PASSED_SET: "set on the server", FSD_SETTINGS_PASSED_UNSET: "not set on the server" }), LOAD);
+      expect(document.body.textContent).not.toContain(secret);
+      fireEvent.change(names, { target: { value: `${names.value}\nLINEAR_API_KEY` } });
+      saveAll();
+      await waitFor(() => expect(savedSettings(root).pass).toEqual(["FSD_SETTINGS_PASSED_SET", "FSD_SETTINGS_PASSED_UNSET", "LINEAR_API_KEY"]), LOAD);
+      expect(await screen.findByText(/keys for coding runs, .* apply once you confirm them with flow-state init/, undefined, LOAD)).toBeTruthy();
+      expect(filesHolding(root, secret)).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // Coding off builds no coding agent, yet the operator setting keys up before turning it on still needs each name's state, and must not read the list as handed.
+  it("shows each saved key as set on the server or not with coding off, saying no run is handed them", async () => {
+    const secret = `value-${Math.random().toString(36).slice(2)}`;
+    vi.stubEnv("FSD_SETTINGS_PASSED_SET", secret);
+    vi.stubEnv("FSD_SETTINGS_PASSED_UNSET", undefined);
+    try {
+      await drawn(<SettingsScreen />, { settings: { coding: false, pass: ["FSD_SETTINGS_PASSED_SET", "FSD_SETTINGS_PASSED_UNSET"] } });
+      await openSection("Coding");
+      await screen.findByLabelText("Keys for coding runs", undefined, LOAD);
+      await waitFor(() => expect(listedKeys()).toEqual({ FSD_SETTINGS_PASSED_SET: "set on the server", FSD_SETTINGS_PASSED_UNSET: "not set on the server" }), LOAD);
+      const list = document.querySelector("[data-passed-keys]")!.textContent!;
+      expect(list).toContain("Coding is off, so no coding run is handed these now.");
+      expect(list).not.toContain("Handed to coding runs now");
+      expect(document.body.textContent).not.toContain(secret);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("says no coding run is handed a key with coding off and none named", async () => {
+    await drawn(<SettingsScreen />, { settings: { coding: false } });
+    await openSection("Coding");
+    await screen.findByLabelText("Keys for coding runs", undefined, LOAD);
+    await waitFor(() => expect(document.querySelector("[data-passed-keys]")?.textContent).toBe("Coding is off, so no coding run is handed a key."), LOAD);
+  });
+
+  // Nothing is handed unless named; a direct model key never is, whoever names it.
+  it("hands no keys by default, and refuses a key for direct model calls by name", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    await openSection("Coding");
+    const names = (await screen.findByLabelText("Keys for coding runs", undefined, LOAD)) as HTMLTextAreaElement;
+    expect(names.value).toBe("");
+    expect(document.querySelector("[data-passed-keys]")!.textContent).toBe("Coding runs are handed no keys now.");
+    fireEvent.change(names, { target: { value: "OPENAI_API_KEY" } });
+    saveAll();
+    expect((await screen.findByRole("alert", undefined, LOAD)).textContent).toContain("OPENAI_API_KEY is a key for direct model calls");
+    expect(savedSettings(root).pass).toBeUndefined();
+  });
+
+  it("shows the keys WORKSTATION_PASS names without offering to change them", async () => {
+    await drawn(<SettingsScreen />, { launch: { WORKSTATION_PASS: "LINEAR_API_KEY" } });
+    await openSection("Coding");
+    const names = (await screen.findByLabelText("Keys for coding runs", undefined, LOAD)) as HTMLTextAreaElement;
+    expect(names.disabled).toBe(true);
+    expect(names.value).toBe("LINEAR_API_KEY");
+    expect(drawnSetting("Keys for coding runs").textContent).toContain("Set by WORKSTATION_PASS where Workstation was started");
   });
 
   /** A setting drawn as a switch, by its label, and whether it is on. */
@@ -527,6 +627,43 @@ describe("the Settings screen", () => {
     saveAll();
     await waitFor(() => expect(savedSettings(root).codingWorkIn).toBe("current-branch"), LOAD);
     expect(savedSettings(root).codingLandOn).toBeUndefined();
+  });
+
+  // FIX-3520.
+  it("chooses each coding agent's models from the ones it lists, saves only those chosen, and takes one back", async () => {
+    const { root } = await drawn(<SettingsScreen />, { scripted: true });
+    await openSection("Coding");
+    const choice = (label: string) => screen.getByLabelText(label) as HTMLSelectElement;
+    await waitFor(() => expect([...choice("Codex: Default").options].map((option) => option.textContent)).toEqual(["codex m1 · default", "codex m1", "codex m2"]), LOAD);
+    fireEvent.change(choice("Codex: Default"), { target: { value: "codex-m2" } });
+    fireEvent.change(choice("Codex: Simple tasks"), { target: { value: "codex-m1" } });
+    fireEvent.change(choice("Cursor: Complex tasks"), { target: { value: "cursor-m2" } });
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    saveAll();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ codingModels: { codex: { default: "codex-m2", simple: "codex-m1" }, cursor: { complex: "cursor-m2" } } }), LOAD);
+    await screen.findByText(/Settings changed since this server started/, undefined, LOAD);
+    await waitFor(() => expect(choice("Cursor: Complex tasks").disabled).toBe(false), LOAD);
+    fireEvent.change(choice("Cursor: Complex tasks"), { target: { value: "" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }, LOAD));
+    await waitFor(() => expect(savedSettings(root)).toEqual({ codingModels: { codex: { default: "codex-m2", simple: "codex-m1" } } }), LOAD);
+  });
+
+  // Each read of the lists starts every coding agent, so a screen left open must not ask again on a timer.
+  it("reads the coding agents' models once while the section stays open", async () => {
+    const { asked } = await drawn(<SettingsScreen />, { scripted: true });
+    await openSection("Coding");
+    const codex = (await screen.findByLabelText("Codex: Default", undefined, LOAD)) as HTMLSelectElement;
+    await waitFor(() => expect(codex.options.length).toBe(3), LOAD);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 4_000)));
+    expect(asked.filter((url) => url.includes("harnesses") && url.includes("models"))).toHaveLength(1);
+  });
+
+  it("keeps a saved model its agent no longer lists, and says so", async () => {
+    await drawn(<SettingsScreen />, { scripted: true, settings: { codingModels: { codex: { complex: "codex-m0" } } } });
+    await openSection("Coding");
+    const complex = (await screen.findByLabelText("Codex: Complex tasks", undefined, LOAD)) as HTMLSelectElement;
+    await waitFor(() => expect(complex.selectedOptions[0]!.textContent).toMatch(/no longer listed/), LOAD);
+    expect(complex.value).toBe("codex-m0");
   });
 
   it("turns Codex's sandbox on, off until then", async () => {

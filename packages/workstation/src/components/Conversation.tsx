@@ -1,7 +1,13 @@
 import { FlowProvider, useInterruptKeys, useJumpToLatest, type ItemLine } from "@flow-state-dev/react";
 import { EllipsisIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue } from "@flow-state-dev/workforce/browser";
+import {
+  FILED_TASK_DATA_TYPE,
+  SENT_MESSAGE_DATA_TYPE,
+  type FiledTaskValue,
+  type RosterEntry,
+  type SentMessageValue,
+} from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
@@ -12,7 +18,6 @@ import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from ".
 import { useNow } from "../lib/use-watch";
 import { ANSWERED_LINES_MAX, pendingFor, useTalk } from "../lib/talk";
 import { cn } from "../lib/utils";
-import { AnsweringLoader, useLoaderPerReply } from "./AnsweringLoader";
 import { ConversationNotch } from "./ConversationNotch";
 import { Composer } from "./Composer";
 import { Chapters, chaptersOf } from "./Chapters";
@@ -24,10 +29,13 @@ import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harn
 import { ConversationScrollButton } from "@flow-state-dev/ui/components/conversation.tsx";
 import { LoadEarlier } from "./LoadEarlier";
 import { LineContext, stillRunningLine, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
-import { drawsLine, Line, PullRequestStatesProvider, workstationRenderers, ToolCallsOf, useLinesNames } from "./lines";
+import { drawsLine, LaterMessages, Line, workstationRenderers, ToolCallsOf, useLinesNames } from "./lines";
 import { answerIn, type Popup } from "./Popups";
 import { ReplyButtonsProvider } from "./ReplyButtons";
+import { PullRequestStatesProvider } from "./TaskResult";
+import { toldOnce } from "./told-once";
 import { WaitingCard } from "./WaitingCard";
+import { WorkingDots } from "./WorkingDots";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useDelegates } from "../lib/coders";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
@@ -87,7 +95,6 @@ export function Conversation({
   onViewTasks,
   pin,
   sessionMenu,
-  onSent,
 }: {
   worker: RosterEntry;
   /** The roster as read: an empty conversation names the worker's delegates from it. */
@@ -110,12 +117,10 @@ export function Conversation({
   onPrefilled?: () => void;
   /** Show where this conversation's tasks are listed. */
   onViewTasks?: () => void;
-  /** Whether this teammate is pinned to the rail, and the header's Pin / Unpin; no button without it. */
-  pin?: { readonly pinned: boolean; readonly onToggle: () => void };
+  /** Whether what is open (this teammate, or one of its sessions) is pinned to the rail, and the header's Pin / Unpin; no button without it. */
+  pin?: { readonly what: "teammate" | "session"; readonly pinned: boolean; readonly onToggle: () => void };
   /** The composer's menu of the teammate's sessions; none without it. */
   sessionMenu?: ReactNode;
-  /** Called with a line once the server took it. */
-  onSent?: (text: string) => void;
 }) {
   const calls = useConversationCalls();
   const followed = useConversation(sessionId);
@@ -171,8 +176,6 @@ export function Conversation({
   const step = answering && !stale ? answeringStep(drawn, rosterName) : undefined;
   // Its turn's clock, as a running task card's: it counts only while the turn runs live, never while it waits on you.
   const now = useNow(1_000, step !== undefined && !step.needsYou);
-  // The bubble's loader, drawn once when the turn starts and kept until it ends, however often the bubble comes and goes.
-  const loader = useLoaderPerReply(running);
   const feed = useJumpToLatest({ resetKey: sessionId, gapAboveLine: NOTCH_GAP_ABOVE_LINE, follow: true });
   const { ref: feedRef } = feed;
   // The scrolling element, for the chapters beside it as well as the feed.
@@ -224,21 +227,27 @@ export function Conversation({
   // Kept with the conversation they were given in: switching teammates shows none of another's.
   const [given, setGiven] = useState<{ session: string; all: Readonly<Record<string, Answered>> }>({ session: sessionId, all: {} });
   const answers = given.session === sessionId ? given.all : NONE_ANSWERED;
-  const waiting = useMemo(() => waitingCards(tasks ?? [], answers, lines, markAt), [tasks, answers, lines, markAt]);
-  const card = (w: Waiting) => (
-    <WaitingCard
-      key={w.key}
-      task={w.task}
-      hold={w.hold}
-      sessionId={sessionId}
-      who={isCoding(workerOf(w.task)) ? "The coding task" : nameOf(workerOf(w.task))}
-      answered={answers[w.key]?.line}
-      onAnswered={(line) => setGiven((was) => ({ session: sessionId, all: { ...(was.session === sessionId ? was.all : {}), [w.key]: { line, openedAt: w.openedAt, task: w.task } } }))}
-      onOpen={() => onOpen({ kind: "task", sessionId, taskId: w.task.id })}
-    />
-  );
   // The first drawn line of each day, and its day's label.
   const days = useMemo(() => dayBreaks(drawn), [drawn]);
+  const waiting = useMemo(() => waitingCards(tasks ?? [], answers, lines, markAt), [tasks, answers, lines, markAt]);
+  const { folded, later } = useMemo(() => toldOnce(lines, tasks, (line, i) => days.has(line.id) || i === markAt), [lines, tasks, days, markAt]);
+  // One map while the exchanges stay as they are, so a message doesn't redraw with every word of a reply. What changes in one is how its wait stands.
+  const laterKey = [...later].map(([id, items]) => `${id}:${items.map((item) => `${item.id} ${(item.value as Partial<SentMessageValue>).wait?.status}`).join("+")}`).join();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const laterMessages = useMemo(() => later, [laterKey]);
+  const card = (w: Waiting) => (
+    <div key={w.key} {...feed.line(w.key)}>
+      <WaitingCard
+        task={w.task}
+        hold={w.hold}
+        sessionId={sessionId}
+        who={isCoding(workerOf(w.task)) ? "The coding task" : nameOf(workerOf(w.task))}
+        answered={answers[w.key]?.line}
+        onAnswered={(line) => setGiven((was) => ({ session: sessionId, all: { ...(was.session === sessionId ? was.all : {}), [w.key]: { line, openedAt: w.openedAt, task: w.task } } }))}
+        onOpen={() => onOpen({ kind: "task", sessionId, taskId: w.task.id })}
+      />
+    </div>
+  );
   // A lost feed may be out of date: the bot and the pill both drop to idle, the words stay, dimmed.
   const shown = stale ? "idle" : status.state;
   // A failed coding task leaves the bot idle, but its pill keeps the failure's red, as the sidebar's line does.
@@ -341,6 +350,7 @@ export function Conversation({
       {/* The session names the conversation's board, which a filed task's card reads. */}
       <FlowProvider flowKind={flow} sessionId={sessionId} renderers={workstationRenderers}>
         <LineContext.Provider value={screenOfLines}>
+        <LaterMessages.Provider value={laterMessages}>
         <PullRequestStatesProvider tasks={tasks}>
         <ReplyButtonsProvider workerId={worker.id} sessionId={sessionId}>
         <ToolCallsOf lines={lines}>
@@ -378,12 +388,13 @@ export function Conversation({
                   {i === markAt && mark ? (
                     <Divider label={mark.summarized ? "Earlier turns summarized" : "Earlier turns out of view"} />
                   ) : null}
-                  {/* A line its renderer draws nothing for takes no room. */}
-                  {review ? null : (
+                  {/* A line its renderer draws nothing for takes no room, and one an entry above tells isn't drawn. */}
+                  {review || folded.has(line.id) ? null : (
                     <div
                       // Each line of yours starts a turn: the space around it is what separates one from the next.
                       className={cn("empty:hidden", line.kind === "user" && "mt-7 mb-3 first:mt-0", i < markAt && "opacity-60")}
                       data-in-window={markAt < 0 || i >= markAt ? "true" : "false"}
+                      {...feed.line(line.id)}
                       {...(line.kind === "user" ? feed.mine(line.id) : {})}
                     >
                       <Line line={line} />
@@ -394,9 +405,9 @@ export function Conversation({
               ];
             }).concat((waiting.before.get(lines.length) ?? []).map(card))}
             {answering ? (
-              <div role="status" data-chat-activity className={cn("flex w-fit items-center gap-1 text-xs", step?.needsYou && !stale ? "rounded-lg bg-attention px-3 py-2 text-attention-foreground" : (step?.tone ?? "text-muted-foreground"), stale && STALE_CLASS)}>
-                {/* Blue means live: a turn waiting on you gets the highlighter pill and no loader. The loader's stage is wider than its dots; the margins take up the empty sides. */}
-                {loader === undefined || step?.needsYou ? null : <AnsweringLoader variant={loader} className="-mr-4 -ml-6" />}
+              <div role="status" data-chat-activity className={cn("flex w-fit items-center gap-2 text-xs", step?.needsYou && !stale ? "rounded-lg bg-attention px-3 py-2 text-attention-foreground" : (step?.tone ?? "text-muted-foreground"), stale && STALE_CLASS)}>
+                {/* Blue means live: a turn waiting on you gets the highlighter pill and no dots. */}
+                {step?.needsYou ? null : <WorkingDots move={step?.move} />}
                 {step === undefined ? `${displayName(worker)} is answering…` : `${displayName(worker)} · ${answeringText(step, turnStartedAt(drawn), now)}`}
               </div>
             ) : null}
@@ -415,6 +426,7 @@ export function Conversation({
         </ToolCallsOf>
         </ReplyButtonsProvider>
         </PullRequestStatesProvider>
+        </LaterMessages.Provider>
         </LineContext.Provider>
       </FlowProvider>
       </div>
@@ -436,7 +448,6 @@ export function Conversation({
           // Your own line takes you to the end, wherever you had scrolled to.
           feed.sent();
           await calls.send(sessionId, text, attachments);
-          onSent?.(text);
         }}
       />
     </main>

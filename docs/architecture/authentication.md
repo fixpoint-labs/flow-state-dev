@@ -193,8 +193,9 @@ the work it starts should reach less than the owner could, attaches a mark
 every run it starts carries. Today that door is the webhook transport: the
 delivery's origin (`readDeliveryOrigin`) holds the delivery's runs to their
 own session through `fenceNamedReach` (`state-and-scopes.md` → "Reaching
-another session's resources"). The mark follows dispatches; a wake or a filed task from a
-webhook-born session does not carry it yet (FIX-2686 carries it). See
+another session's resources"). The mark follows dispatches and the wakes such
+a run owes. A message or a task keeps its own, on its record, and the run it
+starts is stamped from that (`DispatchSpec.outside`), however the text arrived. See
 `docs/philosophy.md` tenet 8.
 
 ### The route-auth subject

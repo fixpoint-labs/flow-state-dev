@@ -465,6 +465,38 @@ describe.each(BACKINGS)("a stored status the board does not know (%s)", (_name, 
     expect(await tasks.cancel("t", "a retired word")).toMatchObject({ outcome: "declined", reason: "unknown-status", status: word });
     expect(tasks.get("t")?.status).toBe(word);
   });
+
+  // Refused by every write, such a row would sit on the board as open work for good: a discard is
+  // the one way it leaves, without its old status ever being read as a new one.
+  it("is discarded, with the hold and wait slot kept on it, so no claim or later request finds it", async () => {
+    const { seed, events } = await makeBacking();
+    const hold = {
+      id: "q1",
+      actor: "system",
+      openedAt: 1,
+      source: { kind: "task", closedBy: [{ by: "event", event: "pull-request", key: "github.com/o/r#7" }] },
+      ask: { kind: "question", prompt: "Waiting on its pull request" },
+    };
+    const wait = { gateId: "g1", deadline: 9_000, requestId: "r1" };
+    const tasks = await seed({ ...stored, id: "t", goal: "t", status: "in_progress", holds: [hold], wait } as unknown as Task);
+    expect(await tasks.discard!("t")).toEqual({ outcome: "recorded" });
+    expect(tasks.get("t")).toBeUndefined();
+    expect(tasks.list()).toEqual([]);
+    expect(await tasks.claim("w")).toBeNull();
+    // Nothing is published as a lifecycle change: no ending, no notice, no cascade.
+    expect(events).toEqual([]);
+    // A later request, reading the store afresh, finds no row.
+    const later = await seed({ ...stored, id: "other", goal: "other", status: "queued" } as unknown as Task);
+    expect(later.get("t")).toBeUndefined();
+    expect(later.list().map((task) => task.id)).toEqual(["other"]);
+  });
+
+  it("declines a discard of a row whose status the board knows: that one is cancelled", async () => {
+    const { tasks } = await makeBacking();
+    await tasks.createTask({ id: "t", goal: "t" });
+    expect(await tasks.discard!("t")).toMatchObject({ outcome: "declined", reason: "disallowed", status: "queued" });
+    expect(tasks.get("t")?.status).toBe("queued");
+  });
 });
 
 /**
