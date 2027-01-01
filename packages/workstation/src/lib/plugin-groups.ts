@@ -5,6 +5,6 @@ import { PLUGIN_CATEGORIES } from "@flow-state-dev/app/react";
 export function groupsOf<T extends { readonly category?: string }>(plugins: readonly T[]) {
   return [...Object.entries(PLUGIN_CATEGORIES), ["other", "Other"] as const].flatMap(([category, title]) => {
     const found = plugins.filter((listed) => (listed.category ?? "other") === category);
-    return found.length === 0 ? [] : [{ category, title, found }];
+    return found.length === 0 ? [] : [{ category, title, rows: found }];
   });
 }
