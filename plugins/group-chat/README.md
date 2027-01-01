@@ -7,7 +7,7 @@ Puts several teammates in one chat with you. You write once, and the chat picks 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/group-chat --out /tmp`
-2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/group-chat-1.2.1.fsd-plugin`, then press **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/group-chat-1.0.0.fsd-plugin`, then press **Approve and restart**.
 3. Open **Group Chat** in the left rail. Pick **Researcher**, **Writer** and **Chief of Staff**, write "What should our next release notes lead with?" and press **Start chat**.
 4. Watch who is asked, and why. Then write "@Writer, make that shorter": only Writer answers.
 5. Write "@Chief of Staff, have Researcher count how many people asked for it". The task shows under the answer. Press it to open it. When it's done, Chief of Staff tells you in the chat.
