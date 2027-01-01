@@ -23,6 +23,7 @@
  * conversation that hears the ending never waits on git or GitHub.
  */
 import { existsSync, realpathSync } from "node:fs";
+import { sep } from "node:path";
 import { handler } from "@flow-state-dev/core";
 import { dispatchThroughSeam, entriesAcrossSessions, heldSessionReach, requestHostOf } from "@flow-state-dev/core/internal";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -83,7 +84,7 @@ async function removeFinished(ctx: BlockContext, host: WorkspaceHost, afterMs: n
     finished,
     takeUnchanged: true,
     // The run's own files are the host's, read while it ran: they go with the worktree.
-    keepHandMadeIgnored: { rebuildable: [RUN_FILES_DIR] },
+    rebuildable: [RUN_FILES_DIR.split(sep).join("/")],
     removal: { keepHarnessState: true, ...(worktrees === undefined ? {} : { worktrees }) },
   });
   for (const { outcome, worktree, reason } of report.worktrees) {

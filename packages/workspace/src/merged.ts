@@ -364,16 +364,13 @@ export interface RemoveMergedOptions {
    */
   readonly takeUnchanged?: boolean;
   /**
-   * Keep a worktree that holds files git ignores which nothing would rebuild:
-   * a mockup in an ignored `ideas/` folder, a config copied in by hand. Output
-   * a build or an install makes again (`node_modules`, `dist`, `.next` and the
-   * like) still goes with the worktree. A worktree whose ignored files can't be
-   * read is kept too. Asked before removal, and again under the host's locks
-   * with `confirm`. Absent: ignored files go with the worktree, as `remove`
-   * always did. `rebuildable` adds folders (from the worktree's root) the
-   * caller's app writes and makes again, which go too.
+   * Folders (from each worktree's root, `/` between names) the caller's own app
+   * writes and makes again, which go with a worktree beside the output a build
+   * or an install makes (`node_modules`, `dist`, `.next` and the like).
+   * A worktree holding any other file git ignores, a design mockup say, is
+   * kept, and so is one whose ignored files can't be read.
    */
-  readonly keepHandMadeIgnored?: { readonly rebuildable?: readonly string[] };
+  readonly rebuildable?: readonly string[];
   /** Handed to each removal: the user's rows, and whether harnesses keep their conversations (`RemoveOptions`). */
   readonly removal?: Pick<RemoveOptions, "worktrees" | "keepHarnessState">;
 }
@@ -437,6 +434,13 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
     throw new Error("`takeUnchanged` needs `finished`: a worktree whose run has just started has no commit either.");
   }
   const { finished } = options;
+  /** Why the files git ignores in `cwd` keep it, or `undefined` when none do: asked before a removal and again under the host's locks. */
+  const ignoredKeeps = async (cwd: string): Promise<string | undefined> => {
+    if (!existsSync(cwd)) return undefined;
+    const held = await handMadeIgnored(cwd, { ...timing, ...(options.rebuildable !== undefined ? { rebuildable: options.rebuildable } : {}) });
+    if (held === null) return "the files git ignores in it couldn't be read, so none are known to be rebuildable";
+    return held.length > 0 ? `it holds files git ignores that nothing rebuilds: ${named(held)}` : undefined;
+  };
   const listed: Array<ListedWorktree & { needed?: true }> = [];
   for (const worktree of await host.list()) listed.push(finished === undefined || (await finished(worktree)) ? worktree : { ...worktree, needed: true });
   const targets = new Map<string, MergeTarget>();
@@ -486,25 +490,22 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
     }
     const why = proof.merged ? provenBy(proof) : proof.reason;
     const code = proof.merged ? "proven" : "unchanged";
-    if (options.keepHandMadeIgnored !== undefined && existsSync(worktree.cwd)) {
-      const held = await handMadeIgnored(worktree.cwd, { ...timing, ...options.keepHandMadeIgnored });
-      if (held === null) {
-        keep("hand-made-ignored", `${why}, but the files git ignores in it couldn't be read, so none are known to be rebuildable`, proof);
-        continue;
-      }
-      if (held.length > 0) {
-        keep("hand-made-ignored", `${why}, but it holds files git ignores that nothing rebuilds: ${named(held)}`, proof);
-        continue;
-      }
+    const keeps = await ignoredKeeps(worktree.cwd);
+    if (keeps !== undefined) {
+      keep("hand-made-ignored", `${why}, but ${keeps}`, proof);
+      continue;
     }
     if (options.dryRun === true) {
       // Two of `remove`'s refusals, read without taking its locks: uncommitted changes and a held in-use lock.
       // A provision running at this moment (`place-busy`) is not checked; the real run's `remove` is the authority.
       if (worktree.dirty === true) keep("uncommitted-work", `${why}, but it holds uncommitted changes`, proof);
       else if (existsSync(worktreeLockPath(worktree.cwd))) keep("in-use", `${why}, but a run is working in it`, proof);
+      else if (worktree.locked) keep("locked", `${why}, but git has it locked`, proof);
       else swept.push({ worktree, outcome: "would-remove", code, reason: why, proof });
       continue;
     }
+    // What `confirm` found, set inside the host's call (a holder, as a closure's assignment doesn't narrow).
+    const asked: { keeps?: string } = {};
     try {
       const removed = await host.remove(
         { cwd: worktree.cwd },
@@ -513,17 +514,20 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
           deleteBranch: false,
           // The proof is of the commit listed: one made since (a message to an ended run) is not proven.
           // A file written since the sweep looked (a message to an ended run) is not judged either.
-          confirm: async (now) =>
-            now.branch === worktree.branch &&
-            now.head === worktree.head &&
-            (finished === undefined || (await finished(worktree))) &&
-            (options.keepHandMadeIgnored === undefined || (await handMadeIgnored(worktree.cwd, { ...timing, ...options.keepHandMadeIgnored }))?.length === 0),
+          confirm: async (now) => {
+            if (now.branch !== worktree.branch || now.head !== worktree.head || (finished !== undefined && !(await finished(worktree)))) return false;
+            asked.keeps = await ignoredKeeps(worktree.cwd);
+            return asked.keeps === undefined;
+          },
         },
       );
       swept.push({ worktree, outcome: "removed", code, reason: why, proof, leftBehind: removed.leftBehind });
     } catch (error) {
-      if (error instanceof WorkspaceRefusedError) keep(error.reason, `${why}, but ${error.message}`, proof);
-      else swept.push({ worktree, outcome: "failed", code: "remove-failed", reason: `${why}, but removing it failed: ${(error as Error).message}`, proof });
+      if (error instanceof WorkspaceRefusedError) {
+        // `confirm` answered no because of what it found in the ignored files: say that, not "needed again".
+        if (asked.keeps !== undefined) keep("hand-made-ignored", `${why}, but ${asked.keeps}`, proof);
+        else keep(error.reason, `${why}, but ${error.message}`, proof);
+      } else swept.push({ worktree, outcome: "failed", code: "remove-failed", reason: `${why}, but removing it failed: ${(error as Error).message}`, proof });
     }
   }
   return {

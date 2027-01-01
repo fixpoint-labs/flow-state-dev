@@ -482,7 +482,7 @@ describe("removeMergedWorktrees", () => {
   });
 });
 
-describe("removeMergedWorktrees with keepHandMadeIgnored", () => {
+describe("removeMergedWorktrees and the files git ignores", () => {
   /** A repository that ignores a mockup folder and what an install and a build write, as a real one does. */
   function ignoring() {
     const repo = repository();
@@ -517,7 +517,7 @@ describe("removeMergedWorktrees with keepHandMadeIgnored", () => {
       "tsconfig.tsbuildinfo": "{}",
     });
 
-    const report = await removeMergedWorktrees(h, { gh: gh(), keepHandMadeIgnored: {} });
+    const report = await removeMergedWorktrees(h, { gh: gh() });
 
     const by = Object.fromEntries(report.worktrees.map((entry) => [entry.worktree.branch, entry]));
     expect(by.mockup).toMatchObject({ outcome: "kept", code: "hand-made-ignored" });
@@ -531,7 +531,7 @@ describe("removeMergedWorktrees with keepHandMadeIgnored", () => {
     const { h, merged, gh } = ignoring();
     const copied = await merged("copied", { ".env.local": "KEY=1", "node_modules/x/index.js": "1" });
 
-    const report = await removeMergedWorktrees(h, { gh: gh(), keepHandMadeIgnored: {} });
+    const report = await removeMergedWorktrees(h, { gh: gh() });
 
     expect(report.worktrees).toMatchObject([{ outcome: "kept", code: "hand-made-ignored" }]);
     expect(report.worktrees[0]!.reason).toContain(".env.local");
@@ -543,10 +543,10 @@ describe("removeMergedWorktrees with keepHandMadeIgnored", () => {
     const { repo, h, merged, gh } = ignoring();
     // The whole of `.flow-state/data` is ignored, so git names it once and the files inside need looking at.
     appendFileSync(join(repo, ".git", "info", "exclude"), "/.flow-state/data\n");
-    const own = await merged("own", { ".flow-state/data/run-files/ask.json": "{}" });
+    await merged("own", { ".flow-state/data/run-files/ask.json": "{}" });
     const both = await merged("both", { ".flow-state/data/run-files/ask.json": "{}", ".flow-state/data/notes.md": "mine" });
 
-    const report = await removeMergedWorktrees(h, { gh: gh(), keepHandMadeIgnored: { rebuildable: [".flow-state/data/run-files"] } });
+    const report = await removeMergedWorktrees(h, { gh: gh(), rebuildable: [".flow-state/data/run-files"] });
 
     const by = Object.fromEntries(report.worktrees.map((entry) => [entry.worktree.branch, entry]));
     expect(by.own).toMatchObject({ outcome: "removed" });
@@ -560,39 +560,56 @@ describe("removeMergedWorktrees with keepHandMadeIgnored", () => {
     await merged("mockup", { "ideas/home.html": "x" });
     await merged("built", { "dist/index.js": "x" });
 
-    const dry = await removeMergedWorktrees(h, { dryRun: true, gh: gh(), keepHandMadeIgnored: {} });
+    const dry = await removeMergedWorktrees(h, { dryRun: true, gh: gh() });
 
     expect(dry.worktrees.map((entry) => `${entry.worktree.branch} ${entry.outcome}`).sort()).toEqual(["built would-remove", "mockup kept"]);
   }, 30_000);
 
-  it("keeps a worktree that got a mockup between its proof and its removal", async () => {
+  it("keeps a worktree that got a mockup after the sweep first looked, under the host's locks, and names the file", async () => {
     const { h, merged, gh } = ignoring();
     const place = await merged("late", { "dist/index.js": "x" });
 
+    // `finished` is asked once to list the worktree and once more by `confirm`, which only runs inside the host's removal:
+    // a file written on the second ask is one the sweep's first look could not have seen.
+    let asked = 0;
     const report = await removeMergedWorktrees(h, {
       gh: gh(),
-      keepHandMadeIgnored: {},
-      prove: async (options) => {
-        const proof = await workMerged(options);
-        // What a message to an ended run can do after the sweep looked: the host's lock is held only from here.
-        mkdirSync(join(place.cwd, "ideas"));
-        writeFileSync(join(place.cwd, "ideas", "late.html"), "late");
-        return proof;
+      finished: async () => {
+        if (++asked === 2) {
+          mkdirSync(join(place.cwd, "ideas"));
+          writeFileSync(join(place.cwd, "ideas", "late.html"), "late");
+        }
+        return true;
       },
     });
 
-    expect(report.worktrees).toMatchObject([{ outcome: "kept" }]);
+    expect(asked).toBe(2);
+    expect(report.worktrees).toMatchObject([{ outcome: "kept", code: "hand-made-ignored" }]);
+    expect(report.worktrees[0]!.reason).toContain("ideas/");
     expect(existsSync(join(place.cwd, "ideas", "late.html"))).toBe(true);
   }, 30_000);
 
-  it("still takes a worktree's ignored files with it when not asked to keep them", async () => {
-    const { h, merged, gh } = ignoring();
-    const mockup = await merged("mockup", { "ideas/home.html": "x" });
+  it("keeps an ignored file whose folder's name alone doesn't excuse it, and names a file git lists singly", async () => {
+    const { repo, h, merged, gh } = ignoring();
+    appendFileSync(join(repo, ".git", "info", "exclude"), "*.html\n");
+    const place = await merged("nested", { "docs/build/home.html": "x", "coverage/notes.html": "x" });
 
     const report = await removeMergedWorktrees(h, { gh: gh() });
 
-    expect(report.worktrees).toMatchObject([{ outcome: "removed" }]);
-    expect(existsSync(mockup.cwd)).toBe(false);
+    expect(report.worktrees).toMatchObject([{ outcome: "kept", code: "hand-made-ignored" }]);
+    expect(report.worktrees[0]!.reason).toContain("docs/build/home.html");
+    expect(report.worktrees[0]!.reason).toContain("coverage/notes.html");
+    expect(existsSync(join(place.cwd, "docs", "build", "home.html"))).toBe(true);
+  }, 30_000);
+
+  it("does not let an empty rebuildable folder excuse every file", async () => {
+    const { h, merged, gh } = ignoring();
+    const mockup = await merged("mockup", { "ideas/home.html": "x" });
+
+    const report = await removeMergedWorktrees(h, { gh: gh(), rebuildable: ["", "/", "../elsewhere"] });
+
+    expect(report.worktrees).toMatchObject([{ outcome: "kept", code: "hand-made-ignored" }]);
+    expect(existsSync(mockup.cwd)).toBe(true);
   }, 30_000);
 });
 
@@ -611,6 +628,8 @@ describe("removeMergedWorktrees with a worktree git has locked", () => {
     git(repo, "worktree", "lock", place.cwd);
     const gh = stubGh({}, false, repo).path;
 
+    // The dry run says what the real one will: kept, not "would remove".
+    expect((await removeMergedWorktrees(h, { gh, dryRun: true })).worktrees).toMatchObject([{ outcome: "kept", code: "locked" }]);
     for (let sweep = 0; sweep < 2; sweep++) {
       const report = await removeMergedWorktrees(h, { gh });
       expect(report.worktrees).toMatchObject([{ outcome: "kept", code: "locked" }]);
@@ -650,6 +669,16 @@ describe("handMadeIgnored", () => {
 
     writeFileSync(join(repo, ".flow-state", "data", "notes.md"), "mine");
     expect(await handMadeIgnored(repo, { rebuildable: [".flow-state/data/run-files"] })).toEqual([".flow-state/data/notes.md"]);
+  });
+
+  it("reads a caller's folder spelled with backslashes, and ignores one that is empty or leaves the worktree", async () => {
+    const repo = repository();
+    appendFileSync(join(repo, ".git", "info", "exclude"), "/.flow-state/data\n");
+    mkdirSync(join(repo, ".flow-state", "data", "run-files"), { recursive: true });
+    writeFileSync(join(repo, ".flow-state", "data", "run-files", "ask.json"), "{}");
+
+    expect(await handMadeIgnored(repo, { rebuildable: [".flow-state\\data\\run-files"] })).toEqual([]);
+    expect(await handMadeIgnored(repo, { rebuildable: ["", "/", "../run-files"] })).toEqual([".flow-state/data/"]);
   });
 
   it("answers null, not an empty list, where git can't say", async () => {

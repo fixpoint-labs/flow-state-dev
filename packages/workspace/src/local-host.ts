@@ -678,8 +678,8 @@ export interface WorkspaceHost {
    *
    * - refused, `uncommitted-work`, while the worktree holds uncommitted or
    *   untracked changes (ignored files go with it: a caller that must keep
-   *   some asks through `confirm`, as `removeMergedWorktrees`'s
-   *   `keepHandMadeIgnored` does);
+   *   some asks through `confirm`, as `removeMergedWorktrees` does for files
+   *   nothing rebuilds);
    * - refused, `place-busy`, while a provision of the place holds its lock;
    * - refused, `in-use`, while a run holds the worktree in use
    *   (`occupyWorktree`);
@@ -862,6 +862,8 @@ export interface ListedWorktree {
   head: string | null;
   /** Whether it holds uncommitted or untracked changes; `null` when its directory is gone. */
   dirty: boolean | null;
+  /** Whether `git worktree lock` holds it, so that git refuses to remove it. */
+  locked: boolean;
 }
 
 /** Which worktree `WorkspaceHost.remove` removes: by its place, or by its directory. */
@@ -2534,6 +2536,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           branch: branchLine === undefined ? null : branchLine.slice("branch ".length).replace(/^refs\/heads\//, ""),
           head,
           dirty,
+          locked: lines.some((line) => line === "locked" || line.startsWith("locked ")),
         });
       }
     }
@@ -2564,17 +2567,6 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     }
     const entry = await listedAt(target);
     return await startHostProcess(root, entry, name, declaration);
-  }
-
-  /** Whether `git worktree lock` holds the worktree at `cwd` of `repository`, which `git worktree remove` then refuses. */
-  async function lockedByGit(repository: string, cwd: string, timeoutMs: number): Promise<boolean> {
-    const porcelain = await git(repository, ["worktree", "list", "--porcelain"], timeoutMs);
-    const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
-    return porcelain.split("\n\n").some((block) => {
-      const lines = block.split("\n");
-      const path = lines.find((line) => line.startsWith("worktree "))?.slice("worktree ".length);
-      return path !== undefined && real(path) === real(cwd) && lines.some((line) => line === "locked" || line.startsWith("locked "));
-    });
   }
 
   async function remove(target: RemoveTarget, removeOptions: RemoveOptions = {}): Promise<RemovedWorktree> {
@@ -2655,7 +2647,8 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
         throw new WorkspaceRefusedError("still-needed", `${entry.cwd} is needed again; nothing was removed.`);
       }
       // Git refuses a locked worktree, and by then the processes below would already be stopped.
-      if (await lockedByGit(entry.repository, entry.cwd, left())) {
+      // Read again, not taken from `entry`: a lock made since is as good a reason as one before.
+      if ((await listedAt(target)).locked) {
         throw new WorkspaceRefusedError(
           "locked",
           `${entry.cwd} is locked (\`git worktree lock\`); nothing was removed and no process in it was stopped. Unlock it with \`git worktree unlock\` to remove it.`,
