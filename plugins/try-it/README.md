@@ -39,7 +39,7 @@ What it does take care of:
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/try-it --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/try-it-1.0.2.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/try-it-1.0.0.fsd-plugin`, approve it and restart.
 3. Give a coder a small change, and open the task when it waits for your review.
 4. Press **Set it up**, check the commands, and press **Save and run the app**.
 
