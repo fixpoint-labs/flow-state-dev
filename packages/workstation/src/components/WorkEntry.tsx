@@ -30,7 +30,7 @@ const ICONS: Readonly<Record<EntryState["word"], LucideIcon | "dots">> = {
   idle: CircleIcon,
   running: "dots",
   "waiting on you": CircleQuestionMarkIcon,
-  "PR open": GitPullRequestIcon,
+  "Waiting on PR": GitPullRequestIcon,
   merged: GitMergeIcon,
   done: CheckIcon,
   quiet: CircleAlertIcon,
