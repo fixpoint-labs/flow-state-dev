@@ -82,6 +82,10 @@ async function boot(lines: string[], options: { repeat?: number; hold?: boolean;
   return { ...app, mia, ref, see, wait, seen };
 }
 
+/** Wait until the lead's conversation heard its task end: a later ending would make a deleted one again. */
+const heard = (runtime: App["runtime"], session: string) =>
+  until(async () => (await runtime.request.list({ userId: "mia" } as never)).some(({ actionName, sessionId, status }: any) => actionName === "onTaskSettled" && sessionId === session && status === "completed"), "the lead heard the ending");
+
 describe("a task filed for an item", () => {
   it("is there once however often it's filed, and its ending brings the item on", async () => {
     const { wait, seen, runtime, script } = await boot(["core.helper: Put the kettle on"], { repeat: 3 });
@@ -92,7 +96,7 @@ describe("a task filed for an item", () => {
     // The one session that worked it, and the lead's own conversation, which heard the ending and didn't answer it.
     const sessions = await runtime.session.list({ userId: "mia", parentage: "all" } as never);
     expect(sessions.filter(({ state }: any) => state.workerId === "core.helper" || state.worker === "core.helper")).toHaveLength(1);
-    await until(async () => (await runtime.request.list({ userId: "mia" } as never)).some(({ actionName, sessionId, status }: any) => actionName === "onTaskSettled" && sessionId === filing.session && status === "completed"), "the lead heard the ending");
+    await heard(runtime, filing.session);
     expect(script.turns).toEqual(["core.helper"]);
     // Asking again was no refusal either.
     expect(done.note).toBeNull();
@@ -107,9 +111,10 @@ describe("a task filed for an item", () => {
 
   it("is asked about once its conversation is deleted, and filed again only when the user says so", async () => {
     const line = "core.helper: Put the kettle on";
-    const { wait, mia, ref, script } = await boot([line, "core.nobody: Pour it"]);
+    const { wait, mia, ref, script, runtime } = await boot([line, "core.nobody: Pour it"]);
     const asked = await wait((now) => now.question, "a question");
     const filing = asked.filed[line] as { task: string; session: string };
+    await heard(runtime, filing.session);
     await mia.client.sessions.delete(filing.session);
     await mia.act("answer", { ...ref, number: 1, answer: "Try again" });
     const lost = await wait((now) => now.question?.number === 2, "the lost task");
