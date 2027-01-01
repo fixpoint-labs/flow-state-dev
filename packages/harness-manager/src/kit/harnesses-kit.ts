@@ -17,7 +17,8 @@
  *
  * It serves one flow of its own, `harnesses`, through workforce's `flows` slot,
  * whose `readiness` view has one entry per harness filled, read with no
- * session; `{ refresh: true }` checks them again. Its `codingBoard` view is a
+ * session; `{ refresh: true }` checks them again. Its `models` view lists the models each
+ * harness offers (`harnessModelsViewRef`). Its `codingBoard` view is a
  * conversation's coding board, at user scope (`codingBoardViewRef`). With `logReadiness`, it checks them once the app serves and
  * logs a table; stopping the app ends those checks.
  *
@@ -28,7 +29,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { screenshotCommandSchema } from "../screenshots";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { codingBoardView } from "./coding-board";
-import { CODING_BOARD_VIEW, HARNESSES_FLOW, REFRESH_PULL_REQUESTS } from "../coding-board-ref";
+import { CODING_BOARD_VIEW, HARNESS_MODELS_VIEW, HARNESSES_FLOW, REFRESH_PULL_REQUESTS } from "../coding-board-ref";
 import { refreshOpenPullRequests } from "../await-pull-requests";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
@@ -43,6 +44,8 @@ import {
   type HarnessReadinessRead,
 } from "../readiness";
 import { coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
+import { coderModelsSchema } from "./coder-models";
+import { harnessModelsView } from "./models-view";
 import { dropScreenshotsFill } from "./drop-screenshots";
 import { removeWorktreesFill } from "./remove-worktrees";
 import { CODER_FLOW } from "../coder-flow-name";
@@ -81,6 +84,7 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
     review: z.boolean().optional(),
     pullRequests: z.boolean().optional(),
     destination: workDestinationSchema.optional(),
+    models: z.record(z.string(), coderModelsSchema).optional(),
     checks: z
       .object({ commands: z.array(z.string()).readonly(), timeoutMs: z.number().int().positive().optional() })
       .optional(),
@@ -225,6 +229,7 @@ export const harnesses = defineKit({
         [HARNESSES_FLOW]: (installation: WorkerInstallation) => [
           harnessesFlow({
             readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
+            [HARNESS_MODELS_VIEW]: harnessModelsView(filled, stops.get(readiness)!.signal),
             [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), Object.keys(filled), config.destination),
           }),
         ],

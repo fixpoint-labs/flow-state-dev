@@ -551,8 +551,9 @@ export function App() {
       {/* What the panel shows, for the task popup to dock beside. */}
       <TaskAnchorsProvider>
         <FillLinksProvider value={links}>
+        {/* Clipped, not hidden: a hidden box still scrolls when something in it is brought into view, and takes the whole app with it. Relative, so what a plugin takes out of the flow is clipped here too. */}
         <div
-          className="grid h-full grid-rows-[minmax(0,1fr)] overflow-hidden"
+          className="relative grid h-full grid-rows-[minmax(0,1fr)] overflow-clip"
           style={{ gridTemplateColumns: columns }}
         >
           {/* One follower per conversation: every screen on it reads what it read. Each main session's, and the open one's. */}

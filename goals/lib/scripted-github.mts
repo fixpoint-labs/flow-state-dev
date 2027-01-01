@@ -5,8 +5,9 @@
  * Two accounts by token: the operator, who reviews and merges, and the coding agents', who opens. A
  * pull request's head is its branch's tip in the bare repository, so a push is a real push. No check
  * reports until the run says so (`check`), so the run decides whether anything follows a push.
- * Reviews, the merge, a close and a reopen are the run's to make too, as whoever it names.
- * `bin/` holds the `gh` a run's own commands reach.
+ * Reviews, the merge, a close and a reopen are the run's to make too, as whoever it names, and so is
+ * someone else's commit on `main`, which git itself says conflicts or not.
+ * `bin/` holds the `gh` a run's own commands reach, and the `ssh` git does: both go first on `PATH`.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -14,6 +15,7 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const REPO = "acme/app";
 const OPERATOR = "goal-operator";
@@ -62,6 +64,8 @@ export interface ScriptedGitHub {
   review(n: number, by: string, state: ReviewState): void;
   /** Merge pull request `n`, as its owner does. */
   merge(n: number): void;
+  /** Put `files` on `main` in one commit, as someone else's merge does. */
+  pushToMain(files: Record<string, string>): void;
   /** Close pull request `n` without merging it. */
   closeUnmerged(n: number): void;
   reopen(n: number): void;
@@ -114,9 +118,19 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
   let api = "";
   const url = (n: number) => `https://github.com/${REPO}/pull/${n}`;
   const repository = { full_name: REPO, name: "app", private: false, default_branch: "main", owner: { login: "acme" }, url: `https://api.github.com/repos/${REPO}` };
+  /** Whether a merge into `main` is clean, as GitHub says it of an open pull request. */
+  const mergeable = (p: Pull): boolean | null => {
+    if (p.state !== "open") return null;
+    try {
+      git(bare, "merge-tree", "--write-tree", "main", p.head);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   const pullJson = (p: Pull) => ({
     number: p.number, html_url: url(p.number), title: p.title, body: "", draft: p.draft, labels: [],
-    state: p.state, merged: p.mergedAt !== null, merged_at: p.mergedAt, closed_at: p.state === "closed" ? p.updatedAt : null,
+    state: p.state, mergeable: mergeable(p), merged: p.mergedAt !== null, merged_at: p.mergedAt, closed_at: p.state === "closed" ? p.updatedAt : null,
     created_at: p.createdAt, updated_at: p.updatedAt, user: user(p.by), author_association: "COLLABORATOR",
     head: { ref: p.branch, sha: p.head, repo: repository }, base: { ref: "main", sha: tip("main"), repo: repository },
   });
@@ -238,6 +252,8 @@ const call = async (method, path, body) => {
 };
 (async () => {
   if (args[0] === "pr" && args[1] === "create") return process.stdout.write(JSON.parse(await call("POST", "repos/${REPO}/pulls", { title: flag("--title"), head: flag("--head"), base: flag("--base") })).html_url + "\\n");
+  // How the harness asks whether a run already pushed its work to a pull request of its own.
+  if (args[0] === "pr" && args[1] === "list") return process.stdout.write(JSON.stringify(JSON.parse(await call("GET", "repos/${REPO}/pulls?state=open&head=acme:" + flag("--head"))).map((pr) => ({ number: pr.number, url: pr.html_url, baseRefName: pr.base.ref, isCrossRepository: false, headRefOid: pr.head.sha }))));
   if (args[0] === "api" && !args.includes("-X") && !args.includes("--method")) return process.stdout.write(await call("GET", args.at(-1).replace(/^\\//, "")));
   process.stderr.write("stub gh: unexpected call " + args.join(" ") + "\\n");
   process.exit(1);
@@ -245,8 +261,11 @@ const call = async (method, path, body) => {
 `,
   );
   chmodSync(join(bin, "gh"), 0o755);
-  // Git reaches the repository's https address in the bare one, whoever pushes and as which account.
-  const gitconfig = `[url "${bare}"]\n\tinsteadOf = https://github.com/${REPO}.git\n[user]\n\tname = goal\n\temail = goal@example.com\n`;
+  // Git reaches the repository's https address in the bare one, whoever pushes and as which account: by
+  // ssh, through a stub, so its address still names GitHub, which is how the harness knows to ask about pull requests.
+  const ssh = fileURLToPath(new URL("./github-stub/bin/ssh", import.meta.url));
+  writeFileSync(join(bin, "ssh"), `#!/bin/sh\nGOAL_SSH_ROOT='${dir}' exec '${process.execPath}' '${ssh}' "$@"\n`, { mode: 0o755 });
+  const gitconfig = `[url "git@github.com:${REPO}.git"]\n\tinsteadOf = https://github.com/${REPO}.git\n[user]\n\tname = goal\n\temail = goal@example.com\n`;
   return {
     repo: REPO, api, gitconfig, bin, operator: OPERATOR, operatorToken: "operator-token", agentToken: "agent-token",
     pull: (n) => (refresh(), pulls[n - 1]!),
@@ -258,6 +277,15 @@ const call = async (method, path, body) => {
     },
     review: (n, by, state) => (refresh(), review(pulls[n - 1]!, by, pulls[n - 1]!.head, state, "")),
     merge: (n) => (refresh(), close(pulls[n - 1]!, true)),
+    pushToMain: (files) => {
+      for (const [name, text] of Object.entries(files)) {
+        mkdirSync(join(seed, name, ".."), { recursive: true });
+        writeFileSync(join(seed, name), text);
+      }
+      git(seed, "add", "-A");
+      git(seed, "commit", "-q", "-m", "someone else's change");
+      git(seed, "push", "-q", bare, "main:main");
+    },
     closeUnmerged: (n) => (refresh(), close(pulls[n - 1]!, false)),
     reopen: (n) => {
       const p = pulls[n - 1]!;

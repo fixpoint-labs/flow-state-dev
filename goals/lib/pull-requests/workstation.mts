@@ -61,7 +61,7 @@ export async function pullRequestHost({ scratch, defer, say, until }: LegContext
   mkdirSync(worker, { recursive: true });
   writeFileSync(join(worker, "WORKER.md"), "---\ndescription: Runs coding tasks on the scripted harness.\nflow: coder\nharness: goal-coder\n---\n\nYou run coding tasks.\n");
   writeFileSync(join(home, ".gitconfig"), gh.gitconfig);
-  const gitEnv = { ...process.env, HOME: home, GIT_CONFIG_COUNT: "0" };
+  const gitEnv = { ...process.env, HOME: home, GIT_CONFIG_COUNT: "0", PATH: `${gh.bin}:${process.env.PATH ?? ""}` };
   execFileSync("git", ["clone", "-q", `https://github.com/${gh.repo}.git`, workdir], { env: gitEnv, stdio: "pipe" });
 
   const port = await freePort();
@@ -70,7 +70,7 @@ export async function pullRequestHost({ scratch, defer, say, until }: LegContext
   const modelLog = join(scratch, "models.jsonl");
   const patches = [...MINUTE_POLL, ...more];
   const env = intentFreeEnv(gitEnv, {
-    GOAL_CONTROL: "", GOAL_PAGES: pages ?? "", GH_TOKEN: "", PATH: `${gh.bin}:${process.env.PATH ?? ""}`,
+    GOAL_CONTROL: "", GOAL_PAGES: pages ?? "", GH_TOKEN: "",
     GITHUB_TOKEN: gh.operatorToken, GOAL_AGENT_GITHUB_TOKEN: gh.agentToken, GITHUB_REVIEWERS: gh.operator, GOAL_GITHUB_API: gh.api, GOAL_PR_REPO: gh.repo,
     GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_FOLDER: folder, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_MODEL_LOG: modelLog,
     AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "",
@@ -123,6 +123,8 @@ export async function pullRequestHost({ scratch, defer, say, until }: LegContext
       if (found === undefined) throw new Error(`no pull request "${filed.word}" was opened; host log tail:\n${log.slice(-2000)}`);
       return found.number;
     },
+    /** How many times the scripted coder resolved a conflict. */
+    resolved: () => log.split("goal-coder resolved a conflict").length - 1,
     modelCalls: (): Json[] => (existsSync(modelLog) ? readFileSync(modelLog, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as Json) : []),
   };
 }

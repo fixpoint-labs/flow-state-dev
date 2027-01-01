@@ -41,7 +41,7 @@ const source = {
   asked: [] as string[],
 };
 beforeEach(() => {
-  source.pr = { title: "Rename the handler", html_url: "https://github.com/acme/api/pull/412", head: { sha: HEAD }, base: { ref: "main" }, state: "open", draft: false, merged: false, user: { login: "alice-gh" } };
+  source.pr = { title: "Rename the handler", html_url: "https://github.com/acme/api/pull/412", head: { sha: HEAD }, base: { ref: "main" }, state: "open", draft: false, merged: false, mergeable: true, user: { login: "alice-gh" } };
   source.reviews = [];
   source.runs = [];
   source.answer = undefined;
@@ -320,6 +320,22 @@ describe("what the item says about reviews", () => {
     const app = await boot();
     await app.as("alice").record({ state: "open" });
     expect((await app.until((i) => i?.facts != null)).facts?.reviews).toEqual(expected);
+  });
+
+  it("says it conflicts with its base branch, once GitHub has worked that out", async () => {
+    source.pr = { ...source.pr, mergeable: null };
+    const reads = () => source.asked.filter((path) => path === "/repos/acme/api/pulls/412").length;
+    // GitHub starts on it when asked, and says so on a later read.
+    source.answer = (path) => {
+      if (path === "/repos/acme/api/pulls/412" && reads() === 3) source.pr = { ...source.pr, mergeable: false };
+      return undefined;
+    };
+    const app = await boot();
+    await app.as("alice").record({ state: "open" });
+    expect((await app.until((i) => i?.facts != null)).facts?.conflicts).toBe(true);
+    source.pr = { ...source.pr, mergeable: true };
+    await app.as("alice").look();
+    expect((await app.as("alice").item())?.facts?.conflicts).toBe(false);
   });
 
   it("a draft is a draft", async () => {

@@ -5,7 +5,7 @@
  * it says the same, cancelled or not. One with no record keeps its plain link to GitHub.
  */
 import { useCallback, useRef, useState, type ReactNode } from "react";
-import { ChevronDownIcon, CircleXIcon, GitPullRequestIcon, MessageSquareWarningIcon, RefreshCwIcon } from "lucide-react";
+import { ChevronDownIcon, CircleXIcon, GitMergeConflictIcon, GitPullRequestIcon, MessageSquareWarningIcon, RefreshCwIcon } from "lucide-react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { PullRequestFacts, PullRequestReviewer } from "@flow-state-dev/github/browser";
 import { useView } from "@flow-state-dev/react";
@@ -43,6 +43,7 @@ const STANDINGS: Record<PullRequestStanding, { word: string; icon: typeof GitPul
   draft: { word: "Draft", ...PULL_REQUEST_LOOKS.draft },
   merged: { word: "Merged", ...PULL_REQUEST_LOOKS.merged },
   closed: { word: "Closed", ...PULL_REQUEST_LOOKS.closed },
+  conflicts: { word: "Merge conflicts", icon: GitMergeConflictIcon, tone: "text-destructive" },
   "checks-failing": { word: "Checks failing", icon: CircleXIcon, tone: "text-destructive" },
   "changes-requested": { word: "Changes requested", icon: MessageSquareWarningIcon, tone: "text-destructive" },
 };
@@ -146,6 +147,11 @@ export function PullRequestPanel({ pr, looks, look }: { pr: PullRequest; looks: 
       {facts === null ? null : (
         <dl className="flex flex-col gap-1">
           <Fact name="State">{STATE_WORDS[facts.state]}</Fact>
+          {facts.conflicts === true ? (
+            <Fact name="Merging">
+              <span className="font-semibold text-destructive">Conflicts with its base branch</span>
+            </Fact>
+          ) : null}
           {facts.checks === null ? null : (
             <Fact name="GitHub checks">
               <span className={cn(facts.checks === "red" && "font-semibold text-destructive")}>{CHECKS_WORDS[facts.checks]}</span>

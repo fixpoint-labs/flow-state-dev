@@ -18,7 +18,7 @@ describe("cursorHarness", () => {
     const harness = cursorHarness();
     expect(harness.id).toBe("cursor");
     expect(harness.label).toBe("Cursor");
-    expect(harness.readsUnchecked).toBe(true);
+    expect(harness.readsUnchecked).toEqual(["the web", "MCP tools", "`gh`"]);
     const block = harness.agent(feeds as never) as unknown as { config: { name: string } };
     expect(block.config.name).toBe("cursor");
     expect(harness.pass).toContain("CURSOR_API_KEY");
