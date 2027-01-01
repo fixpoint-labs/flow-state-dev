@@ -118,6 +118,45 @@ export function useAnswerTeammate() {
 that teammate, or in the `{ sessionId }` you name. What it puts there reads as the user's own words:
 send only what they typed, or showed they agree to. For more, `createWorkforceClient(client)`.
 
+## A chat, and a page with one beside it
+
+Never build a chat of your own. `<Chat worker sessionId />` is Workstation's conversation with a
+teammate inside your screen: its lines, working dots, approvals, pictures and message box. Its props
+say what yours adds:
+
+```tsx
+import { Chat, Split, SplitToggle, useSplit } from "@flow-state-dev/workstation/plugin-ui";
+
+const split = useSplit("notes");
+<Screen accent="teal">
+  <Split split={split} label="Conversation" title="Writer" back="Note" side={
+    <Chat
+      worker="notes.writer"
+      sessionId={note.session}
+      draftId={note.id}
+      onSend={(text) => startOrSend(note, text)}
+      toolWords={{ saveNote: ["writing the note", "wrote the note"] }}
+      placeholder="What should be different?"
+    />
+  }>
+    <header>… <SplitToggle split={split}>Writer</SplitToggle></header>
+    <NoteText note={note} />
+  </Split>
+</Screen>
+```
+
+- A conversation of its own for each note: leave `sessionId` out until the first message. `onSend` then
+  makes it with `createWorkforceClient(client).startSession(worker)`, keeps its id in your data, and
+  returns what `.send(id, text, { stream: true })` answers, so the reply shows as it is written.
+- `cards` draws your own data items, by `dataType`. `readSent` takes off what you put before the
+  user's words. Keep both outside the component, or in `useMemo`.
+- Several teammates in one chat: give `people`. The box offers them after an `@`, and `<ChatSpeaker who
+  text />` in your `cards` draws what each said under their face and name. For one answering now, in a
+  conversation of their own, put a `<ChatSpeaker working lines />` in `children`, with `busy` and
+  `onStop`. Who answers next is your plugin's to decide.
+- `Split` shows both sides from 900px wide, and one at a time below that. `split.showSide()` brings the
+  chat up from a button on the page. It fills the `Screen` it is put straight into.
+
 ## Lists in a panel tab
 
 A panel tab lists things the way *Tasks* lists tasks. Draw each one as Workstation's card:

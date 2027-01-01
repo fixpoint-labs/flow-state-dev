@@ -15,6 +15,7 @@ import { TeammatePanel } from "./TeammatePanel";
 import { CONVERSATION, TeammateScreen, useContentTabs } from "./TeammateScreen";
 import { WorkersList } from "./WorkersList";
 import { PageScreen } from "./PageScreen";
+import { PluginChatProvider } from "./PluginChat";
 import { useRailTabs, type RailTab } from "./rail-tabs";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
 import { DEFAULT_SIDEBAR, railPins, SESSIONS_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins, type RailPin } from "../lib/rail";
@@ -551,6 +552,7 @@ export function App() {
       {/* What the panel shows, for the task popup to dock beside. */}
       <TaskAnchorsProvider>
         <FillLinksProvider value={links}>
+        <PluginChatProvider workers={workers} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding}>
         {/* Clipped, not hidden: a hidden box still scrolls when something in it is brought into view, and takes the whole app with it. Relative, so what a plugin takes out of the flow is clipped here too. */}
         <div
           className="relative grid h-full grid-rows-[minmax(0,1fr)] overflow-clip"
@@ -713,6 +715,7 @@ export function App() {
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
           <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} filer={workers.find((w) => w.id === filer)} workers={workers} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
         </div>
+        </PluginChatProvider>
         </FillLinksProvider>
       </TaskAnchorsProvider>
     </SessionOverlayProvider>

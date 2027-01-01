@@ -44,7 +44,7 @@ import { workerOf } from "../lib/task";
 import { useStale } from "../lib/use-watch";
 import { Avatar } from "./Avatar";
 import { SuspensionCard } from "@flow-state-dev/ui/components/suspension-card.tsx";
-import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
+import { ApprovalLine, conversationLineRenderers, useLineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { FoldTrigger, SentLine, sentWords, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
@@ -53,6 +53,7 @@ import { PluginChangeCard } from "./PluginChangeCard";
 import { PluginDraftCard } from "./PluginDraftCard";
 import { RailTips } from "./RailTip";
 import { ReplyButtons, ToolbarButton } from "./ReplyButtons";
+import { Steps } from "./step-words";
 import { TaskCard } from "./TaskCard";
 import { TaskLanded, TaskReply } from "./TaskResult";
 import { CHEVRON, toggleOnHeader, WorkEntry, type EntryState } from "./WorkEntry";
@@ -916,7 +917,7 @@ export function PluginCards({ children }: { children?: ReactNode }) {
  * streamed chunk redraws only the line that changed.
  */
 export const Line = memo(function Line({ line }: { line: ItemLine }): ReactNode {
-  return <ItemsRenderer lines={[line]} toolGroupRenderer={CompactSteps} />;
+  return <ItemsRenderer lines={[line]} toolGroupRenderer={Steps} />;
 });
 
 /** {@link linesNames}, kept one object while its inputs don't change. */
