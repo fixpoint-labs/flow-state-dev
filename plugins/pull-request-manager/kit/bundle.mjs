@@ -878,11 +878,11 @@ var fixesSchema = z2.array(z2.object({
 }));
 var shared = { scope: "user", flowIsolation: false };
 var resources = {
-  pullRequestDesk: defineResource({ ...shared, stateSchema: deskSchema, default: { repository: null, reading: null, trouble: null } }),
-  pullRequestLists: defineResourceCollection({ ...shared, pattern: "pull-request-lists/*", stateSchema: listSchema }),
-  pullRequestAdded: defineResourceCollection({ ...shared, pattern: "pull-request-added/*", stateSchema: addedSchema }),
-  pullRequestReviews: defineResourceCollection({ ...shared, pattern: "pull-request-reviews/*", stateSchema: reviewedSchema }),
-  pullRequestFixes: defineResourceCollection({ ...shared, pattern: "pull-request-fixes/*", stateSchema: z2.object({ fixes: fixesSchema }) })
+  pullRequestDesk: defineResource({ ...shared, ref: "pull-request-manager/desk", stateSchema: deskSchema, default: { repository: null, reading: null, trouble: null } }),
+  pullRequestLists: defineResourceCollection({ ...shared, pattern: "pull-request-manager/lists/*", stateSchema: listSchema }),
+  pullRequestAdded: defineResourceCollection({ ...shared, pattern: "pull-request-manager/added/*", stateSchema: addedSchema }),
+  pullRequestReviews: defineResourceCollection({ ...shared, pattern: "pull-request-manager/reviews/*", stateSchema: reviewedSchema }),
+  pullRequestFixes: defineResourceCollection({ ...shared, pattern: "pull-request-manager/fixes/*", stateSchema: z2.object({ fixes: fixesSchema }) })
 };
 var stored = (ctx) => ctx.resources;
 var update = (ref, next) => retryOnConflict(() => updateStateWith(ref, next));

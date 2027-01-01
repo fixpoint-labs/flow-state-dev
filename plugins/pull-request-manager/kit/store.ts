@@ -97,11 +97,11 @@ type Fixes = { readonly fixes: z.infer<typeof fixesSchema> };
 
 const shared = { scope: "user", flowIsolation: false } as const;
 export const resources = {
-  pullRequestDesk: defineResource({ ...shared, stateSchema: deskSchema, default: { repository: null, reading: null, trouble: null } as Desk }),
-  pullRequestLists: defineResourceCollection({ ...shared, pattern: "pull-request-lists/*", stateSchema: listSchema }),
-  pullRequestAdded: defineResourceCollection({ ...shared, pattern: "pull-request-added/*", stateSchema: addedSchema }),
-  pullRequestReviews: defineResourceCollection({ ...shared, pattern: "pull-request-reviews/*", stateSchema: reviewedSchema }),
-  pullRequestFixes: defineResourceCollection({ ...shared, pattern: "pull-request-fixes/*", stateSchema: z.object({ fixes: fixesSchema }) }),
+  pullRequestDesk: defineResource({ ...shared, ref: "pull-request-manager/desk", stateSchema: deskSchema, default: { repository: null, reading: null, trouble: null } as Desk }),
+  pullRequestLists: defineResourceCollection({ ...shared, pattern: "pull-request-manager/lists/*", stateSchema: listSchema }),
+  pullRequestAdded: defineResourceCollection({ ...shared, pattern: "pull-request-manager/added/*", stateSchema: addedSchema }),
+  pullRequestReviews: defineResourceCollection({ ...shared, pattern: "pull-request-manager/reviews/*", stateSchema: reviewedSchema }),
+  pullRequestFixes: defineResourceCollection({ ...shared, pattern: "pull-request-manager/fixes/*", stateSchema: z.object({ fixes: fixesSchema }) }),
 } as const;
 
 interface Ref<T> {
