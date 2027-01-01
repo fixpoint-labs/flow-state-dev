@@ -263,7 +263,7 @@ describe("a Codex run fed nothing", () => {
     await testBlock(harness.agent({ cwd: () => "/work", worktree: () => "/work", resume: () => null, onSession: () => {}, onUsage: () => {} }), {
       input: { prompt: "Is it in?" },
     });
-    expect(client.seen[0]).toEqual({ networkAccessEnabled: true, workingDirectory: "/work" });
+    expect(client.seen[0]).toEqual({ approvalPolicy: "never", networkAccessEnabled: true, workingDirectory: "/work" });
     expect(client.asked[0]).toMatchObject({ configOverrides: expect.arrayContaining(['default_permissions="fsd_run"']) });
   });
 
