@@ -15,14 +15,14 @@
 
 ## The goal, and how we'll know it's met
 
-**Someone can hand a thing they keep in a plugin to any teammate, by typing @ and part of its name or from the thing itself, and the teammate has its full text. ⌘K finds the thing and opens it, and the way to hand it over is there. Only things declared for people are offered.**
+**Someone can hand a thing they keep in a plugin to any teammate, by typing @ and part of its name or from the thing itself, and the teammate has its full text. ⌘K finds the thing and opens it, and the way to hand it over is there. Only things marked as visible to users are offered.**
 
 | Is it the right goal? | |
 |---|---|
 | **The real need** | Jake: "If I wanted to reference a note in the Knowledge Hub in another session, what is the ideal way of doing that? […] can we make that really seamless and easy for a user to figure out and do in the system in general?" And: "We should probably also declare if a resource or resource collection should be shown to users, or if it is meant for internal usage (like memory files)" |
 | **Smaller, and rejected** | A *Copy link* button on notes. A link means nothing to a teammate, and nobody finds it from the message box |
 | **Bigger, and not this issue's** | Teammates adding items to their own replies · every stored thing offered without its plugin doing anything · a mention that stays up to date · group chats, which need work of their own ([why](DECISIONS.md#decided-not-asked)) |
-| **Not done if** | The name is in the message but the text didn't reach the teammate · it works for Knowledge Hub only because Workstation knows about it · something nobody declared for people shows up · the chip is dead after a reload · a real note or a real artifact fails the same check |
+| **Not done if** | The name is in the message but the text didn't reach the teammate · it works for Knowledge Hub only because Workstation knows about it · something nobody marked as visible to users shows up · the chip is dead after a reload · a real note or a real artifact fails the same check |
 
 ```mermaid
 flowchart LR
@@ -38,7 +38,7 @@ The check reads what the model was sent, not what the page shows.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/a-plugin-item-goes-to-a-teammate/` · scripted model · headless browser · run by the implementer at completion, verdict in the implementation PR |
-| **Signal** | `teammate-has-it`: typing narrows the list, and the model's request holds the picked item's full text under its title, and no text of an item that wasn't picked. Once for an ordinary teammate, once for a coding agent. `opens-again`: after a reload the chip opens a page showing that item's text. `from-the-item`: `teammate-has-it` through *Use in a conversation*, into another conversation and into a new one. `found-by-switcher`: ⌘K lists the item by name, and picking it opens its page, showing its text. It attaches nothing. `internal-stays-out`: a plugin whose `find` or `read` uses a resource not declared for people is off after the start, with that reason on its row, and the same plugin with the line added is on and offers its items |
+| **Signal** | `teammate-has-it`: typing narrows the list, and the model's request holds the picked item's full text under its title, and no text of an item that wasn't picked. Once for an ordinary teammate, once for a coding agent. `opens-again`: after a reload the chip opens a page showing that item's text. `from-the-item`: `teammate-has-it` through *Use in a conversation*, into another conversation and into a new one. `found-by-switcher`: ⌘K lists the item by name, and picking it opens its page, showing its text. It attaches nothing. `internal-stays-out`: a plugin whose mentions flow holds a resource that isn't `userVisible` is off after the start, with that reason on its row, also when neither view declares that resource. With the line added, it is on and offers its items |
 | **Input** | A scratch plugin with titles and text made up per run, one title holding a `/`, and a second of another shape (title in one record, text in another, as Artifacts stores them). Knowledge Hub and Artifacts run the same check on a real note and a real artifact in their own pull requests, and the issue closes only then |
 | **Anti-game** | Don't assert on the chip or the words in the box. Both can be right while the teammate gets nothing. Workstation's code may not name either plugin or its views |
 | **Control that must fail** | `GOAL_CONTROL=name-only` must fail `teammate-has-it` and `from-the-item`. `GOAL_CONTROL=skip-declaration`, which turns the check at start off, must fail `internal-stays-out`. Today's `main` must fail the first four where each looks for the item, not because the plugin doesn't load |
@@ -52,17 +52,20 @@ The plugin describes its items once, on the left. The three places on the right 
 What a plugin author writes:
 
 ```diff
-  // the collection: say that it is for people
+  // the collection: say that users may see it
   defineResourceCollection({
     scope: "user", pattern: "knowledge-hub-notes/*", stateSchema: noteSchema,
-+   forPeople: true,
++   userVisible: true,
   })
+
++ // a small flow for the two views, holding only what may be offered
++ defineFlow({ kind: "knowledge-hub-mentions", views: { find, read } })
 
   // the kit: say how its items are found, read and opened
   contributes: () => ({
     [workstation.slots.pages]: { "knowledge-hub": { title: "Knowledge Hub", icon: "book", entry } },
 +   [workstation.slots.mentions]: {
-+     notes: { title: "Notes", page: "knowledge-hub", find: "knowledge-hub/mentions", read: "knowledge-hub/mentioned" },
++     notes: { title: "Notes", page: "knowledge-hub", find: "knowledge-hub-mentions/find", read: "knowledge-hub-mentions/read" },
 +   },
   })
 
@@ -70,9 +73,9 @@ What a plugin author writes:
 + <UseInConversation mention="notes" item={note.id} title={note.title} />
 ```
 
-`find` and `read` are ordinary views of the plugin's. `find` takes the typed words and answers a few items, each with an id and a title, most recent first when nothing is typed. `read` takes an id and answers a title and text. Both may use only resources that are `forPeople`.
+`find` and `read` are ordinary views of the plugin's. `find` takes the typed words and answers a few items, each with an id and a title, most recent first when nothing is typed. `read` takes an id and answers a title and text. They sit in a flow of their own, because a view can reach every resource in its flow. That flow may hold only resources that are `userVisible`.
 
-**Docs:** extend `apps/docs/docs/catalog/starters/teammates-plugins.md` (the slots a plugin fills) and the resources reference (`forPeople`), at release. `docs/architecture/resources-and-client-data.md` and the glossary change with the code. No new page.
+**Docs:** extend `apps/docs/docs/catalog/starters/teammates-plugins.md` (the slots a plugin fills) and the resources reference (`userVisible`), at release. `docs/architecture/resources-and-client-data.md` and the glossary change with the code. No new page.
 
 ## How a picked item travels
 
@@ -93,7 +96,7 @@ From the upload on, it is the attachment path that exists. Picking in ⌘K sends
 ## What stays as it is
 
 - Teammates get no new tool, and plugins no way to put text in front of every teammate.
-- What a teammate may read. `forPeople` is about what people are offered, and changes no permission.
+- What a teammate may read. `userVisible` is about what users are offered, and changes no permission.
 - The limits on files: 5 documents a message, 200 KB of text each. In a long conversation only the newest 5 are sent again; an older one is only named, and can be mentioned again. A file over the limit is refused, never cut.
 - Naming a teammate with @. It is words, as today; only the list is new.
 - Group chats. Their @ keeps offering people only, for now.
@@ -109,13 +112,13 @@ From the upload on, it is the attachment path that exists. Picking in ⌘K sends
 | The @ list in PR 7286 (`useMentions`), people only, and its shared chat | **Extends.** The list gains groups and is offered in every conversation with a teammate. This is built after 7286 merges |
 | ⌘K | **Extends**, with one group per filled `mentions` |
 | `openPage` and `?page=&item=` | **Builds on.** The chip opens that, and nothing else |
-| `resource` and `collection` definitions: `client` (may a screen read it), `secret` (fields that never leave the server), `llmReadable` / `llmWritable` and a flow's `resourceVisibility` (may a model) | **Leaves alone.** None says whether it is for people: a memory page can read memory files that are still internal, and Knowledge Hub's notes have no `client` at all |
+| `resource` and `collection` definitions: `client` (may a screen read it), `secret` (fields that never leave the server), `llmReadable` / `llmWritable` and a flow's `resourceVisibility` (may a model) | **Leaves alone.** None says whether users should meet it: a memory page can read memory files that are still internal, and Knowledge Hub's notes have no `client` at all |
 | The debug list of stored resources (FIX-3447) | **Extends.** Each entry carries the declaration, for Resource Explorer (PR 6992) |
 | `askSession` to the Librarian or Maker | **Leaves alone.** It is how a teammate looks something up itself. This is how a person hands something over |
 
 | Adds | Existing piece considered | Why it doesn't fit, or how it is composed |
 |---|---|---|
-| `forPeople` on a resource or a collection | `client`, `secret`, `llmReadable`, `resourceVisibility` | They answer who may read. Using `client` would offer any record a screen reads. [D2](DECISIONS.md#d2) |
+| `userVisible` on a resource or a collection | `client`, `secret`, `llmReadable`, `resourceVisibility` | They answer who may read. Using `client` would offer any record a screen reads, and `resourceVisibility` is a flow's rule for the model on one turn. [D2](DECISIONS.md#d2) |
 | The `mentions` slot | `pages`, and listing stored records directly | A page says how to open an item, not how to find or read one. Stored records aren't always items: an artifact's title is in one record and its text in another |
 | A source on a message's file | `filename` | A name can't say which item to open. It is a plain field any app can use, and the framework doesn't read it |
 | `UseInConversation`, one shared button | The `replyButtons` slot, `prefill` | `prefill` hands words to a conversation's box. This extends that hand-off to a file, and to another conversation |
@@ -126,16 +129,16 @@ From the upload on, it is the attachment path that exists. Picking in ⌘K sends
 | **Adds** | A fourth thing a resource definition can say about who it is for, beside screens, models and secrets. Permanent by design, and it grants nothing |
 | **Leaves** | Older files drop out of a long conversation (FIX-2681) · a coding task gets only the files on the message that files it · mentions in group chats · two open conversations about one note can hold different copies |
 
-**Net: up, slightly.** One slot and two optional fields, all general. `docs/objectives.md` holds new framework concepts unless a product need asks for one; `forPeople` is that exception, asked for by its owner.
+**Net: up, slightly.** One slot and two optional fields, all general. `docs/objectives.md` holds new framework concepts unless a product need asks for one; `userVisible` is that exception, asked for by its owner.
 
 ## Sign off
 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** people hand items to teammates; teammates don't mention items themselves, and group chats come later. If wrong: answers still name notes in plain words, with nothing to click.
 
-**[The debt](#whats-already-here-and-the-debt), up slightly:** one more slot, one more word on a resource definition, and a source on a message's file. To offer its items, a plugin writes one fill, two views, that word and the shared button. If wrong: plugin authors have that much more to learn.
+**[The debt](#whats-already-here-and-the-debt), up slightly:** one more slot, one more word on a resource definition, and a source on a message's file. To offer its items, a plugin writes one fill, a small flow with two views, that word and the shared button. If wrong: plugin authors have that much more to learn.
 
 1. **[D1](DECISIONS.md#d1) · A mentioned item goes along as a copy, not as a live link.** If wrong: a teammate works from a note you have since changed.
-2. **[D2](DECISIONS.md#d2) · A resource is internal unless it says it is for people.** If wrong: something useful stays out of @ until its author adds one line.
+2. **[D2](DECISIONS.md#d2) · A resource is internal unless it is marked `userVisible`.** If wrong: something useful stays out of @ until its author adds one line.
 
 **Open: none.** Number 1 is the one to weigh.
 

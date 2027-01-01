@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D2, what a resource with no declaration counts as. Chosen: internal. Instead of: for people. It comes down to the first row: with internal, a forgotten line hides a useful item, while with for people it shows a memory file or an index. The price is the second row: each plugin that wants its items found adds one line. Third row, a tie: Resource Explorer lists everything either way. Locks in: every resource today is internal until its author says otherwise. Flips if: most resources were meant to be read."
+<svg viewBox="0 0 940 420" role="img" aria-label="D2, what a resource with no declaration counts as. Chosen: internal. Instead of: visible to users. It comes down to the first row: with internal, a forgotten line hides a useful item, while with visible to users it shows a memory file or an index. The price is the second row: each plugin that wants its items found adds one line. Third row, a tie: Resource Explorer lists everything either way. Locks in: every resource today is internal until its author says otherwise. Flips if: most resources were meant to be read."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -43,7 +43,7 @@
     <text class="t-h c-code" x="228" y="112">Internal</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">For people</text>
+    <text class="t-h c-lost" x="592" y="112">Visible to users</text>
   </g>
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
@@ -63,7 +63,7 @@
     <text class="t-lbl" x="32" y="235">ITEMS TO OFFER</text>
     <text class="mark minus" x="228" y="224">−</text>
     <text class="t-b" x="248" y="223">Writes one line</text>
-    <text class="t-s" x="248" y="241">forPeople: true</text>
+    <text class="t-s" x="248" y="241">userVisible: true</text>
     <text class="mark plus" x="592" y="224">+</text>
     <text class="t-b" x="612" y="223">Writes nothing</text>
     <text class="t-s" x="612" y="241">but must mark each internal record</text>
