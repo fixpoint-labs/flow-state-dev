@@ -44,7 +44,7 @@ export const editSchema = z.discriminatedUnion("do", [
 ]);
 
 export const resources = {
-  livingSpec: defineResource({ scope: "user", flowIsolation: false, stateSchema: specSchema, default: NO_SPEC as z.infer<typeof specSchema> }),
+  livingSpec: defineResource({ ref: "living-spec/spec", scope: "user", flowIsolation: false, stateSchema: specSchema, default: NO_SPEC as z.infer<typeof specSchema> }),
 } as const;
 
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { livingSpec: { readonly state: Spec } }).livingSpec;

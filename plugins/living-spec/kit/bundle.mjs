@@ -542,7 +542,7 @@ var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("asked"), task: z.string().min(1).max(200) })
 ]);
 var resources = {
-  livingSpec: defineResource({ scope: "user", flowIsolation: false, stateSchema: specSchema, default: NO_SPEC })
+  livingSpec: defineResource({ ref: "living-spec/spec", scope: "user", flowIsolation: false, stateSchema: specSchema, default: NO_SPEC })
 };
 var refOf = (ctx) => ctx.resources.livingSpec;
 var readSpec = (ctx) => refOf(ctx).state;
