@@ -129,6 +129,10 @@ export { pushActiveSkill, type ActiveSkillEntry } from "./skills/active-skill-st
 export { formatAllowedToolsIntentNote } from "./skills/render-skill-body";
 // The skills listing itself, so workforce's default layer can print its line only beside it.
 export { buildLoadCatalogContext } from "./skills/load-tool";
+// Where a skill's manifest sits in its collection, and the run's own partition of it, so workforce reads a
+// held copy's seed time before refreshing it.
+export { skillManifestKey } from "./skills/collection";
+export { resolveSkillsCollection } from "./skills/partition";
 
 // The frontmatter dialect `SKILL.md` and workforce's `WORKER.md` share.
 export { splitFrontmatter, parseFrontmatterYaml, parseInlineMapping } from "./shared/frontmatter";

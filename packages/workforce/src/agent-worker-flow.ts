@@ -72,13 +72,14 @@ import type {
   GeneratorTool,
   UsesSlot
 } from "@flow-state-dev/core";
-import type { BlockContext, DeclaredResourceEntry, LLMMessage, ResourceVisibilityRule, SessionConfig, InitialSkill, ToolCatalog } from "@flow-state-dev/core/types";
+import type { BlockContext, DeclaredResourceEntry, LLMMessage, ResourceCollectionRef, ResourceVisibilityRule, SessionConfig, InitialSkill, ToolCatalog } from "@flow-state-dev/core/types";
 import {
   activeSkillsArraySchema,
   createSkillActivator,
   createSkillsLibrary,
+  refreshSeededSkills,
 } from "@flow-state-dev/orchestration";
-import { buildLoadCatalogContext, pushActiveSkill } from "@flow-state-dev/orchestration/internal";
+import { buildLoadCatalogContext, pushActiveSkill, resolveSkillsCollection, skillManifestKey } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
 import { WORKER_TASK_ENTRY } from "./worker-task-entry";
 import { doorTask, RESPOND_ACTION } from "./worker-door";
@@ -1409,14 +1410,27 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
    * worker would be loaded on the first run only, and a tool that waited for
    * a user would be gone when the answer arrived.
    */
+  // FIX-3492. Also where an edit of the user's own skill reaches a worker that holds a copy: the copy
+  // was seeded before the skill was last written, so it is refreshed here, before the turn reads it.
   const resolveTurnWorker = handler({
     name: "agent-resolve-worker",
     inputSchema: z.unknown(),
     outputSchema: z.object({ worker: z.string().nullable() }),
-    ...(installation !== undefined ? { resources: { ...installation.resources } } : {}),
+    ...(installation !== undefined ? { resources: { ...installation.resources, ...skills.resources } } : {}),
     execute: async (_input, ctx) => {
       if (installation === undefined) return { worker: null };
-      return { worker: (await installation.resolveWorker(ctx, share.kind)).id };
+      const worker = await installation.resolveWorker(ctx, share.kind);
+      // Resolved after the worker is: the drawer is the partition of the worker this turn loaded.
+      const drawer = worker.ownSkills.length > 0 ? resolveSkillsCollection(ctx, SKILLS_COLLECTION) : undefined;
+      if (drawer !== undefined) {
+        const stale: InitialSkill[] = [];
+        for (const own of worker.ownSkills) {
+          const seededAt = (await drawer.getOptional(skillManifestKey(own.skill.name)))?.state._seededAt;
+          if (typeof seededAt === "string" && seededAt < own.writtenAt) stale.push(own.skill);
+        }
+        if (stale.length > 0) await refreshSeededSkills(drawer as ResourceCollectionRef, stale);
+      }
+      return { worker: worker.id };
     }
   });
 

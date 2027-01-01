@@ -66,6 +66,7 @@ import {
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
   MESSAGE_BOARD_STATE_KEY,
+  OWN_SKILLS_RESOURCE,
   STANDARD_WORKERS_RESOURCE,
   TASK_CHAIN_STATE_KEY,
   TASK_FLOW_STATE_KEY,
@@ -90,6 +91,7 @@ import { noteTaskInputSource, registerTaskDoor, registerTaskInputSource, type Ta
 import { conversationTaskDoorOf, taskEntryNameOf } from "../worker-task-entry";
 import { declarationOfFlow } from "../task-input/declaration";
 import { userSessionProblem } from "./user-session";
+import { ownSkillsCollection, readOwnSkills, type OwnSkill } from "./own-skills";
 
 export { verifiedWorkerOf } from "./verified-worker";
 
@@ -170,6 +172,12 @@ export interface ResolvedWorker {
    * `ctx.flow.config`, which the shared copy holds once for every worker.
    */
   config: Readonly<Record<string, unknown>>;
+  /**
+   * The skills it holds that are the user's own (`writeSkill`), each with when
+   * it was last written; empty when it holds none. A worker flow that seeds
+   * its skills refreshes a copy seeded before that time.
+   */
+  ownSkills: readonly OwnSkill[];
   /**
    * Whether the worker reaches the flow's resource under `accessor` on this
    * turn: its document grants and the reference wall, applied per turn on the
@@ -271,6 +279,7 @@ export interface WorkerInstallation extends WorkerGrants {
     readonly [WORKERS_RESOURCE]: ReturnType<typeof defineWorkerCollection>;
     readonly [STANDARD_WORKERS_RESOURCE]: ReturnType<typeof defineStandardWorkerCollection>;
     readonly [WORKER_USAGE_RESOURCE]: typeof workerUsageCollection;
+    readonly [OWN_SKILLS_RESOURCE]: typeof ownSkillsCollection;
   };
   /**
    * The session-state fields a worker flow declares, readonly: spread them
@@ -362,9 +371,20 @@ export interface WorkerInstallation extends WorkerGrants {
    * running anything: the same resolution and the same refusals. Used by
    * hire, fork and edit before they write.
    *
+   * @param ownSkills The user's own skills the row may name ({@link ownSkills}). Omitted, none.
    * @returns The reasons it would be refused; empty when it would run.
    */
-  configurationProblems(id: string, row: WorkerResourceState): string[];
+  configurationProblems(id: string, row: WorkerResourceState, ownSkills?: readonly OwnSkill[]): string[];
+  /**
+   * The user's own skills among `names`, read now at the session user's
+   * scope. A name the installation registers is not read: it resolves to the
+   * registered skill.
+   *
+   * @param ctx The block's context. The block must declare {@link resources}.
+   */
+  ownSkills(ctx: WorkerTurnContext, names: readonly string[]): Promise<OwnSkill[]>;
+  /** Whether `name` is a skill the installation's files register, which a skill of the user's own can't take. */
+  registersSkill(name: string): boolean;
   /**
    * Check every standard worker the same way, as its file declares it. Used by
    * `hireWorkforce`, which refuses to register anything while one would be
@@ -556,7 +576,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   const resources = {
     [WORKERS_RESOURCE]: defineWorkerCollection(shownSettings),
     [STANDARD_WORKERS_RESOURCE]: defineStandardWorkerCollection(() => standard, AGENT_FLOW, shownSettings),
-    [WORKER_USAGE_RESOURCE]: workerUsageCollection
+    [WORKER_USAGE_RESOURCE]: workerUsageCollection,
+    [OWN_SKILLS_RESOURCE]: ownSkillsCollection
   } as WorkerInstallation["resources"];
 
   const sessionStateShape = { ...workerSessionStateSchema.shape };
@@ -593,17 +614,21 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   /**
    * A user's row as the record a hire mints from, or the skills it names that
    * nothing registers. The last refusal names the skills that are registered,
-   * so a hire can be made again with one of them, or with none.
+   * so a hire can be made again with one of them, or with none. A name the
+   * files don't register resolves to the user's own skill of that name, in
+   * `userSkills`.
    */
   const manifestOfRow = (
     id: string,
-    row: WorkerResourceState
+    row: WorkerResourceState,
+    userSkills: readonly OwnSkill[] = []
   ): { ok: true; manifest: WorkerManifest } | { ok: false; problems: string[] } => {
     // The user's copy of a standard worker keeps its file's reach: its own
     // skills by name, where two workers' skills share one, and its packages.
     const file = copiedFile(id, row);
     const ownSkills = new Map((file?.skills ?? []).map((skill) => [skill.name, skill]));
-    const skillOf = (name: string) => ownSkills.get(name) ?? skillCatalog.get(name);
+    const userSkill = new Map(userSkills.map((own) => [own.skill.name, own.skill]));
+    const skillOf = (name: string) => ownSkills.get(name) ?? skillCatalog.get(name) ?? userSkill.get(name);
     const teamInstructions = file === undefined ? row.teamInstructions : (file.teamInstructions ?? null);
     const missing = row.skills.filter((name) => skillOf(name) === undefined);
     if (missing.length > 0) {
@@ -658,7 +683,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     return { found: "standard", manifest: file, flow: standardWorkerFlow(file, AGENT_FLOW)! };
   };
 
-  const configurationProblems = (id: string, row: WorkerResourceState): string[] => {
+  const configurationProblems = (id: string, row: WorkerResourceState, ownSkills: readonly OwnSkill[] = []): string[] => {
     const flows = workerFlows();
     const entry = Object.hasOwn(flows, row.flow) ? flows[row.flow] : undefined;
     if (entry === undefined) {
@@ -666,7 +691,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       return [`names flow "${row.flow}", which isn't a worker flow here. Worker flows: ${known}`];
     }
     if (entry.standardOnly) return [standardOnlyReason(row.flow, false)];
-    const built = manifestOfRow(id, row);
+    const built = manifestOfRow(id, row, ownSkills);
     if (!built.ok) return built.problems;
     const minted = mint(built.manifest);
     const session = userSessionProblem(entry.flow, built.manifest.declared.userSession);
@@ -898,9 +923,12 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
 
     let manifest: WorkerManifest;
     let description: string | null;
+    let heldOwnSkills: readonly OwnSkill[] = [];
     if (worker.found === "own") {
       if (worker.standardOnly) refuse(`Worker "${workerId}" ${standardOnlyReason(flow, false)}.`);
-      const built = manifestOfRow(workerId, worker.row);
+      // Read only when the row names a skill the files don't hold: most turns read nothing more.
+      heldOwnSkills = await ownSkills(ctx, unregistered(workerId, worker.row));
+      const built = manifestOfRow(workerId, worker.row, heldOwnSkills);
       if (!built.ok) return refuse(`Worker "${workerId}" can't run: ${problemsClause(built.problems)}.`);
       manifest = built.manifest;
       description = worker.row.description;
@@ -931,8 +959,31 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       flow,
       description,
       config: instance.config as Readonly<Record<string, unknown>>,
+      ownSkills: heldOwnSkills,
       reaches: (accessor: string) => Object.hasOwn(reached, accessor)
     };
+  };
+
+  /** Whether the files register `name`: the catalog, or any standard worker's own folders. */
+  const registersSkill = (name: string): boolean =>
+    skillCatalog.has(name) || [...standard.values()].some((manifest) => (manifest.skills ?? []).some((skill) => skill.name === name));
+
+  /** The skills `entry` names that neither its file (for a copy) nor the catalog holds: the ones only the user's own can answer. */
+  const unregistered = (id: string, entry: WorkerResourceState): string[] => {
+    const file = copiedFile(id, entry);
+    return entry.skills.filter((name) => !skillCatalog.has(name) && !(file?.skills ?? []).some((skill) => skill.name === name));
+  };
+
+  const ownSkills = async (ctx: WorkerTurnContext, names: readonly string[]): Promise<OwnSkill[]> => {
+    const wanted = names.filter((name) => !skillCatalog.has(name));
+    if (wanted.length === 0) return [];
+    const collection = collectionAt(
+      ctx,
+      OWN_SKILLS_RESOURCE,
+      () => "ownSkills needs the user's skill collection: declare `resources: { ...installation.resources }` on the block that calls it.",
+      "getOptional"
+    );
+    return readOwnSkills(collection, wanted);
   };
 
   /** A worker as the roster reads it, from what `lookupWorker` found. */
@@ -1047,6 +1098,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     standardWorkers: () => [...standard.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
     workerFlows,
     configurationProblems,
+    ownSkills,
+    registersSkill,
     standardWorkerProblems
   };
   Object.assign(resources, routineResourcesOf(installation));

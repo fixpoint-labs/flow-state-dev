@@ -11,6 +11,8 @@
  *   caller's roster.
  * - `hireWorkersMixin`: `hire` and `fire` as a worker's tools, each
  *   waiting for the user's approval.
+ * - `writeSkillsMixin`: `writeSkill` and `giveSkill` as a worker's tools,
+ *   the user's own skills and who has them, each waiting for the user's approval.
  * - `defineWorkerRosterFlow`: the flow a client reads a roster through.
  * - `workerConfigOf`: the configuration of the worker a turn loaded.
  * - `workerFlow`: a worker flow built on its installation, for a flow that
@@ -59,6 +61,8 @@ export {
 } from "./installation";
 export { createWorkerHireBlocks, type HireChecks, type WorkerHireBlocks } from "./hire-blocks";
 export { hireWorkersMixin } from "./roster-tools";
+export { writeSkillsMixin } from "./skill-tools";
+export type { OwnSkill } from "./own-skills";
 export { defineWorkerRosterFlow } from "./roster-flow";
 export { inventoryWorkers } from "./register";
 export { workerConfigOf } from "./verified-worker";

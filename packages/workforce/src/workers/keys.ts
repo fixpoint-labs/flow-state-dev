@@ -21,6 +21,18 @@ export const WORKERS_PATTERN = "workforce/workers/*";
  */
 export const WORKERS_RESOURCE = "workforceWorkers";
 
+// FIX-3492.
+/**
+ * Where a user's own skills are stored, one row per skill, keyed by its name,
+ * at user scope (per organization): the skills `writeSkill` writes, which a
+ * worker on their roster can name beside the ones the files register.
+ * **Pinned**: persisted.
+ */
+export const OWN_SKILLS_PATTERN = "workforce/skills/*";
+
+/** The accessor a flow declares the user's own skills under. */
+export const OWN_SKILLS_RESOURCE = "workforceOwnSkills";
+
 /** Where the standard workers are projected from the installation's files. */
 export const STANDARD_WORKERS_PATTERN = "workforce/standard-workers/*";
 

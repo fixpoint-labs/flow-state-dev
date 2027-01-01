@@ -79,7 +79,7 @@ export function hireWorkersMixin(installation: WorkerInstallation, checks: HireC
     resources: { ...installation.resources },
     execute: async (input, ctx) => {
       refuseUnasked(ctx, "hired");
-      const worker = checkedHire(installation, input, checks);
+      const worker = checkedHire(installation, input, checks, await installation.ownSkills(ctx, input.skills ?? []));
       if ((await ctx.resources[WORKERS_RESOURCE].getOptional(input.id)) !== undefined) {
         throw new Error(`"${input.id}" is already on the user's roster. Pick another id. Nothing was written.`);
       }
