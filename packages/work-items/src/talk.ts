@@ -51,7 +51,7 @@ export function talker({ type, types, installation, model, judgeModel, contact }
   const text = z.string().trim().min(1);
   const saidSchema = z.object({ done: z.string().optional(), refused: z.string().optional() });
   const tool = <TInput extends z.ZodTypeAny>(name: string, description: string, inputSchema: TInput, run: (input: z.output<TInput>, ctx: BlockContext) => Promise<{ done: string } | { refused: string }>) =>
-    handler({ name, description, inputSchema, outputSchema: saidSchema, resources, execute: async (input, ctx) => run(input, ctx as BlockContext) });
+    handler({ name, description, inputSchema, outputSchema: saidSchema, resources, execute: async (input, ctx) => run(input, ctx) });
   const saved = (written: Written, done: string) => ("refused" in written ? { refused: written.refused } : { done });
 
   const fileTask = tool(
