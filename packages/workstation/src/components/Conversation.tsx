@@ -16,7 +16,7 @@ import { displayName, settingOf } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
 import { useNow } from "../lib/use-watch";
-import { ANSWERED_LINES_MAX, pendingFor, useTalk } from "../lib/talk";
+import { ANSWERED_LINES_MAX, pendingFor, runningTurn, useTalk } from "../lib/talk";
 import { cn } from "../lib/utils";
 import { ConversationNotch } from "./ConversationNotch";
 import { Composer } from "./Composer";
@@ -32,6 +32,7 @@ import { LineContext, stillRunningLine, type LineContextValue } from "@flow-stat
 import { drawsLine, LaterMessages, Line, workstationRenderers, ToolCallsOf, useLinesNames } from "./lines";
 import { answerIn, type Popup } from "./Popups";
 import { ReplyButtonsProvider } from "./ReplyButtons";
+import { PendingMessage } from "./PendingMessage";
 import { PullRequestStatesProvider } from "./TaskResult";
 import { toldOnce } from "./told-once";
 import { WaitingCard } from "./WaitingCard";
@@ -59,7 +60,8 @@ const sentIds = (lines: readonly ItemLine[]) =>
 /**
  * The center: one of the worker's sessions, the one that is open. A divider marks where the turns
  * the worker reads word for word begin. A message another worker sent that
- * waits for the current answer shows as a pending line until it lands. The
+ * waits to be read shows at the end as a card naming what it waits on, until it
+ * lands (`PendingMessage`). The
  * header is a notch over the top of the conversation (`ConversationNotch`):
  * the teammate and its status, opening to its description, settings, coders
  * and *Edit teammate*, which opens the rename-and-instructions form (with
@@ -412,13 +414,14 @@ export function Conversation({
               </div>
             ) : null}
             {pending.map((m) => (
-              <div
+              <PendingMessage
                 key={m.id}
-                data-pending={m.id}
-                className="w-fit rounded-md border border-dashed border-attention bg-attention/15 px-3 py-1.5 font-mono text-xs text-foreground"
-              >
-                ← {nameOf(m.from)} {m.inReplyTo ? "replied" : "sent a message"} · {displayName(worker)} reads it {running ? "after this turn" : "next"}
-              </div>
+                message={m}
+                sessionId={sessionId}
+                from={nameOf(m.from)}
+                own={m.from === worker.id}
+                reads={`${displayName(worker)} reads it ${running ? `after ${runningTurn(lines, nameOf)}` : "next"}`}
+              />
             ))}
           </div>
           <ConversationScrollButton feed={feed} className="size-8" />

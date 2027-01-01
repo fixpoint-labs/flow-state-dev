@@ -26,7 +26,8 @@ export function useTalk(worker: string, ids: readonly string[] = []): Message[] 
 
 /**
  * Messages logged to `worker` that its conversation hasn't read yet: each
- * waits for the worker's current answer to end. The log says when one landed,
+ * waits for the worker's current answer to end or, `queuedBehind` the user, for
+ * a question open there. The log says when one landed,
  * which covers a waited send's answer (no received line ever lands for it)
  * and a received line older than the loaded page. The join by message id
  * covers the moment a line has landed and the log's next read hasn't caught up.
@@ -36,6 +37,18 @@ export function useTalk(worker: string, ids: readonly string[] = []): Message[] 
 export function pendingFor(worker: string, rows: readonly Message[], lines: readonly ItemLine[], since?: number): Message[] {
   const read = new Set(lines.flatMap((line) => receivedId(line) ?? []));
   return rows.filter((m) => m.to === worker && m.status === "unconfirmed" && !read.has(m.id) && (since === undefined || m.at >= since));
+}
+
+/**
+ * The newest turn, by whom it answers: "its reply to you", or to the worker whose message it read.
+ * "this turn" when its lines don't say, such as one a task's ending started.
+ */
+export function runningTurn(lines: readonly ItemLine[], nameOf: (id: string) => string): string {
+  const turn = lines.at(-1)?.requestId;
+  const given = lines.find((line) => line.requestId === turn && (line.kind === "user" || receivedId(line) !== undefined));
+  if (given === undefined) return "this turn";
+  const from = given.kind === "data" ? (given.item.value as { from?: string } | undefined)?.from : undefined;
+  return `its reply to ${from === undefined ? "you" : nameOf(from)}`;
 }
 
 /** The id of the message a received line read, or `undefined` for any other line. */

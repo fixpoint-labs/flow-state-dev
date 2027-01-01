@@ -361,7 +361,8 @@ its park half is core's `waitOnRequest`, which a worker's wait on a message's
 answer (`wait-for-reply.ts`, FIX-2239; no tool calls it since FIX-3299) uses too. A request's end resumes `{ requestId }` gates
 in the session that dispatched it and, when the run that ended it resumed it,
 in its own session too: a message queued behind a request stopped for a person
-waits on a request nobody dispatched. A request that never parked lists
+waits on a request nobody dispatched, for five minutes from when it was sent
+(`QUEUE_LIMIT_MS`, `messages/queue.ts`), then lands beside the open stop. A request that never parked lists
 nothing more (`resumeRequestWaiters`, `durability/wait-chain.ts`).
 `createTask` never waits. A wait's deadline cancels
 nothing: the work runs on. Identity is never a parameter to any of them.
