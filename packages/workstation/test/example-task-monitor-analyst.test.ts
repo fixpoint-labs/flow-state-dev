@@ -19,7 +19,7 @@ const { taskFor } = (await import(`${kit}/hand.ts`)) as { taskFor: (one: Case | 
 const SLUG = "task-monitor";
 const ANALYST = "task-monitor.analyst";
 const CHIEF = "teammates.chief-of-staff";
-const OWN = ["findSessions", "globProjectSource", "grepProjectSource", "listTaskProblems", "readAppCode", "readProjectSource", "readSession", "readTeammate", "writeRecommendation"];
+const OWN = ["askSession", "findSessions", "globProjectSource", "grepProjectSource", "listTaskProblems", "readAppCode", "readProjectSource", "readSession", "readTeammate", "writeRecommendation"];
 afterEach(closePlugins);
 
 async function tell(app: OpenedPlugin, worker: string, text: string) {
@@ -81,6 +81,21 @@ describe("the analyst", () => {
     expect((await shown(app)).cases).toEqual([]);
     expect(calls.at(-1)!.prompt).toContain("If nothing went wrong, write nothing down");
     expect(calls.at(-1)!.prompt).toContain("it recommends nothing");
+  });
+
+  it("has the teammate that owns something answer in the same turn, one that can pass nothing on", async () => {
+    const { resolver, calls } = scriptedModel([
+      callTool("askSession", { to: "teammates.writer", prompt: "When was ENG-2 made?" }),
+      say("On Monday."),
+      say("It was made on Monday, Writer says."),
+    ]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    await tell(app, ANALYST, "When was ENG-2 made?");
+    const [, answering, after] = calls;
+    expect(answering!.prompt).toContain("When was ENG-2 made?");
+    // Words planted in a question go no further than the one who answers it.
+    expect(answering!.tools.filter((tool) => ["askSession", "tell", "createTask"].includes(tool))).toEqual([]);
+    expect(after!.prompt).toContain("On Monday.");
   });
 
   it("gives its tools to no one else", async () => {

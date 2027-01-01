@@ -808,6 +808,7 @@ var writeRecommendation = handler3({
   }
 });
 var SOURCE = ["globProjectSource", "readProjectSource", "grepProjectSource"];
+var QUESTION = "askSession";
 function analystMixin(team, agents) {
   const readTeammate = handler3({
     name: "readTeammate",
@@ -827,7 +828,7 @@ ${one.body}` };
   });
   const code = readAppCode(() => team()?.workerFlows().coder !== void 0, agents);
   const tools = [listTaskProblems, findSessions, readSession, readTeammate, code, writeRecommendation];
-  const keeps = [...tools.map((tool) => tool.name), ...SOURCE];
+  const keeps = [...tools.map((tool) => tool.name), ...SOURCE, QUESTION];
   return defineMixin({
     name: "taskMonitor",
     resources: { ...resources, ...talkResources },

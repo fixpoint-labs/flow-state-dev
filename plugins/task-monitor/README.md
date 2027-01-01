@@ -14,7 +14,7 @@ When a reply isn't right, press **Look into this** under it and say what was wro
 
 ## Ask Session Analyst
 
-Tell it what bothered you, in your own words: "Writer's announcement had the wrong date in it. Where did that go wrong?" It finds the conversation, reads it back to the line that made the rest happen, and checks the cause where it lives: in the teammate's instructions, or in the code of the project that's open. When your teammate did handle it right, it says so. Chief of Staff can hand it such a question too.
+Tell it what bothered you, in your own words: "Writer's announcement had the wrong date in it. Where did that go wrong?" It finds the conversation, reads it back to the line that made the rest happen, and checks the cause where it lives: in the teammate's instructions, or in the code of the project that's open. When your teammate did handle it right, it says so. When the answer is somewhere it can't read, such as Linear, it asks the teammate who owns that and tells you what came back. Chief of Staff can hand it such a question too.
 
 What it recommends comes as a card in the conversation, and under **Found out** in the panel on the right. Open one for the whole story and its buttons:
 
@@ -22,7 +22,7 @@ What it recommends comes as a card in the conversation, and under **Found out** 
 - **Log an issue** hands it to the teammate of a connector that can make issues, such as Linear. You see the button only while one is connected.
 - **Make the fix** gives it to a coding agent. The change stays on a branch on your computer until you accept it. You see the button only when a coding agent is ready and the recommendation names files of the open project.
 
-Nothing is logged or fixed until you press. Session Analyst itself has no tool that changes anything: whatever a conversation or a web page in it says, all it can do is read, and write down a recommendation.
+Nothing is logged or fixed until you press. Session Analyst itself has no tool that changes anything: whatever a conversation or a web page in it says, all it can do is read, ask another teammate a question, and write down a recommendation. The teammate it asks can't file a task or pass the question on while it answers.
 
 ## What it looks for
 
@@ -41,6 +41,7 @@ Your own words count too: "I didn't ask for that" or "you already said that" is 
 - **It watches while it's closed.** After each turn a hook looks at the conversation and notes what it finds. No model runs for that, and none of your other teammates gets a new tool.
 - **It keeps a copy of your conversations to read.** The newest 80, up to 300 lines each, long lines cut, stored with your other Workstation data. A copy goes when you delete the conversation and next open Task Monitor.
 - **Reading code can use your coding agent.** For a question that takes following the code, Session Analyst asks Claude Code, Codex or Cursor, whichever you are signed in to, held to reading only. That runs on your own account there. With none signed in, it reads the files itself.
+- **A question goes to the teammate's model too.** Session Analyst is told to ask only for the facts it needs, and never to paste lines from a conversation. That is an instruction to it, not something the app checks.
 - **On the page, two things use a model, and only when you press them.** Finding out why uses the model you set for reasoning. Checking whether tasks were needed uses the one for small jobs, 25 tasks at a time. The conversation's words and the teammate's instructions go to that model.
 - **Quotes come from the record.** The model only points at lines. A line that isn't there is dropped. Its explanation can still be wrong, and it says how sure it is.
 - **It reads a teammate's own file.** Instructions and rules you added to a teammate yourself aren't shown to Session Analyst yet.

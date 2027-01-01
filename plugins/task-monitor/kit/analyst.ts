@@ -2,9 +2,13 @@
  * What the analyst can do: list the problems, read conversations and teammates' instructions, have the
  * code read, and write down a recommendation. Everything here reads, but for that last one.
  *
- * What it reads can hold planted instructions, so this also takes every other tool away from it: it
- * can't file a task, message a teammate, remember or change anything. Logging an issue and making a
- * fix are buttons the user presses (`hand.ts`).
+ * What it reads can hold planted instructions, so this also takes every other tool away from it but
+ * one: it can't file a task, tell a teammate news, remember or change anything. Logging an issue and
+ * making a fix are buttons the user presses (`hand.ts`). The one it keeps is the question to a
+ * teammate, since what it needs is often in a service only that teammate can read. The teammate
+ * answers in a turn that can't file or pass anything on, and its own tools still wait for the user
+ * before a change. Which teammate, and how much of a conversation goes in the question, is up to its
+ * instructions (`WORKER.md`): nothing here checks them.
  */
 import { randomUUID } from "node:crypto";
 import { defineMixin, handler } from "@flow-state-dev/core";
@@ -168,6 +172,8 @@ const writeRecommendation = handler({
 
 /** The project's own read tools that Workstation has. */
 const SOURCE = ["globProjectSource", "readProjectSource", "grepProjectSource"] as const;
+/** Workforce's question to a teammate, answered in the same turn. */
+const QUESTION = "askSession";
 
 export function analystMixin(team: () => WorkerInstallation | undefined, agents?: readonly Harness[]) {
   const readTeammate = handler({
@@ -185,7 +191,7 @@ export function analystMixin(team: () => WorkerInstallation | undefined, agents?
   });
   const code = readAppCode(() => team()?.workerFlows().coder !== undefined, agents);
   const tools = [listTaskProblems, findSessions, readSession, readTeammate, code, writeRecommendation];
-  const keeps = [...tools.map((tool) => tool.name), ...SOURCE];
+  const keeps = [...tools.map((tool) => tool.name), ...SOURCE, QUESTION];
   return defineMixin({
     name: "taskMonitor",
     resources: { ...resources, ...talkResources },
