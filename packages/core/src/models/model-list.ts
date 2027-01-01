@@ -68,8 +68,12 @@ export function firstRouteOf(model: string, routeFirst: Readonly<Record<string, 
   return Object.entries(routeFirst).filter(([name]) => modelKey(name) === modelKey(model)).at(-1)?.[1];
 }
 
-/** `routeOrder` as `model` walks it: its own first account, when the order has it, then the others. */
+/** The versions of a model that OpenRouter names itself (`google/gemma-4-31b-it:free`). No maker and no other gateway answers to these names. */
+const OPENROUTER_VERSION = /\/[^:]+:(free|nitro|floor|exacto|online)$/;
+
+/** `routeOrder` as `model` walks it: its own first account, when the order has it, then the others. A model only one account has is asked of that one alone. */
 export function routesInOrder(model: string, routeOrder: readonly string[], routeFirst: Readonly<Record<string, string>> = {}): readonly string[] {
+  if (OPENROUTER_VERSION.test(model)) return routeOrder.filter((name) => name !== "direct" && name !== "vercel");
   const first = firstRouteOf(model, routeFirst);
   if (first === undefined || !routeOrder.includes(first)) return routeOrder;
   return [first, ...routeOrder.filter((name) => name !== first)];

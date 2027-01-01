@@ -1278,9 +1278,8 @@ export function createModelResolver(
 
   /** The routes a model can go through, first one first. A provider only this app knows is served by the app's instance alone. */
   function routesOf(providerName: string, modelId: string): readonly string[] {
-    const routes = routesInOrder(`${providerName}/${modelId}`, routeOrder!, options?.routeFirst);
     const appOnly = explicitProviders?.has(providerName) === true && !hasRoute(PROVIDER_PACKAGES, providerName);
-    return appOnly ? routes.filter((via) => via === DIRECT) : routes;
+    return appOnly ? routeOrder!.filter((via) => via === DIRECT) : routesInOrder(`${providerName}/${modelId}`, routeOrder!, options?.routeFirst);
   }
 
   /** The accounts `modelString` can be asked of, in order; none when no key reaches it. */

@@ -210,6 +210,25 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     expect(result.resolvedIdentity?.fellBackFrom).toEqual([{ model: SONNET, reason: "no key" }]);
   });
 
+  // OpenRouter alone has these versions. Another account would get the prompt only to say it has no such model.
+  it("asks only OpenRouter for its own version of a model, also when it is busy or not in the order", async () => {
+    for (const routeOrder of [["direct", "openrouter", "vercel"], ["direct", "vercel"]]) {
+      const { calls, down, options } = accounts();
+      down.set("openrouter", { statusCode: 429 });
+      await expect((async () => createModelResolver({ ...options, routeOrder })("openai/gpt-oss-20b:free").generate({ messages }))()).rejects.toThrow();
+      expect(new Set(calls)).toEqual(new Set(routeOrder.includes("openrouter") ? ["openrouter openai/gpt-oss-20b:free"] : []));
+    }
+  });
+
+  it("still asks the maker for an id that has a colon of its own, and an app's own provider for any id", async () => {
+    const { calls, options } = accounts();
+    const own = { ...options.providers, house: options.providers!.openai! };
+    const resolver = createModelResolver({ ...options, providers: own });
+    await resolver("openai/ft:gpt-6-luna:acme::abc123").generate({ messages });
+    await resolver("house/small:free").generate({ messages });
+    expect(calls).toEqual(["openai ft:gpt-6-luna:acme::abc123", "openai small:free"]);
+  });
+
   it("sends a refused request to nobody else", async () => {
     const { calls, down, options } = accounts();
     down.set("anthropic", { statusCode: 403 });
