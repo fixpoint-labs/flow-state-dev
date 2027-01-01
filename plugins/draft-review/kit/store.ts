@@ -8,11 +8,11 @@ import { listSchema, reviewSchema } from "./schema";
 
 /** What the list, the sidebar row and the reply buttons load: no document's text. */
 export const listResources = {
-  draftReviews: defineResource({ scope: "user", flowIsolation: false, stateSchema: listSchema, default: { reviews: [] } as z.infer<typeof listSchema> }),
+  draftReviews: defineResource({ ref: "draft-review/list", scope: "user", flowIsolation: false, stateSchema: listSchema, default: { reviews: [] } as z.infer<typeof listSchema> }),
 } as const;
 export const resources = {
   ...listResources,
-  draftReview: defineResourceCollection({ pattern: "draft-review/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: reviewSchema }),
+  draftReview: defineResourceCollection({ pattern: "draft-review/reviews/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: reviewSchema }),
 } as const;
 
 type List = { readonly reviews: readonly Line[] };

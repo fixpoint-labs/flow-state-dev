@@ -818,11 +818,11 @@ var editSchema = z.discriminatedUnion("do", [
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 var listResources = {
-  draftReviews: defineResource({ scope: "user", flowIsolation: false, stateSchema: listSchema, default: { reviews: [] } })
+  draftReviews: defineResource({ ref: "draft-review/list", scope: "user", flowIsolation: false, stateSchema: listSchema, default: { reviews: [] } })
 };
 var resources = {
   ...listResources,
-  draftReview: defineResourceCollection({ pattern: "draft-review/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: reviewSchema })
+  draftReview: defineResourceCollection({ pattern: "draft-review/reviews/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: reviewSchema })
 };
 var listOf = (ctx) => ctx.resources.draftReviews;
 var reviewsOf = (ctx) => ctx.resources.draftReview;
