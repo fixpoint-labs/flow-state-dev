@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 describe("the built-in teammates that keep routines", () => {
-  it("are the three whose files give them the tools, and not Plugin Manager, Plugin Builder or a coding agent", async () => {
+  it("are the four whose files give them the tools, and not Plugin Manager, Plugin Builder or a coding agent", async () => {
     const root = mkdtempSync(join(tmpdir(), "workstation-routines-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const repo = join(root, "repo");
@@ -37,7 +37,7 @@ describe("the built-in teammates that keep routines", () => {
     const loopback = createInProcessFetch(flowState as never) as unknown as typeof fetch;
     const entries = await createWorkforceClient(createClient({ userId: "alice", baseUrl: "", fetcher: (input, init) => loopback(input, init) })).roster();
     const keep = (can: boolean) => entries.filter((entry) => entry.managesRoutines === can).map((entry) => entry.id).sort();
-    expect(keep(true)).toEqual(["teammates.chief-of-staff", "teammates.researcher", "teammates.writer"]);
+    expect(keep(true)).toEqual(["teammates.chief-of-staff", "teammates.github", "teammates.researcher", "teammates.writer"]);
     expect(keep(false)).toEqual(expect.arrayContaining(["teammates.claude-code", "teammates.plugin-builder", "teammates.plugin-manager"]));
   });
 });
