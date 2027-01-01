@@ -65,6 +65,8 @@ export interface ScriptedGitHub {
   /** Close pull request `n` without merging it. */
   closeUnmerged(n: number): void;
   reopen(n: number): void;
+  /** Answer every read of pull request `n` as GitHub does for an account that can't see it, from now on. */
+  hide(n: number): void;
   close(): void;
 }
 
@@ -90,6 +92,7 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
 
   const now = () => `${new Date().toISOString().slice(0, 19)}Z`;
   const pulls: Pull[] = [];
+  const hidden = new Set<number>();
   const runs: Array<{ id: number; sha: string; name: string; startedAt: string; completedAt: string | null; conclusion: string | null }> = [];
   let ids = 1_000;
   const tip = (branch: string) => {
@@ -158,7 +161,7 @@ export async function scriptedGitHub(dir: string, required: readonly string[], f
     let m = /^\/(pulls|issues)\/(\d+)(?:\/(.+))?$/.exec(at);
     if (m !== null) {
       const p = pulls[Number(m[2]) - 1];
-      if (p === undefined) return [404, { message: "Not Found" }];
+      if (p === undefined || hidden.has(p.number)) return [404, { message: "Not Found" }];
       const [, kind, , rest] = m;
       if (rest === undefined) return [200, kind === "pulls" ? pullJson(p) : { ...pullJson(p), pull_request: { url: `${api}${at}` }, closed_by: p.closedBy === null ? null : user(p.closedBy) }];
       if (rest === "reviews") return [200, p.reviews];
@@ -261,6 +264,7 @@ const call = async (method, path, body) => {
       [p.state, p.closedBy] = ["open", null];
       p.timeline.push({ event: "reopened", id: ++ids, created_at: changed(p), actor: user(OPERATOR) });
     },
+    hide: (n) => void hidden.add(n),
     close: () => {
       server.closeAllConnections();
       server.close();

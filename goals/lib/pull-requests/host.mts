@@ -1,13 +1,14 @@
 /**
- * The host this goal serves: Workstation's own `openWorkstation` on its own team, its GitHub at the
- * scripted one, with two scripted parts.
+ * The host the pull request goals serve (`workstation.mts` starts it): Workstation's own
+ * `openWorkstation` on its own team, its GitHub at the scripted one, with two scripted parts.
  *
  * - **The harness**, `goal-coder`, commits, pushes and runs `gh pr create` itself, as the coding
  *   agents' account. A task whose goal says `[[goal again <branch>]]` runs it for that branch, which
  *   already has a pull request, so GitHub answers with that one.
  * - **The model**, which answers every call the same way and writes each to `GOAL_MODEL_LOG`.
  *
- * Requests are taken as the user their `x-user` header names.
+ * Requests are taken as the user their `x-user` header names, or, with `GOAL_PAGES` (a built pages
+ * folder to serve too), all as the owner: a browser sends no such header.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
@@ -78,7 +79,7 @@ const coder: Harness = {
             did = `ran gh pr create for ${branch}`;
           }
           console.log(`goal-coder ${plan} ${word}: ${did}`);
-          return { source: "goal/a-pull-request-closes-only-when-github-says", status: "completed" as const, sessionId: session, url: null, dispatchedAt: Date.now(), outcome: "finished" as const, finalMessage: `Goal coder: ${did}.`, usage: null, cost: null };
+          return { source: "goal/pull-requests", status: "completed" as const, sessionId: session, url: null, dispatchedAt: Date.now(), outcome: "finished" as const, finalMessage: `Goal coder: ${did}.`, usage: null, cost: null };
         },
       }),
       { enforcesAccess: ["read-only", "contained", "full"] },
@@ -91,6 +92,7 @@ const modelResolver = ((model: string, block?: string) => {
   return scripted(model, block);
 }) as ModelResolver;
 
+const pages = process.env.GOAL_PAGES ?? "";
 const state = await openWorkstation({
   store: join(DATA, "workstation.sqlite"),
   dataRoot: DATA,
@@ -99,7 +101,7 @@ const state = await openWorkstation({
   model: "test/scripted",
   modelResolver,
   userId: need("GOAL_OWNER"),
-  user: signedInUser,
+  ...(pages === "" ? { user: signedInUser } : {}),
   folders: { scopes: [{ path: need("GOAL_FOLDER"), scope: "folder" }], trusted: () => true },
   moreHarnesses: [coder],
   scriptedHarnessStepMs: 50,
@@ -107,5 +109,5 @@ const state = await openWorkstation({
   agentGitHub: agents,
   githubApiUrl: need("GOAL_GITHUB_API"),
 });
-const handle = await serve(state, { port: Number(need("GOAL_PORT")), host: "127.0.0.1", handleSignals: true, shutdownGraceMs: 200 });
+const handle = await serve(state, { port: Number(need("GOAL_PORT")), host: "127.0.0.1", ...(pages === "" ? {} : { staticDir: pages, devtoolConfig: { userId: need("GOAL_OWNER") } }), handleSignals: true, shutdownGraceMs: 200 });
 console.log(`ready on ${handle.port}`);
