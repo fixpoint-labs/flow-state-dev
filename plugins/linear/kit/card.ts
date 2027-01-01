@@ -21,13 +21,60 @@ const ISSUE = { identifier: true, title: true, url: true, status: true, priority
 const heading = (name: string) => name[0]!.toUpperCase() + name.slice(1).replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
 const nameOf = (entity: Args) => [entity.identifier, entity.title ?? entity.name].filter(Boolean).join(" ") || String(entity.id);
 
-export async function cardOf(linear: MCPManager, tool: Change["tool"], args: Args, signal?: AbortSignal): Promise<Card> {
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/** The arguments that hold an id: `id`, `ids`, and a relation such as `isBlockedBy`. */
+const HOLDS_ID = /^(ids?|is[A-Z]\w*|unrelatedTo)$/;
+
+/** `args` with each text that is an id as `change` has it. */
+function withIds(value: unknown, change: (id: string) => string, holds = false): any {
+  if (typeof value === "string") return holds ? change(value) : value;
+  if (Array.isArray(value)) return value.map((one) => withIds(one, change, holds));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, name === "formFieldValues" ? one : withIds(one, change, HOLDS_ID.test(name))]));
+}
+
+/** What is sent for `args`, with the id of each issue named by its number, which Linear itself would refuse, and those numbers by id. */
+export interface Sent {
+  readonly args: Args;
+  readonly numbers: ReadonlyMap<string, string>;
+}
+/** Throws what the model can put right itself, so the user is never asked about a change that Linear would refuse for it. */
+export async function sentFor(linear: MCPManager, tool: Change["tool"], args: Args, signal?: AbortSignal): Promise<Sent> {
+  if (tool === "CreateIssue" && !args.team && !args.template) throw new Error("Nothing was sent: name the team, such as { key: \"ENG\" }. If you can't tell which, ask the user.");
+  const named = new Set<string>();
+  withIds(args, (id) => (named.add(id), id));
+  const numbers = [...named].filter((id) => /^[a-z]\w*-\d+$/i.test(id));
+  const wrong = [...named].find((id) => !UUID.test(id) && !numbers.includes(id));
+  if (wrong !== undefined) throw new Error(`Nothing was sent: "${wrong}" isn't an id. Look up the id first.`);
+  const ids = new Map(
+    await Promise.all(
+      numbers.map(async (number) => {
+        const answer = (await linear.callTool("mcp__linear__RetrieveEntities", { entities: [{ type: "Issue", id: number }], selectByType: { Issue: { identifier: true } } }, { signal })) as Args;
+        const id: unknown = answer.structuredContent?.entities?.[0]?.id;
+        if (typeof id !== "string") throw new Error(`Nothing was sent: Linear has no issue ${number}.`);
+        return [number, id] as const;
+      }),
+    ),
+  );
+  return { args: withIds(args, (id) => ids.get(id) ?? id), numbers: new Map([...ids].map(([number, id]) => [id, number])) };
+}
+
+/** `lines` with what Linear answers the issue now holds, where a change was asked for in other words, such as `{ type: "started" }`. */
+export const linesAfter = (lines: string[], issue: Args): string[] =>
+  Object.entries(BEFORE).reduce((all, [name, field]) => {
+    const value = issue[field]?.name ?? issue[field];
+    if (name === "title" || typeof value !== "string") return all;
+    return all.map((line) => (line.startsWith(`${heading(name)}: `) ? `${line.slice(0, line.includes(" → ") ? line.lastIndexOf(" → ") + 3 : heading(name).length + 2)}${oneLine(value)}` : line));
+  }, lines);
+
+export async function cardOf(linear: MCPManager, tool: Change["tool"], { args, numbers }: Sent, signal?: AbortSignal): Promise<Card> {
   const about = args.issue?.id ?? args.target?.id;
   const ids = Object.entries(TYPES).flatMap(([name, type]) => (typeof args[name]?.id === "string" ? [{ type, id: args[name].id as string }] : []));
   const entities = [...(about === undefined ? [] : [{ type: "Issue", id: about }]), ...ids];
   const answer = entities.length === 0 ? {} : ((await linear.callTool("mcp__linear__RetrieveEntities", { entities, selectByType: { Issue: ISSUE } }, { signal })) as Args);
   const found = new Map<string, Args>(((answer.structuredContent?.entities ?? []) as Args[]).map((entity) => [entity.id, entity]));
   const now = found.get(about);
+  if (about !== undefined && now === undefined) throw new Error("Nothing was sent: Linear has no issue with that id.");
 
   /** `{ name: "Done" }` as Done, and an id as what it names. Anything else is shown as it is sent. */
   const words = (value: unknown): string => {
@@ -37,7 +84,7 @@ export async function cardOf(linear: MCPManager, tool: Change["tool"], args: Arg
     const entity = found.get(id);
     if (entity !== undefined) return oneLine(nameOf(entity));
     const [only, ...more] = Object.values(value);
-    return !Array.isArray(value) && more.length === 0 && typeof only !== "object" ? oneLine(String(only)) : oneLine(JSON.stringify(value));
+    return !Array.isArray(value) && more.length === 0 && typeof only !== "object" ? oneLine(String(only)) : oneLine([...numbers].reduce((text, [one, number]) => text.replaceAll(one, number), JSON.stringify(value)));
   };
   const was = (name: string) => {
     const before = now?.[BEFORE[name] ?? ""];

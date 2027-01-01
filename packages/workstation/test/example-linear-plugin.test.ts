@@ -213,6 +213,42 @@ describe("linear plugin", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("asks about an issue named by its number once, and sends Linear its id", async () => {
+    const [first, second] = linear.issues;
+    const host = await open([
+      call("PostComment", { body: "Hello", target: { type: "Issue", id: "ENG-2" } }),
+      call("UpdateIssue", { issue: { id: "ENG-1" }, state: { type: "started" }, issueRelations: [{ isBlockedBy: "ENG-2" }] }),
+      say("Both done."),
+    ]);
+    const turn = await host.turn("Start ENG-1 and tell ENG-2");
+    const comment = await turn.asked();
+    await turn.answer(comment.suspensionId, "approve");
+    const update = await turn.asked(comment.suspensionId);
+    expect(update.message).toContain('Issue relations: [{"isBlockedBy":"ENG-2"}]');
+    await turn.answer(update.suspensionId, "approve");
+    await turn.done();
+    expect(writes().map((one) => one.args)).toEqual([
+      { body: "Hello", target: { type: "Issue", id: second!.id } },
+      { issue: { id: first!.id }, state: { type: "started" }, issueRelations: [{ isBlockedBy: second!.id }] },
+    ]);
+    // What Linear answered, not the words of the request.
+    expect((await host.shown()).changes).toMatchObject([{ outcome: "done", lines: expect.arrayContaining(["State: Todo → In Progress"]) }, { outcome: "done" }]);
+  });
+
+  it("never asks about a change Linear would refuse for a team, an id or an issue that isn't there, and says what to put right", async () => {
+    const id = linear.issues[0]!.id;
+    const tries: [string, Record<string, unknown>, string][] = [
+      ["CreateIssue", { title: "No team" }, "name the team"],
+      ["UpdateIssue", { issue: { id }, assignee: { id: "Kim" } }, "isn't an id"],
+      ["PostComment", { body: "Hi", target: { type: "Issue", id: "ENG-99" } }, "has no issue ENG-99"],
+      ["UpdateIssue", { issue: { id: `${id.slice(0, -1)}9` }, title: "x" }, "has no issue with that id"],
+    ];
+    const host = await open([...tries.map(([tool, args]) => call(tool, args)), say("I need the team.")]);
+    await (await host.turn("Do all four")).done();
+    tries.forEach(([, , words], i) => expect(host.calls[i + 1]!.prompt).toContain(words));
+    expect(writes()).toEqual([]);
+  });
+
   it("creates an issue once approved", async () => {
     const host = await open([call("CreateIssue", { team: { key: "ENG" }, title: "Refunds are slow" }), say("Created.")]);
     const turn = await host.turn("File it");

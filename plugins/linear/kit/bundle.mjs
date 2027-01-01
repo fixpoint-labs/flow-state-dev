@@ -263,13 +263,46 @@ var oneLine = (text) => visible(text).replace(/\n/g, "\\n");
 var ISSUE = { identifier: true, title: true, url: true, status: true, priority: true, assignee: true, dueDate: true };
 var heading = (name) => name[0].toUpperCase() + name.slice(1).replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
 var nameOf2 = (entity) => [entity.identifier, entity.title ?? entity.name].filter(Boolean).join(" ") || String(entity.id);
-async function cardOf(linear, tool, args, signal) {
+var UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+var HOLDS_ID = /^(ids?|is[A-Z]\w*|unrelatedTo)$/;
+function withIds(value, change2, holds = false) {
+  if (typeof value === "string") return holds ? change2(value) : value;
+  if (Array.isArray(value)) return value.map((one) => withIds(one, change2, holds));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([name, one]) => [name, name === "formFieldValues" ? one : withIds(one, change2, HOLDS_ID.test(name))]));
+}
+async function sentFor(linear, tool, args, signal) {
+  if (tool === "CreateIssue" && !args.team && !args.template) throw new Error(`Nothing was sent: name the team, such as { key: "ENG" }. If you can't tell which, ask the user.`);
+  const named = /* @__PURE__ */ new Set();
+  withIds(args, (id) => (named.add(id), id));
+  const numbers = [...named].filter((id) => /^[a-z]\w*-\d+$/i.test(id));
+  const wrong = [...named].find((id) => !UUID.test(id) && !numbers.includes(id));
+  if (wrong !== void 0) throw new Error(`Nothing was sent: "${wrong}" isn't an id. Look up the id first.`);
+  const ids = new Map(
+    await Promise.all(
+      numbers.map(async (number) => {
+        const answer = await linear.callTool("mcp__linear__RetrieveEntities", { entities: [{ type: "Issue", id: number }], selectByType: { Issue: { identifier: true } } }, { signal });
+        const id = answer.structuredContent?.entities?.[0]?.id;
+        if (typeof id !== "string") throw new Error(`Nothing was sent: Linear has no issue ${number}.`);
+        return [number, id];
+      })
+    )
+  );
+  return { args: withIds(args, (id) => ids.get(id) ?? id), numbers: new Map([...ids].map(([number, id]) => [id, number])) };
+}
+var linesAfter = (lines, issue) => Object.entries(BEFORE).reduce((all, [name, field]) => {
+  const value = issue[field]?.name ?? issue[field];
+  if (name === "title" || typeof value !== "string") return all;
+  return all.map((line) => line.startsWith(`${heading(name)}: `) ? `${line.slice(0, line.includes(" \u2192 ") ? line.lastIndexOf(" \u2192 ") + 3 : heading(name).length + 2)}${oneLine(value)}` : line);
+}, lines);
+async function cardOf(linear, tool, { args, numbers }, signal) {
   const about = args.issue?.id ?? args.target?.id;
   const ids = Object.entries(TYPES).flatMap(([name, type]) => typeof args[name]?.id === "string" ? [{ type, id: args[name].id }] : []);
   const entities = [...about === void 0 ? [] : [{ type: "Issue", id: about }], ...ids];
   const answer = entities.length === 0 ? {} : await linear.callTool("mcp__linear__RetrieveEntities", { entities, selectByType: { Issue: ISSUE } }, { signal });
   const found = new Map((answer.structuredContent?.entities ?? []).map((entity) => [entity.id, entity]));
   const now = found.get(about);
+  if (about !== void 0 && now === void 0) throw new Error("Nothing was sent: Linear has no issue with that id.");
   const words = (value) => {
     if (value === null || value === void 0 || value === "") return "none";
     if (typeof value !== "object") return oneLine(String(value));
@@ -277,7 +310,7 @@ async function cardOf(linear, tool, args, signal) {
     const entity = found.get(id);
     if (entity !== void 0) return oneLine(nameOf2(entity));
     const [only, ...more] = Object.values(value);
-    return !Array.isArray(value) && more.length === 0 && typeof only !== "object" ? oneLine(String(only)) : oneLine(JSON.stringify(value));
+    return !Array.isArray(value) && more.length === 0 && typeof only !== "object" ? oneLine(String(only)) : oneLine([...numbers].reduce((text, [one, number]) => text.replaceAll(one, number), JSON.stringify(value)));
   };
   const was = (name) => {
     const before = now?.[BEFORE[name] ?? ""];
@@ -375,20 +408,21 @@ var shown = (linear, name) => ({
   }
 });
 var changes = (linear, name) => {
-  const cardFor = (args, ctx) => {
+  const cardFor = async (args, ctx) => {
     if (args.target !== void 0 && args.target?.type !== "Issue") throw new Error("Only an issue can be commented on here. Nothing was sent.");
-    return cardOf(linear(), name, args, ctx.signal);
+    const sent = await sentFor(linear(), name, args, ctx.signal);
+    return { ...await cardOf(linear(), name, sent, ctx.signal), sent: sent.args };
   };
   return {
     prompt: async (args, ctx) => (await cardFor(args, ctx)).prompt,
     run: async (args, { ctx, id, approved, send }) => {
-      const { prompt: _prompt, ...card } = await cardFor(args, ctx);
+      const { prompt: _prompt, sent, ...card } = await cardFor(args, ctx);
       const by = ctx.session?.state?.workerId;
       const entry = { id, tool: name, ...card, by: typeof by === "string" ? by : null, at: Date.now(), approved, outcome: "unsure" };
       await change(ctx, (now) => ({ state: { ...now, changes: [entry, ...now.changes.filter((one) => one.id !== id)].slice(0, MOST_CHANGES) }, result: void 0 }));
-      const result = await send(args);
+      const result = await send(sent);
       const made2 = result.structuredContent?.issue ?? {};
-      const settled = { ...entry, outcome: result.isError === true ? "refused" : "done", issue: entry.issue ?? made2.identifier ?? null, url: entry.url ?? made2.url ?? null };
+      const settled = { ...entry, outcome: result.isError === true ? "refused" : "done", issue: entry.issue ?? made2.identifier ?? null, url: entry.url ?? made2.url ?? null, lines: linesAfter(entry.lines, made2) };
       await change(ctx, (now) => ({ state: { ...now, changes: now.changes.map((one) => one.id === id ? settled : one) }, result: void 0 }));
       ctx.emit.data("linear:change", settled);
       return result;

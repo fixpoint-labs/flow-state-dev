@@ -122,7 +122,8 @@ export async function linearStandIn(key: string, port = 0): Promise<StandIn> {
   };
   const find = (ref: unknown) => data.find((issue) => issue.id === ref || issue.identifier === ref) ?? moved.get(String(ref));
   const apply = (issue: StandInIssue, args: Json) => {
-    const state = (args.state as { name?: string } | undefined)?.name;
+    const asked = args.state as { name?: string; type?: string } | undefined;
+    const state = asked?.type === undefined ? asked?.name : Object.keys(STATUS).find((name) => STATUS[name] === asked.type);
     if (state !== undefined && STATUS[state] === undefined) throw new Error(`No workflow state named "${state}" in team ENG`);
     if (state !== undefined) Object.assign(issue, { status: state, statusType: STATUS[state] });
     if (typeof args.title === "string") issue.title = args.title;
