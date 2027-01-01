@@ -260,6 +260,7 @@ function made(one: Brainstorm, change: Change): Brainstorm {
       if (!one.builds.some((build) => build.id === change.id && build.at === change.was)) throw new Refused("It is already being started again.");
       return { ...one, builds: one.builds.map((build) => (build.id === change.id ? { ...build, at: change.at, failed: null } : build)) };
     case "buildFailed":
+      if (!one.builds.some((build) => build.id === change.id && build.at === change.was)) return one;
       return { ...one, builds: one.builds.map((build) => (build.id === change.id && build.at === change.was ? { ...build, failed: change.why } : build)) };
   }
 }

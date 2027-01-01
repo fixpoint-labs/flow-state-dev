@@ -103,12 +103,14 @@ export async function openWay(): Promise<Way> {
     // Any name will do: the addresses are the ones that were checked.
     const to = hold(connect({ host: "checked.invalid", port, lookup: checked, autoSelectFamily: true }));
     if (where === "here") for (const socket of [from, to]) toHere.add(socket.on("close", () => toHere.delete(socket)));
+    let answered = false;
     to.once("connect", () => {
+      answered = true;
       answer(0);
       from.pipe(to).pipe(from);
     });
     to.once("error", () => {
-      if (to.connecting || to.bytesRead === 0) answer(5);
+      if (!answered) answer(5);
       from.end();
     });
     from.once("close", () => to.destroy());

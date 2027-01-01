@@ -130,6 +130,7 @@ function made(one2, change2) {
       if (!one2.builds.some((build3) => build3.id === change2.id && build3.at === change2.was)) throw new Refused("It is already being started again.");
       return { ...one2, builds: one2.builds.map((build3) => build3.id === change2.id ? { ...build3, at: change2.at, failed: null } : build3) };
     case "buildFailed":
+      if (!one2.builds.some((build3) => build3.id === change2.id && build3.at === change2.was)) return one2;
       return { ...one2, builds: one2.builds.map((build3) => build3.id === change2.id && build3.at === change2.was ? { ...build3, failed: change2.why } : build3) };
   }
 }
@@ -191,7 +192,7 @@ async function copyPage(most) {
     const known = names.get(address);
     if (known !== void 0) return known;
     const kept2 = (async () => {
-      if (names.size > most.assets) return address;
+      if (names.size >= most.assets) return address;
       const at2 = names.size;
       try {
         const answer2 = await fetch(address, { signal: AbortSignal.timeout(4e3) });
@@ -266,7 +267,7 @@ ${text}
   const copied = [...copy.querySelectorAll("*")];
   for (let at2 = 0; at2 < live.length; at2 += 1) {
     const from = live[at2];
-    const to = copied[at2];
+    let to = copied[at2];
     if (from instanceof HTMLImageElement) {
       to.setAttribute("src", await keep(from.currentSrc || from.src));
       to.removeAttribute("srcset");
@@ -283,6 +284,7 @@ ${text}
       } catch {
       }
       to.replaceWith(image2);
+      to = image2;
     } else if (from instanceof HTMLInputElement) {
       if (from.type === "checkbox" || from.type === "radio") to.toggleAttribute("checked", from.checked);
       else if (from.type !== "password" && from.type !== "file") to.setAttribute("value", from.value);
@@ -375,12 +377,14 @@ async function openWay() {
     const checked = (_host, _options, done) => done(null, addresses);
     const to = hold(connect({ host: "checked.invalid", port, lookup: checked, autoSelectFamily: true }));
     if (where === "here") for (const socket of [from, to]) toHere.add(socket.on("close", () => toHere.delete(socket)));
+    let answered = false;
     to.once("connect", () => {
+      answered = true;
       answer2(0);
       from.pipe(to).pipe(from);
     });
     to.once("error", () => {
-      if (to.connecting || to.bytesRead === 0) answer2(5);
+      if (!answered) answer2(5);
       from.end();
     });
     from.once("close", () => to.destroy());
