@@ -67,6 +67,7 @@ export {
   type PluginDraftShown,
   type PluginStageSource,
   type PluginChangeSteps,
+  type PluginInstallSource,
   type PluginApproveOutcome,
 } from "./plugin-manager";
 export { signInMeta } from "../sign-in-meta";

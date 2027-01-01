@@ -8,8 +8,8 @@
  * Nothing changes on a click. A switch, a Remove or a turn-on joins one batch, which the bar at the
  * top counts and *Review and restart* approves in the app kit's `PluginApproval`, through
  * `usePluginChanges` (one stage, one Apply), then Workstation's restart. *Install plugin* opens
- * `InstallPluginDialog`, which shows a staged pack's or git address's tree in the same approval,
- * after the changes waiting, and makes them together.
+ * `InstallPluginDialog`, which reads packs or a git address into the same batch, so several
+ * installs and the other changes wait together for one approval and one restart.
  */
 import { DropdownMenu } from "radix-ui";
 import { AlertTriangleIcon, DownloadIcon, EllipsisIcon, PlusIcon, PuzzleIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
@@ -100,7 +100,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
     return by;
   }, [context?.plugins]);
   const addsOf = (name: string) => added?.[name] ?? [];
-  const queuedFor = (listed: Listed) => batch.find((change) => change.kind !== "install" && change.scope === listed.scope && change.name === listed.name);
+  const queuedFor = (listed: Listed) => batch.find((change) => change.scope === listed.scope && change.name === listed.name);
 
   /** Run `work` with the screen busy, its failure shown. */
   const busyWhile = async (work: () => Promise<void>) => {
@@ -115,11 +115,10 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
     }
   };
 
-  /** `change` joins the batch, in place of any already there for that plugin. */
-  // The batch holds only turn-ons, turn-offs and removes: an install is staged in the install dialog,
-  // which approves it after them (`[...batch, install]`), so a plugin's new change replaces its old one.
-  const queue = (change: PluginChange) => setBatch((before) => [...before.filter((other) => other.scope !== change.scope || other.name !== change.name), change]);
-  const unqueue = (listed: Listed) => setBatch((before) => before.filter((other) => other.scope !== listed.scope || other.name !== listed.name));
+  /** `change` joins the batch, in the place of the one already there for that plugin. */
+  const queue = (change: PluginChange) =>
+    setBatch((before) => (before.some((other) => idOf(other) === idOf(change)) ? before.map((other) => (idOf(other) === idOf(change) ? change : other)) : [...before, change]));
+  const unqueue = (named: { scope: string; name: string }) => setBatch((before) => before.filter((other) => idOf(other) !== idOf(named)));
   const shown = (listed: Listed) => ({ scope: listed.scope, name: listed.name, ...(listed.icon === undefined ? {} : { icon: listed.icon }), ...(listed.stopsLoading === undefined ? {} : { stopsLoading: listed.stopsLoading }) });
   const turnOn = (listed: Listed, review = false) =>
     busyWhile(async () => {
@@ -134,13 +133,13 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   };
   const remove = (listed: Listed, withOthers = false) => queue({ kind: "remove", ...shown(listed), ...(withOthers ? { alsoRemove: listed.removeOffers ?? [] } : {}) });
 
-  /** Make `changes`, then restart; what stops is left in the batch, with why. */
-  const approve = async (changes: readonly PluginChange[]) => {
+  /** Make the batch's changes, then restart; what stops is left in the batch, with why. */
+  const approve = async () => {
     setProblem(undefined);
     setBusy(true);
     try {
-      const ended = await steps.approve(changes);
-      setBatch(ended.left.filter((change) => change.kind !== "install"));
+      const ended = await steps.approve(batch);
+      setBatch(ended.left);
       setRestartNeeded(ended.restartNeeded);
       setProblem(ended.problem);
       // What was made is on disk now: the list shows it. A restart that went reloads the page instead.
@@ -282,7 +281,8 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
               problem={problem}
               restarts
               appName="Workstation"
-              onApprove={() => void approve(batch).then((ended) => ended.left.length === 0 && setReviewing(false))}
+              onChange={queue}
+              onApprove={() => void approve().then((ended) => ended.left.length === 0 && setReviewing(false))}
               onDiscard={() => {
                 setBatch([]);
                 setReviewing(false);
@@ -298,11 +298,14 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
           steps={steps}
           canStageGit={settings.canStageGit}
           openPreview={previewWanted}
-          waiting={batch}
+          batch={batch}
+          onQueue={queue}
+          onDrop={unqueue}
+          onDiscard={() => setBatch((before) => before.filter((change) => change.kind !== "install"))}
           busy={busy}
           problem={problem}
           onBusy={busyWhile}
-          onApprove={(changes) => void approve(changes).then((ended) => ended.left.length === 0 && setInstalling(false))}
+          onApprove={() => void approve().then((ended) => ended.left.length === 0 && setInstalling(false))}
         />
       ) : null}
     </main>
@@ -419,7 +422,7 @@ function OnOff({ listed, waiting, busy, onFlip, onTurnOn }: Pick<RowActions, "li
       </button>
     );
   }
-  const on = waiting === undefined ? standing !== "off" : waiting.kind === "on";
+  const on = waiting === undefined ? standing !== "off" : waiting.kind === "on" || waiting.kind === "install";
   const offOnly = listed.developer === true && standing === "off";
   return (
     <span className="flex items-center gap-2">
