@@ -67,7 +67,7 @@ async function requiredChecks(call: GitHubCall, ctx: BlockContext, repo: string,
 const ACTIONS_APP = "github-actions";
 
 /**
- * The check suites on `head` whose workflow run a newer one of the same workflow, event and branch replaces (a pull
+ * The check suites on `head` whose workflow run a newer one of the same workflow, event, repository and branch replaces (a pull
  * request closed and reopened), and whether one that replaces another is still going. Empty when they can't be read, so a failure stands.
  */
 async function replacedSuites(call: GitHubCall, ctx: BlockContext, repo: string, head: string): Promise<{ replaced: Set<unknown>; going: boolean }> {
@@ -75,8 +75,10 @@ async function replacedSuites(call: GitHubCall, ctx: BlockContext, repo: string,
   const newest = new Map<string, { run: Record<string, unknown>; replaces: boolean }>();
   const runs = (await everyPage(call, ctx, `${repo}/actions/runs?head_sha=${head}&per_page=100`, "workflow_runs")) ?? [];
   for (const run of runs.sort((a, b) => Number(a.id) - Number(b.id))) {
-    if (run.workflow_id === undefined) continue;
-    const key = JSON.stringify([run.workflow_id, run.event, run.head_branch]);
+    // Whose branch it is, too: a fork can open a pull request on the same commit from a branch of the same name.
+    const from = (run.head_repository as { id?: unknown } | null | undefined)?.id;
+    if (typeof run.workflow_id !== "number" || typeof from !== "number" || typeof run.check_suite_id !== "number") continue;
+    const key = JSON.stringify([run.workflow_id, run.event, from, run.head_branch]);
     const was = newest.get(key);
     if (was !== undefined) replaced.add(was.run.check_suite_id);
     newest.set(key, { run, replaces: was !== undefined });

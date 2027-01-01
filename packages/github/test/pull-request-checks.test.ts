@@ -22,7 +22,7 @@ function scriptedGitHub() {
   const prs = new Map<number, { head: string; runs: Array<{ id: number; name: string; head: string; status: string; conclusion: string | null; app: { id: number; slug?: string }; check_suite?: { id: number } }>; statuses: Array<{ context: string; head: string; state: string }> }>();
   let runId = 0;
   /** The workflow runs on a head, each with the check suite its jobs report in. */
-  const workflowRuns: Array<{ id: number; head_sha: string; workflow_id: number; event: string; head_branch: string; check_suite_id: number; status: string; conclusion: string | null }> = [];
+  const workflowRuns: Array<{ id: number; head_sha: string; workflow_id: number; event: string; head_repository: { id: number } | null; head_branch: string; check_suite_id: number; status: string; conclusion: string | null }> = [];
   /** What the base branch requires: by classic protection, by its rulesets' active rules, and what this token can't read. */
   let classic: Array<{ context: string; app_id: number | null }> = anyApp(REQUIRED);
   let rules: Array<Record<string, unknown>> = [];
@@ -78,9 +78,9 @@ function scriptedGitHub() {
     unreadable: (what: "branch" | "rules" | "actions") => void unreadable.add(what),
     check: (n: number, name: string, status: "in_progress" | "completed", conclusion: string | null = null, app = ACTIONS) => void pr(n).runs.push({ id: ++runId, name, head: pr(n).head, status, conclusion, app: { id: app } }),
     /** A GitHub Actions workflow started on the head: its later jobs, and how it ended, are the returned calls. */
-    workflow: (n: number, { workflow = 1, event = "pull_request" }: { workflow?: number; event?: string } = {}) => {
+    workflow: (n: number, { workflow = 1, event = "pull_request", from = 1 }: { workflow?: number; event?: string; from?: number | null } = {}) => {
       const suite = 9_000 + workflowRuns.length;
-      const run = { id: suite, head_sha: pr(n).head, workflow_id: workflow, event, head_branch: "fix", check_suite_id: suite, status: "in_progress", conclusion: null as string | null };
+      const run = { id: suite, head_sha: pr(n).head, workflow_id: workflow, event, head_repository: from === null ? null : { id: from }, head_branch: "fix", check_suite_id: suite, status: "in_progress", conclusion: null as string | null };
       workflowRuns.push(run);
       return {
         job: (name: string, conclusion: string | null) => void pr(n).runs.push({ id: ++runId, name, head: pr(n).head, status: conclusion === null ? "in_progress" : "completed", conclusion, app: { id: ACTIONS, slug: "github-actions" }, check_suite: { id: suite } }),
@@ -196,6 +196,16 @@ describe("a pull request's checks, read from GitHub", () => {
       gh.workflow(430, { event: "push" });
       expect(await checks(gh, 430)).toBe("red");
       gh.workflow(430).job("ci / test", "failure");
+      expect(await checks(gh, 430)).toBe("red");
+    });
+
+    it.each([["going", false], ["ended", true]])("isn't replaced by a fork's run on the same commit and branch name, %s", async (_what, ended) => {
+      const gh = reopened([]);
+      gh.check(430, "preview", "completed", "success");
+      for (const from of [2, null]) {
+        const fork = gh.workflow(430, { from });
+        if (ended) fork.ends("success");
+      }
       expect(await checks(gh, 430)).toBe("red");
     });
 
