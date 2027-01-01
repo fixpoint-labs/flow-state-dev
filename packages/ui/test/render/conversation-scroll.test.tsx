@@ -34,7 +34,7 @@ const marks = (container: HTMLElement) =>
 
 /** A feed the test controls, with the real hook's `mine`. */
 function fakeFeed(atEnd: boolean): JumpToLatest {
-  return { ref: vi.fn(), atEnd, jump: vi.fn(), sent: vi.fn(), mine: (key) => ({ "data-sent-line": key }) };
+  return { ref: vi.fn(), atEnd, jump: vi.fn(), sent: vi.fn(), line: vi.fn(), show: vi.fn(), mine: (key) => ({ "data-sent-line": key }) };
 }
 
 describe("the user's line, inside a Conversation", () => {

@@ -642,6 +642,20 @@ describe("sessionFeed", () => {
   });
 });
 
+// FIX-3517.
+describe("sessionFeed, one dataType of data items", () => {
+  it("asks for and keeps the named dataType only, live items too", async () => {
+    const data = (id: string, dataType: string, ts: number) => ({ ...message("req_1", id, "", ts), type: "data", dataType, data: {} }) as unknown as OutputItem;
+    const h = host(() => json(snapshot([data("card", "card", 10)])));
+    h.answer({ items: [data("record2", "record", 12), data("card2", "card", 13)] });
+    const feed = sessionFeed(h.client, "s1", { itemTypes: ["data:card"] });
+    feeds.push(feed);
+    await until(() => feed.getSnapshot().items.length === 2);
+    expect(new URL(h.urls.find((url) => url.includes("/state"))!, "http://x").searchParams.get("item_types")?.split(",")).toContain("data:card");
+    expect(feed.getSnapshot().items.map((item) => item.id)).toEqual(["card", "card2"]);
+  });
+});
+
 // FIX-3078.
 describe("sessionFeed, shared", () => {
   // A session deleted and made again under its id is another session: a feed that opens on the new one must not

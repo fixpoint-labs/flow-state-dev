@@ -3,7 +3,7 @@
  * reaches over `file://`, and helpers to move it on underneath a run.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -22,9 +22,12 @@ export function subcommand(args: readonly string[]): readonly string[] {
   return args.slice(i);
 }
 
-/** A fresh temporary directory. */
+/**
+ * A fresh temporary directory, by its real path: git names a checkout that way, and on macOS the
+ * temp folder (`/var/...`) is a link to `/private/var/...`, so the other spelling never equals it.
+ */
 export function tempDir(label: string): string {
-  return mkdtempSync(join(tmpdir(), `fsd-workspace-${label}-`));
+  return realpathSync(mkdtempSync(join(tmpdir(), `fsd-workspace-${label}-`)));
 }
 
 export interface Remote {

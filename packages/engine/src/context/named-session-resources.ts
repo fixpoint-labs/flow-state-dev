@@ -218,6 +218,8 @@ function asyncSingleResource(
 /** A run's named reach: `ctx.resources.at`, and which session a handle it handed out reaches. */
 export type NamedSessionAt = {
   readonly at: (target: { readonly session: string }) => ResourceRegistry<Record<string, AnyResourceRef>>;
+  /** `at` for a session the server recorded (`HELD_SESSION_SEAM`): past the delivery fence, under every other check. */
+  readonly atHeld: NamedSessionAt["at"];
   /**
    * The session and accessor behind `handle`, when `at` handed it out in this
    * run; `undefined` for any other object. What a board notice for a row
@@ -397,6 +399,8 @@ export function createNamedSessionAt(
         orgId: record.orgId ?? resolvedOrgId,
         dueAt: now + NAMED_WRITE_WAKE_DUE_MS,
         landBy: now + fenceMs,
+        // Only a held write gets here from an outside delivery's run: the turn it starts keeps the origin.
+        ...(namedFence.origin !== undefined ? { origin: namedFence.origin } : {}),
         ...(runResolvedBy !== undefined ? { resolvedBy: runResolvedBy } : {})
       });
       noteWakeOwed(wakes, owed.dueAt);
@@ -483,7 +487,8 @@ export function createNamedSessionAt(
       at: atSession
     }) as unknown as ResourceRegistry<Record<string, AnyResourceRef>>;
   };
-  const atSession = (target: { readonly session: string }): ResourceRegistry<Record<string, AnyResourceRef>> => {
+  /** @param held The session is one the server recorded, not one the run named: the delivery fence doesn't ask of it. */
+  const reachSession = (target: { readonly session: string }, held: boolean): ResourceRegistry<Record<string, AnyResourceRef>> => {
     const named = target?.session;
     // Naming the run's own session answers with its own resources, through the one cache it already holds.
     if (!noSession && named === sessionId) return ownSessionAt();
@@ -493,7 +498,7 @@ export function createNamedSessionAt(
      * admitted: a session refused, or no one's, never has its topic named.
      */
     const open = async (accessor: string): Promise<NamedRegistry> => {
-      fenceNamedReach(namedFence, named);
+      if (!held) fenceNamedReach(namedFence, named);
       const reached = typeof named === "string" ? await reachNamed(named) : undefined;
       if (reached === undefined) throw new SessionNotFoundError();
       recordNamedRead?.(named, accessor, storageReachOf(sessionResourceConfigs[accessor]!, storageKeys[accessor] ?? accessor));
@@ -562,5 +567,6 @@ export function createNamedSessionAt(
     }
     return registry as unknown as ResourceRegistry<Record<string, AnyResourceRef>>;
   };
-  return { at: atSession, reachedThrough: (handle) => reachedHandles.get(handle) };
+  const atSession: NamedSessionAt["at"] = (target) => reachSession(target, false);
+  return { at: atSession, atHeld: (target) => reachSession(target, true), reachedThrough: (handle) => reachedHandles.get(handle) };
 }

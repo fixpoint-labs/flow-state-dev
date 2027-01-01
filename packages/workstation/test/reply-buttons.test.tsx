@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * A plugin's buttons under a teammate's reply (the `replyButtons` slot), beside Copy. Each acts on
- * the reply it is drawn under, so each is told which one that is; a button that breaks takes
+ * A plugin's buttons in a teammate's reply's toolbar (the `replyButtons` slot), beside Copy. Each acts on
+ * the reply it is drawn on, so each is told which one that is; a button that breaks takes
  * nothing with it, as the reply and its Copy are Workstation'. The fills are stood in
  * (`ui-fills.ts`); the real build, import and page are the goal check's
  * (`goals/app-kit/a-plugin-button-under-a-reply`).
@@ -13,7 +13,8 @@ import { FlowProvider, type ItemLine } from "@flow-state-dev/react";
 import { App } from "../src/components/App";
 import { FillLinksProvider } from "../src/components/fill-links";
 import type { WorkstationReplyButtonProps, WorkstationSheetProps } from "../src/components/fill-props";
-import { InPopup, Line, workstationRenderers, ToolCallsOf } from "../src/components/lines";
+import { InPopup } from "../src/lib/conversation-look";
+import { Line, workstationRenderers, ToolCallsOf } from "../src/components/lines";
 import { onCaughtError, ReplyButtonsProvider } from "../src/components/ReplyButtons";
 import { call, linesOf, message } from "./lines";
 import { stubServer, TestProvider } from "./stub-server";
@@ -58,6 +59,7 @@ const buttons = (reply: HTMLElement) => within(reply).queryAllByRole("button").m
 const labelled = (key: string, label: string) => ({
   slot: "replyButtons" as const,
   key,
+  fields: { icon: "message" },
   component: ({ ReplyButton }: WorkstationReplyButtonProps) => <ReplyButton onClick={() => undefined}>{label}</ReplyButton>,
 });
 
@@ -69,6 +71,7 @@ describe("a plugin's buttons under a reply", () => {
         slot: "replyButtons",
         key: "thread",
         title: "Thread",
+        fields: { icon: "message" },
         component: ({ ReplyButton, ...told }: WorkstationReplyButtonProps) => <ReplyButton onClick={() => pressed(told)}>Start thread</ReplyButton>,
       },
     ]);
@@ -148,6 +151,19 @@ describe("a plugin's buttons under a reply", () => {
     render(<Conversation lines={linesOf(TWO_REPLIES)} />);
     await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
     expect(replies().map(buttons)).toEqual([["Copy"], ["Copy"]]);
+  });
+
+  it("draws each as the icon its fill names, or its title's first letter, and is still found by its words", async () => {
+    setUiFills([labelled("thread", "Start thread"), { ...labelled("decision", "Log decision"), title: "Decisions", fields: {} }]);
+    render(<Conversation lines={linesOf(TWO_REPLIES.slice(0, 2))} />);
+    const named = await screen.findByRole("button", { name: "Start thread" });
+    expect(named.querySelector("[data-tab-icon]")?.getAttribute("data-tab-icon")).toBe("message");
+    const unnamed = screen.getByRole("button", { name: "Log decision" });
+    expect(unnamed.querySelector("[data-tab-icon]")).toBeNull();
+    expect(unnamed.querySelector("[aria-hidden]")?.textContent).toBe("D");
+    // An icon alone says nothing to someone who doesn't know it: its words come up when it is reached.
+    fireEvent.focus(named);
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Start thread");
   });
 
   it("opens the plugin's sheet on its reply, over the conversation it is in", async () => {

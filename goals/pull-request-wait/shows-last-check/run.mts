@@ -6,11 +6,13 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { createClient, type Client } from "@flow-state-dev/client";
 import { watchView } from "@flow-state-dev/client/internal";
+import { followPullRequest } from "@flow-state-dev/github";
 import { serve } from "@flow-state-dev/node";
+import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { sleep } from "../../lib/time.mts";
 import { goal } from "../../lib/goal.mts";
 import { ORG } from "../../../packages/workforce/test/conversation-board-harness.ts";
-import { bootSubscriptionsHost, pollTimeline, type SubscriptionsHost } from "../../../packages/workforce/test/subscriptions-harness.ts";
+import { bootSubscriptionsHost, github, pollTimeline, type SubscriptionsHost } from "../../../packages/workforce/test/subscriptions-harness.ts";
 import { routinesView } from "../../../packages/workforce/src/routines/routines-view-ref.ts";
 import { followsOfTask, pullRequestCheck } from "../../../packages/workforce/src/routines/pull-request-check.ts";
 import { SUBSCRIPTION_POLLS_PATTERN } from "../../../packages/workforce/src/subscriptions/keys.ts";
@@ -20,6 +22,8 @@ import { PullRequestCheckLine } from "../../../packages/workforce/src/react/comp
 const MINUTE = 60_000;
 const T0 = Date.parse("2026-11-30T10:00:00Z");
 const TASK = "task-412";
+/** The package's own follower, in place of the harness's stand-in for it. */
+const follower = (installation: WorkerInstallation) => followPullRequest({ providers: [github], installation });
 const UNFOLLOWED = "task-none";
 
 // A DOM for react-dom only: fetch and WebSocket stay Node's own.
@@ -95,7 +99,7 @@ await goal("pull-request-wait › it shows when the pull request was last checke
     pollTimeline.calls = [];
     pollTimeline.failWith = undefined;
     moveTo(T0);
-    const host = bootSubscriptionsHost({ poll: {} });
+    const host = bootSubscriptionsHost({ poll: {}, follower });
     defer(() => host.dispose());
     const handle = await serve((await host.router()) as never, { port: 0, host: "127.0.0.1", handleSignals: false, shutdownGraceMs: 200 });
     defer(() => handle.close());
@@ -214,7 +218,7 @@ await goal("pull-request-wait › it shows when the pull request was last checke
     const gone = pullRequestCheck(await viewedFollows(host, TASK), at());
     equal("stopped", gone.status, "stopped", `with its poll record gone, the follow ("${gone.text}")`);
 
-    const plain = bootSubscriptionsHost();
+    const plain = bootSubscriptionsHost({ follower });
     defer(() => plain.dispose());
     await runFor(plain, TASK, "opened it [follow-pr:412]");
     const follows = over("follows on a host that never polls", await viewedFollows(plain, TASK));

@@ -10,15 +10,16 @@
  * names the conversation; it selects among what the caller may read and never
  * admits. A task's harness is what its run reported, else what it froze, else
  * its worker's (`harnessOfWorker`). With a `taskId`, that row
- * also carries its answer (`detail`, cut as `getTask` cuts output) and its
- * report (`runReport`); no other row does, so the board stays bounded.
+ * also carries its answer (`detail`, cut as `getTask` cuts output), its
+ * report (`runReport`) and what its latest finished run came back with
+ * (`result`); no other row does, so the board stays bounded.
  */
 import { defineView, handler } from "@flow-state-dev/core";
 import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection } from "@flow-state-dev/core/harness";
-import { requireRequestHost } from "@flow-state-dev/core/internal";
-import type { AcrossSessionsCollection, BlockContext } from "@flow-state-dev/core/types";
+import { entriesAcrossSessions, requireRequestHost } from "@flow-state-dev/core/internal";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { inboxItems, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
-import { listedTaskSchema, readable, TASK_PHASE_INDEX, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
+import { listedTaskSchema, READ_OUTPUT_LIMIT, TASK_PHASE_INDEX, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus, leaseLapsed, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
 import { answerTextOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import {
@@ -33,10 +34,13 @@ import { landOnSchema, workDestinationOf, workInSchema, type WorkDestination } f
 import { claimedCodingTask } from "./coder-flow";
 import type { ResolvedModes } from "./coder-modes";
 import { RUNS, runRecordCollection } from "../run-record";
+import { readTaskResult, TASK_RESULTS, taskResultAt, taskResultCollection, type TaskResult } from "../task-result";
+import { commandCheckResultSchema } from "../command-check";
+import { screenshotCaptureSchema } from "../screenshots";
 import { CODER_FLOW } from "../coder-flow-name";
 import { landedOf, landedWorkSchema } from "../landed-work";
 import { pullRequestWait, SESSION_PULL_REQUESTS_PAGE, sessionPullRequestOf, type SessionPullRequest } from "../pull-request-wait";
-import { runReport, type RunReport } from "../run-report";
+import { keepReport, runReport, type RunReport } from "../run-report";
 
 /** The conversation board's ledger id and its `updateTask` action, where a task's own questions are answered. */
 const BOARD = "tasks";
@@ -91,8 +95,9 @@ const codingTaskSchema = listedTaskSchema.extend({
   runFlow: z.string().nullable(),
   /**
    * Only on the row the input's `taskId` names, `null` on every other: what it
-   * came back with (a teammate's text, a coding run's `answer`), cut as
-   * `getTask` cuts output, with `answerCut` set when it was.
+   * came back with (a teammate's text, a coding run's `answer`), cut at the
+   * length `getTask` cuts output at, keeping a run's report at its end
+   * (`keepReport`), with `answerCut` set when it was.
    */
   detail: z.object({ answer: z.string().nullable(), answerCut: z.boolean() }).nullable(),
   /**
@@ -101,6 +106,25 @@ const codingTaskSchema = listedTaskSchema.extend({
    * when it has none of the report's headings.
    */
   report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable(),
+  /**
+   * Only on the task the input's `taskId` names, `null` on every other: what
+   * its latest finished coding run came back with, whether the task is still
+   * open (its pull request waits to merge) or over. The words are cut as
+   * `detail` cuts them; `screenshots` are references to the user's kept
+   * images, `null` once the task ended. `null` before a run finished. Optional
+   * so a client reading a server from before it guards with `== null`.
+   */
+  result: z
+    .object({
+      answer: z.string().nullable(),
+      answerCut: z.boolean(),
+      report: z.custom<RunReport>((value) => typeof value === "object" && value !== null).nullable(),
+      branch: z.string().nullable(),
+      checks: z.array(commandCheckResultSchema).nullable(),
+      screenshots: screenshotCaptureSchema.nullable(),
+    })
+    .nullable()
+    .optional(),
   /**
    * Only on the task the input's `taskId` names, `null` on every other: the
    * requests its runs were admitted under, every attempt's, once each (its
@@ -134,7 +158,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
       name: "harness-manager-coding-board",
       inputSchema: codingBoardInputSchema,
       outputSchema: codingBoardSchema,
-      resources: { ...rosterResources(installation), ...conversationLedgerResources, [RUNS]: runRecordCollection, [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
+      resources: { ...rosterResources(installation), ...conversationLedgerResources, [RUNS]: runRecordCollection, [TASK_RESULTS]: taskResultCollection, [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
       execute: async (input, ctx) => {
         const sessions = requireRequestHost(ctx).sessions;
         if (sessions === undefined) throw new Error("This host can't read your sessions, so the coding board can't answer here.");
@@ -154,8 +178,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         const reads = await Promise.all(runSessions.map((id) => sessions.read(id)));
         runSessions.forEach((id, at) => flows.set(id, reads[at] === undefined ? null : (reads[at]!.flowId ?? reads[at]!.flowKind)));
         // Each run session's pull-request record, read once however many tasks ran in it.
-        const records = (ctx.resources.acrossSessions() as Record<string, AcrossSessionsCollection | undefined>)[OBSERVED_PULL_REQUESTS];
-        const recorded = new Map(await Promise.all(recordSessions.map(async (id) => [id, records === undefined ? [] : await recordedIn(records, id)] as const)));
+        const recorded = new Map(await Promise.all(recordSessions.map(async (id) => [id, await recordedIn(ctx, id)] as const)));
         const asks = new Map(
           inboxItems({
             rows: [...full.values()].map((task) => ({
@@ -202,6 +225,8 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
           const task = full.get(entry.id);
           return task === undefined ? { harness: null, modelRefused: null, destination: null } : runOf(entry, task);
         }));
+        const named = input.taskId === undefined ? undefined : full.get(input.taskId);
+        const result = named === undefined ? null : resultOf(await readTaskResult(ctx, taskResultAt(BOARD, input.sessionId, named)));
         return listed.map((entry, at) => {
           const task = full.get(entry.id);
           const { harness, modelRefused, destination } = runs[at]!;
@@ -228,6 +253,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             filedWork: filedWork.get(entry.id) ?? null,
             detail,
             report: entry.id === input.taskId ? runReport(detail?.answer) : null,
+            result: entry.id === input.taskId ? result : null,
             requests: entry.id === input.taskId ? requestsOf(task) : null,
           };
         });
@@ -261,16 +287,7 @@ function chainPullRequest(task: Task, lookup: (id: string) => Task | undefined):
  * and every ancestor that waits on one: a task with open filed work can't end.
  */
 async function openTasks(ctx: BlockContext): Promise<Task[]> {
-  const across = (ctx.resources.acrossSessions() as Record<string, AcrossSessionsCollection | undefined>)[BOARD];
-  if (across === undefined) return [];
-  const found: Task[] = [];
-  let after: string | undefined;
-  do {
-    const page = await across.list({ where: { index: TASK_PHASE_INDEX, value: "open" }, ...(after !== undefined ? { after } : {}) });
-    for (const entry of page.entries) found.push(entry.value as unknown as Task);
-    after = page.next;
-  } while (after !== undefined);
-  return found;
+  return (await entriesAcrossSessions(ctx.resources, BOARD, { index: TASK_PHASE_INDEX, value: "open" })).map((entry) => entry.value as unknown as Task);
 }
 
 /** A filed run under a task: when its lease runs to, when it started, and its note. */
@@ -307,18 +324,9 @@ function workingUnder(open: readonly Task[], now: number): Map<string, { leaseUn
  * {@link SESSION_PULL_REQUESTS_PAGE}: narrowed to that session in the store's
  * query. A session the caller can't reach answers none.
  */
-async function recordedIn(records: AcrossSessionsCollection, session: string): Promise<SessionPullRequest[]> {
-  const found: SessionPullRequest[] = [];
-  let after: string | undefined;
-  do {
-    const page = await records.list({ where: { session }, ...(after !== undefined ? { after } : {}) });
-    for (const entry of page.entries) {
-      const pullRequest = sessionPullRequestOf(entry.value);
-      if (pullRequest !== undefined) found.push(pullRequest);
-    }
-    after = page.next;
-  } while (after !== undefined && found.length < SESSION_PULL_REQUESTS_PAGE);
-  return found.slice(0, SESSION_PULL_REQUESTS_PAGE);
+async function recordedIn(ctx: BlockContext, session: string): Promise<SessionPullRequest[]> {
+  const entries = await entriesAcrossSessions(ctx.resources, OBSERVED_PULL_REQUESTS, { session });
+  return entries.flatMap((entry) => sessionPullRequestOf(entry.value) ?? []).slice(0, SESSION_PULL_REQUESTS_PAGE);
 }
 
 /** The requests `task`'s runs were admitted under: its spend's, deduped, then its current run's when the spend has none of it yet. */
@@ -330,13 +338,27 @@ function requestsOf(task: Task | undefined): string[] {
   return [...new Set(current === undefined ? ids : [...ids, current])];
 }
 
-/** An open task's answer once it ended, cut by `getTask`'s own cut so the two never differ. */
+/**
+ * An answer as a card draws it: whole up to `getTask`'s cut, and past it cut
+ * there by `keepReport`, so a long answer's report survives the cut.
+ */
+function cardAnswer(answer: string): { answer: string; answerCut: boolean } {
+  return answer.length <= READ_OUTPUT_LIMIT ? { answer, answerCut: false } : { answer: keepReport(answer, READ_OUTPUT_LIMIT), answerCut: true };
+}
+
+/** An open task's answer once it ended, cut as {@link cardAnswer} cuts it. */
 function detailOf(task: Task | undefined): { answer: string | null; answerCut: boolean } {
   // Only an ended task's output is its answer: a retried one keeps its last attempt's output while it runs again.
   const answer = task !== undefined && isTerminalStatus(task.status) ? answerTextOf(task.output) : undefined;
   if (answer === undefined) return { answer: null, answerCut: false };
-  const { value, cut } = readable(answer);
-  return { answer: value as string, answerCut: cut };
+  return cardAnswer(answer);
+}
+
+/** A task's kept result as the opened task answers it, its words cut as {@link detailOf} cuts them. */
+function resultOf(kept: TaskResult | undefined): NonNullable<CodingBoardTask["result"]> | null {
+  if (kept === undefined) return null;
+  const { answer, answerCut } = kept.answer === null ? { answer: null, answerCut: false } : cardAnswer(kept.answer);
+  return { answer, answerCut, report: runReport(answer), branch: kept.branch, checks: kept.checks, screenshots: kept.screenshots };
 }
 
 /** The coding board view, as {@link codingBoardView} builds it. Import as a type in client code. */

@@ -8,21 +8,25 @@
  * one shown. Approving is the Plugins screen's own steps (`usePluginChanges`): Apply by that hash,
  * then the app's restart, which reloads the page. After the reload the card reads how it went from
  * the settings view: running, or put back by a start that failed. A link opens the same staged
- * draft on the Plugins screen.
+ * draft on the Plugins screen. The change card (`PluginChangeCard`) draws the same steps for a
+ * plugin it adds or turns on.
  *
  * Nothing is staged on render: only the operator's press stages. Drawn where nothing can be done
  * (a popup), the card names the draft and offers nothing.
  */
 import { useRef, useState, type ReactNode } from "react";
 import type { DataItem } from "@flow-state-dev/core/items";
-import { PluginApproval, useAppSettings, usePluginChanges, type PluginChange } from "@flow-state-dev/app/react";
+import { PluginApproval, useAppSettings, usePluginChanges, type PluginChange, type PluginChangeSteps } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app/provider";
 import { adminSettingsView } from "../../server/admin-ref.ts";
 import { pluginPreviewAddress } from "../lib/address";
 import { useRestart } from "./AppScreen";
 
-/** What the card keeps across the restart's reload: the install it applied, and the last failed start before it. */
+/** A change that puts a plugin's code in the app, shown before it is approved: an install, or a turn-on. */
+type ShownChange = PluginChange & { kind: "install" | "on" };
+
+/** What the card keeps across the restart's reload: the change it applied, and the last failed start before it. */
 interface AppliedRecord {
   readonly name: string;
   readonly scope: "user" | "folder";
@@ -34,7 +38,8 @@ interface AppliedRecord {
 /** Where the card keeps its applied install for this page's session: one per card, by its item. */
 const appliedKey = (item: DataItem) => `workstation.pluginDraftApplied:${item.requestId}:${item.id}`;
 
-function readApplied(item: DataItem): AppliedRecord | undefined {
+/** What `item`'s card applied before the page's reload, `undefined` for nothing. */
+export function readApplied(item: DataItem): AppliedRecord | undefined {
   try {
     const kept = window.sessionStorage.getItem(appliedKey(item));
     return kept === null ? undefined : (JSON.parse(kept) as AppliedRecord);
@@ -64,25 +69,40 @@ export function PluginDraftCard({ item, offers }: { item: DataItem; offers: bool
       {!offers ? (
         <p className="mt-1 text-text-2">Open the conversation it was offered in to see the change and apply it.</p>
       ) : applied !== undefined ? (
-        <DraftOutcome applied={applied} />
+        <ShownOutcome applied={applied} />
       ) : (
-        <DraftSteps item={item} draft={draft} scope={scope} onApplied={setApplied} />
+        <ShownSteps
+          item={item}
+          onApplied={setApplied}
+          show={async (steps) => {
+            await steps.stage({ draft, scope });
+            const staged = await steps.stagedInstall();
+            // The slot is shared: another card's Show the change can replace it between these two calls.
+            if (staged.name !== draft || staged.scope !== scope) {
+              throw new Error(`The preview now holds ${staged.name} (${staged.scope}), not this draft: another change was shown since. Show this change again.`);
+            }
+            return staged;
+          }}
+        />
       )}
     </section>
   );
 }
 
-/** *Show the change*, then the approve view from the preview's answer, Apply and the restart. */
-function DraftSteps({ item, draft, scope, onApplied }: { item: DataItem; draft: string; scope: "user" | "folder"; onApplied: (record: AppliedRecord) => void }) {
+/**
+ * *Show the change*, then the approve view of what `show` answers, Apply and the restart. `show`
+ * runs only on the operator's press, and changes nothing that runs.
+ */
+export function ShownSteps({ item, show, onApplied }: { item: DataItem; show: (steps: PluginChangeSteps) => Promise<ShownChange>; onApplied: (record: AppliedRecord) => void }) {
   const { client } = useAppClient();
   const restart = useRestart();
-  const [install, setInstall] = useState<PluginChange & { kind: "install" }>();
+  const [shown, setShown] = useState<ShownChange>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   // Applied, but its restart failed: the card offers the restart alone, since a second Apply finds nothing staged.
   const [restartOnly, setRestartOnly] = useState(false);
-  // The install Apply took, read by the restart that follows it, whatever render that runs in.
-  const applying = useRef<PluginChange & { kind: "install" }>(undefined);
+  // The change Apply took, read by the restart that follows it, whatever render that runs in.
+  const applying = useRef<ShownChange>(undefined);
   const finish = async () => {
     const applied = applying.current!;
     // Kept before the restart reloads the page: the card reads how it went after it.
@@ -94,18 +114,11 @@ function DraftSteps({ item, draft, scope, onApplied }: { item: DataItem; draft: 
   };
   const steps = usePluginChanges(finish);
 
-  const show = async () => {
+  const showIt = async () => {
     setProblem(undefined);
     setBusy(true);
     try {
-      await steps.stage({ draft, scope });
-      const staged = await steps.stagedInstall();
-      // The slot is shared: another card's Show the change can replace it between these two calls.
-      if (staged.name !== draft || staged.scope !== scope) {
-        setProblem(`The preview now holds ${staged.name} (${staged.scope}), not this draft: another change was shown since. Show this change again.`);
-        return;
-      }
-      setInstall(staged);
+      setShown(await show(steps));
     } catch (error) {
       setProblem(errorText(error));
     } finally {
@@ -114,14 +127,14 @@ function DraftSteps({ item, draft, scope, onApplied }: { item: DataItem; draft: 
   };
 
   const approve = async () => {
-    if (install === undefined) return;
+    if (shown === undefined) return;
     setProblem(undefined);
     setBusy(true);
-    applying.current = install;
+    applying.current = shown;
     try {
-      const ended = await steps.approve([install]);
+      const ended = await steps.approve([shown]);
       // A refused Apply (the slot changed since this preview, say) keeps the view; an Apply whose restart failed offers the restart alone.
-      if (ended.left.length === 0) setInstall(undefined);
+      if (ended.left.length === 0) setShown(undefined);
       setRestartOnly(ended.left.length === 0 && ended.restartNeeded);
       setProblem(ended.problem);
     } finally {
@@ -149,18 +162,20 @@ function DraftSteps({ item, draft, scope, onApplied }: { item: DataItem; draft: 
             {busy ? "Restarting…" : "Restart Workstation"}
           </button>
         </div>
-      ) : install === undefined ? (
+      ) : shown === undefined ? (
         <div>
-          <button type="button" disabled={busy} onClick={() => void show()} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-surface-raised disabled:opacity-60">
+          <button type="button" disabled={busy} onClick={() => void showIt()} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-surface-raised disabled:opacity-60">
             {busy ? "Showing the change…" : "Show the change"}
           </button>
         </div>
       ) : (
         <>
-          <PluginApproval changes={[install]} busy={busy} restarts appName="Workstation" onApprove={() => void approve()} onDiscard={() => setInstall(undefined)} onChange={(changed) => changed.kind === "install" && setInstall(changed)} />
-          <a href={pluginPreviewAddress(window.location.href)} className="text-xs text-text-2 underline">
-            Open this change on the Plugins screen
-          </a>
+          <PluginApproval changes={[shown]} busy={busy} restarts appName="Workstation" onApprove={() => void approve()} onDiscard={() => setShown(undefined)} onChange={(changed) => changed.kind === "install" && setShown(changed)} />
+          {shown.kind === "on" ? null : (
+            <a href={pluginPreviewAddress(window.location.href)} className="text-xs text-text-2 underline">
+              Open this change on the Plugins screen
+            </a>
+          )}
         </>
       )}
       {problem === undefined ? null : (
@@ -173,7 +188,7 @@ function DraftSteps({ item, draft, scope, onApplied }: { item: DataItem; draft: 
 }
 
 /** How the restart after Apply went, read from the settings view after the reload. */
-function DraftOutcome({ applied }: { applied: AppliedRecord }) {
+export function ShownOutcome({ applied }: { applied: AppliedRecord }) {
   const settings = useAppSettings();
   if (settings.failure !== undefined) return <p className="mt-1 text-text-2">Applied. Couldn't read whether it runs: {settings.failure}</p>;
   if (settings.plugins === undefined) return <p className="mt-1 text-text-3">Checking how the restart went…</p>;

@@ -82,6 +82,9 @@ describe("a task waiting for your review opens on the review's shape, not its ra
     const card = () => document.querySelector<HTMLElement>("[data-hold-ask]")!;
     await waitFor(() => expect(card().querySelector("[data-review-loading]")).not.toBeNull(), POPUP_READ);
     expectNoFlash(card());
+    // Its Accept holds its place from the start: one coming in later would push Open away from a press already on its way, and take it.
+    const accept = () => within(card()).getByRole("button", { name: "Accept: Remove DevTool inspector placeholder", hidden: true }) as HTMLButtonElement;
+    expect(accept().disabled).toBe(true);
     // The conversation's board read already names the run session, so the popup reads its history (every item type;
     // the feed's card reads only review stops) while the task's own read is still out.
     await waitFor(() => expect(server.historyReads).toContainEqual({ sessionId: "run-1", itemTypes: null }), POPUP_READ);
@@ -94,18 +97,19 @@ describe("a task waiting for your review opens on the review's shape, not its ra
     expect(within(popup).getByTestId("review-skeleton")).toBeTruthy();
     expectNoFlash(popup);
     const foot = within(popup).getByRole("region", { name: "Your review" });
-    expect((within(foot).getByRole("button", { name: "Done" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(foot).getByRole("button", { name: "Accept" }) as HTMLButtonElement).disabled).toBe(true);
     expect(foot.textContent).toContain("Loading the review…");
 
-    // The history lands: the structured review replaces the skeleton, its branch in the header, and Done answers it.
+    // The history lands: the structured review replaces the skeleton, its branch at its place, and Accept answers it.
     history.release();
     await waitFor(() => expect(popup.querySelector("[data-review-body]")).not.toBeNull(), POPUP_READ);
     expect(within(popup).queryByTestId("review-skeleton")).toBeNull();
-    expect(popup.querySelector("[data-review-commit-count]")?.textContent).toBe("1 commit");
-    expect(popup.querySelector("[data-review-branch]")).not.toBeNull();
-    expect((within(foot).getByRole("button", { name: "Done" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(popup.querySelector("[data-review-commits] summary")?.textContent).toBe("1 commit");
+    expect(popup.querySelector("[data-place-branch]")?.getAttribute("title")).toBe(BRANCH);
+    expect((within(foot).getByRole("button", { name: "Accept" }) as HTMLButtonElement).disabled).toBe(false);
     expectNoFlash(popup);
     await waitFor(() => expect(card().querySelector("[data-review-loading]")).toBeNull(), POPUP_READ);
+    expect(accept().disabled).toBe(false);
     expectNoFlash(card());
   }, 20_000);
 

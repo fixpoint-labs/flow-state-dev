@@ -852,6 +852,8 @@ describe("a dispatch request record names the task it was spawned for", () => {
       // the background. Acceptance is not completion, so the spawn has not
       // necessarily happened yet — hence the wait below rather than a read here.
       expect(response.status).toBe(202);
+      const { request: { id: sendingId } } = (await response.json()) as { request: { id: string } };
+      expect(sendingId).toEqual(expect.any(String));
 
       // Hop 1 — the parent's child sessions, read the way the listing route
       // reads them. No tenant is bound in this scenario, so a session's
@@ -895,6 +897,7 @@ describe("a dispatch request record names the task it was spawned for", () => {
           from: {
             block: expect.any(String),
             sessionId: "s_parent",
+            requestId: sendingId,
             lineageId: expect.any(String),
           },
           key: expect.any(String),

@@ -162,7 +162,7 @@ desktop app have a shard to themselves, on Node 24, because its `flow-state` com
 
 ### Dead code and duplication
 
-The `Fallow` CI job runs [fallow](https://fallow.tools) against
+CI's `Process guards` job runs [fallow](https://fallow.tools) against
 `.fallowrc.json` in three steps:
 
 - **Every run, whole tree:** `pnpm fallow:ci` fails on an import that doesn't

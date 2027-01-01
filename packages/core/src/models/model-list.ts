@@ -7,6 +7,9 @@
  * the two gateways' own.
  */
 
+/** What a call for a model the app doesn't allow is passed over with: the reason on the answer, and the words a refusal uses. */
+export const NOT_ALLOWED = "not allowed in this app";
+
 /** One model on {@link MODEL_LIST}. */
 export interface ListedModel {
   /** The model string: its maker, then the model (`anthropic/claude-sonnet-5-6`). */
@@ -65,8 +68,12 @@ export function firstRouteOf(model: string, routeFirst: Readonly<Record<string, 
   return Object.entries(routeFirst).filter(([name]) => modelKey(name) === modelKey(model)).at(-1)?.[1];
 }
 
-/** `routeOrder` as `model` walks it: its own first account, when the order has it, then the others. */
+/** The versions of a model that OpenRouter names itself, alone or together (`google/gemma-4-31b-it:free:nitro`). No maker and no other gateway answers to these names. */
+const OPENROUTER_VERSION = /\/[^:]+(:(free|batch|thinking|extended|nitro|floor|exacto|online))+$/;
+
+/** `routeOrder` as `model` walks it: its own first account, when the order has it, then the others. A model only one account has is asked of that one alone. */
 export function routesInOrder(model: string, routeOrder: readonly string[], routeFirst: Readonly<Record<string, string>> = {}): readonly string[] {
+  if (OPENROUTER_VERSION.test(model)) return routeOrder.filter((name) => name !== "direct" && name !== "vercel");
   const first = firstRouteOf(model, routeFirst);
   if (first === undefined || !routeOrder.includes(first)) return routeOrder;
   return [first, ...routeOrder.filter((name) => name !== first)];

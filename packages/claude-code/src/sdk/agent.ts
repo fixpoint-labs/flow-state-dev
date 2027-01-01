@@ -8,7 +8,7 @@
  */
 import { assertTestedSdkVersion, keyEnding, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { randomUUID } from "node:crypto";
-import { handler } from "@flow-state-dev/core";
+import { handler, type utility } from "@flow-state-dev/core";
 import {
   OBSERVED_PULL_REQUESTS,
   formatRunDuration,
@@ -65,6 +65,7 @@ import {
 import { CLAUDE_CODE_ACCESS, claudeCodeAccessOptions } from "./access";
 import { CLAUDE_CODE_LOADED } from "./loaded";
 import { openLoadedReport } from "./loaded-report";
+import { outsideTextHooks } from "./outside-text";
 import { harnessEnv, OBSERVED_PLAN, OBSERVED_PLAN_LIST } from "@flow-state-dev/core/harness";
 import {
   CLAUDE_CODE_FILE_OPS,
@@ -361,6 +362,15 @@ export interface ClaudeCodeAgentOptions {
    * release something a failed run held; the run still fails.
    */
   hooks?: HookFillsConfig;
+  // FIX-3452.
+  /**
+   * The check (`utility.outsideTextCheck`) on what the run's own tools read
+   * from outside: its web tools, every MCP tool, and a shell command running
+   * `gh`, `curl` or `wget`. A text likely trying to misuse the run is read with
+   * a warning beside it, and shows in the conversation. Nothing is held.
+   * Absent: nothing the run reads is checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
   /**
    * The directory this run works in. Default: unset, the server process's own
    * directory.
@@ -707,6 +717,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     mcpTools,
     uses,
     hooks,
+    outsideText,
     name = "claude-code-agent",
   } = options;
   // The old failure callback, refused by name: a caller attaches blocks now.
@@ -832,6 +843,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // Set once the host held a call for a person's answer; a stop after it
       // is that wait, not a failure, so it leaves no error item.
       let heldACall = false;
+      // Calls Claude Code refused itself that nothing has run after, and each call's arguments to name what it touched.
+      const declined: Array<{ callId: string; toolName: string; touches: string | null; by: string }> = [];
+      const calledWith = new Map<string, string>();
       let queryOptions: ClaudeCodeQueryOptions = {
         model: runModel,
         ...(runEffort === undefined ? {} : { effort: runEffort }),
@@ -875,7 +889,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       const loadedReport = openLoadedReport((value) => {
         if (!ctx.signal.aborted) ctx.emit.data(CLAUDE_CODE_LOADED, { ...value }, { key: loadedKey });
       }, runEffort);
-      queryOptions.hooks = loadedReport.hooks;
+      queryOptions.hooks = { ...loadedReport.hooks, ...(outsideText === undefined ? {} : outsideTextHooks(outsideText, ctx)) };
 
       const translateState = createTranslateState({
         partialMessages: includePartialMessages,
@@ -1115,6 +1129,15 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
               // `observe` is synchronous and never throws, and no `await`
               // separates it from the abort check above.
               for (const event of events) recorder?.observe(event);
+              for (const event of events) {
+                // A refused call the run then went past is worked around; only one it ended on is waiting.
+                if (event.kind === "tool_call") {
+                  calledWith.set(event.callId, event.arguments);
+                  if (declined.length > 0 && !declined.some((d) => d.callId === event.callId)) declined.length = 0;
+                } else if (event.kind === "declined") {
+                  declined.push({ callId: event.callId, toolName: event.name, touches: touchedBy(calledWith.get(event.callId)), by: event.by });
+                }
+              }
               // Spend first, so a failed write below cannot lose it.
               for (const event of events) {
                 if (event.kind !== "result") continue;
@@ -1256,6 +1279,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           cost: costUsd === null ? null : { usd: costUsd, basis: "reported" },
           resultSubtype,
           toolsObserved: emitState.toolsObserved,
+          ...(declined.length > 0 ? { declined: declined.map(({ toolName, touches, by }) => ({ toolName, touches, by })) } : {}),
         };
 
         // Detached, nothing is written under the undeclared keys; the handle
@@ -1301,6 +1325,21 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       }
     },
   }), { stopsOnAbort: true as const, accepts: CLAUDE_CODE_ACCEPTS, enforcesAccess: CLAUDE_CODE_ACCESS });
+}
+
+/** The file, command or pattern a call's JSON arguments name, or `null`. */
+function touchedBy(argumentsJson: string | undefined): string | null {
+  if (argumentsJson === undefined) return null;
+  try {
+    const input = JSON.parse(argumentsJson) as Record<string, unknown>;
+    for (const key of ["file_path", "path", "command", "pattern", "url"]) {
+      const value = input[key];
+      if (typeof value === "string" && value !== "") return value;
+    }
+  } catch {
+    // Arguments that aren't JSON name nothing.
+  }
+  return null;
 }
 
 /** What a running query's `accountInfo()` answers, as far as a run reads it. */

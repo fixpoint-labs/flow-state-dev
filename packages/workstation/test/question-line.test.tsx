@@ -9,6 +9,8 @@
  */
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { inboxItems } from "@flow-state-dev/orchestration/inbox";
+import type { InboxSuspensionDetail } from "@flow-state-dev/workforce/browser";
 import { needsOf } from "../src/lib/status";
 import { answered, approval, drawLines, linesOf } from "./lines";
 
@@ -48,6 +50,11 @@ describe("a question a worker stops its turn on", () => {
   });
 
   it("is something the teammate needs from you until you answer it", () => {
-    expect(needsOf({ lines: linesOf([question()]), tasks: [] })).toEqual([{ key: "question:sus_1", text: PROMPT, kind: "question" }]);
+    const items = inboxItems<InboxSuspensionDetail>({
+      rows: [],
+      suspensions: [{ sessionId: "s1", flowId: "agent", requestId: "q1", suspensionId: "sus_1", kind: "input", prompt: PROMPT, since: 1, detail: { sessionId: "s1" } as InboxSuspensionDetail }],
+      flowOf: () => "agent",
+    });
+    expect(needsOf({ items, tasks: [] })).toEqual([{ key: "question:sus_1", text: PROMPT, kind: "question", sessionId: "s1" }]);
   });
 });
