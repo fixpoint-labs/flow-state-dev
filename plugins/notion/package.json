@@ -1,6 +1,6 @@
 {
   "name": "notion",
-  "version": "1.0.2",
+  "version": "1.0.0",
   "private": true,
   "description": "Teammates find and read your Notion pages, and write, change or comment on them once you approve each change, or without asking where you allow it.",
   "files": [

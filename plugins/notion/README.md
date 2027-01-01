@@ -7,8 +7,8 @@ Ask about anything in your Notion, and approve what is written there. Notion Ass
 ## Set it up
 
 1. Pack the plugin, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/notion --out /tmp`
-2. In Workstation, open **Plugins**, add `/tmp/notion-1.0.2.fsd-plugin` and approve it. An older Workstation, whose connectors can't sign in, can't run it.
-3. Open **Plugins**, then **Notion**, and press **Sign in to Notion**. Notion's own page opens, where you pick the workspace. There is no key to make, and it works on every Notion plan.
+2. In Workstation, open **Plugins**, add `/tmp/notion-1.0.0.fsd-plugin` and approve it. An older Workstation, whose connectors can't sign in, can't run it.
+3. Open **Plugins**, then **Notion**, and press **Sign in to Notion**. Notion's own page opens, where you pick the workspace. There is no key to make, and it works on every Notion plan. If you open Workstation from another machine, set its own web address first, as `WORKSTATION_ADDRESS`: Notion sends you back only there or to the machine you are on.
 4. Open **Notion Assistant**, on the left under From plugins, and ask it to find a page.
 
 ## What it can do

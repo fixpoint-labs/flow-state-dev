@@ -1,13 +1,13 @@
-// ../../plugins/notion/kit/index.ts
+// plugins/notion/kit/index.ts
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-// ../../plugins/notion/kit/flow.ts
+// plugins/notion/kit/flow.ts
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
-// ../../plugins/notion/kit/schema.ts
+// plugins/notion/kit/schema.ts
 import { z } from "zod";
 var CHANGES = ["notion-create-pages", "notion-update-page", "notion-create-comment"];
 var changeSchema = z.object({
@@ -42,7 +42,7 @@ var EMPTY = { changes: [], pins: [] };
 var MOST_CHANGES = 200;
 var MOST_PINS = 50;
 
-// ../../plugins/notion/kit/notion.ts
+// plugins/notion/kit/notion.ts
 var MOST_LISTED = 30;
 var MOST_TEXT = 4e4;
 var SOURCES = ["recent", "favorites", "private", "shared"];
@@ -115,7 +115,7 @@ async function pageOf(notion, id, signal) {
   };
 }
 
-// ../../plugins/notion/kit/store.ts
+// plugins/notion/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 var resources = {
@@ -131,7 +131,7 @@ async function change(ctx, next) {
   return await retryOnConflict(() => updateStateWith(refOf(ctx), (raw) => next(parse(raw))));
 }
 
-// ../../plugins/notion/kit/flow.ts
+// plugins/notion/kit/flow.ts
 function createFlow({ serverOf, connect, look, resources: resources2 }) {
   const list = handler({
     name: "list",
@@ -184,10 +184,10 @@ function createFlow({ serverOf, connect, look, resources: resources2 }) {
   })({ id: "notion" });
 }
 
-// ../../plugins/notion/kit/tools.ts
+// plugins/notion/kit/tools.ts
 import { defineConnector } from "@flow-state-dev/tools/connectors";
 
-// ../../plugins/notion/kit/card.ts
+// plugins/notion/kit/card.ts
 var visible = (text) => text.replace(/[^\P{C}\n\t\u200d]/gu, (char) => `\\u{${char.codePointAt(0).toString(16)}}`);
 var words = (value) => visible(value === null || value === void 0 || value === "" ? "none" : typeof value === "string" ? value : JSON.stringify(value)).replace(/\n/g, "\\n");
 var heading = (name) => name[0].toUpperCase() + name.slice(1).replaceAll("_", " ");
@@ -265,7 +265,7 @@ ${body}
 ${fence}` };
 }
 
-// ../../plugins/notion/kit/tools.ts
+// plugins/notion/kit/tools.ts
 var READS = ["notion-search", "notion-fetch", "notion-list-pages", "notion-query-data-sources", "notion-get-comments", "notion-get-users", "notion-get-async-task"];
 var changes = (notion, name) => ({
   // Done at once, so that what came of it is known, and never with what deletes the pages inside a page.
@@ -302,7 +302,7 @@ function notionConnector() {
   return connector;
 }
 
-// ../../plugins/notion/kit/index.ts
+// plugins/notion/kit/index.ts
 var WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs", sheets: "workstation.sheets" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var CONNECTORS = { kitName: "connectors", slots: { connectors: "connectors.connectors" } };
