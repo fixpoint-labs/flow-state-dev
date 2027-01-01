@@ -552,6 +552,7 @@ describe("rounds (V5)", () => {
             }
           ]
         },
+        { toolCalls: [{ toolCallId: "h2", toolName: "createTask", args: { goal: "go", assignee: "eng.em", session: "ongoing", resultTo: "conversation" } }] },
         { text: "Tried." }
       ]
     });
@@ -559,7 +560,7 @@ describe("rounds (V5)", () => {
     const id = await host.conversation("alice", "chief");
     const forgedPost = await host.act("alice", id, "respond", { message: "go", round: 2 });
     expect(messageOf(forgedPost.error)).toMatch(/round/);
-    // The filing's extra field reaches nothing: the task is the turn's own round's, round 0.
+    // The filing that names a round is refused; the one that doesn't is the turn's own round's, round 0.
     const forgedFiling = await host.act("alice", id, "respond", { message: "go" });
     expect(forgedFiling.error).toBeUndefined();
     await quiet(host);
