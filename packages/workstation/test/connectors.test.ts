@@ -434,6 +434,31 @@ describe("a connector the user signs in to", () => {
     expect(host.calls[0]!.tools.filter((tool) => tool.includes("notes"))).toEqual([]);
   });
 
+  it.each(["out", "in again"])("lets no renewal still on its way undo the user signing %s", async (way) => {
+    const host = await open([call("list_notes"), say("No."), call("list_notes"), say("Milk.")], { signIn: service.url });
+    await signIn(host);
+    service.live.access.clear();
+    let over: Promise<unknown> | undefined;
+    service.auth.renewing = async () => {
+      service.auth.renewing = undefined;
+      if (way === "in again") return host.act("finishSignIn", answerOf(await start(host)));
+      // It may wait for the connection that waits for this, so only for what it does first.
+      over = host.act("signOut", { connector: "notes" });
+      return host.settled("signed-out");
+    };
+    await (await host.turn("Read them")).done();
+    await over;
+    // The turn can end before the late tokens come.
+    await vi.waitFor(() => expect(service.given).toHaveLength(way === "out" ? 4 : 6));
+    if (way === "out") return expect((await host.shown()).status).toBe("signed-out");
+    // The new sign-in's own tokens are held, not the late ones, which the service no longer takes.
+    service.live.access.delete(service.given.at(-2)!);
+    const before = service.auth.renewals;
+    await (await host.turn("Read them")).done();
+    expect(service.auth.renewals).toBe(before);
+    expect((await host.shown()).status).toBe("connected");
+  });
+
   it("sends the browser back only over https or to this machine", async () => {
     const host = await open([], { signIn: service.url });
     expect((await start(host, "http://example.com/")).status).toBe("failed");

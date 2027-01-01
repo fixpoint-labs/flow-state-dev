@@ -20,6 +20,8 @@ interface SignIn {
   /** What the tokens were given to. Kept after a sign-out, for the next sign-in. */
   readonly registration?: Registration;
   readonly tokens?: OAuthTokens;
+  /** Another for each time the user signs in. Gone once they sign out. */
+  readonly id?: string;
   /** A sign-in that was started and hasn't come back yet. What is held stays as it is until it does. */
   readonly pending?: Registration & { readonly state: string; readonly verifier: string; readonly at: number };
 }
@@ -63,20 +65,29 @@ export function signInOf(connector: string, title: string, serverUrl: string) {
     clientMetadata: { client_name: "Flow State", redirect_uris: [returnTo], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" },
   });
 
+  /** The one sign-in the client below works with: the first it finds. What it still does once that is over changes nothing. */
+  let mine: string | undefined;
+  const isMine = ({ id }: SignIn) => id !== undefined && id === (mine ??= id);
+  const changeMine = (next: (now: SignIn) => SignIn) => change((now) => (isMine(now) ? next(now) : now));
+
   /** What the MCP client connects with. It renews what is held, and never starts a sign-in: only the user does. */
   const held: OAuthClientProvider = {
     ...basis(serverUrl),
-    tokens: async () => (await read()).tokens,
-    saveTokens: async (tokens) => void (await change((now) => ({ ...now, tokens }))),
+    tokens: async () => {
+      const now = await read();
+      return isMine(now) ? now.tokens : undefined;
+    },
+    saveTokens: async (tokens) => void (await changeMine((now) => ({ ...now, tokens }))),
     clientInformation: async () => {
-      const { registration } = await read();
-      if (registration === undefined) throw new Error(`Unauthorized: not signed in to ${title}.`);
+      const now = await read();
+      const { registration } = now;
+      if (registration === undefined || !isMine(now)) throw new Error(`Unauthorized: not signed in to ${title}.`);
       return registration.client;
     },
     isClientInformationDynamicallyRegistered: () => true,
     saveClientInformation: () => {},
     invalidateCredentials: async (what, context) =>
-      void (await change((now) => {
+      void (await changeMine((now) => {
         if (what === "verifier") return now;
         // Another request may have renewed the tokens since.
         if (context !== undefined && now.tokens?.access_token !== context.tokens.access_token) return now;
@@ -85,7 +96,7 @@ export function signInOf(connector: string, title: string, serverUrl: string) {
     saveCodeVerifier: () => {},
     codeVerifier: () => "",
     // The service refused what is held. Tokens that can't be renewed are over; a renewal that only failed to get through isn't.
-    redirectToAuthorization: async () => void (await change((now) => (now.tokens?.refresh_token === undefined ? { ...now, tokens: undefined } : now))),
+    redirectToAuthorization: async () => void (await changeMine((now) => (now.tokens?.refresh_token === undefined ? { ...now, tokens: undefined } : now))),
   };
 
   return {
@@ -129,7 +140,7 @@ export function signInOf(connector: string, title: string, serverUrl: string) {
         {
           ...basis(returnTo),
           tokens: () => undefined,
-          saveTokens: async (tokens) => void (await change(() => ({ registration: { client, returnTo }, tokens }))),
+          saveTokens: async (tokens) => void (await change(() => ({ id: randomUUID(), registration: { client, returnTo }, tokens }))),
           clientInformation: () => client,
           codeVerifier: () => verifier,
           saveCodeVerifier: () => {},

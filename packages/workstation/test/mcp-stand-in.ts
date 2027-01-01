@@ -13,7 +13,7 @@ const TOOLS = [
 
 export type StandIn = Awaited<ReturnType<typeof mcpStandIn>>;
 export const mcpStandIn = (key: string) => standIn((auth) => auth === `Bearer ${key}`);
-async function standIn(takes: (authorization: string | undefined) => boolean, other?: (url: URL, body: string) => { status?: number; body: unknown } | undefined) {
+async function standIn(takes: (authorization: string | undefined) => boolean, other?: (url: URL, body: string) => Promise<{ status?: number; body: unknown } | undefined>) {
   const notes = ["Milk"];
   const calls: string[] = [];
   /** `refuse`: takes no key. `silent`: does what it is asked, and the answer is lost on the way. `slow`: the same, and it never ends. `during`: what happens elsewhere while it works, `refusing`: while it says no. */
@@ -22,7 +22,7 @@ async function standIn(takes: (authorization: string | undefined) => boolean, ot
     const send = (status: number, body?: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(body === undefined ? undefined : JSON.stringify(body));
     let body = "";
     for await (const part of req) body += String(part);
-    const answer = other?.(new URL(req.url!, `http://${req.headers.host}`), body);
+    const answer = await other?.(new URL(req.url!, `http://${req.headers.host}`), body);
     if (answer !== undefined) return send(answer.status ?? 200, answer.body);
     if (set.refuse === true || !takes(req.headers.authorization)) {
       await set.refusing?.();
@@ -54,8 +54,8 @@ export async function mcpSignInStandIn() {
   const live = { access: new Set<string>(), refresh: new Set<string>() };
   /** Every token given out: none may show anywhere. */
   const given: string[] = [];
-  /** `down`: the token endpoint fails for now. */
-  const auth = { renewals: 0, down: false };
+  /** `down`: the token endpoint fails for now. `renewing`: what happens elsewhere while it renews. */
+  const auth: { renewals: number; down: boolean; renewing?: () => Promise<unknown> } = { renewals: 0, down: false };
   const grant = () => {
     const [access_token, refresh_token] = [`access_${randomUUID()}`, `refresh_${randomUUID()}`];
     live.access.add(access_token);
@@ -65,7 +65,7 @@ export async function mcpSignInStandIn() {
   };
   const service = await standIn(
     (authorization) => live.access.has(authorization?.replace("Bearer ", "") ?? ""),
-    ({ origin, pathname }, body) => {
+    async ({ origin, pathname }, body) => {
       if (pathname.startsWith("/.well-known/oauth-protected-resource")) return { body: { resource: `${origin}/mcp`, authorization_servers: [origin] } };
       if (pathname.startsWith("/.well-known/")) return { body: { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`, response_types_supported: ["code"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"] } };
       if (pathname === "/register") {
@@ -81,6 +81,7 @@ export async function mcpSignInStandIn() {
       if (sent.get("grant_type") === "refresh_token") {
         if (!live.refresh.delete(sent.get("refresh_token")!)) return refused;
         auth.renewals += 1;
+        await auth.renewing?.();
         return grant();
       }
       const code = codes.get(sent.get("code")!);
