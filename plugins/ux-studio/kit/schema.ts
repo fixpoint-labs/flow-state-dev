@@ -35,6 +35,7 @@ export const brainstormSchema = z.object({
   builds: z.array(build),
   chosen: z.array(id),
   seen: z.number(),
+  archived: z.boolean().default(false),
   sample: z.boolean(),
 }) satisfies z.ZodType<Brainstorm, z.ZodTypeDef, unknown>;
 const line = z.object({
@@ -50,6 +51,7 @@ const line = z.object({
   builds: z.number(),
   drawing: z.boolean(),
   unseen: z.boolean(),
+  archived: z.boolean().optional(),
   sample: z.boolean(),
 }) satisfies z.ZodType<Line, z.ZodTypeDef, unknown>;
 export const listSchema = z.object({ brainstorms: z.array(line) });

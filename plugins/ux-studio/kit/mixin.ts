@@ -127,7 +127,7 @@ const chooseUxIdeas = handler({
 const none = (n: number, failed: string | null) => `Set ${n} brought no ideas, so there is nothing of it on the page. Why: ${JSON.stringify(failed ?? "Unknown")}`;
 /** What the teammate is told in its main conversation: how the newest set of each recent brainstorm went. */
 async function lately(ctx: BlockContext): Promise<string | undefined> {
-  const recent = [...readList(ctx)].filter((line) => !line.sample && line.rounds > 0).sort((a, b) => b.at - a.at).slice(0, 3);
+  const recent = [...readList(ctx)].filter((line) => !line.sample && !line.archived && line.rounds > 0).sort((a, b) => b.at - a.at).slice(0, 3);
   const lines: string[] = [];
   for (const { id } of recent) {
     const one = await readOne(ctx, id);

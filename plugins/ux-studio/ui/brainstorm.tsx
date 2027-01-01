@@ -57,9 +57,16 @@ export function BrainstormScreen({ held, toggle, onTalk, openPage, openTask, ope
         </Button>
         <Name one={one} onName={held.rename} />
         {one.sample ? null : removing === undefined ? (
-          <Button look="quiet" onClick={() => setRemoving("")}>
-            Delete
-          </Button>
+          <>
+            {one.archived ? null : (
+              <Button look="quiet" disabled={busy !== undefined} title="Put it away, with everything in it" onClick={() => void held.archive(true).then((done) => done && openPage("ux-studio"))}>
+                Archive
+              </Button>
+            )}
+            <Button look="quiet" onClick={() => setRemoving("")}>
+              Delete
+            </Button>
+          </>
         ) : (
           <span className="ux-sure" role="group" aria-label="Delete this brainstorm?">
             <span>{removing === "" ? (open === undefined ? "Delete it with its pictures?" : "Delete it? The set being drawn is dropped.") : removing}</span>
@@ -83,6 +90,14 @@ export function BrainstormScreen({ held, toggle, onTalk, openPage, openTask, ope
       </header>
       {one.wish !== "" && one.wish !== one.title ? <p className="ux-wish">{one.wish}</p> : null}
       {one.sample ? <SampleNote onRemove={() => void remove()}>A made-up hotel app, with a set of ideas for it.</SampleNote> : null}
+      {one.archived ? (
+        <div className="wsp-note">
+          <span>This brainstorm is archived.</span>
+          <Button disabled={busy !== undefined} onClick={() => void held.archive(false)}>
+            Bring it back
+          </Button>
+        </div>
+      ) : null}
       {problem === undefined ? null : (
         <Problem>
           {problem}{" "}

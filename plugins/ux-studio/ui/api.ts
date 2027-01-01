@@ -213,6 +213,7 @@ export interface Held {
   readonly busy: string | undefined;
   readonly choose: (idea: string, on: boolean) => void;
   readonly rename: (title: string) => Promise<boolean>;
+  readonly archive: (on: boolean) => Promise<boolean>;
   readonly addPictures: (source: Source) => Promise<boolean>;
   /** Send the designer a message in the brainstorm's conversation, with its pictures. Throws what went wrong. Answers the reply as it comes. */
   readonly say: (text: string, files: readonly FileContent[], images: readonly Image[]) => Promise<Response>;
@@ -319,6 +320,7 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
         await edit({ do: "rename", title });
         if (one.chat !== null) await client.sessions.updateMetadata(one.chat, { title: shown.current!.title }).catch(() => undefined);
       }),
+    archive: (on: boolean) => during("archive", () => edit({ do: "archive", on })),
     say: async (text: string, files: readonly FileContent[], images: readonly Image[]) => {
       // Before the message: the designer is told of them as its turn begins. A second try sends the message alone.
       const fresh = images.filter((image) => !given.current.has(image));

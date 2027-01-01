@@ -1,6 +1,6 @@
 /**
  * UX Studio's page (`workstation.pages`). Workstation draws the bar above it, with the title. `item` says what is open:
- * nothing for every brainstorm, `new`, a brainstorm's id, or `<brainstorm>.<idea>`.
+ * nothing for every brainstorm, `new`, `archived`, a brainstorm's id, or `<brainstorm>.<idea>`.
  */
 import { useState } from "react";
 import { Button, Loading, Problem, Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
@@ -18,7 +18,7 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
   return (
     <div className="ux-page">
       <Screen accent="iris" className="ux-root">
-        {brainstorm === undefined || brainstorm === "" ? <All {...links} /> : brainstorm === "new" ? <New {...links} /> : <One key={brainstorm} id={brainstorm} idea={idea} {...links} />}
+        {brainstorm === undefined || brainstorm === "" || brainstorm === "archived" ? <All key={brainstorm} archived={brainstorm === "archived"} {...links} /> : brainstorm === "new" ? <New {...links} /> : <One key={brainstorm} id={brainstorm} idea={idea} {...links} />}
       </Screen>
     </div>
   );

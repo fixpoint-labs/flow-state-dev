@@ -149,6 +149,18 @@
   text-align: left;
   cursor: pointer;
 }
+.ux-cards li {
+  position: relative;
+}
+/* Over the card's corner, as a button can't be inside another. */
+.ux-put {
+  position: absolute;
+  right: var(--s1);
+  bottom: var(--s1);
+}
+.ux-cards li:has(.ux-put) .ux-soft {
+  padding-right: 80px;
+}
 .ux-card {
   height: 100%;
   overflow: hidden;

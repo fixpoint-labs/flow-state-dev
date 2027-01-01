@@ -1,4 +1,4 @@
-/** The list beside the page (`workstation.sidebars`): every brainstorm, newest first, with a mark on new ideas. */
+/** The list beside the page (`workstation.sidebars`): every brainstorm that isn't archived, newest first, with a mark on new ideas. */
 import { Button, Loading, Problem, Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useList } from "./api";
 import { newest, standing } from "./words";
@@ -8,19 +8,21 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
   const { value, failed, refresh } = useList();
   // An open idea is `<brainstorm>.<idea>`.
   const open = page?.key === "ux-studio" ? page.item?.split(".")[0] : undefined;
+  const lines = value && newest(value.brainstorms);
+  const archived = value && newest(value.brainstorms, true).length;
   return (
     <Screen accent="iris" className="ux-root ux-side">
       <div>
         <Button onClick={() => openPage("ux-studio", "new")}>New brainstorm</Button>
       </div>
       {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your brainstorms didn't load." : "This may be out of date."}</Problem>}
-      {value === undefined ? (
+      {lines === undefined ? (
         failed === undefined ? <Loading /> : null
-      ) : value.brainstorms.length === 0 ? (
-        <p className="ux-soft">No brainstorms yet.</p>
+      ) : lines.length === 0 ? (
+        <p className="ux-soft">{archived ? "All of them are archived." : "No brainstorms yet."}</p>
       ) : (
         <ul aria-label="Brainstorms">
-          {newest(value.brainstorms).map((line) => (
+          {lines.map((line) => (
             <li key={line.id}>
               <button type="button" title={line.title} aria-current={open === line.id ? "page" : undefined} onClick={() => openPage("ux-studio", line.id)}>
                 <strong>{line.title}</strong>
@@ -31,6 +33,13 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
           ))}
         </ul>
       )}
+      {archived ? (
+        <div>
+          <button type="button" className="ux-link" aria-current={open === "archived" ? "page" : undefined} onClick={() => openPage("ux-studio", "archived")}>
+            Archived ({archived})
+          </button>
+        </div>
+      ) : null}
     </Screen>
   );
 }

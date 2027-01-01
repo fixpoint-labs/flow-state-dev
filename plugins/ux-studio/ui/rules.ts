@@ -1,6 +1,7 @@
 /** What a brainstorm is, and every change that can be made to one. Pure, with no imports: the screens and the server both use it. */
 
 export const MOST = {
+  /** Those in the archive don't count. */
   brainstorms: 40,
   screens: 6,
   /** Pictures given in its conversation. The oldest make place for new ones. */
@@ -110,6 +111,8 @@ export interface Brainstorm {
   readonly chosen: readonly string[];
   /** How many of its sets the user has looked at. */
   readonly seen: number;
+  /** Put away by the user: kept whole, out of the lists and the count of new ideas. */
+  readonly archived: boolean;
   readonly sample: boolean;
 }
 
@@ -129,6 +132,8 @@ export interface Line {
   readonly drawing: boolean;
   /** A set came in that the user hasn't opened. */
   readonly unseen: boolean;
+  /** Missing on a line from before there was an archive. */
+  readonly archived?: boolean;
   readonly sample: boolean;
 }
 export const lineOf = (one: Brainstorm): Line => ({
@@ -144,6 +149,7 @@ export const lineOf = (one: Brainstorm): Line => ({
   builds: one.builds.length,
   drawing: drawing(one) !== undefined,
   unseen: one.rounds.filter((round) => round.endedAt !== null).length > one.seen,
+  archived: one.archived,
   sample: one.sample,
 });
 
@@ -186,6 +192,7 @@ export type Change =
   /** These and no others. */
   | { readonly do: "chosen"; readonly ideas: readonly string[] }
   | { readonly do: "seen"; readonly rounds: number }
+  | { readonly do: "archive"; readonly on: boolean }
   | { readonly do: "screens"; readonly screens: readonly Screen[] }
   | { readonly do: "give"; readonly pictures: readonly Screen[] }
   /** These pictures from the conversation are screens of the app, to draw ideas for. */
@@ -221,6 +228,9 @@ function made(one: Brainstorm, change: Change): Brainstorm {
       return { ...one, chosen: [...new Set(change.ideas)] };
     case "seen":
       return change.rounds > one.seen ? { ...one, seen: Math.min(change.rounds, one.rounds.length) } : one;
+    case "archive":
+      if (one.sample) throw new Refused("This is the sample. Remove it instead.");
+      return one.archived === change.on ? one : { ...one, archived: change.on };
     case "screens":
       if (one.screens.length + change.screens.length > MOST.screens) throw new Refused(`A brainstorm holds ${MOST.screens} pictures. Start another one for more.`);
       return { ...one, screens: [...one.screens, ...change.screens] };

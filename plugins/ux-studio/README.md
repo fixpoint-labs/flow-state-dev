@@ -19,6 +19,7 @@ You need:
 ## What it does
 
 - **A brainstorm** starts from the app's address, or from images you choose, drop or paste. Each one is kept with all of its sets, up to 20. The list on the left has them all, and marks the ones with new ideas.
+- **Archive** a brainstorm you are done with, on its card or its own page. It leaves the lists and the count of new ideas, and keeps its sets, pictures and conversation. **Archived** has them all, each with **Bring back**. Up to 40 can be open at once, and the archive doesn't count.
 - **A set** is up to four ideas. Each has a picture, why it helps, what changes and how big a job it is. Open one to drag between the screen now and the idea.
 - **Copy** any picture, of an idea or of the screen now, and paste it into a chat or a document. Where the browser won't copy images, as when Workstation is open from another computer over plain HTTP, the button saves the file instead.
 - **A conversation** with the UX Studio teammate is beside every brainstorm, one for each, and it stays with it. Say what should be different, ask about an idea, or give it pictures: press +, drop them or paste them, up to four a message. The teammate sees them, and so does the coding agent that draws the next set. The teammate doesn't see the page's own pictures until you press the eye beside the box, which puts the one on screen in your message. The last twelve are kept. Each set shows as one line there, from being drawn to its ideas.

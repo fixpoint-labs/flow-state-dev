@@ -1,4 +1,4 @@
-/** Every brainstorm, newest first. */
+/** Every brainstorm, newest first, or those in the archive. */
 import { useState } from "react";
 import { Button, Loading, Problem, Welcome, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useList, useStudio } from "./api";
@@ -6,7 +6,7 @@ import { PluginIcon } from "./icon";
 import { Picture } from "./pictures";
 import { newest, standing } from "./words";
 
-export function All({ openPage }: Pick<WorkstationLinks, "openPage">) {
+export function All({ archived, openPage }: { archived: boolean } & Pick<WorkstationLinks, "openPage">) {
   const { value, failed, refresh } = useList();
   const studio = useStudio();
   const [problem, setProblem] = useState<string>();
@@ -21,14 +21,26 @@ export function All({ openPage }: Pick<WorkstationLinks, "openPage">) {
       setBusy(false);
     }
   };
-  const lines = value && newest(value.brainstorms);
+  const move = async (id: string) => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await studio("edit", { id, change: { do: "archive", on: !archived } });
+      refresh();
+    } catch (error) {
+      setProblem(errorText(error));
+    }
+    setBusy(false);
+  };
+  const lines = value && newest(value.brainstorms, archived);
+  const away = value && newest(value.brainstorms, true).length;
   return (
     <>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your brainstorms didn't load." : "This may be out of date."}</Problem>}
       {lines === undefined ? (
         failed === undefined ? <Loading /> : null
-      ) : lines.length === 0 ? (
+      ) : !archived && lines.length === 0 && away === 0 ? (
         <Welcome
           icon={<PluginIcon size={64} />}
           title="See your app improved before anyone builds it"
@@ -48,11 +60,28 @@ export function All({ openPage }: Pick<WorkstationLinks, "openPage">) {
       ) : (
         <>
           <header className="ux-head">
-            <h2>Brainstorms</h2>
-            <Button look="primary" onClick={() => openPage("ux-studio", "new")}>
-              New brainstorm
-            </Button>
+            {archived ? (
+              <>
+                <Button look="quiet" className="ux-back" onClick={() => openPage("ux-studio")}>
+                  ← All brainstorms
+                </Button>
+                <h2>Archived</h2>
+              </>
+            ) : (
+              <>
+                <h2>Brainstorms</h2>
+                {away === 0 ? null : (
+                  <Button look="quiet" onClick={() => openPage("ux-studio", "archived")}>
+                    Archived ({away})
+                  </Button>
+                )}
+                <Button look="primary" onClick={() => openPage("ux-studio", "new")}>
+                  New brainstorm
+                </Button>
+              </>
+            )}
           </header>
+          {lines.length > 0 ? null : <p className="ux-soft">{archived ? "Nothing is archived." : "All of your brainstorms are archived."}</p>}
           <ul className="ux-cards">
             {lines.map((line) => (
               <li key={line.id}>
@@ -64,6 +93,11 @@ export function All({ openPage }: Pick<WorkstationLinks, "openPage">) {
                     {line.unseen ? <span className="ux-new-mark">New ideas</span> : null}
                   </span>
                 </button>
+                {line.sample ? null : (
+                  <Button look="quiet" className="ux-put" disabled={busy} aria-label={`${archived ? "Bring back" : "Archive"}: ${line.title}`} onClick={() => void move(line.id)}>
+                    {archived ? "Bring back" : "Archive"}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
