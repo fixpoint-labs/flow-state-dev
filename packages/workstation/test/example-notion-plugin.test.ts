@@ -118,8 +118,8 @@ describe("notion plugin", () => {
   });
 
   it("shows a property from what to what, and that replacing a page loses its text", async () => {
-    const row = notion.pages.find((page) => page.properties !== undefined)!;
-    expect((await change("update-page", { page_id: row.id, command: "update_properties", properties: { Status: "Done" } }, "reject")).message).toContain("Write the help pages\nIts properties\nStatus: In progress → Done\n");
+    const task = notion.pages.find((page) => page.properties !== undefined)!;
+    expect((await change("update-page", { page_id: task.id, command: "update_properties", properties: { Status: "Done" } }, "reject")).message).toContain("Write the help pages\nIts properties\nStatus: In progress → Done\n");
     expect((await change("update-page", { page_id: LAUNCH, command: "replace_content", new_str: "Short." }, "reject")).message).toContain("Launch plan\nReplaces all of its text, which is lost\n\nShort.\n");
     expect(writes()).toEqual([]);
   });

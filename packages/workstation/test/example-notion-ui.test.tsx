@@ -91,7 +91,7 @@ describe("notion panel", () => {
     await (await open()).show("sheet-page.tsx", { item: LAUNCH });
     expect((await screen.findByText("March 3", undefined, soon)).tagName).toBe("B");
     expect(screen.getByRole("heading", { level: 4 }).textContent).toBe("Before the launch");
-    expect(screen.getAllByRole("row").map((row) => row.textContent)).toEqual(["WhoWhat", "KimAnnouncement", "SamRollout"]);
+    expect(screen.getAllByRole("row").map((line) => line.textContent)).toEqual(["WhoWhat", "KimAnnouncement", "SamRollout"]);
     expect(screen.getByRole("link", { name: "Launch tasks" }).getAttribute("href")).toContain(TASKS);
     expect(screen.getByText("Load test at twice our peak").previousSibling!.textContent).toBe("☑");
     expect(document.body.textContent).not.toMatch(/<\/?\w/);
