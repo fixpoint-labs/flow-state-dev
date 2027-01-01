@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { codeResources } from "../../../plugins/prototype-wall/kit/store";
 import { boxed, heard } from "../../../plugins/prototype-wall/ui/frame";
 import { apply, decision, type Edit, handOver, headline, type Idea, NO_WALL, needsFrom, PATIENCE, place, Refused, STUCK, type Wall, writersOf, wrongWithCode } from "../../../plugins/prototype-wall/ui/rules";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -278,6 +279,12 @@ describe("prototype-wall plugin", () => {
 });
 
 describe("prototype-wall rules", () => {
+  // Walls people already have are kept under these names, so a changed one opens an empty wall.
+  it("stores the wall and its code under the plugin's own name", () => {
+    expect(codeResources.prototypeWall.ref).toBe("prototype-wall/wall");
+    expect(codeResources.prototypeCode.pattern).toBe("prototype-wall/code/*");
+  });
+
   const begin = (count = 3): Wall =>
     apply(NO_WALL, [{ do: "start", idea: briefOf("Idea"), versions: (["essential", "guided", "detailed"] as const).slice(0, count).map((by, at) => ({ id: `v${at + 1}`, by, ask: "", writer: "", error: "", from: [], conversation: `c${at}` })) }], 0);
   const land = (id: string, by: "essential" | "guided" | "detailed"): Edit => ({ do: "land", id, by, turn: { conversation: `c${Number(id.slice(1)) - 1}`, request: "r", task: false }, title: id, note: "n" });

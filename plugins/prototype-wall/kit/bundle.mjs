@@ -202,11 +202,11 @@ var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("remove"), idea: id })
 ]);
 var resources = {
-  prototypeWall: defineResource({ scope: "user", flowIsolation: false, stateSchema: wallSchema, default: NO_WALL })
+  prototypeWall: defineResource({ ref: "prototype-wall/wall", scope: "user", flowIsolation: false, stateSchema: wallSchema, default: NO_WALL })
 };
 var codeResources = {
   ...resources,
-  prototypeCode: defineResourceCollection({ pattern: "prototype-wall-code/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ html: z.string() }) })
+  prototypeCode: defineResourceCollection({ pattern: "prototype-wall/code/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ html: z.string() }) })
 };
 var refOf = (ctx) => ctx.resources.prototypeWall;
 var codesOf = (ctx) => ctx.resources.prototypeCode;

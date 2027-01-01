@@ -59,12 +59,12 @@ export const editSchema = z.discriminatedUnion("do", [
 
 /** What a block that reads or changes the wall declares. */
 export const resources = {
-  prototypeWall: defineResource({ scope: "user", flowIsolation: false, stateSchema: wallSchema, default: NO_WALL as z.infer<typeof wallSchema> }),
+  prototypeWall: defineResource({ ref: "prototype-wall/wall", scope: "user", flowIsolation: false, stateSchema: wallSchema, default: NO_WALL as z.infer<typeof wallSchema> }),
 } as const;
 /** The same, with the versions' code. Read one version at a time. */
 export const codeResources = {
   ...resources,
-  prototypeCode: defineResourceCollection({ pattern: "prototype-wall-code/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ html: z.string() }) }),
+  prototypeCode: defineResourceCollection({ pattern: "prototype-wall/code/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ html: z.string() }) }),
 } as const;
 
 type Code = { readonly state: { readonly html: string } };
