@@ -18,6 +18,7 @@ export const modelSchema = z.object({
   open: z.boolean(),
   scores: z.record(z.number()),
   vercel: z.string().nullable(),
+  free: z.object({ up: z.number().nullable(), keepsNothing: z.boolean() }).nullable(),
 });
 export const catalogSchema = z.object({ at: z.number(), vercelRead: z.boolean(), models: z.array(modelSchema) });
 
