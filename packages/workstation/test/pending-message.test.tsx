@@ -51,7 +51,7 @@ function renderHeld() {
 }
 
 /** Have Lead ask its question, and leave it unanswered. */
-async function askQuestion() {
+async function leaveQuestionOpen() {
   const box = await screen.findByLabelText("Message Lead");
   await act(async () => {
     fireEvent.change(box, { target: { value: "Please hire a new contributor." } });
@@ -63,14 +63,14 @@ async function askQuestion() {
 describe("a message held behind a question you haven't answered", () => {
   it("names the question, who sent the message and its words, and never says it is read next or after a turn", async () => {
     renderHeld();
-    await askQuestion();
+    await leaveQuestionOpen();
     await waitFor(() => expect(said()).toBe("← Lead sent a message from another conversation · waits for your answer to “Contributor role”"));
     expect(pending()!.textContent).toContain("An app bug needs a fix task.");
   });
 
   it("takes the answer on the card, and the question's turn goes on", async () => {
     renderHeld();
-    await askQuestion();
+    await leaveQuestionOpen();
     fireEvent.click(await within(pending()!).findByRole("button", { name: "Answer" }));
     fireEvent.change(within(pending()!).getByPlaceholderText("Type your answer…"), { target: { value: "The docs site" } });
     await act(async () => fireEvent.click(within(pending()!).getByRole("button", { name: "Submit" })));
@@ -81,7 +81,7 @@ describe("a message held behind a question you haven't answered", () => {
 
   it("stops the turn that asked, not the one running", async () => {
     const { server, stopped } = renderHeld();
-    await askQuestion();
+    await leaveQuestionOpen();
     const inbox = await server.client.view({ view: "inbox" } as never, {} as never);
     const asked = (inbox.value as unknown as { items: { holds: { source: { requestId: string } }[] }[] }).items[0]!.holds[0]!.source.requestId;
     await act(async () => fireEvent.click(await within(pending()!).findByRole("button", { name: "Stop that turn" })));

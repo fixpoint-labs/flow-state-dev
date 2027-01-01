@@ -160,19 +160,19 @@ describe("a message whose hold never ends", () => {
     ["a stopped request", { userStop: "r_stopped" }],
     ["a question on the task", {}]
   ])("lands at the limit behind %s, no sooner, and no longer says it is queued", async (_hold, options) => {
-    const { ctx, parked, row } = unanswered(options);
+    const { ctx, parked, row: entry } = unanswered(options);
     const sentAt = Date.now();
     expect(await queueBehindUser(ctx as never, { id: "msg_1", at: sentAt })).toBe("admitted");
     expect(Date.now() - sentAt).toBe(QUEUE_LIMIT_MS);
     expect(parked.every((park) => park.queuedBehind === "user")).toBe(true);
-    expect(row.queuedBehind).toBeUndefined();
+    expect(entry.queuedBehind).toBeUndefined();
   });
 
   it("counts from when it was sent, so a message taken again after a restart doesn't wait the limit over", async () => {
-    const { ctx, parked, row } = unanswered({ userStop: "r_stopped" });
-    row.queuedBehind = "user";
+    const { ctx, parked, row: entry } = unanswered({ userStop: "r_stopped" });
+    entry.queuedBehind = "user";
     expect(await queueBehindUser(ctx as never, { id: "msg_1", at: Date.now() - QUEUE_LIMIT_MS })).toBe("admitted");
     expect(parked).toEqual([]);
-    expect(row.queuedBehind).toBeUndefined();
+    expect(entry.queuedBehind).toBeUndefined();
   });
 });
