@@ -66,7 +66,7 @@ function opened(plugins: unknown[], offered: unknown[] = [], { canDiscover = tru
   );
   return { calls, applied: () => calls.filter(([action]) => action === "applyPlugin").map(([, input]) => input) };
 }
-const row = async (name: string) => waitFor(() => document.querySelector<HTMLElement>(`[data-plugin-row="${name}"]`) ?? Promise.reject(new Error(`no ${name}`)), LOAD);
+const pluginEntry = async (name: string) => waitFor(() => document.querySelector<HTMLElement>(`[data-plugin-row="${name}"]`) ?? Promise.reject(new Error(`no ${name}`)), LOAD);
 const approveAll = async () => {
   const review = await screen.findByRole("dialog", { name: "Review and restart" }, LOAD);
   fireEvent.click(within(review).getByRole("button", { name: "Approve and restart" }));
@@ -105,7 +105,7 @@ it("lists the folder's plugins on Discover, and installs several with one approv
 
 it("has no Discover tab without a folder of its own", async () => {
   opened([installed("alpha")], [], { canDiscover: false });
-  await row("alpha");
+  await pluginEntry("alpha");
   expect(screen.queryByRole("tab", { name: "Discover" })).toBeNull();
 });
 
@@ -121,8 +121,8 @@ it("says on each row how it stands against the folder's version", async () => {
     installed("offline", { ...follows, failure: "npm answered nothing.", update: update("next-start") }),
     installed("unfit", { ...follows, update: update("next-start", { problem: "not compatible." }) }),
   ]);
-  const said = async (name: string) => (await row(name)).querySelector("[data-plugin-update]")?.textContent;
-  const button = async (name: string) => [...(await row(name)).querySelectorAll("button")].map((el) => el.textContent).filter((text) => /Update|Review|Replace|Switch|Turn on/.test(text ?? "") && !text!.includes("·"));
+  const said = async (name: string) => (await pluginEntry(name)).querySelector("[data-plugin-update]")?.textContent;
+  const button = async (name: string) => [...(await pluginEntry(name)).querySelectorAll("button")].map((el) => el.textContent).filter((text) => /Update|Review|Replace|Switch|Turn on/.test(text ?? "") && !text!.includes("·"));
   expect(await said("updated")).toBe("Updated from 0.9.0 on this start.");
   expect(await said("next")).toBe("1.1.0 goes in when Workstation next starts.");
   expect(await said("asks")).toBe("1.1.0 needs your OK. It asks for the key NOTES_API_KEY. It says it sends it to api.notes.example.");
@@ -159,10 +159,10 @@ it("takes every version on offer with Update all, never a lower one, and names o
 
 it("turns a plugin's automatic updates off in its panel, at once, and offers no switch for a copy from a file", async () => {
   const { calls } = opened([installed("next", follows), installed("trial", { follows: false, autoUpdate: true, changed: false })]);
-  fireEvent.click(within(await row("next")).getByText("Next"));
+  fireEvent.click(within(await pluginEntry("next")).getByText("Next"));
   fireEvent.click(await screen.findByRole("switch", { name: "Update automatically" }));
   await waitFor(() => expect(calls).toEqual([["setPluginUpdates", { scope: "folder", name: "next", on: false }]]), LOAD);
-  fireEvent.click(within(await row("trial")).getByText("Trial"));
+  fireEvent.click(within(await pluginEntry("trial")).getByText("Trial"));
   await waitFor(() => expect(document.querySelector("[data-plugin-panel='trial']")).not.toBeNull());
   expect(screen.queryByRole("switch", { name: "Update automatically" })).toBeNull();
 });
