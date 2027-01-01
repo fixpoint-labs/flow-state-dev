@@ -298,6 +298,20 @@ describe("opening a task from its line", () => {
   });
 });
 
+describe("a task that waits on its pull request", () => {
+  it.each(SIZES)("says so with an icon at size %s, and the conversation stands", (size) => {
+    setConversationLook({ size, line: "icon" });
+    const { container } = render(
+      <TestProvider>
+        <TaskCard task={task("p", { status: "waiting", pullRequests: [5661] })} coding nameOf={(id) => id} onOpen={() => {}} />
+      </TestProvider>,
+    );
+    const mark = container.querySelector("[data-task-pill]")!;
+    expect(mark.textContent).toBe("Waiting on PR");
+    expect(mark.querySelector("svg")).not.toBeNull();
+  });
+});
+
 describe("the sizes and the line's styles", () => {
   /** A coding task, a teammate's task and a message, at `look`: the size of each entry. */
   const sizesAt = (look: Partial<ConversationLook>) => {
