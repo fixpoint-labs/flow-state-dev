@@ -112,7 +112,7 @@
     "zod": "^3.25.76"
   },
   "peerDependencies": {
-    "@ai-sdk/mcp": "^2.0.7",
+    "@ai-sdk/mcp": "^2.0.65",
     "@mendable/firecrawl-js": "^1.15.0",
     "@tavily/core": "^0.7.0",
     "exa-js": "^1.5.0",

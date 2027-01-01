@@ -30,6 +30,7 @@ const worker = (id: string, userSession: RosterEntry["userSession"] = "as-needed
   forkedFrom: null,
   edited: false,
   userSession,
+  managesRoutines: false,
   settings: {},
   shownSettings: [],
 });

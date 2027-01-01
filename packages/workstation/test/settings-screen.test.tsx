@@ -378,6 +378,18 @@ describe("the Settings screen", () => {
     expect(savedSettings(root).routeFirst).toEqual({ "anthropic/claude-opus-5-6": "openrouter" });
   });
 
+  // A changed count that won't go away asks the person to save what is already saved.
+  it("counts no change once the first account chosen for a model is back to the saved one", async () => {
+    await drawn(<SettingsScreen />, { settings: { routeFirst: { "anthropic/claude-opus-5-6": "openrouter", "openai/gpt-6.1-sol": "openrouter" } } });
+    await openSection("Models");
+    await modelEntry("Claude Opus 5.6");
+    const first = screen.getByLabelText("Try first for Claude Opus 5.6");
+    fireEvent.change(first, { target: { value: "vercel" } });
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    fireEvent.change(first, { target: { value: "openrouter" } });
+    expect(screen.queryByText("1 unsaved change")).toBeNull();
+  });
+
   // The two settings files can spell one model two ways, and the folder's choice stands.
   it("lets a folder change the first account the user's own settings chose, in either spelling", async () => {
     mkdirSync(join(HOME, ".flow-state"), { recursive: true });
@@ -622,7 +634,7 @@ describe("the Settings screen", () => {
     const { root } = await drawn(<SettingsScreen />, { scripted: true });
     await openSection("Coding");
     const choice = (label: string) => screen.getByLabelText(label) as HTMLSelectElement;
-    await waitFor(() => expect([...choice("Codex: Default").options].map((option) => option.textContent)).toEqual(["codex m1 · default", "codex m1", "codex m2"]), LOAD);
+    await waitFor(() => expect([...choice("Codex: Default").options].map((option) => option.textContent)).toEqual(["Its own default (codex m1)", "codex m1", "codex m2"]), LOAD);
     fireEvent.change(choice("Codex: Default"), { target: { value: "codex-m2" } });
     fireEvent.change(choice("Codex: Simple tasks"), { target: { value: "codex-m1" } });
     fireEvent.change(choice("Cursor: Complex tasks"), { target: { value: "cursor-m2" } });

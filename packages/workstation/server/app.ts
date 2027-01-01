@@ -144,6 +144,7 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
     pass: settings.pass,
     claudeUserSettings: settings.claudeUserSettings,
     codexSandbox: settings.codexSandbox,
+    ...(settings.address === undefined ? {} : { address: settings.address }),
     codingWorkIn: settings.codingWorkIn,
     codingLandOn: settings.codingLandOn,
     codingModels: settings.codingModels,

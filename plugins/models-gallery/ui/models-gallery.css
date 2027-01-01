@@ -60,6 +60,17 @@
   align-self: flex-start;
   margin-left: calc(-1 * var(--s3));
 }
+.mg-facts .mg-link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mg-terms {
+  margin: var(--s3) 0;
+}
 .mg-tag {
   display: inline-block;
   padding: 0 7px;
@@ -74,6 +85,11 @@
 .mg-tag[data-tone="new"] {
   background: var(--accent-soft);
   color: var(--ink);
+}
+
+.mg-tag[data-tone="free"] {
+  border: 1px solid var(--line);
+  background: none;
 }
 
 /* Worth trying */
@@ -263,6 +279,9 @@ button.mg-name:hover b {
   font-size: 13px;
   color: var(--ink2);
   text-align: right;
+}
+.mg-price[data-failing] {
+  color: var(--red);
 }
 .mg-columns .mg-price {
   color: inherit;
