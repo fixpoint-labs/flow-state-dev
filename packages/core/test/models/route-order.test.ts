@@ -220,6 +220,15 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     }
   });
 
+  it("asks only OpenRouter for an id that puts several of its versions together, a refused call included", async () => {
+    for (const model of ["openai/gpt-oss-20b:free:nitro", "openai/gpt-oss-20b:nitro:exacto"]) {
+      const { calls, down, options } = accounts();
+      down.set("openrouter", { statusCode: 429 });
+      await expect(createModelResolver({ ...options, routeOrder: ["direct", "openrouter", "vercel"] })(model).generate({ messages })).rejects.toThrow();
+      expect(new Set(calls)).toEqual(new Set([`openrouter ${model}`]));
+    }
+  });
+
   it("still asks the maker for an id that has a colon of its own, and an app's own provider for any id", async () => {
     const { calls, options } = accounts();
     const own = { ...options.providers, house: options.providers!.openai! };
