@@ -75,6 +75,8 @@ export interface Connector {
    * it to every worker (`workforce.slots.uses`) and one teammate has it.
    */
   readonly mixin: DefinedMixin;
+  /** What a block of a connector's own screens declares to use `serverOf`, `connect` and `look`. */
+  readonly resources: Readonly<Record<string, DeclaredResourceEntry>>;
   /** The service's own client, for a connector's own screens. Unset with no key, and with a sign-in (`serverOf`). Its calls ask nobody. */
   readonly server: MCPManager | undefined;
   /** The same, as `ctx`'s user: with a sign-in each has their own. */
@@ -286,6 +288,7 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
     name,
     title,
     mixin,
+    resources,
     server: shared?.manager,
     serverOf: (ctx) => linkOf(ctx)?.manager,
     connect: async (ctx) => {
