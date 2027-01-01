@@ -27,6 +27,12 @@
  * once, as the webhook's `synchronize`, so a fix pushed with no review or check after it is still
  * heard. The head a thread's first poll reads is where its follow began, not a push.
  *
+ * **Conflicts are a check.** GitHub sends nothing when a pull request starts to conflict with its
+ * base branch, which is mostly another merge's doing. The pull request itself says so (`mergeable`),
+ * so a change there is reported as a check that failed, or passed once it's gone, and whoever hears
+ * the pull request's CI hears it too. Once for each head, unless the conflict went away in between.
+ * While GitHub still works it out (`null`), what it last said stands. Like check runs, not for a head on a fork.
+ *
  * **Whose checks.** A pull request hears check runs only from its own branch on
  * this repository. A head on a fork hears none, and isn't asked for them: anyone
  * can open a fork's pull request at the same commit, and its workflow reports on
@@ -90,6 +96,12 @@ const HEAD_KEY = "#head";
  */
 const HEAD_REF_KEY = "#head-ref";
 const HEAD_FORK_KEY = "#head-fork";
+
+/**
+ * Where GitHub's word on conflicts is kept between polls, beside the ETags: `<head>:<word>:<ms>`, the
+ * word `conflicts`, `clean` or `unknown`, and when a change worth reporting was first seen, else 0.
+ */
+const MERGEABLE_KEY = "#mergeable";
 
 /** Marks, beside the ETags, a subscription already told its token can't read GitHub Actions. */
 const ACTIONS_DENIED_KEY = "#actions-denied";
@@ -364,9 +376,13 @@ export async function pollGitHubThread(
   const sha = (typeof obj(pr?.head)?.sha === "string" ? (obj(pr?.head)!.sha as string) : undefined) ?? keptHead;
   if (isPr && sha !== undefined) etags[HEAD_KEY] = sha;
   // Whose head it is. A cursor from before this was kept, with the pull request unchanged, reads it in full once.
-  if (isPr && pr === undefined && cursor.etags?.[HEAD_REF_KEY] === undefined && cursor.etags?.[HEAD_FORK_KEY] === undefined) {
+  // So does one from before conflicts were.
+  const knownHead = cursor.etags?.[HEAD_REF_KEY] !== undefined || cursor.etags?.[HEAD_FORK_KEY] !== undefined;
+  if (isPr && pr === undefined && (!knownHead || cursor.etags?.[MERGEABLE_KEY] === undefined)) {
     pr = obj((await get(`${repo}/pulls/${n}`, true))?.body);
   }
+  // Its conflicts change with nothing else on it.
+  if (pr !== undefined) moved = true;
   const head = headOf(pr, `${owner}/${name}`) ?? (cursor.etags?.[HEAD_REF_KEY] === undefined ? { fork: true as const } : { ref: cursor.etags[HEAD_REF_KEY] });
   if (isPr) {
     if ("ref" in head) etags[HEAD_REF_KEY] = head.ref;
@@ -411,6 +427,17 @@ export async function pollGitHubThread(
   // A head the last poll didn't keep: the pull request was pushed to. Who pushed isn't read.
   if (isPr && sha !== undefined && keptHead !== undefined && sha !== keptHead) {
     push(eventType, { action: "synchronize", before: keptHead, after: sha, pull_request: subject, repository: repoPayload, sender: UNKNOWN_SENDER });
+  }
+  if (isPr && sha !== undefined) {
+    const [keptSha, keptWord, keptAt] = (cursor.etags?.[MERGEABLE_KEY] ?? "").split(":");
+    const conflicted = keptSha === sha && keptWord === "conflicts";
+    const says = typeof pr?.mergeable === "boolean" ? (pr.mergeable ? "clean" : "conflicts") : undefined;
+    let [word, seen] = keptSha === sha ? [keptWord!, Number(keptAt)] : ["unknown", 0];
+    if (says !== undefined && says !== word) [word, seen] = [says, says === "conflicts" || conflicted ? through : 0];
+    etags[MERGEABLE_KEY] = `${sha}:${word}:${seen}`;
+    if (seen > 0 && after(seen) && "ref" in head) {
+      push(eventType, { action: "mergeable", pull_request: subject, conflicts: word === "conflicts", seen_at: new Date(seen).toISOString(), repository: repoPayload });
+    }
   }
   for (const comment of issueComments) push("issue_comment", { action: "created", comment, issue: subject, repository: repoPayload, sender: comment.user });
   for (const review of reviews) {
