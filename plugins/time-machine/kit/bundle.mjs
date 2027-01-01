@@ -25,7 +25,7 @@ var key = z.string().min(1).max(200);
 var linksSchema = z.object({ links: z.array(z.object({ failure: key, said: key })), version: z.number() });
 var linkSchema = z.object({ failure: key, said: key.nullable() });
 var resources = {
-  timeMachine: defineResource({ scope: "user", flowIsolation: false, stateSchema: linksSchema, default: NO_LINKS })
+  timeMachine: defineResource({ ref: "time-machine/links", scope: "user", flowIsolation: false, stateSchema: linksSchema, default: NO_LINKS })
 };
 var refOf = (ctx) => ctx.resources.timeMachine;
 var readLinks = (ctx) => refOf(ctx).state;
