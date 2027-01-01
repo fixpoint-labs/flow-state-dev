@@ -215,7 +215,9 @@ export interface TaskBoardRequestCollectionSpec {
 
 /**
  * Sequencer-state-backed spec (opt-in): the outer sequencer's `stateSchema` must include a
- * `Record<string, Task>` at `[stateKey]` (default `"tasks"`; see `taskBoardStateSchema`).
+ * record at `[stateKey]` (default `"tasks"`), declared as `taskBoardStateSchema` does, with `z.unknown()` values
+ * rather than `taskSchema`: one task under a removed status fails a typed map and stops the sequencer
+ * checkpointing.
  * Single-invocation: it does not survive across `board.drain` calls.
  */
 export interface TaskBoardSequencerCollectionSpec {
@@ -1061,6 +1063,7 @@ function resolveCollectionBinding<
                 collectionId,
                 ledger: definedCollection,
                 session,
+                held: true,
               }),
           }
         : {}),

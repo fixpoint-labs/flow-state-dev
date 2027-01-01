@@ -1,10 +1,11 @@
-/** The past month as History shows it, put together from what your conversations recorded. It is read when History is opened, and nothing of it is stored. */
+/** The past month as History shows it, put together from what your conversations recorded. It is read when History is opened, and kept in the browser only. */
 import { useCallback, useMemo } from "react";
 import type { Client } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { boardOf, teamOf } from "./api";
 import { type History, historyOf, MONTH, recordOfRow, type Records, recordsOf, recordsOfOpen } from "./past";
+import { remember, remembered } from "./remember";
 import { perClient, type Source, source, useSource } from "./store";
 
 /** `began`: when the read started, so it can be told whether something moved during it or since. `status`: of its latest turn then. */
@@ -19,6 +20,7 @@ const AGAIN = 3_000;
 const LOOKS = 15_000;
 const PAGE = 2_000;
 const AT_ONCE = 4;
+const KEEP = "archive";
 
 /** Undefined when `left` says so between two pages. */
 async function readConversation(client: Client, id: string, mine: boolean, left: () => boolean): Promise<Records | undefined> {
@@ -58,10 +60,12 @@ interface Archive {
 const archiveOf = (client: Client): Source<Archive> =>
   perClient(client, "archive", () => {
     /** What was read of each conversation. It outlives a long rest, so only what changed is read again. */
-    const kept = new Map<string, Kept>();
+    const before = remembered(client, KEEP);
+    const kept = new Map<string, Kept>(before && (JSON.parse(before.text) as [string, Kept][]));
+    const shown = (): Archive => (kept.size === 0 ? { unread: 0 } : { records: [...kept.values()].map((one) => one.records), unread: 0 });
     return source<Archive>((put) => {
       const [board, team] = [boardOf(client), teamOf(client)];
-      let now: Archive = kept.size === 0 ? { unread: 0 } : { records: [...kept.values()].map((one) => one.records), unread: 0 };
+      let now = shown();
       let away = false;
       /** Something in `kept` isn't on the page yet. A read that was left partway can leave it so. */
       let fresh = false;
@@ -71,7 +75,10 @@ const archiveOf = (client: Client): Source<Archive> =>
       let offs: (() => void)[] = [];
       const show = (next: Archive) => {
         now = next;
-        if (next.records !== undefined) fresh = false;
+        if (next.records !== undefined) {
+          fresh = false;
+          remember(client, KEEP, () => JSON.stringify([...kept]));
+        }
         put({ value: next, failed: undefined, current: true });
       };
 
@@ -172,7 +179,7 @@ const archiveOf = (client: Client): Source<Archive> =>
           stop();
         },
       };
-    });
+    }, before && { value: shown(), at: before.at });
   });
 
 export interface Past {
@@ -180,6 +187,8 @@ export interface Past {
   readonly history: History | undefined;
   readonly progress: Archive["progress"];
   readonly unread: number;
+  /** False while this is what it showed last, and the newest is still being read. */
+  readonly current: boolean;
   /** Why nothing, or nothing newer, can be shown. */
   readonly failed: string | undefined;
   readonly refresh: () => void;
@@ -189,7 +198,7 @@ export function usePast(): Past {
   const archive = archiveOf(client);
   const board = boardOf(client);
   const read = useSource(archive);
-  const { value: rows, failed } = useSource(board);
+  const { value: rows, failed, current } = useSource(board);
   const records = read.value?.records;
   const history = useMemo(() => {
     if (records === undefined || rows === undefined) return undefined;
@@ -205,5 +214,5 @@ export function usePast(): Past {
     board.refresh();
     archive.refresh();
   }, [board, archive]);
-  return { history, progress: read.value?.progress, unread: read.value?.unread ?? 0, failed: failed ?? read.failed, refresh };
+  return { history, progress: read.value?.progress, unread: read.value?.unread ?? 0, current: current && read.current, failed: failed ?? read.failed, refresh };
 }

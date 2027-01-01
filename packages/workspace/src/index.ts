@@ -151,6 +151,7 @@ export type { GrepDialect, SourceReadAt, SourceReadCut, SourceReadRequest, Sourc
 export { listedRepository, sessionRepositorySource, type SessionRepositorySourceOptions } from "./session-repository";
 export type {
   FilesRunSource,
+  FolderRunSource,
   RepoRunSource,
   RunFiles,
   RunSource,

@@ -32,12 +32,12 @@ const PEER_RANGE = (JSON.parse(readFileSync(join(import.meta.dirname, "../packag
 
 describe("the installed-SDK version gate", () => {
   it("peers its SDK at a bounded range", () => {
-    expect(PEER_RANGE).toBe("0.164.0");
+    expect(PEER_RANGE).toBe("0.180.0");
   });
 
   it.each([
-    ["one step below", "0.163.0"],
-    ["one step above", "0.164.1"],
+    ["one step below", "0.179.0"],
+    ["one step above", "0.180.1"],
   ])("refuses at build time an SDK %s the tested range, naming both versions", (_side, version) => {
     let thrown: unknown;
     try {
@@ -52,7 +52,7 @@ describe("the installed-SDK version gate", () => {
   });
 
   it("builds against a version inside the range", () => {
-    expect(() => codexAgent(withInstalled({ kind: "version", version: "0.164.0" }))).not.toThrow();
+    expect(() => codexAgent(withInstalled({ kind: "version", version: "0.180.0" }))).not.toThrow();
   });
 
   it("builds when no SDK is installed: its absence surfaces on the first run", () => {
@@ -64,7 +64,7 @@ describe("the installed-SDK version gate", () => {
   });
 
   it("readiness refuses the same SDK before a host builds the block", async () => {
-    const answer = await checkCodexReadiness({ env: {}, readInstalledSdkVersion: () => ({ kind: "version", version: "0.164.1" }) });
+    const answer = await checkCodexReadiness({ env: {}, readInstalledSdkVersion: () => ({ kind: "version", version: "0.180.1" }) });
     expect(answer).toMatchObject({ ready: false, remedy: `npm install @openai/codex-sdk@${PEER_RANGE}` });
   });
 });

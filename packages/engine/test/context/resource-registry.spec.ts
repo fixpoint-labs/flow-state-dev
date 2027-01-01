@@ -1936,6 +1936,53 @@ describe("createScopeResourceRegistry — edges slot", () => {
     expect(path).toHaveLength(2);
   });
 
+  it("gives back the edge another request stored first, when both add the same one", async () => {
+    // The other request's edge lands between this one's read and its write, so
+    // this request's snapshot has no edge: only a check inside the write sees it.
+    const theirs = {
+      id: "edge-theirs",
+      from: "a",
+      to: "b",
+      type: "drives",
+      confidence: 1,
+      validFrom: null,
+      validUntil: null,
+      source: [],
+      createdAt: "2027-01-01T00:00:00.000Z"
+    };
+    const state: Record<string, JsonObject> = { kb: { edges: [] } };
+    const providers = makeStateProviders(state, {
+      beforeFirstPersist: (stored) => {
+        stored.set("kb", { state: { edges: [theirs] }, version: 2, deleted: false });
+      }
+    });
+    const registry = createScopeResourceRegistry({
+      scope: "session",
+      scopeId: "sess_1",
+      orgId: DEFAULT_ORG_ID,
+      cellOf: () => "sess_1",
+      configs: {
+        kb: makeResourceConfig({
+          edges: true,
+          stateSchema: z.object({ edges: z.array(z.any()).default([]) }).passthrough(),
+          default: { edges: [] }
+        })
+      },
+      readResources: () => state,
+      readResourceContent: () => ({}),
+      mutateResourceKey: providers.mutateResourceKey,
+      deleteResourceKey: providers.deleteResourceKey,
+      persistResourceContentKey: async () => {},
+      ...noFiles,
+      deleteResourceContentKey: async () => {}
+    });
+
+    const edge = await registry.get("kb").edges!.add({ from: "a", to: "b", type: "drives" });
+
+    expect(edge).toEqual(theirs);
+    expect(providers.rows.get("kb")!.state.edges).toEqual([theirs]);
+  });
+
   it("passes an object edges config through to the API (vocabulary enforced)", async () => {
     const config = makeResourceConfig({
       edges: { vocabulary: ["drives"] },

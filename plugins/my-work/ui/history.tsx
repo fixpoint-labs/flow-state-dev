@@ -8,7 +8,7 @@ import type { Teammate } from "./rules";
 import { Shapes } from "./shapes";
 import { useLeft } from "./store";
 import { before, contextOf, fateOf, fullDate, isNothing, quoteOf, span, stateWords, stopOf, summaryOf, updateOf, when } from "./telling";
-import { nameIn, Section } from "./work";
+import { Checking, nameIn, Section } from "./work";
 
 const STARTS = [["Yesterday", 1], ["7 days", 7], ["30 days", 30]] as const;
 type Start = (typeof STARTS)[number][0];
@@ -20,10 +20,11 @@ type Names = (id: string | undefined) => string | undefined;
 type Links = Partial<Pick<WorkstationLinks, "openTask">>;
 
 export function History({ team, openTask }: { team: readonly Teammate[] } & Links) {
-  const { history, progress, unread, failed, refresh } = usePast();
+  const { history, progress, unread, current, failed, refresh } = usePast();
   const names = useMemo(() => (id: string | undefined) => (id === undefined ? undefined : nameIn(team, id)), [team]);
   const missing = unread === 0 ? undefined : `${unread === 1 ? "1 conversation" : `${unread} conversations`} couldn’t be read, so some of this may be missing.`;
   const old = failed === undefined ? undefined : "This may be out of date. Workstation isn’t answering.";
+  const early = current || failed !== undefined ? undefined : "The newest was still being read, so some of this may be missing.";
   return (
     <div className="of-history">
       {failed === undefined ? null : <Problem onRetry={refresh}>{history === undefined ? "Your history didn’t load." : old}</Problem>}
@@ -33,9 +34,9 @@ export function History({ team, openTask }: { team: readonly Teammate[] } & Link
         <>
           {missing === undefined ? null : <Problem onRetry={refresh}>{missing}</Problem>}
           {isEmpty(history) ? (
-            <p className="of-quiet of-nothing">Nothing here yet. Once your team has work, this lists what was decided, finished and failed, and you can copy it as an update.</p>
+            <p className="of-quiet of-nothing">{current ? "Nothing here yet. Once your team has work, this lists what was decided, finished and failed, and you can copy it as an update." : <Checking />}</p>
           ) : (
-            <Told history={history} names={names} gaps={[missing, old].filter(Boolean).join(" ") || undefined} openTask={openTask} />
+            <Told history={history} names={names} current={current} gaps={[missing, old, early].filter(Boolean).join(" ") || undefined} openTask={openTask} />
           )}
         </>
       )}
@@ -59,7 +60,7 @@ function Reading({ progress }: { progress: { readonly done: number; readonly of:
   );
 }
 
-function Told({ history, names, gaps, openTask }: { history: Record; names: Names; gaps: string | undefined } & Links) {
+function Told({ history, current, names, gaps, openTask }: { history: Record; current: boolean; names: Names; gaps: string | undefined } & Links) {
   const tick = useNow(30_000);
   // Never before the last thing recorded: Workstation's clock can be ahead of this one.
   const now = useMemo(() => Math.max(Date.now(), ...[history.said, history.questions, history.tasks.flatMap((task) => task.steps)].flatMap((all) => all.map((one) => one.at))), [tick, history]);
@@ -70,7 +71,7 @@ function Told({ history, names, gaps, openTask }: { history: Record; names: Name
   const found = useMemo(() => (query.trim() === "" ? undefined : find(history, query, now - MONTH, names)), [history, query, now, names]);
   const tasks = useMemo(() => new Map(history.tasks.map((task) => [task.key, task])), [history]);
   const shared: Shared = { now, names, tasks, openTask };
-  const summary = found === undefined ? `Since ${fullDate(from)}: ${lower(summaryOf(changed, now))}` : `${found.length === 1 ? "1 match" : `${found.length} matches`} in the last 30 days${found.length > 1 ? ", newest first" : ""}.`;
+  const summary = found === undefined ? `Since ${fullDate(from)}: ${!current && isNothing(changed) ? "checking for anything new" : lower(summaryOf(changed, now))}` : `${found.length === 1 ? "1 match" : `${found.length} matches`} in the last 30 days${found.length > 1 ? ", newest first" : ""}.`;
   return (
     <>
       <div className="of-history-bar">
@@ -89,7 +90,7 @@ function Told({ history, names, gaps, openTask }: { history: Record; names: Name
         )}
       </div>
       <p className="of-history-sum">{summary}</p>
-      {found === undefined ? <Changed history={history} since={changed} {...shared} /> : found.length === 0 ? <p className="of-quiet">Try fewer words.</p> : <Matches found={found} {...shared} />}
+      {found === undefined ? !current && isNothing(changed) ? null : <Changed history={history} since={changed} {...shared} /> : found.length === 0 ? <p className="of-quiet">Try fewer words.</p> : <Matches found={found} {...shared} />}
       <Announce>{summary}</Announce>
     </>
   );

@@ -18,6 +18,8 @@ import { assembleRoster, readWorkforceFills, teamKey, type WorkforceFills, type 
 import { PLUGINS_FLOW, PLUGINS_MIXIN, PLUGIN_BUILDER_WORKER, pluginsFlow, pluginsMixin, type PluginSlot, type PluginsFolder } from "./plugin-manager.ts";
 import { PLUGIN_MANAGER_WORKER } from "../src/lib/plugin-draft.ts";
 
+export { LOOK } from "./plugin-manager.ts";
+
 /** The root key the built-in team's entries carry: never a scope's (`user:…`, `folder:…`). */
 const BUILT_IN_ROOT = "teammates:built-in";
 

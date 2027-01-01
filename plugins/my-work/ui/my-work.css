@@ -427,17 +427,72 @@
   background: none;
 }
 /* While it is read for the first time. A quick read shows none of it. */
+/* Not at once, so a quick read shows no sketch first. Then it breathes, so a long one doesn't look stuck. */
+.of-sketch,
+.of-work > .of-column > .of-shapes {
+  animation: wsp-appear 200ms 250ms both;
+}
+.of-sketch .of-main {
+  animation: of-breathe 1.2s 1.2s ease-in-out infinite alternate;
+}
+.of-sketch .of-shapes {
+  animation: none;
+}
+@keyframes of-breathe {
+  to {
+    opacity: 0.55;
+  }
+}
+.of-checking {
+  display: block;
+  animation: wsp-appear 200ms 600ms both;
+}
+.of-sketch .of-top {
+  justify-content: space-between;
+}
+.of-sketch .of-shape-views {
+  width: 124px;
+  height: 34px;
+}
+.of-sketch .of-request > i {
+  grid-column: 1 / -1;
+  margin-block: 3px;
+}
+.of-sketch .of-request > b {
+  height: 40px;
+}
+.of-sketch .of-request > b:last-child {
+  width: 102px;
+}
+.of-sketch .of-shape-floor {
+  height: min(62vh, 620px);
+  border-radius: var(--radius-lg);
+}
 .of-shapes {
   display: flex;
   flex-direction: column;
   gap: var(--s3);
-  animation: wsp-appear var(--move) 150ms both;
 }
+.of-shapes > i {
+  margin-block: 9px 5px;
+}
+.of-sketch i,
+.of-sketch b,
 .of-shapes i,
 .of-shapes b {
   display: block;
   border-radius: var(--radius-sm);
   background: var(--wash2);
+}
+.of-sketch .of-shape-views,
+.of-sketch .of-request > b:not(:last-child) {
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: none;
+}
+.of-sketch .of-shape-floor {
+  border: 1px solid var(--line);
+  background: var(--wash);
 }
 .of-shape-who {
   display: flex;

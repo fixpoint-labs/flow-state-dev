@@ -1,5 +1,5 @@
 /**
- * Workstation's main sessions: the rule every teammate's prompt carries ({@link mainSessionMixin}), and the
+ * Workstation's main sessions: the rule every teammate's prompt carries (`mainSessionMixin`), and the
  * session resolver (workforce's `messages.resolveSession`): `main:<worker id>` names that
  * worker's main session, the one it always has with the user beside any the user starts, which the page opens for it
  * (`ensureWorkerSession({ worker })`, at the derived address for the turn's own user and organization
@@ -9,6 +9,8 @@
 import { defineMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { deriveWorkerSessionId, type SessionResolver, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { sessionTitleMixin } from "./session-title.ts";
+import { waitingCardsMixin } from "./waiting-card.ts";
 
 /** What a main session's name starts with, before the worker's id. */
 const MAIN = "main:";
@@ -35,7 +37,7 @@ export function mainSessionResolver(installation: () => WorkerInstallation | und
  * The rule, on every teammate's prompt, the team's and the ones the user hires: tell a teammate's main
  * session when the user should be part of it.
  */
-export const mainSessionMixin = defineMixin({
+const mainSessionMixin = defineMixin({
   name: "workstationMainSession",
   presets: {
     default: ["context"],
@@ -48,3 +50,6 @@ export const mainSessionMixin = defineMixin({
     },
   },
 });
+
+/** What a teammate has for its sessions with the user: the rule for its main one, a name for each the user starts, and, for one whose file picks it, the tool that shows a waiting task's card. */
+export const sessionMixins = [mainSessionMixin, sessionTitleMixin, waitingCardsMixin];

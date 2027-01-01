@@ -53,7 +53,8 @@ export async function openHost(s: { root: string; work: string }, coding: Coding
     if (block !== "agent-answer") return { text: "ok", finishReason: "stop" as const };
     const messages = o.messages ?? [];
     systems.push(messages.filter((m) => m.role === "system").map((m) => JSON.stringify(m.content)).join("\n"));
-    const tool = messages.filter((m) => m.role === "tool");
+    // This turn's results only: an earlier turn's are in the history too.
+    const tool = messages.slice(messages.map((m) => m.role).lastIndexOf("user") + 1).filter((m) => m.role === "tool");
     results.push(...tool.map((m) => JSON.stringify(m.content)));
     const call = calls[turn];
     if (call === undefined || tool.length > 0) return { text: "ok", finishReason: "stop" as const };

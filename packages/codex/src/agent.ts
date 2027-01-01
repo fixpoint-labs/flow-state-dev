@@ -53,7 +53,7 @@ import {
   type HarnessRunOutcome,
   type HarnessSessionHook,
 } from "@flow-state-dev/core/harness";
-import type { UsesSlot } from "@flow-state-dev/core";
+import type { UsesSlot, utility } from "@flow-state-dev/core";
 import {
   clientAppliesConfig,
   createDefaultResolveCodexClient,
@@ -63,6 +63,7 @@ import { createEmitState, emitTranslatedEvent, finalizeOpenItems } from "./emit"
 import { readableFailure, translateCodexEvent } from "./translate";
 import { estimateCodexCost } from "./cost";
 import { CODEX_ACCESS, CODEX_CLIENT_IGNORED_ACCESS, CODEX_CLIENT_IGNORED_RUN_CONFIG, codexAccessOptions } from "./access";
+import { checkCodexReads, type CheckedCodexRun } from "./outside-text";
 import { CODEX_ACCEPTS, removeTurnImages, writeTurnImages, type TurnImages } from "./turn-images";
 import {
   CodexAgentAbortedError,
@@ -86,6 +87,18 @@ import {
   type ResolveCodexClient,
 } from "./types";
 import { errorText } from "@flow-state-dev/core/helpers";
+
+/** What a run used so far plus one more turn's: Codex reports each turn's tokens on their own, and a run can hold several. */
+function addUsage(sofar: CodexRunUsage | null, turn: CodexRunUsage | null): CodexRunUsage | null {
+  if (sofar === null || turn === null) return turn ?? sofar;
+  return {
+    inputTokens: sofar.inputTokens + turn.inputTokens,
+    cachedInputTokens: sofar.cachedInputTokens + turn.cachedInputTokens,
+    cacheWriteInputTokens: sofar.cacheWriteInputTokens + turn.cacheWriteInputTokens,
+    outputTokens: sofar.outputTokens + turn.outputTokens,
+    reasoningOutputTokens: sofar.reasoningOutputTokens + turn.reasoningOutputTokens,
+  };
+}
 
 /** The name Codex's usage is kept under, as its usage reader's record is. */
 const CODEX_HARNESS = "codex";
@@ -195,7 +208,9 @@ export interface CodexAgentOptions {
   /**
    * The SDK's thread options, forwarded verbatim (model, sandbox mode, approval
    * policy, reasoning effort, network and web-search settings, the git-repo
-   * check, additional directories).
+   * check, additional directories). `approvalPolicy` is `"never"` unless named
+   * here: a request to leave the sandbox is refused. With `"on-request"`, Codex's
+   * own reviewer may approve one with no person asked.
    *
    * The model the run used (this group's `model`, or the block's own
    * {@link CodexAgentOptions.model}) is also what the cost estimate is priced
@@ -212,6 +227,20 @@ export interface CodexAgentOptions {
    * {@link thread}.
    */
   client?: CodexClientOptions;
+  // FIX-3453.
+  /**
+   * Check what the run's commands and MCP tools bring from outside
+   * (`utility.outsideTextCheck`): a flagged text reaches Codex with a warning
+   * beside it, and the conversation gets an `outside-text` line. Codex's own
+   * web search runs at OpenAI and is not checked.
+   *
+   * It works through a hook Codex starts after each tool. The run vouches for
+   * that hook alone, so a repository's hooks stay off and the user's own keep
+   * their trust. It takes the place of a `PostToolUse` hook set in
+   * {@link client}. When Codex won't start it, the run goes on, and Codex and
+   * the user are both told nothing is checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
   /** Host hook resolving the Codex client. Default: lazy SDK import. */
   resolveCodexClient?: ResolveCodexClient;
   /**
@@ -305,6 +334,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
     effort,
     thread: threadOptions,
     client: clientOptions,
+    outsideText,
     resolveCodexClient = createDefaultResolveCodexClient(clientOptions ?? {}),
     recordPullRequests = true,
     recordPlan = false,
@@ -413,14 +443,21 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           ? undefined
           : await resolveRunConfig({ workingDirectory, writableDirectories: runDirectories }, ctx);
       const asked = access.client ?? (runOverrides === undefined ? undefined : { configOverrides: [...runOverrides] });
-      const client = asked === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, asked);
+      let client = asked === undefined ? await resolveCodexClient(ctx) : await resolveCodexClient(ctx, asked);
       // FIX-2997: a run that asks its client for config runs only on a client that took it.
       if (asked !== undefined && !clientAppliesConfig(client, asked)) {
         throw new CodexAgentConfigError(access.client === undefined ? CODEX_CLIENT_IGNORED_RUN_CONFIG : CODEX_CLIENT_IGNORED_ACCESS);
       }
+      // FIX-3453: last, so the hook goes in beside everything else the run asked for.
+      const checked: CheckedCodexRun | undefined =
+        outsideText === undefined ? undefined : await checkCodexReads({ outsideText, ctx, client, asked, workingDirectory, resolveCodexClient });
+      if (checked !== undefined) client = checked.client;
+      const text = checked?.told === undefined ? turnPrompt : `${turnPrompt}\n\n${checked.told}`;
       const dispatchedAt = Date.now();
       const threadArgs = {
         ...access.thread,
+        // FIX-3570: nobody is there to answer, and left unset Codex may approve leaving the sandbox by itself.
+        approvalPolicy: access.thread?.approvalPolicy ?? "never",
         // Named as writable directories only when nothing else names them: a level, or the host's own profile, does.
         ...(level === undefined && runOverrides === undefined && additionalDirectories.length > 0 ? { additionalDirectories } : {}),
         ...(runModel !== undefined ? { model: runModel } : {}),
@@ -475,8 +512,8 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           const stream = await runStreamed(
             thread,
             images === undefined
-              ? turnPrompt
-              : [{ type: "text", text: turnPrompt }, ...images.paths.map((path) => ({ type: "local_image" as const, path }))],
+              ? text
+              : [{ type: "text", text }, ...images.paths.map((path) => ({ type: "local_image" as const, path }))],
             ctx.signal,
           );
           const iterator = stream[Symbol.asyncIterator]();
@@ -520,7 +557,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
                 }
                 if (event.kind === "turn_completed") {
                   outcome = "finished";
-                  usage = event.usage;
+                  usage = addUsage(usage, event.usage);
                   reportSpend();
                 }
                 if (event.kind === "turn_failed") {
@@ -609,6 +646,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
 
         return handle;
       } finally {
+        checked?.close();
         reportSpend();
         if (images !== undefined) await removeTurnImages(images.folder);
       }

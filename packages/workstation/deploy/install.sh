@@ -109,6 +109,7 @@ if [ ! -f "$SERVE_ENV" ]; then
 # WORKSTATION_SECURE_COOKIE=1   # HTTPS is in front of it (Caddy, nginx)
 # WORKSTATION_ALLOW_HTTP=1      # plain HTTP, on a network you trust: the password crosses it unencrypted
 # WORKSTATION_TRUST_PROXY=1     # with a proxy on this machine: wrong passwords count against each client's address
+# WORKSTATION_ADDRESS=https://   # the address you open it at: signing in to a plugin's service comes back there
 ENV
   )
 fi

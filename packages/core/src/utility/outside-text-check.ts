@@ -161,7 +161,7 @@ export function commandReadsOutside(command: string): boolean {
 /**
  * Build the check. Pass it as `outsideText` to whatever reads text from
  * outside: `operatorGitHub`, `fetch`, `search`, `crawl`, `createBashTool`,
- * `createMcpManager`, `claudeCodeAgent`.
+ * `createMcpManager`, `claudeCodeAgent`, `codexAgent`, `cursorAgent`.
  *
  * ```ts
  * const outsideText = utility.outsideTextCheck({ model: "typesafe-ai/jev" });

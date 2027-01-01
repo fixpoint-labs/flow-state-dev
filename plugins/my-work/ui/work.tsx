@@ -28,6 +28,8 @@ type Said = Recorded & { role?: string; itemVisibility?: { client?: boolean }; a
 /** Every piece of work you asked for in the past week, and which of the finished ones you have read. */
 export interface Work {
   readonly jobs: readonly Job[] | undefined;
+  /** False while this is the last list, and the newest is still being read. */
+  readonly current: boolean;
   /** When you last asked for each failed or silent task to be sorted out. */
   readonly rescued: ReadonlyMap<string, number>;
   readonly hand: (one: Handed) => void;
@@ -42,7 +44,7 @@ export interface Work {
 }
 const stamp = (job: Job) => `${job.key}@${job.endedAt}`;
 
-export function useWork({ facts, presence }: Office, now: number): Work {
+export function useWork({ facts, presence, current }: Office, now: number): Work {
   const client = useClient();
   const [handed, addHanded] = useKeptList<Handed>("my-work.handed", 40);
   const [done, addDone, dropDone] = useKeptList<string>("my-work.read", 400);
@@ -65,15 +67,23 @@ export function useWork({ facts, presence }: Office, now: number): Work {
       .flatMap(({ session, lead }) => jobsOf({ session, lead, ...heard[session]!, tasks: facts.tasks, handed, asks: loose.filter((ask) => ask.source.sessionId === session).map((ask) => ({ id: ask.id, requestId: ask.source.requestId, at: ask.openedAt })) }, now))
       .sort((a, b) => b.endedAt - a.endedAt);
   }, [facts, loose, home, open, heard, handed, now]);
-  // While one more conversation is read, and on coming back, the last list stays.
-  const jobs = useLast(client, "jobs", read);
+  // While one more conversation is read, and on coming back, the last list stays. Its tasks are as new as they come.
+  const last = useLast(client, "jobs", read);
+  const jobs = useMemo(() => {
+    if (read !== undefined || last === undefined || facts === undefined) return read ?? last;
+    const tasks = new Map(facts.tasks.map((task) => [keyOf(task), task]));
+    return last.map((job) => ({ ...job, pieces: job.pieces.map((task) => tasks.get(keyOf(task)) ?? task) }));
+  }, [read, last, facts]);
   const marks = useMemo(() => ({ done: new Set(done), kept: new Set(keeps), looked: new Set(looked) }), [done, keeps, looked]);
-  const rescued = useMemo(
-    () => rescues([...Object.values(heard).flatMap(({ lines }) => lines.flatMap((line) => (line.by === "you" ? [{ text: line.text, at: line.ts }] : []))), ...handed.map(({ title, at }) => ({ text: title, at }))]),
+  const asked = useMemo(
+    () => [...rescues([...Object.values(heard).flatMap(({ lines }) => lines.flatMap((line) => (line.by === "you" ? [{ text: line.text, at: line.ts }] : []))), ...handed.map(({ title, at }) => ({ text: title, at }))])],
     [heard, handed],
   );
+  const before = useLast(client, "rescued", read === undefined ? undefined : asked);
+  const rescued = useMemo(() => new Map([...(before ?? []), ...asked].sort(([, a], [, b]) => a - b)), [before, asked]);
   return {
     jobs,
+    current: current && read !== undefined,
     rescued,
     hand: useCallback((one: Handed) => addHanded([one]), [addHanded]),
     settle: useCallback(
@@ -123,7 +133,7 @@ const PAGES = 15;
 /** A conversation, read back to the request before `reach.since`. */
 function listenTo(client: Client, session: string) {
   const reach = perClient(client, `reach ${session}`, () => ({ since: Infinity }));
-  const turnsOf = viewOf<Turn[]>(client, "workforce-roster", "sessionTurns", { sessionId: session });
+  const turnsOf = viewOf<Turn[]>(client, "workforce-roster", "sessionTurns", { sessionId: session }, { passing: true });
   const heard = conversationOf<Heard, Turn[]>(client, session, ITEMS, turnsOf, (feed) => {
     let pages = 0;
     let gaveUp = false;
@@ -187,6 +197,8 @@ interface Props extends Partial<WorkstationLinks> {
   readonly now: number;
   /** Takes an answer in the sample. */
   readonly play?: (answer: string) => void;
+  /** Whether everything was read, so that what isn't here isn't there. */
+  readonly checked: boolean;
   /** What other plugins have for you, and how one is put aside or brought back. */
   readonly offerings?: readonly Offering[];
   readonly onOfferAside?: (flow: string, id: string, away: boolean) => void;
@@ -198,7 +210,7 @@ const SHOWN = 10;
 /** As many completed ones as show before you ask for more. They are a line each. */
 const LINES = 6;
 const NONE: readonly Offering[] = [];
-export function WorkList({ work, facts, desks, now, play, onAside, offerings = NONE, onOfferAside, openPage, openTask, openTeammate }: Props) {
+export function WorkList({ work, facts, desks, now, checked, play, onAside, offerings = NONE, onOfferAside, openPage, openTask, openTeammate }: Props) {
   const [away, setAway] = useLeft("aside", false);
   const [most, setMost] = useLeft("most", SHOWN);
   const [lines, setLines] = useLeft("lines", LINES);
@@ -324,7 +336,7 @@ export function WorkList({ work, facts, desks, now, play, onAside, offerings = N
             : null}
         </Section>
       )}
-        {reading ? <Shapes of="cards" most={asks.length + offered.length > 0 ? 1 : 2} /> : asks.length + offered.length + look.length > 0 || nothing ? null : <p className="of-quiet of-spare">Nothing needs you right now.</p>}
+        {reading ? <Shapes of="cards" most={asks.length + offered.length > 0 ? 1 : 2} /> : asks.length + offered.length + look.length > 0 || nothing ? null : <p className="of-quiet of-spare">{checked ? "Nothing needs you right now." : <Checking />}</p>}
       </div>
       <div className="of-column">
       {under.length === 0 ? null : (
@@ -358,20 +370,23 @@ export function WorkList({ work, facts, desks, now, play, onAside, offerings = N
           )}
         </Section>
       )}
-        {reading ? <Shapes of="rows" /> : under.length + completed.length > 0 || nothing ? null : <p className="of-quiet of-spare">Nothing else is under way.</p>}
+        {reading ? <Shapes of="rows" /> : under.length + completed.length > 0 || nothing ? null : <p className="of-quiet of-spare">{checked ? "Nothing else is under way." : <Checking />}</p>}
       </div>
-      {nothing ? <p className="of-quiet of-nothing">Nothing is open. Questions from your team, finished work and work under way all show up here, whichever conversation they are in.</p> : null}
+      {nothing ? <p className="of-quiet of-nothing">{checked ? "Nothing is open. Questions from your team, finished work and work under way all show up here, whichever conversation they are in." : <Checking />}</p> : null}
       <Announce>{[...(asks.length + needs > 0 ? [`${asks.length + needs} waiting for you.`] : []), ...(look.length > 0 ? [`${look.length} worth a look.`] : []), ...(news > 0 ? [`${newAnswers(news)}.`] : [])].join(" ")}</Announce>
     </div>
   );
 }
 
+/** Instead of saying there is nothing, while that is only what it was last time. Seen when it takes a while. */
+export const Checking = () => <span className="of-checking">Checking for anything new</span>;
+
 /** The work in one line. */
-export function WorkLine({ work, desks, offerings = NONE, now }: { work: Work; desks: readonly Desk[]; offerings?: readonly Offering[]; now: number }) {
+export function WorkLine({ work, desks, offerings = NONE, now, checked }: { work: Work; checked: boolean; desks: readonly Desk[]; offerings?: readonly Offering[]; now: number }) {
   const { under, look, news } = useSorted(work, now);
   const needs = desks.reduce((sum, desk) => sum + desk.asks.length, countOf(offerings));
   const parts = [...(needs > 0 ? [needs === 1 ? "1 needs you" : `${needs} need you`] : []), ...(look.length > 0 ? [`${look.length} worth a look`] : []), ...(news > 0 ? [newAnswers(news)] : []), ...(under.length > 0 ? [`${under.length} under way`] : [])];
-  return <h2>{parts.length > 0 ? parts.join(", ") : work.jobs === undefined ? "Your team’s work" : "All clear"}</h2>;
+  return <h2>{parts.length > 0 ? parts.join(", ") : !checked || work.jobs === undefined ? "Your team’s work" : "All clear"}</h2>;
 }
 
 export function Section({ title, count, action, rows, children }: { title: string; count: number; action?: ReactNode; rows?: boolean; children: ReactNode }) {

@@ -31,7 +31,7 @@ var line = z.object({
   ask: z.string()
 });
 var keptSchema = z.object({ lines: z.array(line) });
-var resources = { workAsks: defineResource({ scope: "user", flowIsolation: false, stateSchema: keptSchema, default: { lines: [] } }) };
+var resources = { workAsks: defineResource({ ref: "my-work/summaries", scope: "user", flowIsolation: false, stateSchema: keptSchema, default: { lines: [] } }) };
 var keptOf = (ctx) => ctx.resources.workAsks;
 var input = z.object({ items: z.array(z.object({ key: z.string().regex(/^[\w-]{1,60}$/), text: z.string().min(1).max(8e3) })).min(1).max(6) });
 var answer = z.object({ items: z.array(z.object({ number: z.number().describe("The text's number."), summary: z.string().describe("One plain sentence."), ask: z.string().describe("The sentence that asks the reader for something, copied word for word. Empty when there is none.") })) });

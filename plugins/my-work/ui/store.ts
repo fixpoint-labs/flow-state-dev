@@ -1,6 +1,6 @@
 /**
  * What the page has read, kept for as long as the app is open, so that coming back to it starts from the last list
- * instead of from nothing.
+ * instead of from nothing. `remember.ts` keeps it for the next time the app is opened.
  *
  * Each source reads while something on the page uses it. After that it rests: it still hears that something changed
  * but doesn't read it, so another page costs nothing and coming back reads only what did change. After a long rest it stops
@@ -10,13 +10,18 @@ import { createContext, type RefObject, useCallback, useContext, useEffect, useL
 import { type Client, type LiveRead, sessionFeed, viewRef } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { errorText } from "@flow-state-dev/workstation/plugin-ui";
+import { remember, remembered } from "./remember";
 
 /** What a source has now. `current`: read since the page last came back, or nothing has changed since. */
 export interface Read<T> {
   readonly value: T | undefined;
   readonly failed: string | undefined;
   readonly current: boolean;
+  /** When `value` last changed. */
+  readonly at: number;
 }
+/** There is something to show for it, or a reason why not. */
+export const isRead = ({ value, failed }: Read<unknown>) => value !== undefined || failed !== undefined;
 export interface Source<T> {
   readonly get: () => Read<T>;
   readonly subscribe: (changed: () => void) => () => void;
@@ -28,20 +33,21 @@ interface Running {
   readonly refresh: () => void;
   readonly close: () => void;
 }
-type Put<T> = (next: Partial<Read<T>>) => void;
+type Put<T> = (next: Partial<Omit<Read<T>, "at">>) => void;
 
 /** How long a source goes on listening with nobody on the page. */
 const REST = 30 * 60_000;
 
 /** What `run` puts, for as long as something looks at it. `rest` and `wake` are called as the page is left and come back to. */
-export function source<T>(run: (put: Put<T>) => Running): Source<T> {
-  let now: Read<T> = { value: undefined, failed: undefined, current: false };
+export function source<T>(run: (put: Put<T>) => Running, first?: { readonly value: T; readonly at: number }): Source<T> {
+  let now: Read<T> = { value: undefined, at: 0, ...first, failed: undefined, current: false };
   let running: Running | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<() => void>();
   const put: Put<T> = (next) => {
     const then = { ...now, ...next };
-    if (then.value === now.value && then.failed === now.failed && then.current === now.current) return;
+    if (then.value !== now.value) then.at = Date.now();
+    else if (then.failed === now.failed && then.current === now.current) return;
     now = then;
     for (const changed of [...listeners]) changed();
   };
@@ -79,13 +85,20 @@ export function perClient<T>(client: Client, key: string, make: () => T): T {
   return store.get(key) as T;
 }
 
-/** The answer of view `name`, read again when it changes, and no faster than every `minIntervalMs`. */
-export const viewOf = <T>(client: Client, flow: string, name: string, input: Record<string, unknown> = {}, minIntervalMs = 0): Source<T> =>
-  perClient(client, `view ${flow} ${name} ${JSON.stringify(input)}`, () =>
-    source<T>((put) => {
+/**
+ * The answer of view `name`, read again when it changes, and no faster than every `minIntervalMs`. Until the first answer it is
+ * what was kept in the browser, if anything was. `passing`: not worth keeping there.
+ */
+export const viewOf = <T>(client: Client, flow: string, name: string, input: Record<string, unknown> = {}, { minIntervalMs = 0, passing = false } = {}): Source<T> => {
+  const key = `view ${flow} ${name} ${JSON.stringify(input)}`;
+  return perClient(client, key, () => {
+    const before = passing ? undefined : remembered(client, key);
+    const first = before && { value: JSON.parse(before.text) as T, at: before.at };
+    return source<T>((put) => {
       let resting = false;
       let missed = false;
-      let text: string | undefined;
+      let text = before?.text;
+      let held = first?.value;
       type Answer = Awaited<ReturnType<Client["view"]>>;
       let last: { value: T; topics: Answer["topics"]; hears: Answer["hears"] } | undefined;
       let why = "Workstation isn’t answering.";
@@ -100,9 +113,12 @@ export const viewOf = <T>(client: Client, flow: string, name: string, input: Rec
           try {
             const { value, topics, hears } = await client.view(viewRef(flow, name), input as never);
             const next = JSON.stringify(value);
-            if (next !== text || last === undefined) last = { value: value as T, topics, hears };
-            else last = { ...last, topics, hears };
-            text = next;
+            if (next !== text) {
+              held = value as T;
+              text = next;
+              if (!passing && next !== undefined) remember(client, key, () => next);
+            }
+            last = { value: held as T, topics, hears };
             put({ value: last.value, failed: undefined, current: !missed });
             return { value: null, topics, hears };
           } catch (error) {
@@ -125,8 +141,9 @@ export const viewOf = <T>(client: Client, flow: string, name: string, input: Rec
         refresh: live.refresh,
         close: live.close,
       };
-    }),
-  );
+    }, first);
+  });
+};
 
 export type Feed = ReturnType<typeof sessionFeed>;
 /**
@@ -231,11 +248,16 @@ export function useLeftPlace(page: RefObject<HTMLElement | null>, view: string) 
   }, [page, left]);
 }
 
-/** `value`, or the last one that was not undefined, also from before the page was left. */
+/** `value`, or the last one that was not undefined, also from before the page was left or the app was closed. It must survive being written as JSON. */
 export function useLast<T>(client: Client, key: string, value: T | undefined): T | undefined {
-  const held = perClient(client, `last ${key}`, (): { value: T | undefined } => ({ value: undefined }));
+  const held = perClient(client, `last ${key}`, (): { value: T | undefined } => {
+    const before = remembered(client, key);
+    return { value: before && (JSON.parse(before.text) as T) };
+  });
   useEffect(() => {
-    if (value !== undefined) held.value = value;
-  }, [held, value]);
+    if (value === undefined) return;
+    held.value = value;
+    remember(client, key, () => JSON.stringify(value));
+  }, [client, key, held, value]);
   return value ?? held.value;
 }

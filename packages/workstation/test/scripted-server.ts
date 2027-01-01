@@ -55,6 +55,7 @@ type ScriptedTeammate = {
   harness?: string;
   icon?: string;
   color?: string;
+  avatar?: string | null;
   /** A hired teammate's own instructions; a file's teammate's are its file's (`coreInstructions`). */
   instructions?: string | null;
   additionalInstructions?: string | null;
@@ -93,6 +94,8 @@ export interface ScriptedOptions {
   userSessions?: Record<string, "ongoing" | "as-needed">;
   /** The plugin each worker came with, by worker id, as the lab's context says it. Default none. */
   plugins?: Record<string, string>;
+  /** Each plugin's icon, by plugin name. Default none. */
+  pluginIcons?: Record<string, string>;
   /** Every read of a conversation's items fails, as a server that can't read the session's history does. */
   historyUnreadable?: boolean;
 }
@@ -513,6 +516,8 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
   const door = (sessionId: string, text: string, files: readonly FileContent[] = [], requestId?: string): Turn => {
     const w = ofSession(sessionId);
     sends.push({ sessionId, text, attachments: files });
+    // The server names a session the user started from what is said in it; here, the line itself.
+    if (workers.get(w.teammate.id) !== w) w.title ??= text;
     return startTurn(w, { kind: "user", text }, requestId, files);
   };
 
@@ -528,8 +533,9 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       forkedFrom: null,
       edited: teammate.edited === true,
       userSession: teammate.takesTasks ? "none" : (options.userSessions?.[teammate.id] ?? teammate.userSession ?? "as-needed"),
-      settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
-      shownSettings: options.shownSettings?.[teammate.id] ?? (teammate.takesTasks ? ["harness"] : ["icon", "color", "model", "suggestions", "preferredCoder"]),
+      managesRoutines: teammate.takesTasks !== true,
+      settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.avatar === undefined ? {} : { avatar: teammate.avatar }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
+      shownSettings: options.shownSettings?.[teammate.id] ?? (teammate.takesTasks ? ["harness"] : ["icon", "color", "avatar", "model", "suggestions", "preferredCoder"]),
     }));
   const hire = ({ id, description, instructions, settings }: { id: string; description?: string; instructions?: string; settings?: Partial<ScriptedTeammate> }) => {
     if (workers.has(id) && !fired.has(id)) throw new Error(`"${id}" is already on your roster`);
@@ -651,6 +657,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       return rosterEntries();
     },
     context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: options.delegates ?? { [LEAD]: "all" as const }, plugins: options.plugins ?? {} }),
+    icons: () => options.pluginIcons ?? {},
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },
@@ -966,5 +973,5 @@ export function rosterReadsBy(server: ScriptedServer, answer: (call: number, rea
 
 /** A roster entry as workforce's roster view answers it, for a screen drawn without the stand-in: a standard teammate on the agent flow unless `fields` say otherwise. */
 export const rosterEntry = (fields: Partial<RosterEntry> & { id: string }): RosterEntry => ({
-  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", settings: {}, shownSettings: [], ...fields,
+  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", managesRoutines: true, settings: {}, shownSettings: [], ...fields,
 });

@@ -362,7 +362,7 @@ The filters `ItemsRenderer` always applied run first (latest keyed snapshot, sub
 | `workforce:task` | the conversation board's filing, keyed by the `createTask` call | `FiledTaskValue` |
 | `workforce:result` | the board's ending line for a task the conversation filed, keyed by the task | `TaskResultValue` |
 
-All four are client-only (`history: false`): the model reads the call and the board's message. Where a result line says a task's ending, the board's message saying it is the model's only (`{ client: false, history: true }`), so a client draws the ending once. A feed that names its item types (`itemTypes`) still receives such an item, so `conversationLines` drops every item whose `itemVisibility.client` is `false`.
+All four are client-only (`history: false`): the model reads the call and the board's message. Where a result line says a task's ending, the board's message saying it is the model's only (`{ client: false, history: true }`), so a client draws the ending once. A feed that names its item types (`itemTypes`) still receives such an item, so `conversationLines` drops every item whose `itemVisibility.client` is `false`. A feed counts its history (200 items a page) after that filter, so a conversation names what it can draw (`conversationItemTypes(renderers)`): `state_change` items and a board's own `data` records would otherwise fill the page.
 
 **The lines' look is the UI registry's, configured per screen.** Two registry items (`packages/ui/registry/components/`), imported from `@flow-state-dev/ui/components/<file>` (or installed as copies by `fsdev ui add`), draw every line kind but the plain `user`/`assistant` ones:
 

@@ -6,7 +6,7 @@ import { useMemo } from "react";
 import { useClient } from "@flow-state-dev/react";
 import { Button, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useKeptList } from "./kept";
-import { useLeft, useSource, useSources, viewOf } from "./store";
+import { useLeft, isRead, useSource, useSources, viewOf } from "./store";
 
 export interface Offer {
   /** Its own for as long as it stands. The same thing coming back later has a new one. */
@@ -54,10 +54,12 @@ export function offersIn(answer: unknown, page: string, now: number): Offer[] {
 
 const asideKey = (flow: string, id: string) => `${flow}/${id}`;
 /** What every other plugin has for you now, and a way to put one aside in this browser. */
-export function useOffers(now: number): { offerings: readonly Offering[]; putAside: (flow: string, id: string, away: boolean) => void } {
+export function useOffers(now: number): { offerings: readonly Offering[]; /** Every plugin has answered, or can't. */ complete: boolean; /** And did so since the page was opened. */ current: boolean; putAside: (flow: string, id: string, away: boolean) => void } {
   const client = useClient();
-  const pages = useSource(viewOf<Fill[]>(client, "app-ui", "fills", { slot: "workstation.pages" })).value;
-  const sidebars = useSource(viewOf<Fill[]>(client, "app-ui", "fills", { slot: "workstation.sidebars" })).value;
+  const onPages = useSource(viewOf<Fill[]>(client, "app-ui", "fills", { slot: "workstation.pages" }));
+  const onSidebars = useSource(viewOf<Fill[]>(client, "app-ui", "fills", { slot: "workstation.sidebars" }));
+  const pages = onPages.value;
+  const sidebars = onSidebars.value;
   const plugins = useMemo(() => {
     const found = new Map<string, { flow: string; name: string; page: string }>();
     for (const { key, title, fields } of [...(sidebars ?? []), ...(pages ?? [])]) {
@@ -82,7 +84,8 @@ export function useOffers(now: number): { offerings: readonly Offering[]; putAsi
     [plugins, reads, away, today],
   );
   const putAside = useMemo(() => (flow: string, id: string, gone: boolean) => (gone ? putAway([asideKey(flow, id)]) : bringBack((one) => one === asideKey(flow, id))), [putAway, bringBack]);
-  return { offerings, putAside };
+  const all = [onPages, onSidebars, ...reads];
+  return { offerings, complete: all.every(isRead), current: all.every((one) => one.current || one.failed !== undefined), putAside };
 }
 export const countOf = (offerings: readonly Offering[]) => offerings.reduce((sum, one) => sum + one.offers.length, 0);
 
