@@ -119,7 +119,7 @@ async function pageOf(notion, id, signal) {
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 var resources = {
-  notion: defineResource({ scope: "user", flowIsolation: false, stateSchema, default: EMPTY })
+  notion: defineResource({ ref: "notion/state", scope: "user", flowIsolation: false, stateSchema, default: EMPTY })
 };
 var refOf = (ctx) => ctx.resources.notion;
 var parse = (raw) => {

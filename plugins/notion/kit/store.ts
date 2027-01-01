@@ -5,7 +5,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { EMPTY, stateSchema, type State } from "./schema";
 
 export const resources = {
-  notion: defineResource({ scope: "user", flowIsolation: false, stateSchema, default: EMPTY }),
+  notion: defineResource({ ref: "notion/state", scope: "user", flowIsolation: false, stateSchema, default: EMPTY }),
 } as const;
 
 type Ref = { readonly state: State };
