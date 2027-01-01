@@ -531,8 +531,8 @@ var bookSchema = z2.object({
 });
 var textSchema = z2.object({ text: z2.string() });
 var resources = {
-  followUps: defineResource({ scope: "user", flowIsolation: false, stateSchema: bookSchema, default: EMPTY }),
-  followUpsNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "follow-ups-notes/*", stateSchema: textSchema })
+  followUps: defineResource({ ref: "follow-ups/promises", scope: "user", flowIsolation: false, stateSchema: bookSchema, default: EMPTY }),
+  followUpsNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "follow-ups/notes/*", stateSchema: textSchema })
 };
 var held = (ctx) => ctx.resources;
 var readBook = (ctx) => held(ctx).followUps.state;

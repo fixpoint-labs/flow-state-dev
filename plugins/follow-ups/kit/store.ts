@@ -45,8 +45,8 @@ export const bookSchema = z.object({
 const textSchema = z.object({ text: z.string() });
 
 export const resources = {
-  followUps: defineResource({ scope: "user", flowIsolation: false, stateSchema: bookSchema, default: EMPTY as z.infer<typeof bookSchema> }),
-  followUpsNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "follow-ups-notes/*", stateSchema: textSchema }),
+  followUps: defineResource({ ref: "follow-ups/promises", scope: "user", flowIsolation: false, stateSchema: bookSchema, default: EMPTY as z.infer<typeof bookSchema> }),
+  followUpsNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "follow-ups/notes/*", stateSchema: textSchema }),
 } as const;
 
 interface Ref<T> {
