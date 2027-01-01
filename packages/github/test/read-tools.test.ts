@@ -2,11 +2,15 @@
  * GitHub's read-only API tools: they read as the operator, can only read, and never
  * let the token reach anywhere but GitHub or back to the model.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { testBlock } from "@flow-state-dev/testing";
 import { githubReadTools, REVIEW_THREADS_QUERY } from "../src/read-tools";
 
 const TOKEN = "ghp_operator_secret";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** What a tool's run failed with: `testBlock` hands a failure back on the result. */
 const failure = async (run: Promise<{ error: Error | null }>) => String((await run).error?.message);
@@ -133,6 +137,16 @@ describe("readGitHub", () => {
     expect(error).not.toContain(TOKEN);
   });
 
+  it("gives up after 20s when GitHub never answers", async () => {
+    vi.useFakeTimers();
+    const fetch = (async (_url: string, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason)))) as typeof globalThis.fetch;
+    const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch });
+    const run = failure(testBlock(readGitHub, { input: { path: "/user" } }));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await run).toMatch(/GitHub read timed out after 20s/);
+  });
+
   it("cuts a long answer and says so", async () => {
     const gh = github(() => new Response("x".repeat(70_000), { status: 200 }));
     const { readGitHub } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
@@ -150,8 +164,8 @@ describe("readReviewConversations", () => {
           reviewThreads: {
             pageInfo: { hasNextPage: true, endCursor: "c1" },
             nodes: [
-              { isResolved: false, isOutdated: false, path: "src/a.ts", line: 4, comments: { nodes: [{ author: { login: "jhoffner" }, body: "Rename this.", createdAt: "2026-12-30T10:00:00Z", url: "https://github.com/acme/app/pull/12#r1" }] } },
-              { isResolved: true, isOutdated: true, path: null, line: null, comments: { nodes: [{ author: null, body: "Done.", createdAt: "2026-12-30T11:00:00Z", url: "https://github.com/acme/app/pull/12#r2" }] } },
+              { isResolved: false, isOutdated: false, path: "src/a.ts", line: 4, comments: { totalCount: 1, nodes: [{ author: { login: "jhoffner" }, body: "Rename this.", createdAt: "2026-12-30T10:00:00Z", url: "https://github.com/acme/app/pull/12#r1" }] } },
+              { isResolved: true, isOutdated: true, path: null, line: null, comments: { totalCount: 1, nodes: [{ author: null, body: "Done.", createdAt: "2026-12-30T11:00:00Z", url: "https://github.com/acme/app/pull/12#r2" }] } },
             ],
           },
         },
@@ -167,15 +181,49 @@ describe("readReviewConversations", () => {
     expect(gh.sent[0]).toMatchObject({ url: "https://api.github.com/graphql", method: "POST" });
     const body = JSON.parse(gh.sent[0]!.body!) as { query: string; variables: unknown };
     expect(body.query).toBe(REVIEW_THREADS_QUERY);
+    expect(body.query).toContain("comments(last: 20) { totalCount");
     expect(body.query.trimStart().startsWith("query ")).toBe(true);
     expect(body.query).not.toMatch(/mutation/i);
     expect(body.variables).toEqual({ owner: "acme", name: "app", number: 12, after: null });
     expect(result.output).toMatchObject({
       nextPage: "c1",
+      truncated: false,
       conversations: [
-        { resolved: false, outdated: false, path: "src/a.ts", line: 4, comments: [{ author: "jhoffner", body: "Rename this." }] },
-        { resolved: true, outdated: true, path: null, line: null, comments: [{ author: null }] },
+        { resolved: false, outdated: false, path: "src/a.ts", line: 4, commentsTotal: 1, olderCommentsOmitted: 0, comments: [{ author: "jhoffner", body: "Rename this." }] },
+        { resolved: true, outdated: true, path: null, line: null, commentsTotal: 1, olderCommentsOmitted: 0, comments: [{ author: null }] },
       ],
+    });
+  });
+
+  it("returns the newest comments and says how many older ones were left out", async () => {
+    const page = {
+      data: {
+        repository: {
+          pullRequest: {
+            reviewThreads: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                {
+                  isResolved: false,
+                  isOutdated: false,
+                  path: "a.ts",
+                  line: 1,
+                  comments: {
+                    totalCount: 25,
+                    nodes: [{ author: { login: "alice" }, body: "Latest reply.", createdAt: "2026-12-31T00:00:00Z", url: "u" }],
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    };
+    const gh = github(() => new Response(JSON.stringify(page), { status: 200 }));
+    const { readReviewConversations } = githubReadTools({ token: () => TOKEN, fetch: gh.fetch });
+    const result = await testBlock(readReviewConversations, { input: { repository: "acme/app", number: 1, after: null } });
+    expect(result.output).toMatchObject({
+      conversations: [{ olderCommentsOmitted: 24, commentsTotal: 25, comments: [{ body: "Latest reply." }] }],
     });
   });
 
