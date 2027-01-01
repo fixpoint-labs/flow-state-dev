@@ -108,13 +108,14 @@ export interface WorkstationResultSectionProps extends WorkstationLinks {
 /**
  * What a `workerSettings` fill is drawn with, in *Hire a teammate* (`mode: "hire"`) and *Edit
  * teammate* (`mode: "edit"`, with the teammate's `workerId`). `settings` is the teammate's shown
- * settings with what the form has staged over them; `setSetting` stages a value, which the form's own
+ * settings with what the form has staged over them, and `saved` the same without; `setSetting` stages a value, which the form's own
  * Save (or Hire) writes with the rest, and `undefined` takes a staged value back.
  */
 export interface WorkstationWorkerSettingsProps {
   readonly mode: "hire" | "edit";
   readonly workerId?: string;
   readonly settings: Readonly<Record<string, unknown>>;
+  readonly saved: Readonly<Record<string, unknown>>;
   readonly setSetting: (key: string, value: unknown) => void;
 }
 

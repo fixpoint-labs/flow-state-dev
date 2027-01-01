@@ -578,7 +578,7 @@ export function App() {
             hiring={hiring}
             onHiring={setHiring}
             lists={lists}
-            choices={{ models: context?.models }}
+            choices={{ models: context?.models, teammates }}
             defaults={{ model: context?.model }}
             collapsed={sidebar.collapsed}
             overlay={sidebar.narrow && !sidebar.collapsed}

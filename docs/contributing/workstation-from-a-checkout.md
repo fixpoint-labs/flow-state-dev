@@ -138,7 +138,7 @@ Claude Code, Codex and Cursor. Name one ("have Codex do it") and it goes there. 
 to Lead's **Preferred coder**, set in *Edit teammate*; with none set, to the only one ready, and with
 several ready Lead asks which. A coder that can't run here is never swapped: Lead says what to run.
 **Can hand coding to**, in the same form, ticks the coders a teammate may use, and the server refuses
-the others. Ask for a model or an effort in words and Lead sets it on the task. Cursor runs with its
+the others. **Can hand tasks to** does the same for the other teammates. Ask for a model or an effort in words and Lead sets it on the task. Cursor runs with its
 sandbox off: a run on an untrusted repository can read your files and act as you. The coders are off
 the list and never messaged; each one's `WORKER.md` names its agent (`harness:`), and the rest of that
 file is its instructions: every run is told them before the task. A line in Lead's conversation and a

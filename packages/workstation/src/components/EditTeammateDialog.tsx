@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import type { RosterEntry, WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf, takesSetting, useWorkforce } from "../lib/roster";
+import { displayName, handsOutTasks, settingOf, takesSetting, useWorkforce } from "../lib/roster";
 import { EditForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
 import { ResetButton } from "./TeammatePanel";
 
@@ -22,7 +22,7 @@ export function EditTeammateDialog({
 }: {
   worker: RosterEntry;
   look: Look;
-  /** What its model is picked from. */
+  /** What its model, and who it hands tasks to, are picked from. */
   choices?: SettingsChoices;
   /** The lab's model, which a teammate with none of its own runs on. */
   defaults?: { model?: string };
@@ -54,7 +54,7 @@ export function EditTeammateDialog({
         instructions={instructions.value}
         instructionsProblem={instructions.problem}
         name={name}
-        choices={takesSetting(worker, "model") ? choices : {}}
+        choices={{ ...(takesSetting(worker, "model") ? { models: choices?.models } : {}), ...(handsOutTasks(worker) ? { teammates: choices?.teammates } : {}) }}
         current={{
           ...(takesSetting(worker, "model") ? { model: settingOf(worker, "model") ?? defaults?.model } : {}),
           ...(takesLook ? { icon: look.face, color: look.color } : {}),

@@ -1,7 +1,7 @@
-// FIX-3295 D3.
+// FIX-3295 D3; FIX-3583.
 /**
- * Which coders a teammate can hand work to, read from its settings and
- * written back as settings: `delegates` (a list, or `"all"`) less
+ * Which workers a teammate can hand work to, its coders and other teammates, read from its settings
+ * and written back as settings: `delegates` (a list, or `"all"`) less
  * `delegatesExcept`, as Workforce reads them on every filing.
  */
 
@@ -30,4 +30,14 @@ export function settingsForCoders(start: Settings, coders: readonly string[], ti
     delegates: unlisted.length === 0 ? undefined : [...listed, ...unlisted],
     delegatesExcept: exceptNow.length === except.length && off.length === 0 ? undefined : exceptNow,
   };
+}
+
+/**
+ * The two settings once `id` is ticked or unticked in a form that opened on `saved` and shows
+ * `settings`. The other ticks the form staged are kept: the coders and the teammates are two lists in
+ * it that write the same two settings.
+ */
+export function settingsWithTick(saved: Settings, settings: Settings, id: string, on: boolean) {
+  const named = new Set([saved, settings].flatMap((each) => [...idsOf(each.delegates), ...idsOf(each.delegatesExcept)]).concat(id));
+  return settingsForCoders(saved, [...named], new Set([...named].filter((each) => (each === id ? on : canHandTo(settings, each)))));
 }

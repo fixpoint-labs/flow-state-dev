@@ -98,6 +98,58 @@ describe("Can hand coding to, in Edit teammate", () => {
   });
 });
 
+// FIX-3583. Without it a user has no way to let one teammate file a task for another.
+describe("Can hand tasks to, in Edit teammate", () => {
+  const WRITER = "teammates.writer";
+  const tasksTo = async () => within(await screen.findByRole("group", { name: "Can hand tasks to" }));
+  const tickOf = async (name: string) => (await tasksTo()).getByRole("checkbox", { name }) as HTMLInputElement;
+  const patches = (server: ReturnType<typeof scriptedServer>) => server.rosterWrites.map((write) => (write.input as { settingsPatch: unknown }).settingsPatch);
+
+  it("is off until ticked, and saves only the teammate ticked", async () => {
+    const server = lab();
+    await edit("Researcher");
+    const tick = await tickOf("Writer");
+    expect(tick.checked).toBe(false);
+    expect(save().disabled).toBe(true);
+    fireEvent.click(tick);
+    fireEvent.click(save());
+    await waitFor(() => expect(patches(server)).toEqual([{ delegates: [WRITER] }]));
+  });
+
+  it("lists the teammates you talk to: not itself, a coder, or one only its own lead files for", async () => {
+    lab();
+    await edit("Researcher");
+    expect((await tasksTo()).getAllByRole("checkbox").map((box) => box.closest("label")!.textContent)).toEqual(["Lead", "Writer"]);
+  });
+
+  // Both lists write the same two settings, so one that forgot the other's tick would drop it on save.
+  it("keeps a coder's tick and a teammate's, in either order", async () => {
+    const server = lab();
+    await edit("Researcher");
+    fireEvent.click(await tickOf("Writer"));
+    fireEvent.click(await coderTick());
+    fireEvent.click(await tickOf("Lead"));
+    fireEvent.click(await tickOf("Lead"));
+    fireEvent.click(save());
+    await waitFor(() => expect(patches(server)).toEqual([{ delegates: [WRITER, CODEX] }]));
+  });
+
+  it("is drawn with coding left out, since it isn't about coding", async () => {
+    setUiFills([], ["coder"]);
+    lab();
+    await edit("Researcher");
+    expect((await tickOf("Writer")).checked).toBe(false);
+  });
+
+  it("isn't drawn for a teammate on a flow of its own, which may file no task", async () => {
+    setUiFills([{ slot: "workerSettings", key: "desk", component: () => <p>Front desk</p> }]);
+    lab({ shownSettings: { "teammates.researcher": ["icon", "color", "model"] } });
+    await edit("Researcher");
+    await screen.findByText("Front desk");
+    await expect(screen.findByText("Can hand tasks to", {}, { timeout: 500 })).rejects.toThrow();
+  });
+});
+
 // A flow refuses a setting it doesn't declare, and the refusal takes the whole save with it.
 describe("Edit teammate, for a teammate on a flow of its own", () => {
   const RESEARCHER = "teammates.researcher";

@@ -265,7 +265,7 @@ export function Conversation({
         onOpenChange={(open) => setPanel(open ? "edit" : undefined)}
         worker={worker}
         look={lookOf(worker.id)}
-        choices={{ models: context?.models }}
+        choices={{ models: context?.models, teammates: workers }}
         defaults={{ model: context?.model }}
       />
       {/* A stopped feed comes back with the page: every conversation's feed reopens on load. */}

@@ -74,6 +74,9 @@ export function settingOf(worker: RosterEntry, key: string): string | undefined 
 /** Whether its flow shows the setting `key`. A form offers no other: a save its flow refuses writes nothing. */
 export const takesSetting = (worker: RosterEntry, key: string): boolean => worker.shownSettings.includes(key);
 
+/** Whether it runs on the team's own flow, which files tasks for its delegates: a flow of its own may file none. */
+export const handsOutTasks = (worker: RosterEntry): boolean => takesSetting(worker, "preferredCoder");
+
 /** The lines its file suggests for an empty conversation (`suggestions`, at most three, checked when the file loads). */
 export function suggestionsOf(worker: RosterEntry): string[] {
   const value = worker.settings.suggestions;

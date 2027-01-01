@@ -9,32 +9,29 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { coderLabel } from "../lib/coders";
-import { canHandTo, settingsForCoders } from "../lib/coder-ticks";
-import { takesSetting, takesTasks, useWorkforce } from "../lib/roster";
+import { canHandTo, settingsWithTick } from "../lib/coder-ticks";
+import { handsOutTasks, takesTasks, useWorkforce } from "../lib/roster";
 import type { WorkstationWorkerSettingsProps } from "./fill-props";
 import { Field, field } from "./TeammateForms";
 
 /** The ticks and the choice. A coder is a worker on the coding flow, never one id. */
-export function CodersSetting({ workerId, settings, setSetting }: WorkstationWorkerSettingsProps): ReactNode {
+export function CodersSetting({ workerId, settings, saved, setSetting }: WorkstationWorkerSettingsProps): ReactNode {
   const workforce = useWorkforce();
   const [roster, setRoster] = useState<readonly RosterEntry[]>([]);
   useEffect(() => workforce.watchRoster(setRoster), [workforce]);
   const coders = roster.filter(takesTasks);
   // Unset while hiring: a hire runs on the team's own flow, which takes it.
   const worker = roster.find((each) => each.id === workerId);
-  // The settings the form opened with: a tick put back as it was leaves nothing to save.
-  const [start] = useState(settings);
-  if (coders.length === 0 || (worker !== undefined && !takesSetting(worker, "preferredCoder"))) return null;
-  const ids = coders.map((coder) => coder.id);
+  if (coders.length === 0 || (worker !== undefined && !handsOutTasks(worker))) return null;
   const tick = (id: string, on: boolean) => {
-    const next = settingsForCoders(start, ids, new Set(ids.filter((each) => (each === id ? on : canHandTo(settings, each)))));
+    const next = settingsWithTick(saved, settings, id, on);
     setSetting("delegates", next.delegates);
     setSetting("delegatesExcept", next.delegatesExcept);
   };
   const ticked = coders.filter((coder) => canHandTo(settings, coder.id));
   // A preference for a coder no longer ticked counts for nothing, so it reads as none.
   const preferred = ticked.find((coder) => coder.id === settings.preferredCoder)?.id ?? "";
-  const prefer = (id: string) => setSetting("preferredCoder", id === (start.preferredCoder ?? "") ? undefined : id === "" ? null : id);
+  const prefer = (id: string) => setSetting("preferredCoder", id === (saved.preferredCoder ?? "") ? undefined : id === "" ? null : id);
   return (
     <>
       <fieldset className="flex flex-col gap-1.5">

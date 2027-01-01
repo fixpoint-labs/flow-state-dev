@@ -21,6 +21,9 @@ describe("a session files for its delegates and no one else", () => {
       const conv = await host.conversation("alice", "lead");
       const refused = await act(host, conv, "createTask_tasks", { goal: "Write the notes", assignee: "eng.writer" });
       expect(refused).toMatchObject({ ok: false, error: expect.stringMatching(/^unknown_assignee: "eng\.writer"/) });
+      // Without the way out, a model sends the work as a tell, which nothing tracks (FIX-3583).
+      expect(refused.error).toContain(`"eng.writer" isn't one of your delegates`);
+      expect(refused.error).toContain("don't send the work as a tell");
       expect(await host.rows("alice")).toEqual([]);
       expect((await act(host, conv, "createTask_tasks", { goal: "Do it", assignee: "eng.tasker" })).ok).toBe(true);
     } finally {
