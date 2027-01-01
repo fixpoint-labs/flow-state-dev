@@ -54,7 +54,10 @@ export interface StateBackingSpec extends CommonOptions, TaskCapOptions {
   backing: "state";
   /**
    * The atomic state that holds the tasks; omit to keep them on the request. Its schema must have a
-   * `Record<string, Task>` at `[stateKey]`.
+   * record at `[stateKey]`, declared as `z.record(z.string(), z.unknown())` as `taskBoardStateSchema`
+   * does, not with `taskSchema` values: one task under a removed status fails a typed map, so a
+   * sequencer's state stops checkpointing and the same map kept in session, user or org state reads
+   * as empty.
    */
   state?: StateRef<Record<string, unknown>>;
   /**

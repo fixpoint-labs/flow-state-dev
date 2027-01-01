@@ -78,6 +78,17 @@ describe("normalizeResourceState", () => {
     expect(normalizeResourceState(config(taskShaped), stored)).toEqual({});
   });
 
+  it("reads a map of task-shaped values as empty when one value has a status the schema rejects", () => {
+    // The siblings are valid, and still go: the parse is of the whole value, not per entry.
+    const status = z.enum(["pending", "completed"]);
+    const tasks = z.object({ tasks: z.record(z.string(), z.object({ status })).default({}) });
+    const stored = { tasks: { current: { status: "pending" }, old: { status: "in_progress" } } };
+    expect(normalizeResourceState(config(tasks), stored)).toEqual({ tasks: {} });
+    // Declared with `z.unknown()` values, the map reads whole.
+    const loose = z.object({ tasks: z.record(z.string(), z.unknown()).default({}) });
+    expect(normalizeResourceState(config(loose), stored)).toEqual(stored);
+  });
+
   it("falls back to the default when nothing is persisted", () => {
     const schema = z.object({ n: z.number().default(1) });
     expect(normalizeResourceState(config(schema), undefined)).toEqual({ n: 1 });
