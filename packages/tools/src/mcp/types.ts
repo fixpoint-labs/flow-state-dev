@@ -48,7 +48,11 @@ export type MCPServerConfig = {
 export type MCPCatalogTool = {
   name: string;               // namespaced: "mcp__linear__list_issues"
   originalName: string;       // "list_issues"
+  /** The name the server gives people, when it has one. */
+  title?: string;
   description: string;        // pre-enrichment
+  /** Whether the server says the tool only reads. Its word, unchecked: false when it says nothing. */
+  readOnly: boolean;
   inputSchema: unknown;       // AI SDK jsonSchema() wrapper
   /**
    * The tool's input JSON Schema as plain JSON, as the server published it:
@@ -93,7 +97,9 @@ export type MCPClient = {
 };
 
 export type AiSdkMcpTool = {
+  title?: string;
   description?: string;
+  metadata?: { annotations?: { readOnlyHint?: boolean } };
   inputSchema?: unknown;
   execute?: (args: any, options?: { abortSignal?: AbortSignal }) => Promise<unknown>;
 };

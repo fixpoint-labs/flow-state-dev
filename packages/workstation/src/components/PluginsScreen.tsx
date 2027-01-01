@@ -3,7 +3,7 @@
  * settings view lists, under its category (*Connectors* first), each with what it adds (the rail tabs and
  * pages its kit filled at this start, the teammates it came with), whether it is on, and what needs
  * a look. Picking one opens its panel beside the list: its switch, what it adds, the plugins it
- * needs and those that need it, its own settings and its enable.
+ * needs and those that need it, a connector's tools, its own settings and its enable.
  *
  * Nothing changes on a click. A switch, a Remove or a turn-on joins one batch, which the bar at the
  * top counts and *Review and restart* approves in the app kit's `PluginApproval`, through
@@ -29,6 +29,7 @@ import { cn } from "../lib/utils";
 import { useRestart } from "./AppScreen";
 import { KeyRow } from "./KeyRow";
 import { Avatar } from "./Avatar";
+import { ConnectorTools } from "./ConnectorTools";
 import { InstallPluginDialog } from "./InstallPluginDialog";
 import { TabIcon } from "./TabIcon";
 import { Toggle } from "./Toggle";
@@ -68,6 +69,9 @@ const changeWords = (change: PluginChange) => (change.kind === "install" ? `${ch
 
 /** The chip a row shows for its change waiting: what it will be after the restart. */
 const AFTER: Record<PluginChange["kind"], string> = { off: "Off on restart", on: "On on restart", remove: "Removed on restart", install: "Installs on restart" };
+
+/** What a plugin adds, as its row and its panel say it. */
+const ADD_WORDS = { sidebar: "Rail tab", page: "Page", connector: "Connector" } as const;
 
 /** What the filter shows. */
 type Filter = "all" | "on" | "look";
@@ -226,7 +230,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
                           <PluginRow
                             key={idOf(listed)}
                             listed={listed}
-                            adds={[...addsOf(listed.name).map((add) => ({ label: add.kind === "page" ? "Page" : "Rail tab", detail: undefined })), ...(teammatesOf[listed.name] ?? []).map((id) => ({ label: "Teammate", detail: nameOf(id) }))]}
+                            adds={[...addsOf(listed.name).map((add) => ({ label: ADD_WORDS[add.kind], detail: undefined })), ...(teammatesOf[listed.name] ?? []).map((id) => ({ label: "Teammate", detail: nameOf(id) }))]}
                             neededBy={listed.stopsLoading ?? []}
                             waiting={queuedFor(listed)}
                             busy={busy}
@@ -564,7 +568,7 @@ function PluginPanel({
   ...actions
 }: RowActions & {
   plugins: readonly Listed[];
-  adds: readonly { kind: "sidebar" | "page"; key: string; title: string; icon?: string }[];
+  adds: readonly { kind: "sidebar" | "page" | "connector"; key: string; title: string; icon?: string }[];
   teammates: readonly string[];
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
@@ -629,7 +633,7 @@ function PluginPanel({
           ) : (
             <div className="flex flex-col gap-2">
               {adds.map((add) => (
-                <Card key={`${add.kind}:${add.key}`} mark={<span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card"><TabIcon icon={add.icon} title={add.title} /></span>} title={add.kind === "page" ? "Page" : "Rail tab"} line={add.title} />
+                <Card key={`${add.kind}:${add.key}`} mark={<span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card"><TabIcon icon={add.icon} title={add.title} /></span>} title={ADD_WORDS[add.kind]} line={add.title} />
               ))}
               {teammates.map((id) => (
                 <Card key={id} mark={<Avatar look={lookOf(id)} />} title="Teammate" line={nameOf(id)} />
@@ -658,6 +662,15 @@ function PluginPanel({
       </div>
 
       {listed.state === "ready" && listed.keys !== undefined ? <PluginKeys names={listed.keys.map((key) => key.name)} onSaved={onSaved} /> : null}
+
+      {adds.flatMap((add) =>
+        add.kind !== "connector" ? [] : [
+          <div key={add.key} className="mt-6">
+            <PartHeading note="a change holds from the next call">{`What teammates may do in ${add.title}`}</PartHeading>
+            <ConnectorTools connector={add.key} title={add.title} />
+          </div>,
+        ],
+      )}
 
       {listed.state === "ready" && listed.config !== null ? (
         <div className="mt-6">

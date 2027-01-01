@@ -1,6 +1,7 @@
 /**
  * What a task waits on you for, as a card in the conversation. A question is
- * the whole question, Markdown drawn compact, and takes a reply. A run's review
+ * the whole question, Markdown drawn compact, and takes a reply. An approval,
+ * such as for a connector's tool, is all it asks for and takes a yes or a no. A run's review
  * is one line, like a collapsed task card: `Review: <title>`, the needs-you dot,
  * and under it the pull request the work is on with its state and the checks
  * counted, read from the run's review stop by harness-manager's `reviewDetail`,
@@ -81,6 +82,8 @@ export function WaitingCard({
             <p className="text-xs text-muted-foreground">{hold.unanswerable}</p>
           ) : kind === "question" ? (
             <Answer task={task} holdId={hold.id} sessionId={sessionId} onAnswered={onAnswered} />
+          ) : kind === "approval" && !startsOnYes(task) ? (
+            <Decide task={task} holdId={hold.id} sessionId={sessionId} onAnswered={onAnswered} />
           ) : (
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <span className="flex-1">{startsOnYes(task) ? "It starts once you say so." : "Workstation can't answer this kind of wait yet."}</span>
@@ -151,6 +154,40 @@ function ReviewLine({ task, holdId, onOpen }: { task: CodingBoardTask; holdId: s
         </>
       }
     />
+  );
+}
+
+/** An approval's yes and no on the card. */
+function Decide({ task, holdId, sessionId, onAnswered }: { task: CodingBoardTask; holdId: string; sessionId: string; onAnswered: (line: string) => void }) {
+  const actions = useTaskActions(sessionId);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async (approved: boolean) => {
+    setPending(true);
+    setError(null);
+    try {
+      await actions.answer(task, { approved }, holdId);
+      onAnswered(approved ? "Approved" : "Don't");
+    } catch (failed) {
+      setError(errorText(failed));
+    } finally {
+      setPending(false);
+    }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <button type="button" disabled={pending} onClick={() => void send(true)} className={PRIMARY}>
+        Approve
+      </button>
+      <button type="button" disabled={pending} onClick={() => void send(false)} className={BUTTON}>
+        Don't
+      </button>
+      {error === null ? null : (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

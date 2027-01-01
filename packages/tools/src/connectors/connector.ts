@@ -1,0 +1,228 @@
+/**
+ * `defineConnector`: an outside service's MCP server as tools for a teammate, each held to what the
+ * user set for it. A tool the server marks as reading runs by itself, any other asks the user first,
+ * and the user can change that for each one, or turn it off.
+ */
+import { defineMixin, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { createMcpManager, getMcpToolMeta, MCP_TOOL_META, type MCPManager, type MCPTransportConfig } from "../mcp";
+import { chosenPermission, connectorResources, listCall, wasListed, type ToolPermission } from "./permissions";
+
+type Args = Record<string, unknown>;
+
+/** One call of a tool, as a connector's own `run` is given it. The user has let it through. */
+export interface ConnectorCall {
+  readonly ctx: BlockContext;
+  /** The same each time this call runs, and another for each other call. */
+  readonly id: string;
+  /** Whether the user approved this call, rather than letting every one through. */
+  readonly approved: boolean;
+  /** Calls the tool on the service, and answers what it answered. */
+  readonly send: (args: Args) => Promise<unknown>;
+}
+
+/** What a connector says about one of the service's tools. */
+export interface ConnectorToolOptions {
+  /** Until the user sets another. Default: `allow` for a tool the service says only reads, else `ask`. */
+  readonly permission?: ToolPermission;
+  /** What the approval shows, as Markdown. Everything that is sent must be in it. Default: every argument, as sent. */
+  readonly prompt?: (args: Args, ctx: BlockContext) => Promise<string> | string;
+  /** Runs in place of the plain call, only once it is let through. */
+  readonly run?: (args: Args, call: ConnectorCall) => Promise<unknown>;
+  /** The JSON Schema of what the model gives, from the service's own. An argument added here never reaches the service unless `run` sends it. */
+  readonly inputSchema?: (own: Args) => Args;
+}
+
+export interface ConnectorOptions {
+  /** Its key, and the server part of each tool's name (`mcp__<name>__<tool>`): letters, digits and dashes. */
+  readonly name: string;
+  /** The service's name, as people read it. */
+  readonly title: string;
+  /** The service's MCP server. Unset while there is no key for it: the connector then has no tools, and says why. */
+  readonly server: MCPTransportConfig | undefined;
+  /** The tools it offers, by the service's own names. Default: all of them. */
+  readonly tools?: Readonly<Record<string, ConnectorToolOptions>>;
+}
+
+/** One tool, as a settings page shows it. */
+export interface ConnectorTool {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+  readonly readOnly: boolean;
+  readonly permission: ToolPermission;
+}
+
+export type ConnectorStatus = "no-key" | "connecting" | "connected" | "failed";
+
+const CONNECTOR = Symbol.for("fsdev.connector");
+
+export interface Connector {
+  readonly [CONNECTOR]: true;
+  readonly name: string;
+  readonly title: string;
+  /**
+   * Its tools, off until a worker's file picks them (`mixins: { <name>: [tools] }`), so a kit gives
+   * it to every worker (`workforce.slots.uses`) and one teammate has it.
+   */
+  readonly mixin: DefinedMixin;
+  /** The service's own client, for a connector's own screens. Unset with no key. Its calls ask nobody. */
+  readonly server: MCPManager | undefined;
+  /** How the connection stands, without waiting on it: a first look starts it. */
+  readonly look: (ctx: BlockContext) => { status: ConnectorStatus; problem: string | null; tools: ConnectorTool[] };
+  /** Connect if it isn't, trying again after a failure. Answers what is wrong, or undefined. */
+  readonly connect: () => Promise<string | undefined>;
+}
+
+/** Whether `value` is what {@link defineConnector} returns, also one built with another copy of this package. */
+export const isConnector = (value: unknown): value is Connector => typeof value === "object" && value !== null && (value as Partial<Connector>)[CONNECTOR] === true;
+
+/** The check on what the service answers, by the model the team uses for small jobs, then the team's own. It takes no `intent/` name, so each is resolved first. */
+const outsideText = {
+  warn: async (text, ctx) => {
+    const ids = ["intent/utility", "intent/chat"].map((intent) => ctx.resolveModel.resolveId(intent)).filter((id) => !id.startsWith("intent/"));
+    return ids.length === 0 ? utility.outsideTextLine({ verdict: "unchecked" }) : utility.outsideTextCheck({ model: [...new Set(ids)] }).warn(text, ctx);
+  },
+} as Pick<utility.OutsideTextCheck, "warn"> as utility.OutsideTextCheck;
+
+/** `text` in a code block, with a character nobody sees written as its code, so nothing hides from whoever approves. */
+function shownWhole(text: string): string {
+  const visible = text.replace(/[^\P{C}\n\t]/gu, (char) => `\\u{${char.codePointAt(0)!.toString(16)}}`);
+  // Longer than any run of backticks inside, so nothing can close the block.
+  const fence = "`".repeat(Math.max(2, ...[...visible.matchAll(/`+/g)].map((run) => run[0].length)) + 1);
+  return `${fence}json\n${visible}\n${fence}`;
+}
+
+/** `CreateIssue`, `create_issue` → "Create issue". */
+const wordsOf = (name: string) => {
+  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+/** `ctx.idempotencyKey` isn't set for a tool a model calls, so a call is known by where it stands in its request. */
+function callIdOf(ctx: BlockContext): string {
+  const id = ctx._blockIdentity?.blockInstanceId;
+  if (id === undefined) throw new Error("This call can't be told from another, so nothing was sent.");
+  return id;
+}
+
+/**
+ * A connector for one outside service.
+ *
+ * @param options Its name, its server, and what is special about any of its tools.
+ * @returns What a kit gives `workforce.slots.uses` (its `mixin`) and `connectors.slots.connectors` (itself).
+ * @throws When the name can't be part of a tool's name.
+ */
+export function defineConnector({ name, title, server, tools: picked }: ConnectorOptions): Connector {
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/i.test(name)) throw new Error(`connector: "${name}" isn't a name of letters, digits and dashes.`);
+  const manager = server === undefined ? undefined : createMcpManager({ servers: [{ name, transport: server }], outsideText });
+  const offered = (tool: string) => picked === undefined || Object.hasOwn(picked, tool);
+  const optionsOf = (tool: string): ConnectorToolOptions => (picked !== undefined && Object.hasOwn(picked, tool) ? picked[tool]! : {});
+  const listed = () => (manager?.getCatalog().servers[0]?.tools ?? []).filter((tool) => offered(tool.originalName));
+  const permissionOf = (ctx: BlockContext, tool: string, readOnly: boolean): ToolPermission => chosenPermission(ctx, name, tool) ?? optionsOf(tool).permission ?? (readOnly ? "allow" : "ask");
+
+  const problemOf = (): string | undefined => {
+    const entry = manager?.getCatalog().servers[0];
+    if (entry?.status !== "errored") return undefined;
+    // The server's own words stay in the log: they can hold anything.
+    return /\b401\b|unauthori[sz]ed|invalid.token/i.test(entry.error ?? "") ? `${title} didn't accept the key.` : `${title} can't be reached.`;
+  };
+  let again: Promise<unknown> | undefined;
+  const connect = async (): Promise<string | undefined> => {
+    if (manager === undefined) return `There is no key for ${title}.`;
+    await manager.getTools();
+    if (problemOf() === undefined) return undefined;
+    // A failed connection is kept until it is closed. Two callers share one new try.
+    again ??= manager
+      .close()
+      .then(() => manager.getTools())
+      .finally(() => (again = undefined));
+    await again;
+    return problemOf();
+  };
+
+  /** `tool`, held to what the user set for it. */
+  const held = (tool: GeneratorTool, own: string, readOnly: boolean): GeneratorTool => {
+    const { prompt, run, inputSchema } = optionsOf(own);
+    const label = wordsOf(own);
+    const guard = handler({
+      name: tool.name,
+      description: `${tool.description ?? label}${readOnly ? "" : " The user may be asked to approve it first."}`,
+      resources: connectorResources,
+      execute: async (args: Args, ctx) => {
+        const id = callIdOf(ctx);
+        const permission = permissionOf(ctx, own, readOnly);
+        // This runs again from the top once the user answers: a call they were asked about still waits for that answer.
+        const asked = wasListed(ctx, "asked", id);
+        if (!asked && permission === "off") throw new Error(`The user turned this tool of ${title} off. Nothing was sent.`);
+        const asks = asked || permission === "ask";
+        if (asks) {
+          const words = prompt === undefined ? `Use ${title}: ${label}?\n\n${shownWhole(JSON.stringify(args, null, 2))}` : await prompt(args, ctx);
+          await listCall(ctx, "asked", id);
+          const answer = await ctx.suspendForUser({ kind: "approval", title: `${title}: ${label}`, prompt: words });
+          if (answer.cancelled || !answer.approved) throw new Error("The user said no. Nothing was sent. Don't ask again.");
+        }
+        const send = async (sending: Args) => {
+          if (readOnly) return manager!.callTool(tool.name, sending, { signal: ctx.signal, ctx });
+          const unsure = `${title} didn't confirm this, so it may or may not have been done. Look before asking for it again.`;
+          // Sent before, and the app stopped before the service answered: never sent twice.
+          if (wasListed(ctx, "sent", id)) throw new Error(unsure);
+          await listCall(ctx, "sent", id);
+          return manager!.callTool(tool.name, sending, { signal: ctx.signal, ctx }).catch((error: unknown) => {
+            if (ctx.signal?.aborted) throw error;
+            throw new Error(unsure, { cause: error });
+          });
+        };
+        return run === undefined ? send(args) : run(args, { ctx, id, approved: asks, send });
+      },
+    });
+    const given = tool.inputSchema as unknown as { jsonSchema?: Args };
+    const schema = inputSchema === undefined ? given : { ...given, jsonSchema: inputSchema(given.jsonSchema ?? { type: "object" }) };
+    return Object.assign(guard, { inputSchema: schema, [MCP_TOOL_META]: getMcpToolMeta(tool) }) as unknown as GeneratorTool;
+  };
+
+  const mixin = defineMixin({
+    name,
+    resources: connectorResources,
+    presets: {
+      tools: {
+        tools: async (ctx) => {
+          if (manager === undefined || (await connect()) !== undefined) return [];
+          const all = await manager.getTools();
+          return listed().flatMap(({ name: full, originalName, readOnly }) => {
+            const tool = all.find((one) => one.name === full);
+            // One that is off isn't given at all, and is refused if it is called anyway.
+            return tool === undefined || permissionOf(ctx as unknown as BlockContext, originalName, readOnly) === "off" ? [] : [held(tool, originalName, readOnly)];
+          });
+        },
+      },
+      default: [],
+    },
+  }) as unknown as DefinedMixin;
+
+  return {
+    [CONNECTOR]: true,
+    name,
+    title,
+    mixin,
+    server: manager,
+    connect,
+    look: (ctx) => {
+      if (manager === undefined) return { status: "no-key", problem: null, tools: [] };
+      void manager.getTools();
+      const problem = problemOf();
+      const connected = manager.getCatalog().servers[0]?.status === "connected";
+      return {
+        status: problem !== undefined ? "failed" : connected ? "connected" : "connecting",
+        problem: problem ?? null,
+        tools: listed().map((tool) => ({
+          name: tool.originalName,
+          title: tool.title ?? wordsOf(tool.originalName),
+          description: tool.description,
+          readOnly: tool.readOnly,
+          permission: permissionOf(ctx, tool.originalName, tool.readOnly),
+        })),
+      };
+    },
+  };
+}

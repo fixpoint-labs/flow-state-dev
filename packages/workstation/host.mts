@@ -11,6 +11,7 @@ import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
+import { connectors } from "@flow-state-dev/tools/connectors";
 import { github as gitHubKit, githubTrustedReviewers, operatorGitHub, type OperatorGitHubTokenRead } from "@flow-state-dev/github";
 import { runProjectLookup, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { projectSourceTools } from "@flow-state-dev/projects";
@@ -184,10 +185,8 @@ export async function openWorkstation(options: WorkstationOptions) {
       exposeAccount: options.user === undefined,
       onPullRequestRecorded: reviewers.follow(github),
     }),
-    workstation(),
-    options.sidebar ?? workstationSidebar(),
-    options.coder ?? coder(),
-    itemRenderers(), // a plugin's card for its own data type, in the conversation (`PluginCards`)
+    workstation(), options.sidebar ?? workstationSidebar(), options.coder ?? coder(),
+    itemRenderers(), connectors(), // a plugin's card for its own data type (`PluginCards`), and its outside service's tools
     ...(options.kits ?? []),
   ];
   // Adds no flow: how the coders' line reads the roster is the installation the kit hands a `flows` fill.

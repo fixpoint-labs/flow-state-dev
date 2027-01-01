@@ -1,0 +1,235 @@
+/** A connector in the real Workstation host: each tool held to what the user set, over a stand-in service. */
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createClient, viewRef } from "@flow-state-dev/client";
+import { defineKit, type KitInstance } from "@flow-state-dev/core";
+import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import type { GeneratorModelResult } from "@flow-state-dev/core/types";
+import { createInProcessFetch } from "@flow-state-dev/engine";
+import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
+import { connectors, defineConnector, type ConnectorOptions, type ConnectorView } from "@flow-state-dev/tools/connectors";
+import { workforce } from "@flow-state-dev/workforce/kit";
+import { createWorkforceClient, inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openWorkstation } from "../host.mts";
+import { callTool, say, scriptedModel } from "./example-plugin-host";
+import { mcpStandIn, type StandIn } from "./mcp-stand-in";
+
+const KEY = "notes_key_0123456789";
+const KEEPER = "keeper";
+const cleanups: (() => unknown)[] = [];
+let notes: StandIn;
+beforeEach(async () => {
+  notes = await mcpStandIn(KEY);
+});
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  await notes.close();
+});
+
+const call = (tool: string, args: Record<string, unknown> = {}) => callTool(`mcp__notes__${tool}`, args);
+
+/** Workstation with the notes connector, and a worker of its own that picks it. */
+async function open(steps: GeneratorModelResult[], { key = KEY, tools }: { key?: string | null; tools?: ConnectorOptions["tools"] } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "workstation-connectors-"));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", root]);
+  const scope = join(root, ".flow-state");
+  const worker = join(scope, "workforce/org/workers", KEEPER);
+  mkdirSync(worker, { recursive: true });
+  writeFileSync(join(worker, "WORKER.md"), "---\nname: Keeper\ndescription: Keeps the notes.\nmixins:\n  notes: [tools]\n---\n\nYou keep the notes.\n");
+
+  const notesConnector = defineConnector({
+    name: "notes",
+    title: "Notes",
+    server: key === null ? undefined : { type: "http", url: notes.url, headers: { Authorization: `Bearer ${key}` } },
+    ...(tools === undefined ? {} : { tools }),
+  });
+  const plugin = defineKit({
+    name: "notes-plugin",
+    requires: [workforce, connectors],
+    contributes: () => ({ [workforce.slots.uses]: [notesConnector.mixin], [connectors.slots.connectors]: { notes: notesConnector } }),
+    install: () => ({ flows: [] }),
+  });
+  const { resolver, calls } = scriptedModel(steps);
+  const app = await openWorkstation({
+    store: join(root, "workstation.sqlite"),
+    model: "openai/gpt-6-luna",
+    userId: "alice",
+    user: (context) => context.request?.headers.get("x-test-user") ?? "alice",
+    workdir: root,
+    runsRoot: join(root, "runs"),
+    scriptedHarnessStepMs: 50,
+    modelResolver: resolver,
+    folders: { scopes: [{ path: scope, scope: "folder" }], trusted: (path) => path === scope },
+    kits: [plugin() as KitInstance],
+  });
+  cleanups.push(() => (app as unknown as { dispose: () => Promise<void> }).dispose());
+  const fetcher = createInProcessFetch(app as never) as unknown as typeof fetch;
+  const clientOf = (userId = "alice") =>
+    createClient({
+      userId,
+      baseUrl: "",
+      fetcher: (input, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("x-test-user", userId);
+        return fetcher(input, { ...init, headers });
+      },
+    });
+  const client = clientOf();
+  const people = createWorkforceClient(client);
+  const inbox = createInboxClient(client);
+  const shown = async (userId?: string) => (await clientOf(userId).view(viewRef<ConnectorView>("connectors", "show"), { connector: "notes" })).value!;
+  return {
+    calls,
+    shown,
+    /** The settings view once it says `status`: what a page that keeps reading it sees. */
+    settled: (status: string) =>
+      expect.poll(async () => (await shown()).status, { timeout: 10_000 }).toBe(status).then(() => shown()),
+    act: async (action: string, input: Record<string, unknown>) => {
+      const { id } = await client.flow("connectors").send(action, input, { sessionId: oneOffSessionId() });
+      return client.flow("connectors").request(id).result({ pollMs: 50 });
+    },
+    permit: async function (tool: string, permission: string) {
+      expect((await this.act("setPermission", { connector: "notes", tool, permission })).status).toBe("completed");
+    },
+    turn: async (message: string, worker = KEEPER) => {
+      const session = await people.ensureWorkerSession({ worker });
+      const { requestId } = await people.send(session.id, message);
+      return { done: () => client.flow(session.flowId ?? session.flowKind).request(requestId).result({ pollMs: 50 }) };
+    },
+    /** The one thing that waits on the user, once something does, other than `after`. */
+    asked: async (after?: string) => {
+      const waiting = async () => ((await client.view(inboxViewRef, {})).value as InboxViewValue).items.flatMap((item) => item.holds).find((hold) => hold.id !== after);
+      await expect.poll(waiting, { timeout: 15_000, interval: 100 }).toBeDefined();
+      return (await waiting())!;
+    },
+    answer: (hold: Parameters<typeof inbox.answerOne>[0], approved: boolean) => inbox.answerOne(hold, { approved }),
+  };
+}
+
+describe("a connector", () => {
+  it("lets a tool that only reads run, and asks before any other, showing everything that is sent", async () => {
+    const host = await open([call("list_notes"), call("add_note", { text: "Eggs\u202e\n```" }), say("Added.")]);
+    const turn = await host.turn("Add eggs");
+    const hold = await host.asked();
+    expect(notes.calls).toEqual(["list_notes"]);
+    expect(hold.ask.prompt).toBe('Use Notes: Add note?\n\n````json\n{\n  "text": "Eggs\\u{202e}\\n```"\n}\n````');
+    await host.answer(hold, true);
+    expect((await turn.done()).status).toBe("completed");
+    expect(notes.calls).toEqual(["list_notes", "add_note"]);
+  });
+
+  it("sends nothing on a no, also when the user lets the tool through while it waits", async () => {
+    const host = await open([call("add_note", { text: "Eggs" }), say("Fine.")]);
+    const turn = await host.turn("Add eggs");
+    const hold = await host.asked();
+    await host.permit("add_note", "allow");
+    await host.answer(hold, false);
+    await turn.done();
+    expect(host.calls.at(-1)!.prompt).toContain("The user said no");
+    expect(notes.calls).toEqual([]);
+  });
+
+  it("carries out a yes that follows a no in the same turn", async () => {
+    const host = await open([call("add_note", { text: "Eggs" }), call("add_note", { text: "Bread" }), say("Added bread.")]);
+    const turn = await host.turn("Add something");
+    const first = await host.asked();
+    await host.answer(first, false);
+    await host.answer(await host.asked(first.id), true);
+    await turn.done();
+    expect(notes.notes).toEqual(["Milk", "Bread"]);
+    expect(host.calls).toHaveLength(3);
+  });
+
+  it("holds each tool to what the user set for it, from the next call and for that user alone", async () => {
+    const host = await open([call("add_note", { text: "Eggs" }), say("Added."), call("list_notes"), say("Read."), say("Hi.")]);
+    const defaults = await host.settled("connected");
+    expect(defaults.tools.map(({ name, title, readOnly, permission }) => [name, title, readOnly, permission])).toEqual([
+      ["list_notes", "List notes", true, "allow"],
+      ["add_note", "Add a note", false, "ask"],
+      ["delete_note", "Delete note", false, "ask"],
+    ]);
+    await host.permit("add_note", "allow");
+    await host.permit("list_notes", "ask");
+    await host.permit("delete_note", "off");
+    expect((await host.shown()).tools.map((tool) => tool.permission)).toEqual(["ask", "allow", "off"]);
+    expect((await host.shown("bob")).tools.map((tool) => tool.permission)).toEqual(["allow", "ask", "ask"]);
+    await (await host.turn("Add eggs")).done();
+    expect(notes.notes).toEqual(["Milk", "Eggs"]);
+    expect(host.calls[0]!.tools.filter((tool) => tool.startsWith("mcp__notes"))).toEqual(["mcp__notes__add_note", "mcp__notes__list_notes"]);
+    const reading = await host.turn("Read them");
+    await host.answer(await host.asked(), true);
+    await reading.done();
+    expect(notes.calls).toEqual(["add_note", "list_notes"]);
+  });
+
+  it("keeps the author's defaults, tools and own approval and call, and still asks before them", async () => {
+    const host = await open([call("add_note", { text: "Eggs", why: "Breakfast" }), say("Done.")], {
+      tools: {
+        list_notes: { permission: "off" },
+        add_note: {
+          prompt: ({ text, why }) => `Add ${String(text)}, for ${String(why)}?`,
+          inputSchema: (own) => ({ ...own, properties: { ...(own.properties as object), why: { type: "string" } } }),
+          run: async ({ why: _why, ...args }, { send, approved }) => ({ approved, answer: await send(args) }),
+        },
+      },
+    });
+    expect((await host.settled("connected")).tools.map((tool) => [tool.name, tool.permission])).toEqual([["list_notes", "off"], ["add_note", "ask"]]);
+    const turn = await host.turn("Add eggs");
+    const hold = await host.asked();
+    expect(hold.ask.prompt).toBe("Add Eggs, for Breakfast?");
+    expect(notes.calls).toEqual([]);
+    await host.answer(hold, true);
+    await turn.done();
+    expect(notes.calls).toEqual(["add_note"]);
+    expect(host.calls.at(-1)!.prompt).toContain('"approved":true');
+  });
+
+  it("gives its tools to the worker that picks them and to no other", async () => {
+    const host = await open([say("Hi.")]);
+    await (await host.turn("Hi", "teammates.writer")).done();
+    expect(host.calls[0]!.tools.filter((tool) => tool.includes("notes"))).toEqual([]);
+  });
+
+  it("takes the answer to a task's approval, for a worker that was handed the work", async () => {
+    const host = await open([callTool("createTask", { title: "Add eggs", goal: "Add eggs to the notes", assignee: KEEPER }), say("Asked Keeper."), call("add_note", { text: "Eggs" }), say("Added."), say("It is added.")]);
+    await (await host.turn("Put eggs on the notes", "teammates.chief-of-staff")).done();
+    const hold = await host.asked();
+    expect(hold.ask).toMatchObject({ kind: "approval" });
+    expect(hold.unanswerable).toBeNull();
+    expect(notes.calls).toEqual([]);
+    await host.answer(hold, true);
+    await expect.poll(() => notes.notes, { timeout: 15_000 }).toEqual(["Milk", "Eggs"]);
+  });
+
+  it("says a change may have been made when its answer is lost, and sends it once", async () => {
+    const host = await open([call("list_notes"), call("add_note", { text: "Eggs" }), say("Not sure.")]);
+    await host.settled("connected");
+    await host.permit("add_note", "allow");
+    await host.permit("list_notes", "off");
+    notes.set.silent = true;
+    await (await host.turn("Add eggs")).done();
+    expect(host.calls.at(-1)!.prompt).toContain("may or may not have been done");
+    expect(notes.calls).toEqual(["add_note"]);
+  });
+
+  it("says what is wrong with no key or a refused one, never the key, and connects on Try again", async () => {
+    const none = await open([say("Hi.")], { key: null });
+    expect(await none.shown()).toMatchObject({ status: "no-key", tools: [] });
+    await (await none.turn("Hi")).done();
+    expect(none.calls[0]!.tools.filter((tool) => tool.includes("notes"))).toEqual([]);
+
+    notes.set.refuse = true;
+    const host = await open([]);
+    const failed = await host.settled("failed");
+    expect(failed).toMatchObject({ problem: "Notes didn't accept the key.", tools: [] });
+    notes.set.refuse = false;
+    // Reading it again doesn't knock on the service again.
+    expect((await host.shown()).status).toBe("failed");
+    expect(await host.act("connect", { connector: "notes" })).toMatchObject({ status: "completed", output: { problem: null } });
+    expect((await host.shown()).tools).toHaveLength(3);
+  });
+});

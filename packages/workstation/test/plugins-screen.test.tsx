@@ -135,6 +135,39 @@ describe("the Plugins screen", () => {
     expect(adminCalls(stand.posts)[2]!.input).toEqual({ scope: "folder", name: "weekly-report", hash: "eeee4444" });
   });
 
+  it("shows a connector's tools in its plugin's panel, each with what a teammate may do, and saves a choice at once", async () => {
+    const tools = [
+      { name: "add_note", title: "Add a note", description: "Adds a note.", readOnly: false, permission: "ask" },
+      { name: "list_notes", title: "List notes", description: "Lists the notes.", readOnly: true, permission: "allow" },
+    ];
+    let status = "failed";
+    const stand = server({
+      settings: settings([listed("notes-service", "ready", { category: "connectors" })]),
+      adds: { "notes-service": [{ kind: "connector", key: "notes", title: "Notes" }] },
+      show: () => ({ title: "Notes", status, problem: status === "failed" ? "Notes can't be reached." : null, tools: status === "failed" ? [] : tools }),
+      connect: () => ((status = "connected"), { problem: null }),
+      setPermission: (posted: Posted) => {
+        const { tool, permission } = posted.body.input as { tool: string; permission: string };
+        tools.find(({ name }) => name === tool)!.permission = permission;
+        return { permission };
+      },
+    });
+    drawn(stand);
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Connectors" }, LOAD)).findByText("Notes Service"));
+    await screen.findByText("Notes can't be reached.", undefined, LOAD);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const changes = await screen.findByRole("region", { name: "Can change things" }, LOAD);
+    expect(within(screen.getByRole("region", { name: "Only read" })).getByRole<HTMLSelectElement>("combobox", { name: "List notes" }).value).toBe("allow");
+    const choice = within(changes).getByRole<HTMLSelectElement>("combobox", { name: "Add a note" });
+    expect(choice.value).toBe("ask");
+    await waitFor(() => expect(choice.disabled).toBe(false), LOAD);
+    fireEvent.change(choice, { target: { value: "allow" } });
+    await waitFor(() => expect(tools[0]!.permission).toBe("allow"), LOAD);
+    await waitFor(() => expect([choice.value, choice.disabled]).toEqual(["allow", false]), LOAD);
+    // Nothing joins the changes that wait for a restart.
+    expect(screen.queryByText(/waits for your approval/)).toBeNull();
+  });
+
   it("opens one plugin's panel: its switch, what it adds, what it needs, what stops without it, and its enable", async () => {
     drawn(server({ settings: settings(FOLDER) }));
     fireEvent.click(await within(await screen.findByRole("region", { name: "Productivity" }, LOAD)).findByText("Artifacts"));

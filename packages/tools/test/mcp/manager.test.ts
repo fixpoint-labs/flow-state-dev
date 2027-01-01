@@ -207,6 +207,7 @@ describe("createMcpManager", () => {
           name: "mcp__linear__list_issues",
           originalName: "list_issues",
           description: "List issues",
+          readOnly: false,
           inputSchema: expect.objectContaining({ jsonSchema: expect.any(Object) }),
           jsonSchema: { type: "object", properties: { query: { type: "string" } } },
         },
