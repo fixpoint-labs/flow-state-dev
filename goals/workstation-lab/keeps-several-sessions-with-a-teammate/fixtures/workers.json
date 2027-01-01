@@ -1,0 +1,5 @@
+{
+  "sessions": { "id": "mira", "name": "Mira", "says": "as-needed" },
+  "direct": { "id": "otto", "name": "Otto", "says": "ongoing" },
+  "plugin": { "id": "pia", "name": "Pia", "says": "as-needed" }
+}

@@ -12,7 +12,6 @@ import {
   TOOL_GROUP_DISTINCT_CAP,
   TOOL_VERB_MAP,
   TOOL_GROUP_INTENT_CAP,
-  toolRunOpen,
   toolRunState,
   toolStepState,
   triedLabel,
@@ -50,6 +49,14 @@ describe("composeToolGroupLabel", () => {
     expect(
       composeToolGroupLabel(["write_file", "web_search", "web_search", "fetch"])
     ).toBe("Wrote a file, ran 2 searches, and fetched a page");
+  });
+
+  // A server has many tools with long wire names: naming each one is noise.
+  it("merges one MCP server's calls, whichever of its tools they used", () => {
+    expect(composeToolGroupLabel(["mcp__linear__SearchEntities"])).toBe("Used Linear");
+    expect(
+      composeToolGroupLabel(["mcp__linear__SearchEntities", "Read", "mcp__linear__RetrieveEntities", "mcp__linear__UpdateIssue", "mcp__google_calendar__list_events"])
+    ).toBe("Used Linear 3 times, read a file, and used Google Calendar");
   });
 
   it("collapses to 'Ran N tools' above the distinct-clause cap", () => {
@@ -187,12 +194,6 @@ describe("a run's state", () => {
     expect(withToolState("Read 6 files", "error", 1, 6)).toBe("Read 6 files (1 failed)");
     expect(withToolState("Ask for your answer", "waiting")).toBe("Ask for your answer (waiting)");
     expect(withToolState("Read a.ts", "completed")).toBe("Read a.ts");
-  });
-
-  // Steps show while a turn works and fold away once it is over, whatever the outcome.
-  it("is open only while running", () => {
-    expect(toolRunOpen("running")).toBe(true);
-    for (const state of ["completed", "error", "waiting"] as const) expect(toolRunOpen(state)).toBe(false);
   });
 
   // A failed call the agent then made again, and got through, was an attempt: the run is not failed for it.

@@ -6,7 +6,7 @@
  */
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomInt } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { Page } from "playwright";
@@ -53,11 +53,19 @@ export function workstationFolder(workdir: string, home: string, env: Record<str
 /** One edit a control makes to a copy of Workstation's source before its pages are built: the file, by its path in the package, and why. */
 export type PagePatch = { file: string; from: string; to: string; why: string };
 
-/** Workstation's pages, built from a copy of its source under `scratch` with a control's `patches` applied; each patch is printed with `say`. */
-export function buildWorkstationPages(scratch: string, patches: readonly PagePatch[] = [], say: (line: string) => void = () => undefined): string {
+/**
+ * Workstation's pages, built from a copy of its source under `scratch` with a control's `patches` applied; each patch is
+ * printed with `say`. `screenAt` is a commit whose `src/` the copy takes in place of the checkout's: the screen as it was.
+ */
+export function buildWorkstationPages(scratch: string, patches: readonly PagePatch[] = [], say: (line: string) => void = () => undefined, screenAt?: string): string {
   const root = join(scratch, "source");
   cpSync(WORKSTATION_PACKAGE, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.flow-state)$/.test(src) });
   symlinkSync(join(WORKSTATION_PACKAGE, "node_modules"), join(root, "node_modules"));
+  if (screenAt !== undefined) {
+    rmSync(join(root, "src"), { recursive: true });
+    execFileSync("tar", ["-x", "-C", root], { input: execFileSync("git", ["archive", `${screenAt}:packages/workstation`, "src"], { cwd: REPO_ROOT, maxBuffer: 1 << 28 }) });
+    say(`control: the pages' source as of ${screenAt}`);
+  }
   const tsconfig = join(root, "tsconfig.json");
   writeFileSync(tsconfig, readFileSync(tsconfig, "utf8").replace('"../../tsconfig.base.json"', JSON.stringify(join(REPO_ROOT, "tsconfig.base.json"))));
   // The build config reads its build-inputs plugin, and the repository it records, from two folders up: the checkout's.

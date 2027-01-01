@@ -40,6 +40,7 @@ import { DISPATCH_ENTRY } from "../conversation-board/board-entries";
 import type { WorkerInstallation } from "../workers/installation";
 import { MESSAGE_RECEIVED_ENTRY, TELL_TOOL, SENDS_MESSAGES_MARK, WORKER_MESSAGES_OWED_STATE } from "./keys";
 import { messageLogOf, type WorkerMessageResourceState } from "./message-log";
+import { messageFromOutside } from "./outside-text";
 
 /** The host's debt age when it keeps no wakes to say one: a day. */
 const DEFAULT_DEBT_AGE_MS = 24 * 60 * 60 * 1000;
@@ -182,6 +183,8 @@ export function dispatchMessage(ctx: BlockContext, row: WorkerMessageResourceSta
     session: row.toState === undefined ? { id: row.toSession } : { id: row.toSession, state: row.toState },
     payload: { messageId: row.id },
     from,
+    // The run it starts reaches no session it names, whichever way the text came in (FIX-2686).
+    outside: messageFromOutside(row),
     ...(waits ? { waits: true } : {})
   });
 }

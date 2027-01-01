@@ -13,7 +13,10 @@
  * same `remove`, and keeps the rest, each named with its reason
  * (`removeMergedWorktrees`, which holds the proof). Branches are kept. It
  * fetches nothing: it judges against the refs the last fetch left, and says
- * which. With `--dry-run` it removes nothing.
+ * which. With `--dry-run` it removes nothing. A worktree holding a file git
+ * ignores that nothing rebuilds (a design mockup, say) is kept: only output
+ * a build or an install makes again goes with one. `--remove <dir>` still takes
+ * one such worktree, ignored files and all.
  *
  * The host's root is the argument. The repositories asked are each clone
  * under the root, each repository a host on this root listed (from the fetch
@@ -38,6 +41,7 @@ import { pathToFileURL } from "node:url";
 import type { Command } from "commander";
 import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
 import { cursorStateRemover } from "@flow-state-dev/cursor";
+import { DATA_DIR, FLOW_STATE_DIR, HARNESS_MANAGER_DIR } from "@flow-state-dev/core/flow-state-dir";
 import {
   buildPreview,
   checkCommandsFrom,
@@ -305,6 +309,8 @@ export async function executeWorktreesCommand(rootArg: string, options: Worktree
       const report = await removeMergedWorktrees(host, {
         dryRun: options.dryRun === true,
         exclude: [process.cwd()],
+        // A worktree holding any other file git ignores stays: nobody looked at it. A run's own files go with it.
+        rebuildable: [`${FLOW_STATE_DIR}/${DATA_DIR}/${HARNESS_MANAGER_DIR}`],
         ...(options.gh !== undefined ? { gh: options.gh } : {}),
       });
       console.log(options.json === true ? JSON.stringify(report, null, 2) : formatSweep(report));

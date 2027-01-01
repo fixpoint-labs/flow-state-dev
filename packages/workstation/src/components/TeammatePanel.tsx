@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ClockIcon, GitPullRequestIcon, ListChecksIcon, PanelRightCloseIcon, RepeatIcon, type LucideIcon } from "lucide-react";
+import { BanIcon, BookOpenIcon, BrainIcon, CircleAlertIcon, ClockIcon, GitPullRequestIcon, GlobeIcon, HourglassIcon, ListChecksIcon, ListTodoIcon, MessageSquareTextIcon, PanelRightCloseIcon, PencilIcon, RepeatIcon, SearchIcon, ShieldCheckIcon, TerminalIcon, WrenchIcon, XIcon, type LucideIcon } from "lucide-react";
 import { useView } from "@flow-state-dev/react";
 import { UiFill } from "@flow-state-dev/app/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
@@ -18,6 +18,7 @@ import { taskSignal } from "@flow-state-dev/ui/components/task-signals.tsx";
 import { reasonLine, type Popup } from "./Popups";
 import { taskLabel, taskLine } from "./TaskCard";
 import { AttentionDot } from "./marks";
+import { RAIL_ON } from "./RailTabs";
 import { RailTip, RailTips } from "./RailTip";
 import { PanelSection, panelSectionListId } from "./PanelSection";
 import { PullRequestBadge, PullRequestsList } from "./PullRequestsList";
@@ -32,6 +33,8 @@ import { useFillLinks } from "./fill-links";
 import type { WorkstationPanelTabProps } from "./fill-props";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { WORKSTATION_KIT, usePluginFills } from "../lib/plugin-fills";
+import { useSidebarLook } from "../lib/sidebar-look";
+import { workTypeOf, type WorkType } from "../lib/work-type";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, openPullRequestsByTask, teammatePullRequests } from "../lib/pull-requests";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -73,6 +76,21 @@ const PANEL_COUNTED: Record<PanelTab, string> = { tasks: "active", "pull-request
 
 /** Each panel tab's icon, beside its name: drawn in the tab's own text colour, and hidden from its accessible name. */
 const PANEL_ICONS: Record<PanelTab, LucideIcon> = { tasks: ListChecksIcon, "pull-requests": GitPullRequestIcon, routines: RepeatIcon };
+
+/** The icon a compact card has for the work its run is doing. */
+const WORK_ICONS: Record<WorkType, LucideIcon> = {
+  thinking: BrainIcon,
+  command: TerminalIcon,
+  edit: PencilIcon,
+  read: BookOpenIcon,
+  search: SearchIcon,
+  fetch: GlobeIcon,
+  plan: ListTodoIcon,
+  tool: WrenchIcon,
+  check: ShieldCheckIcon,
+  start: HourglassIcon,
+  message: MessageSquareTextIcon,
+};
 
 /** The `workstation` kit's slot a plugin adds a tab of this panel with (`kit.mts`). */
 const PLUGIN_TABS = "panelTabs";
@@ -172,10 +190,13 @@ function botState(task: CodingBoardTask, section: Section): BotStatus {
  * active one's clock on this attempt, with a line saying what it is doing now,
  * and *Long-running* once it has been open a day; an ended one's age. An idle
  * card is doing nothing, so it has no clock, no activity line and no
- * *Long-running*: only what it waits on, when the row says. Then
+ * *Long-running*: only what it waits on, when the row says. With compact tasks chosen in Settings
+ * (`sidebar-look`) a card is its title, its time and its pull requests, with an icon for the work its
+ * run is doing; pointing at it shows the rest. Then
  * what this conversation's coding tasks spent. *Routines*: each clock routine
  * it files and event routine it hears, with when it next runs or what it
- * follows, and *Paused* on a paused one.
+ * follows, and *Paused* on a paused one. Only a teammate that can save a routine
+ * has the tab (`managesRoutines`).
  * The teammate's own description and *Edit* live in the conversation's header.
  */
 export function TeammatePanel({
@@ -223,6 +244,7 @@ export function TeammatePanel({
   const now = useNow(1_000, !stale);
   // Sectioned on the cards' own tick: a run whose lease lapses leaves Running as its card stops saying working.
   const groups = useMemo(() => groupTasks(tasks, cleared, now, stale), [tasks, cleared, now, stale]);
+  const compact = useSidebarLook().tasks === "compact";
   // Each section open or closed, kept per teammate; and the ones showing all their cards, for this visit only.
   const [isOpen, toggleSection] = useOpenSections(worker.id, SECTION_DEFAULTS);
   const [showingAll, setShowingAll] = useState<ReadonlySet<Section>>(new Set());
@@ -230,14 +252,16 @@ export function TeammatePanel({
   // The panel's own tabs, the open one kept per teammate; the pull requests its tasks' runs recorded, newest task first.
   const panelTabs = useRef<Record<string, HTMLButtonElement | null>>({});
   const pullRequests = useMemo(() => (board.value === undefined ? undefined : teammatePullRequests(newestFirst(board.value))), [board.value]);
-  // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines and every plugin tab always show.
+  // Tasks shows once it has a task, Pull Requests once it has a pull request; until a read answers, each shows. Routines shows on a teammate that can keep its own. Every plugin tab always shows.
   const { settled: pluginTabsSettled, fills: pluginTabs } = usePluginTabs(worker.id);
-  const visibleTabs: string[] = [
+  const withContent: string[] = [
     ...PANEL_TABS.filter((id) =>
-      id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : true,
+      id === "tasks" ? board.value === undefined || tasks.length > 0 : id === "pull-requests" ? pullRequests === undefined || pullRequests.length > 0 : worker.managesRoutines,
     ),
     ...pluginTabs.map((fill) => fill.key),
   ];
+  // With none of them, Tasks shows its empty state, so the panel always has a tab to fold to and open from.
+  const visibleTabs = withContent.length > 0 ? withContent : ["tasks"];
   const [panelTab, setPanelTab] = usePanelTab(worker.id, visibleTabs, !pluginTabsSettled);
   const pluginTab = pluginTabs.find((fill) => fill.key === panelTab);
   // A kept plugin tab whose fill hasn't been listed yet is named once it is.
@@ -306,12 +330,14 @@ export function TeammatePanel({
     // An idle one's line is only what it waits on, when the row says; never its last run's activity.
     const doing = idle ? waitsOnLine(t) || undefined : !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t, now, stale);
     const prs = openPullRequests.get(t.id) ?? [];
+    const mark = compact ? compactMark(status, section, doing, signal?.kind === "quiet") : undefined;
     return (
       <li key={t.id} className="relative">
         <PanelCard
           open={t.id === openTask}
           label={coding ? taskLabel(line, runs) : line}
           data={{ "data-task": status }}
+          tip={compact ? { label: coding ? t.title : line, hint: [words?.text, doing].filter(Boolean).join(" · "), note: [...meta, ...(long ? ["Long-running"] : [])].join(" · ") } : undefined}
           onClick={() => onOpen({ kind: "task", sessionId, taskId: t.id })}
           anchor={<TaskAnchor sessionId={sessionId} taskId={t.id} />}
           // A stale feed greys the whole card: STALE_CLASS only reaches descendants.
@@ -327,24 +353,37 @@ export function TeammatePanel({
                 <Avatar look={lookOf(workerOf(t))} size="sm" state={botState(t, section)} />
               </span>
             )}
-            <span className="mr-auto line-clamp-2 text-sm leading-snug font-medium" title={line}>
+            <span className="mr-auto line-clamp-2 text-sm leading-snug font-medium" title={compact ? undefined : line}>
               {coding ? t.title : line}
             </span>
-            {elapsed === undefined ? null : (
-              <span className={cn("shrink-0 pt-px font-mono text-xs tabular-nums", active && signal?.kind !== "idle" ? "text-brand" : "text-text-3")} data-elapsed>
-                {elapsed}
+            <span className="flex shrink-0 flex-col items-end gap-1">
+              <span className="flex items-center gap-1.5">
+                {mark === undefined ? null : <mark.Icon aria-hidden data-work={mark.work} className={cn("size-3.5 shrink-0", mark.tone)} />}
+                {elapsed === undefined ? null : (
+                  <span className={cn("pt-px font-mono text-xs tabular-nums", active && signal?.kind !== "idle" ? "text-brand" : "text-text-3")} data-elapsed>
+                    {elapsed}
+                  </span>
+                )}
               </span>
-            )}
+              {/* A compact card's pull request badges go under its time, beside a two-line title: their space, kept by the same words. */}
+              {compact && prs.length > 0 ? (
+                <span aria-hidden className="invisible flex max-w-28 gap-1.5 overflow-hidden font-mono text-xs leading-4">
+                  {prs.map((pr) => (
+                    <span key={`${pr.repository ?? ""}#${pr.number}`} className="px-1.5">{`#${pr.number}`}</span>
+                  ))}
+                </span>
+              ) : null}
+            </span>
           </span>
           {/* What it is doing now, on one fixed-height line, so the list never jumps as the line changes. */}
           {/* An idle card draws the line only when it names what the task waits on. */}
-          {active || doing !== undefined ? (
+          {!compact && (active || doing !== undefined) ? (
             <span className="-mt-1 block h-4 truncate text-xs leading-4 text-text-3" data-now={active ? "" : undefined} data-waits-on={idle ? "" : undefined} title={doing}>
               {doing}
             </span>
           ) : null}
           {/* A done or idle card is one line: what it was and how long it took. What it ran on and spent is in its sheet. */}
-          {slim ? null : (
+          {slim || compact ? null : (
             <span className="flex min-w-0 items-center gap-2 text-xs text-text-3">
               {meta.length > 0 ? <span className="min-w-0 truncate font-mono">{meta.join(" · ")}</span> : null}
               <span className="ml-auto flex shrink-0 items-center gap-2">
@@ -362,10 +401,10 @@ export function TeammatePanel({
             </span>
           )}
           {/* A line kept for the pull request badges, drawn over it below: a link can't sit inside the card's button. */}
-          {prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
+          {!compact && prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
         </PanelCard>
         {prs.length > 0 ? (
-          <span className={cn("absolute right-3 bottom-2.5 left-3 flex h-4 items-center gap-1.5 overflow-hidden", stale && STALE_CLASS)} data-task-pull-requests>
+          <span className={cn("absolute right-3 bottom-2.5 flex h-4 items-center gap-1.5 overflow-hidden", compact ? "max-w-28" : "left-3", stale && STALE_CLASS)} data-task-pull-requests>
             {prs.map((pr) => (
               <PullRequestBadge key={`${pr.repository ?? ""}#${pr.number}`} pr={pr} />
             ))}
@@ -411,6 +450,7 @@ export function TeammatePanel({
             <section aria-label="Tasks" className="flex flex-col gap-3">
               <CodingSpend tasks={tasks.filter((t) => isCoding(workerOf(t)))} />
               {tasks.length === 0 ? <p className="text-xs text-text-3">{`${name} hasn't started any tasks yet.`}</p> : null}
+              <RailTips>
               {SECTIONS.map(({ id, label }) => {
                 const all = groups[id];
                 if (all.length === 0) return null;
@@ -457,6 +497,7 @@ export function TeammatePanel({
                   </PanelSection>
                 );
               })}
+              </RailTips>
             </section>
           ) : null}
           {panelTab === "routines" ? (
@@ -535,7 +576,7 @@ export function TeammatePanel({
               }}
               className={cn(
                 "relative flex size-9 flex-col items-center justify-center rounded-md border border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-ring",
-                selected && !folded ? "border-border bg-card text-foreground shadow-(--shadow-card)" : "text-text-2 hover:bg-accent hover:text-foreground",
+                selected && !folded ? RAIL_ON : "text-text-2 hover:bg-accent hover:text-foreground",
               )}
             >
               {Icon === undefined ? (
@@ -544,7 +585,7 @@ export function TeammatePanel({
                 <Icon aria-hidden data-tab-icon={id} className="size-4 shrink-0" />
               )}
               {count > 0 ? (
-                <span aria-hidden className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-xs leading-none text-text-2 tabular-nums">
+                <span aria-hidden className={cn("absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-muted px-1 font-mono text-xs leading-none text-text-2 tabular-nums", selected && !folded && "bg-card text-foreground ring-2 ring-inspector")}>
                   {count}
                 </span>
               ) : null}
@@ -664,6 +705,22 @@ function CodingSpend({ tasks }: { tasks: readonly CodingBoardTask[] }) {
       </span>
     </p>
   );
+}
+
+/**
+ * A compact card's one icon, in place of its words: the work a running task is doing (`doing`, its now line), red once
+ * it has gone quiet; how a failed or cancelled one ended. One waiting on you has its section's dot, and an idle
+ * or completed one nothing more to say.
+ */
+function compactMark(status: ReturnType<typeof taskStatus>, section: Section, doing: string | undefined, quiet: boolean): { work: WorkType | "quiet" | "failed" | "cancelled"; Icon: LucideIcon; tone: string } | undefined {
+  if (section === "running") {
+    if (quiet) return { work: "quiet", Icon: CircleAlertIcon, tone: "text-danger" };
+    const work = workTypeOf(doing ?? "");
+    return { work, Icon: WORK_ICONS[work], tone: "text-text-3" };
+  }
+  if (status === "failed") return { work: status, Icon: XIcon, tone: "text-destructive" };
+  if (status === "cancelled") return { work: status, Icon: BanIcon, tone: "text-text-3" };
+  return undefined;
 }
 
 /**

@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { OBSERVED_PULL_REQUESTS, pullRequestKey, writePullRequests, type PullRequestCollection } from "@flow-state-dev/core/harness";
+import { keepBytesForUser } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { untakenSteers } from "@flow-state-dev/orchestration/internal";
 import { openHolds, type Task } from "@flow-state-dev/orchestration/tasks";
@@ -728,5 +729,126 @@ describe("the access a coding run is fed", () => {
     await line(lab, "also fix the lint");
     await run(lab);
     expect(lab.seen.map((seen) => seen.access)).toEqual([undefined, undefined]);
+  }, 60_000);
+});
+
+// FIX-3461 D3. While a pull request is open, this copy is the only place its task's words, checks and screenshots can be read.
+describe("a task's result, kept until its next run finishes", () => {
+  const CHECK = { command: "pnpm test", exitCode: 0, timedOut: false, skipped: false, durationMs: 5, tail: "ok" };
+  /** A manager whose every finished run reports a check and one new screenshot, over a scripted harness. */
+  const shootingLab = (script: HarnessStep[]) => {
+    let shot = 0;
+    return claimHost({
+      mode: "claim",
+      script,
+      manager: {
+        awaitPullRequests: true,
+        mode: {
+          name: PHASE,
+          instructions: (run: { task: { goal: string } }) => run.task.goal,
+          doneWhen: {
+            check: async (run: { ctx: object }) => {
+              const [file] = await keepBytesForUser(run.ctx, [{ bytes: new TextEncoder().encode(`shot ${++shot}`), mediaType: "image/png" }]);
+              return { done: true, checks: [CHECK], screenshots: { screens: [{ name: "page", change: "added", before: null, after: file!.data }], leftOut: 0, problem: null } };
+            },
+          },
+        },
+      },
+    });
+  };
+  const seed = (lab: Lab, id: string, more: Record<string, unknown> = {}) => lab.seed({ ...AT, id, goal: "fix the bug", input: {}, ...more });
+  const turn = async (lab: Lab, id = "t1") => (await lab.runAttempt(CONVERSATIONS, id, "conv-a")).result;
+  const result = (lab: Lab, id = "t1") => lab.result(CONVERSATIONS, id, "conv-a");
+  const shotOf = (kept: Awaited<ReturnType<typeof result>>) => kept!.screenshots!.screens[0]!.after!;
+
+  it("shows the run's words, checks and screenshots while the pull request is open, and drops the images alone when it merges", async () => {
+    setGh({ listed: [7], states: { 7: "open" } });
+    const lab = shootingLab([{ answer: "Fixed the total." }]);
+    await seed(lab, "t1");
+    await turn(lab);
+
+    const open = await result(lab);
+    expect(open).toMatchObject({ answer: "Fixed the total.", checks: [CHECK] });
+    expect(await lab.holdsFiles([shotOf(open)])).toEqual([true]);
+
+    setGh({ listed: [7], states: { 7: "merged" } });
+    await deliver(lab, "Pull request #7 was merged.");
+    await turn(lab);
+    expect((await row(lab)).status).toBe("done");
+    expect(await result(lab)).toMatchObject({ answer: "Fixed the total.", checks: [CHECK], screenshots: null });
+    expect(await lab.holdsFiles([shotOf(open)])).toEqual([false]);
+  }, 60_000);
+
+  it("drops them when the pull request closes unmerged, which cancels the task", async () => {
+    setGh({ listed: [7], states: { 7: "open" } });
+    const lab = shootingLab([]);
+    await seed(lab, "t1");
+    await turn(lab);
+    const shot = shotOf(await result(lab));
+    setGh({ listed: [7], states: { 7: "closed" } });
+    await deliver(lab, "Pull request #7 was closed.");
+    await turn(lab);
+    expect((await row(lab)).status).toBe("cancelled");
+    expect(await lab.holdsFiles([shot])).toEqual([false]);
+  }, 60_000);
+
+  // A teammate's own cancel is told to nobody, so nothing else would ever delete that task's images.
+  it("drops those of a task cancelled with nobody told, when the board's next run finishes, and no open task's", async () => {
+    setGh({ listed: [7], states: { 7: "open" } });
+    const lab = shootingLab([]);
+    for (const id of ["t1", "t2", "t3"]) await seed(lab, id);
+    await turn(lab, "t1");
+    await turn(lab, "t2");
+    const [cancelled, open] = [shotOf(await result(lab, "t1")), shotOf(await result(lab, "t2"))];
+    await lab.act("cancel", { ...AT, id: "t1" });
+    expect(await lab.holdsFiles([cancelled, open])).toEqual([true, true]);
+    await turn(lab, "t3");
+    expect(await lab.holdsFiles([cancelled, open])).toEqual([false, true]);
+    expect((await result(lab, "t1"))!.answer).not.toBeNull();
+  }, 60_000);
+
+  it("replaces them with the next finished run's, and a run that fails leaves the last finished one's", async () => {
+    setGh({ listed: [7], states: { 7: "open" } });
+    const lab = shootingLab([{ answer: "First." }, { answer: "Second." }, { throws: "the harness failed" }]);
+    await seed(lab, "t1");
+    await turn(lab);
+    const first = shotOf(await result(lab));
+    await line(lab, "change the label");
+    await turn(lab);
+    const second = await result(lab);
+    expect(second).toMatchObject({ answer: "Second." });
+    // One run's set is kept, never two.
+    expect(await lab.holdsFiles([first, shotOf(second)])).toEqual([false, true]);
+
+    await line(lab, "and the colour");
+    await turn(lab);
+    expect(lab.seen).toHaveLength(3);
+    expect(await row(lab)).toMatchObject({ status: "queued", feedback: expect.stringContaining("the harness failed") });
+    expect(await result(lab)).toEqual(second);
+    expect(await lab.holdsFiles([shotOf(second)])).toEqual([true]);
+  }, 60_000);
+
+  it("belongs to one task: a follow-up shares the run record and leaves its first task's words", async () => {
+    setGh({ listed: [7], states: { 7: "merged" } });
+    const lab = shootingLab([{ answer: "The first task." }, { answer: "The follow-up." }]);
+    await seed(lab, "t1");
+    await turn(lab);
+    await seed(lab, "t2", { followUpOf: "t1" });
+    await turn(lab, "t2");
+    expect([(await result(lab))?.answer, (await result(lab, "t2"))?.answer]).toEqual(["The first task.", "The follow-up."]);
+  }, 60_000);
+
+  it("ending one task never deletes another's screenshots", async () => {
+    setGh({ listed: [7], states: { 7: "open" } });
+    const lab = shootingLab([]);
+    await seed(lab, "t1");
+    await seed(lab, "t2");
+    await turn(lab);
+    await turn(lab, "t2");
+    const shots = [shotOf(await result(lab)), shotOf(await result(lab, "t2"))];
+    setGh({ listed: [7], states: { 7: "closed" } });
+    await lab.act("deliver", { ...AT, id: "t2", message: "Pull request #7 was closed." });
+    await turn(lab, "t2");
+    expect(await lab.holdsFiles(shots)).toEqual([true, false]);
   }, 60_000);
 });

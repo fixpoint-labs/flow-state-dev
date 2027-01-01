@@ -12,7 +12,7 @@ import { workstation } from "../kit.mts";
 import { DEFAULT_MODEL, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
 import { HARNESS_SETTING_GONE } from "./config-schema.ts";
 import { enabledModels } from "./model-list.ts";
-import type { LandOn, WorkIn } from "@flow-state-dev/harness-manager/kit";
+import type { LandOn, ModelsByHarness, WorkDestination } from "@flow-state-dev/harness-manager/kit";
 
 /** The port `flow-state start` listens on when `--port` names none. */
 export const DEFAULT_PORT = 4400;
@@ -42,6 +42,7 @@ export function openWorkstationFolder(workingRoot: string = process.cwd()) {
 /** The variable each setting is pinned by. */
 const SETTING_VARIABLES = {
   name: "WORKSTATION_NAME",
+  address: "WORKSTATION_ADDRESS",
   model: "WORKSTATION_MODEL",
   models: "WORKSTATION_MODELS",
   coding: "WORKSTATION_CODING",
@@ -68,6 +69,8 @@ export interface PinnedSetting {
 /** The settings the server is built from: the kit's, the variables over them, the defaults under both. */
 export interface ResolvedSettings {
   readonly name: string;
+  /** The app's own web address, when it is opened from another machine. */
+  readonly address: string | undefined;
   readonly model: string;
   /** The only models Workstation calls (`enabledModels`). */
   readonly models: readonly string[];
@@ -90,8 +93,10 @@ export interface ResolvedSettings {
   /** Whether Codex runs are sandboxed to their checkout. */
   readonly codexSandbox: boolean;
   /** Where a coding task works, and where its commits go, when it doesn't say. */
-  readonly codingWorkIn: WorkIn;
+  readonly codingWorkIn: WorkDestination["workIn"];
   readonly codingLandOn: LandOn;
+  /** The models each coding agent's tasks run on when they name none. */
+  readonly codingModels: ModelsByHarness;
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
   /** Whether the DevTool has a tab. */
@@ -144,6 +149,7 @@ export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly
   const model = s.model ?? DEFAULT_MODEL;
   return {
     name: s.name ?? "Workstation",
+    address: s.address,
     model,
     models: enabledModels({ model, models: s.models, off: s.modelsOff, added: s.modelsAdded }),
     routeFirst: s.routeFirst ?? {},
@@ -163,6 +169,7 @@ export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly
     codexSandbox: s.codexSandbox ?? false,
     codingWorkIn: s.codingWorkIn ?? "worktree",
     codingLandOn: s.codingLandOn ?? "pull-request",
+    codingModels: s.codingModels ?? {},
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
     devtool: s.devtool ?? false,

@@ -1,23 +1,22 @@
 // FIX-3190: `add` and `pack` list a plugin's tree once, and `add` reads each
 // file once for its size and its hash, so what is shown, counted, hashed and
 // installed is one listing.
-import { execFileSync } from "node:child_process";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { list } from "tar";
 import { describe, expect, it, vi } from "vitest";
 import * as folder from "@flow-state-dev/engine/folder";
 import { addPlugin, packPlugin } from "../src/host/index";
-import { useSandbox } from "./helpers";
+import { makeArchive, useSandbox } from "./helpers";
 
 vi.mock("@flow-state-dev/engine/folder", async (importOriginal) => {
   const real = await importOriginal<typeof import("@flow-state-dev/engine/folder")>();
-  return { ...real, listFiles: vi.fn(real.listFiles), treeHash: vi.fn(real.treeHash), hashFiles: vi.fn(real.hashFiles) };
+  return { ...real, listFiles: vi.fn(real.listFiles), treeHash: vi.fn(real.treeHash), readPluginTree: vi.fn(real.readPluginTree) };
 });
 
 const listed = vi.mocked(folder.listFiles);
 const hashed = vi.mocked(folder.treeHash);
-const passed = vi.mocked(folder.hashFiles);
+const passed = vi.mocked(folder.readPluginTree);
 const box = useSandbox();
 const APP = resolve(import.meta.dirname, "..");
 const allow = () => true;
@@ -50,7 +49,7 @@ describe("add, in one pass over the tree", () => {
     passed.mockClear();
     await addPlugin(file, { workingRoot: box.root, scope: "user", principals: "single", allow });
     expect(passed).toHaveBeenCalledTimes(1);
-    const options = passed.mock.calls[0]![2];
+    const options = passed.mock.calls[0]![1]?.cap;
     expect(options?.maxBytes).toBe(20 * 1024 * 1024);
     expect(options?.tooLarge().message).toBe(`${file} holds more than 20 MB; a plugin holds at most that.`);
   });
@@ -59,7 +58,7 @@ describe("add, in one pass over the tree", () => {
   it("enables the hash of the files it installs, when the listing passes over an entry the drop left behind", async () => {
     const dir = plugin({ ".GIT/config": "[core]\n" });
     const tgz = join(box.root, "upper-git.fsd-plugin");
-    execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "notes", ".GIT"]);
+    await makeArchive(tgz, dir, ["package.json", "notes", ".GIT"]);
     let shown: { files: readonly string[]; hash: string } | undefined;
     const added = await addPlugin(tgz, { workingRoot: box.root, scope: "user", principals: "single", allow: (tree) => ((shown = tree), true) });
     if (!added.added) throw new Error("not added");
