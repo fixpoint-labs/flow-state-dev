@@ -8,12 +8,13 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
+import { createHearEnding } from "./coders";
 import { createFlow } from "./flow";
 import { allKinds, besideSlot, kindsSlot } from "./kinds";
 import { createMixin } from "./mixin";
 
 const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars", panelTabs: "workstation.panelTabs", replyButtons: "workstation.replyButtons" } } as const;
-const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } } as const;
+const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", taskSettled: "workforce.hooks.taskSettled" } } as const;
 const CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } } as const;
 
 /** A screen's file in this plugin's `ui/`. */
@@ -26,6 +27,7 @@ export default defineKit({
   contributes: (input) =>
     ({
       [WORKFORCE.slots.uses]: [createMixin(allKinds(input.slots.kinds as never))],
+      [WORKFORCE.slots.taskSettled]: [createHearEnding(allKinds(input.slots.kinds as never))],
       [WORKSTATION.slots.pages]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("main-page.tsx") } },
       [WORKSTATION.slots.sidebars]: { artifacts: { title: "Artifacts", icon: "layers", opens: "artifacts", entry: ui("main-list.tsx") } },
       [WORKSTATION.slots.panelTabs]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("conversation-tab.tsx") } },

@@ -1,5 +1,5 @@
 /** An artifact's own conversation with Maker, beside it: what was said, what Maker is doing, each version where it was made, and the box to write in. */
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ApprovalRenderer,
   conversationLines,
@@ -17,10 +17,11 @@ import {
   type ItemLine,
   type RendererRegistry,
 } from "@flow-state-dev/react";
-import { Button, Problem, errorText, useTeam } from "@flow-state-dev/workstation/plugin-ui";
-import { MAKER, useArriving, useSay, useStart, useTurns, useWorkforce } from "./api";
+import { FILED_TASK_DATA_TYPE, TASK_RESULT_DATA_TYPE } from "@flow-state-dev/workforce/browser";
+import { Button, Problem, errorText, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { MAKER, useArriving, useCoding, useNames, useSay, useStart, useTurns, useWorkforce } from "./api";
 import { exactly, when } from "./bits";
-import type { Artifact } from "./rules";
+import { isCoder, type Artifact } from "./rules";
 import SavedCard from "./saved-card";
 import { asksUser, did, doing, fromVersion, inOrder, lasting, readFrom, type Used } from "./steps";
 
@@ -43,6 +44,8 @@ export interface ChatProps {
   readonly onChanges: (n: number) => void;
   /** Maker saved something this page hasn't read yet. */
   readonly onSaved: () => void;
+  /** Opens a task as Workstation does. */
+  readonly openTask?: WorkstationLinks["openTask"];
   /** Something was sent, so what comes next is about the newest version. */
   readonly onSent: () => void;
 }
@@ -58,7 +61,13 @@ function Waiting(props: Parameters<typeof ApprovalRenderer>[0]) {
   );
 }
 
-type Shown = Pick<ChatProps, "artifact" | "older" | "onVersion" | "onChanges" | "onSaved"> & { readonly retry: (turn: string) => void };
+type Shown = Pick<ChatProps, "artifact" | "older" | "onVersion" | "onChanges" | "onSaved" | "openTask"> & {
+  readonly retry: (turn: string) => void;
+  /** How each task that ended here did, by its id. */
+  readonly endings: ReadonlyMap<string, string>;
+  /** Workstation's own lines. */
+  readonly lines?: Readonly<Record<string, unknown>>;
+};
 const Around = createContext<Shown | undefined>(undefined);
 
 /** Where Maker saved a version: one line that puts it on screen. */
@@ -90,6 +99,39 @@ function VersionLine({ item }: { item: { value: { id: string; version: number } 
   );
 }
 
+interface TaskItem {
+  readonly value: { readonly taskId: string; readonly assignee?: string; readonly from?: string };
+}
+/** Workstation's own line for a task no coding agent has. */
+function Own({ of, item }: { of: string; item: TaskItem }) {
+  const Line = useContext(Around)!.lines?.[of] as ((props: { item: TaskItem }) => ReactNode) | undefined;
+  return Line === undefined ? null : <Line item={item} />;
+}
+const ENDED: Readonly<Record<string, string>> = { completed: "Finished", errored: "Didn’t finish", cancelled: "Stopped" };
+/** What Maker gave a coding agent to make, in one line from beginning to end. What came of it is the version's own line. */
+function HandedLine({ item }: { item: TaskItem }) {
+  const { endings, openTask } = useContext(Around)!;
+  const names = useNames();
+  const { taskId, assignee } = item.value;
+  const ending = endings.get(taskId);
+  const task = useCoding().find((one) => one.taskId === taskId);
+  const on = ending === undefined && task !== undefined && task.state !== "failed";
+  const now = useClock(on);
+  if (!isCoder(assignee)) return <Own of={FILED_TASK_DATA_TYPE} item={item} />;
+  const said = ending !== undefined ? ENDED[ending] : task === undefined ? "" : task.state === "failed" ? ENDED.errored : task.state === "waiting" ? "Has a question for you" : task.state === "queued" ? "Waiting to start" : `Making it, ${lasting(now - task.at)}`;
+  return (
+    <div className="af-made" data-on={on || undefined}>
+      <span>
+        <strong>{names(assignee!)}</strong>
+        <span>{said}</span>
+      </span>
+      {task === undefined || openTask === undefined ? null : <Button onClick={() => openTask({ sessionId: task.sessionId, taskId })}>{task.state === "waiting" ? "Answer it" : "Open"}</Button>}
+    </div>
+  );
+}
+/** The end of a task. A coding agent's own line says it already. */
+const EndLine = ({ item }: { item: TaskItem }) => (isCoder(item.value.from) ? null : <Own of={TASK_RESULT_DATA_TYPE} item={item} />);
+
 /** What Maker did between two messages, as one quiet line. */
 function Steps({ items }: { items: readonly unknown[] }) {
   const said = did(items as readonly Used[]);
@@ -111,16 +153,24 @@ const Stopped = () => <p className="af-did">You stopped it.</p>;
 /** Workstation's own way of drawing a conversation, but for what this one says in fewer words. */
 function useRenderers(): RendererRegistry {
   const { renderers } = useFlowContext();
-  return useMemo(() => ({ ...renderers, suspension: Waiting, error: Failed, stopped: Stopped, data: { ...renderers?.data, "artifacts:saved": VersionLine } }) as unknown as RendererRegistry, [renderers]);
+  return useMemo(() => ({ ...renderers, suspension: Waiting, error: Failed, stopped: Stopped, data: { ...renderers?.data, "artifacts:saved": VersionLine, [FILED_TASK_DATA_TYPE]: HandedLine, [TASK_RESULT_DATA_TYPE]: EndLine } }) as unknown as RendererRegistry, [renderers]);
+}
+
+/** The time, each second while `on`. */
+function useClock(on: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [on]);
+  return now;
 }
 
 /** What Maker is doing, and for how long. */
 function Working({ items, teammate, since }: { items: readonly Used[]; teammate: boolean; since?: number }) {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useClock(true);
   return (
     <p className="af-now" role="status">
       <span className="af-dots" aria-hidden="true">
@@ -139,7 +189,7 @@ function Working({ items, teammate, since }: { items: readonly Used[]; teammate:
 const worded = (line: ItemLine): ItemLine =>
   line.kind !== "user" ? line : { ...line, item: { ...line.item, content: line.item.content.map((part) => (part.type !== "output_text" ? part : { ...part, text: ((one) => (one.older === undefined ? one.words : `Version ${one.older}: ${one.words}`))(readFrom(part.text)) })) } };
 
-export function Chat({ session, artifact, older, hint, asked, onVersion, onChanges, onSaved, onSent }: ChatProps) {
+export function Chat({ session, artifact, older, hint, asked, onVersion, onChanges, onSaved, onSent, openTask }: ChatProps) {
   const page = useFlowContext();
   const renderers = useRenderers();
   const workforce = useWorkforce();
@@ -225,7 +275,8 @@ export function Chat({ session, artifact, older, hint, asked, onVersion, onChang
     return () => window.removeEventListener("keydown", onKey, true);
   }, [busy]);
 
-  const around: Shown = { artifact, older, onVersion, onChanges, onSaved, retry: (turn) => void workforce.retryTurn(here!, turn).catch((error: unknown) => setProblem(errorText(error))) };
+  const endings = useMemo(() => new Map((feed?.items ?? []).flatMap((item) => (item.type === "data" && item.dataType === TASK_RESULT_DATA_TYPE ? [((value) => [value.taskId, value.ending] as const)(item.value as { taskId: string; ending: string })] : []))), [feed?.items]);
+  const around: Shown = { artifact, older, onVersion, onChanges, onSaved, openTask, endings, lines: page.renderers?.data as Shown["lines"], retry: (turn) => void workforce.retryTurn(here!, turn).catch((error: unknown) => setProblem(errorText(error))) };
   const loading = here !== undefined && feed?.items === undefined && !feed?.error;
   return (
     <FlowProvider userId={page.userId} baseUrl={page.baseUrl} apiPath={page.apiPath} fetcher={page.fetcher} flowKind={flow ?? "agent"} sessionId={here} renderers={renderers}>

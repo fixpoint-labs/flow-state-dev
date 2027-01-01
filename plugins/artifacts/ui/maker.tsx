@@ -1,7 +1,7 @@
 /** Asking Maker for something new, and everything it has going. */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { useAct, useHidden, useRecentTalks, useTurns, useWaitsForUser, useWork } from "./api";
+import { codingIn, useAct, useCoding, useHidden, useNames, useRecentTalks, useTurns, useWaitsForUser, useWork, type Work } from "./api";
 import { exactly, when } from "./bits";
 import { inTalk, type Listed, type Making } from "./rules";
 
@@ -133,16 +133,19 @@ function WorkLine({ line }: { line: Line }) {
 }
 
 /** A conversation with Maker, while it goes on, waits for the user, or ended in a failure nobody put away. With `onDrop`, nothing is made in it yet, so it stays until something is. */
-function TalkLine({ session, title, at, hidden, onOpen, onHide, onDrop }: { session: string; title: string; at?: number; hidden: ReadonlySet<string>; onOpen: () => void; onHide: (turn: string) => void; onDrop?: () => void }) {
+function TalkLine({ session, title, at, hidden, coding, onOpen, onHide, onDrop }: { session: string; title: string; at?: number; coding: Work | undefined; hidden: ReadonlySet<string>; onOpen: () => void; onHide: (turn: string) => void; onDrop?: () => void }) {
   const turns = useTurns(session);
   // One that still goes on, before a newer one that ended.
   const last = turns?.findLast((turn) => turn.status === "in_progress") ?? turns?.findLast((turn) => turn.status === "suspended") ?? turns?.at(-1);
+  const names = useNames();
   const asks = useWaitsForUser(session, last?.status === "suspended");
   if (last === undefined)
     return turns === undefined || onDrop === undefined ? null : <WorkLine line={{ key: session, title, at: at!, open: onOpen, state: "waiting", said: "Your words didn’t reach Maker", drop: onDrop }} />;
   const line = { key: session, title, at: at ?? last.startedAt, open: onOpen };
   if (last.status === "in_progress") return <WorkLine line={{ ...line, state: "working", said: "" }} />;
   if (last.status === "suspended") return <WorkLine line={{ ...line, ...(asks ? { state: "waiting", said: "Needs your answer" } : { state: "working", said: asks === undefined ? "Waiting" : "Waiting for a teammate’s answer" }) }} />;
+  // Maker's own turn is over while the coding agent it gave the work to goes on.
+  if (coding !== undefined) return <WorkLine line={{ ...line, state: coding.state, said: coding.state === "waiting" ? `${names(coding.assignee)} has a question for you` : `${names(coding.assignee)} is making it` }} />;
   if (last.status === "failed" && !hidden.has(last.id)) return <WorkLine line={{ ...line, state: "failed", said: last.error?.message ?? "It doesn’t say why.", drop: onDrop ?? (() => onHide(last.id)) }} />;
   return onDrop === undefined ? null : <WorkLine line={{ ...line, state: "waiting", said: last.status === "aborted" ? "You stopped it before anything was made" : "Maker answered, and nothing is made yet", drop: onDrop }} />;
 }
@@ -153,16 +156,17 @@ export function Tasks({ artifacts, making, openTask, onOpen, onChanged }: { arti
   const act = useAct();
   const work = useWork().filter((one) => !hidden.has(one.taskId));
   const talks = useRecentTalks(artifacts);
+  const coding = useCoding();
   const id = useId();
   return (
     <section aria-labelledby={id} className="af-doing">
       <h3 id={id}>Maker’s work</h3>
       <ul className="af-list af-tasks">
         {[...making].reverse().map((one) => (
-          <TalkLine key={one.session} session={one.session} title={one.text} at={one.at} hidden={NONE} onOpen={() => onOpen(inTalk(one.session))} onHide={hide} onDrop={() => void act("dropTalk", { session: one.session }).then(onChanged, () => undefined)} />
+          <TalkLine key={one.session} session={one.session} title={one.text} at={one.at} hidden={NONE} coding={codingIn(coding, one.session)} onOpen={() => onOpen(inTalk(one.session))} onHide={hide} onDrop={() => void act("dropTalk", { session: one.session }).then(onChanged, () => undefined)} />
         ))}
         {talks.map(({ session, artifact }) => (
-          <TalkLine key={session} session={session} title={artifact.title} hidden={hidden} onOpen={() => onOpen(artifact.id)} onHide={hide} />
+          <TalkLine key={session} session={session} title={artifact.title} hidden={hidden} coding={codingIn(coding, session)} onOpen={() => onOpen(artifact.id)} onHide={hide} />
         ))}
         {work.map(({ taskId, sessionId, ...one }) => (
           <WorkLine key={sessionId + taskId} line={{ ...one, key: taskId, said: one.state === "waiting" ? `Needs your answer. ${one.said}` : one.said, open: () => openTask({ sessionId, taskId }), ...(one.state === "failed" ? { drop: () => hide(taskId) } : {}) }} />

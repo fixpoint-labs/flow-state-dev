@@ -5,7 +5,7 @@ import { errorText, useLive, useRun, useTeam, type WorkstationLinks } from "@flo
 import { useClient, useView } from "@flow-state-dev/react";
 import { createWorkforceClient, sessionTurnsViewRef, workerSessionsViewRef, type WorkforceClient } from "@flow-state-dev/workforce/browser";
 import { NO_TALK, type Talk as Commented } from "./comments";
-import { LIMITS, oneLine, type Artifact, type Listed, type Making, type Version } from "./rules";
+import { isCoder, LIMITS, oneLine, type Artifact, type Listed, type Making, type Version } from "./rules";
 import type { UserVoice } from "./user-voice";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
@@ -290,10 +290,11 @@ export function useWaitsForUser(session: string, stopped: boolean): boolean | un
 const talksView = workerSessionsViewRef();
 /** The user's conversations with Maker, the newest first after its main one. */
 const useTalks = () => useView(talksView, { worker: MAKER }, { client: useClient(), pollIntervalMs: EVERY }).value;
-/** The conversations where Maker works now. */
+/** The conversations where Maker works now, or a coding agent for it. */
 export function useWorking(): ReadonlySet<string> {
   const talks = useTalks();
-  return useMemo(() => new Set((talks ?? []).flatMap((one) => (one.running ? [one.id] : []))), [talks]);
+  const coding = useCoding();
+  return useMemo(() => new Set([...(talks ?? []).flatMap((one) => (one.running ? [one.id] : [])), ...coding.flatMap((one) => (one.state === "failed" ? [] : [one.sessionId]))]), [talks, coding]);
 }
 
 /** Work that failed is listed this long, in milliseconds. */
@@ -314,11 +315,12 @@ export function useRecentTalks(artifacts: readonly Listed[]): readonly { readonl
 
 type Listing = { id: string; ownerSessionId: string; title: string; status: string; assignee: string | null; error: string | null; run: { sessionId: string } | null; createdAt: number | null; updatedAt: number | null };
 type Inbox = { tasks: readonly Listing[]; items: readonly { task: { board: string; taskId: string } | null; holds: readonly { ask: { prompt: string } }[] }[] };
-/** One of the tasks Maker was given by a teammate. */
+/** One of the tasks Maker was given by a teammate, or gave a coding agent. */
 export interface Work {
   /** The conversation the task stands in. */
   readonly sessionId: string;
   readonly taskId: string;
+  readonly assignee: string;
   readonly title: string;
   readonly state: "queued" | "working" | "waiting" | "failed";
   /** What it asks, or why it failed. */
@@ -326,22 +328,31 @@ export interface Work {
   /** When it was filed, or failed. */
   readonly at: number;
 }
-/** Every task Maker has open, and those that failed lately: what waits for the user first, then the newest. */
-export function useWork(): readonly Work[] {
+/** Every task open here that `of` takes, and those that failed lately: what waits for the user first, then the newest. `undefined` until read. */
+function useTasksOf(of: (assignee: string | null) => boolean): readonly Work[] | undefined {
   // Without the finished ones, which can be many.
   const { value } = useLive<Inbox>("workforce-roster", "inbox");
   return useMemo(() => {
-    const asked = new Map((value?.items ?? []).flatMap((item) => (item.task === null ? [] : [[item.task.board + item.task.taskId, item.holds[0]?.ask.prompt ?? ""] as const])));
-    const work = (value?.tasks ?? [])
-      .filter((task) => task.assignee === MAKER)
+    if (value === undefined) return undefined;
+    const asked = new Map(value.items.flatMap((item) => (item.task === null ? [] : [[item.task.board + item.task.taskId, item.holds[0]?.ask.prompt ?? ""] as const])));
+    const work = value.tasks
+      .filter((task) => of(task.assignee))
       .map((task): Work => {
         const asks = asked.get(`${task.ownerSessionId}.tasks${task.id}`);
         const state = task.status === "failed" ? "failed" : asks !== undefined ? "waiting" : task.run === null ? "queued" : "working";
-        return { sessionId: task.ownerSessionId, taskId: task.id, title: task.title, state, said: state === "failed" ? (task.error ?? "") : (asks ?? ""), at: (state === "failed" ? task.updatedAt : task.createdAt) ?? 0 };
+        return { sessionId: task.ownerSessionId, taskId: task.id, assignee: task.assignee!, title: task.title, state, said: state === "failed" ? (task.error ?? "") : (asks ?? ""), at: (state === "failed" ? task.updatedAt : task.createdAt) ?? 0 };
       });
     return work.filter((one) => one.state !== "failed" || Date.now() - one.at < RECENT).sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || b.at - a.at);
-  }, [value]);
+  }, [value, of]);
 }
+const isMaker = (assignee: string | null) => assignee === MAKER;
+const NO_WORK: readonly Work[] = [];
+/** The tasks Maker was given. */
+export const useWork = (): readonly Work[] => useTasksOf(isMaker) ?? NO_WORK;
+/** The tasks coding agents have open, and those that failed lately, from every conversation. */
+export const useCoding = (): readonly Work[] => useTasksOf(isCoder) ?? NO_WORK;
+/** What a coding agent makes now for conversation `session`. */
+export const codingIn = (coding: readonly Work[], session: string): Work | undefined => coding.find((one) => one.sessionId === session && one.state !== "failed");
 
 const HIDDEN = "artifacts.hidden";
 /** The failures the user put away: a task's id, or that of the turn that failed. */

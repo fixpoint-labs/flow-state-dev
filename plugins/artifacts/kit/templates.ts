@@ -51,7 +51,7 @@ export async function removeTemplate(ctx: BlockContext, id: string): Promise<voi
 }
 
 /** Every template by name and use, both as the user confirmed them. */
-const listOf = (all: readonly Template[]) => all.map((one) => `- ${one.id}, makes one ${one.kind}: ${JSON.stringify(one.name)}. Use it for: ${JSON.stringify(one.use)}`).join("\n");
+const listOf = (all: readonly Template[]) => all.map((one) => `- ${one.id}, makes one ${one.kind}: ${JSON.stringify(one.name)}. Use it for: ${JSON.stringify(one.use)}${one.model === "" ? "" : ". Has a model of its own"}`).join("\n");
 /** What Chief of Staff knows of them, so it can choose one without being told to. */
 export const forLead = (all: readonly Template[]): string =>
   [
