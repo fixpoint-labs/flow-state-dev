@@ -52,6 +52,7 @@ const agentModel = z.string().trim().min(1);
 export const configSchema = z
   .object({
     name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
+    address: trustedOnly(z.string().trim().url().startsWith("https://", "starts with https://")).optional().describe("Workstation's own web address, such as `https://team.example.com`, where a browser signing in to an outside service is sent back to. Needed only when you open it from another machine."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
     models: z.array(z.string().trim().min(1)).optional().describe("The models to start from, in place of the ones Workstation ships, each as `maker/model`. An account in front (`openrouter:…`) is dropped: `routeOrder` and `routeFirst` choose it. Unset: the shipped ones, which each release updates."),
     modelsOff: z.array(modelName).optional().describe("Models of that list this install turned off, each as `maker/model`. One that is off is offered nowhere and never called, by a teammate, a plugin or as a backup; a type of work set to it, helper calls included, runs on `model`. The team's own `model` is always on. Settings writes it."),

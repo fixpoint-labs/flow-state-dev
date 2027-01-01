@@ -42,6 +42,7 @@ export function openWorkstationFolder(workingRoot: string = process.cwd()) {
 /** The variable each setting is pinned by. */
 const SETTING_VARIABLES = {
   name: "WORKSTATION_NAME",
+  address: "WORKSTATION_ADDRESS",
   model: "WORKSTATION_MODEL",
   models: "WORKSTATION_MODELS",
   coding: "WORKSTATION_CODING",
@@ -69,6 +70,8 @@ export interface PinnedSetting {
 /** The settings the server is built from: the kit's, the variables over them, the defaults under both. */
 export interface ResolvedSettings {
   readonly name: string;
+  /** The app's own web address, when it is opened from another machine. */
+  readonly address: string | undefined;
   readonly model: string;
   /** The only models Workstation calls (`enabledModels`). */
   readonly models: readonly string[];
@@ -149,6 +152,7 @@ export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly
   const model = s.model ?? DEFAULT_MODEL;
   return {
     name: s.name ?? "Workstation",
+    address: s.address,
     model,
     models: enabledModels({ model, models: s.models, off: s.modelsOff, added: s.modelsAdded }),
     routeFirst: s.routeFirst ?? {},

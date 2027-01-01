@@ -302,6 +302,7 @@ only from where the server was started (never from a key file), are read over th
 | `WORKSTATION_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
 | `WORKSTATION_MODELS` | the models offered wherever a model is picked, comma-separated, in place of the ones Workstation ships (the `models` setting) | the shipped list |
 | `WORKSTATION_CODING` | whether the team codes, `true` or `false`: off, the start banner says so and why | `true`, when git runs and a repository holds the folder |
+| `WORKSTATION_ADDRESS` | the app's own web address, such as `https://team.example.com`, where a browser signing in to a connector's service comes back to (the `address` setting) | none: a sign-in comes back only to this machine |
 | `WORKSTATION_USER` | who the page acts as | `you` |
 | `WORKSTATION_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
 | `WORKSTATION_SETUP` | a command each fresh worktree runs before its coding run starts, such as `pnpm install --frozen-lockfile`; no shell | none |

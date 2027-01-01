@@ -84,7 +84,7 @@ export interface WorkstationOptions extends CodingPlaceOptions {
   /** Claude Code runs also load the operator's own `~/.claude` settings (`workstation.claudeUserSettings`). Default off. */
   claudeUserSettings?: boolean; /** Claude Code's read-only runs can read GitHub, GET only, on the operator's token (`workstation.githubReads`). Default off. */ githubReads?: boolean;
   /** Codex runs write only their checkout, its git directories and temp folders (`workstation.codexSandbox`). Default off. */
-  codexSandbox?: boolean;
+  codexSandbox?: boolean; /** The app's own web address (`workstation.address`), where a connector's sign-in comes back to. */ address?: string;
   /** Opens the engine's debug reads, which show a caller everything the server holds: only for a server nobody but this machine reaches. Otherwise they are as the `FSDEV_DEBUG_*` variables of whoever started it say. */
   debugReads?: boolean;
   /** Flows served beside the lab's own: an app folder's admin flow. */
@@ -185,7 +185,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       onPullRequestRecorded: reviewers.follow(github),
     }),
     workstation(), options.sidebar ?? workstationSidebar(), options.coder ?? coder(),
-    itemRenderers(), connectors(), // a plugin's card for its own data type (`PluginCards`), and its outside service's tools
+    itemRenderers(), connectors(options.address === undefined ? {} : { address: options.address }), // a plugin's card for its own data type (`PluginCards`), and its outside service's tools
     ...(options.kits ?? []),
   ];
   // Adds no flow: how the coders' line reads the roster is the installation the kit hands a `flows` fill.
