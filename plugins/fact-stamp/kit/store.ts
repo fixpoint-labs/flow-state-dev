@@ -30,7 +30,7 @@ export const sheetSchema = z.object({
 });
 
 export const resources = {
-  factSheets: defineResourceCollection({ pattern: "fact-sheets/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: sheetSchema }),
+  factSheets: defineResourceCollection({ pattern: "fact-stamp/sheets/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: sheetSchema }),
 } as const;
 
 type Ref = { readonly state: Sheet };

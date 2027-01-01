@@ -391,7 +391,7 @@ var sheetSchema = z.object({
   trouble: z.string().nullable().default(null)
 });
 var resources = {
-  factSheets: defineResourceCollection({ pattern: "fact-sheets/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: sheetSchema })
+  factSheets: defineResourceCollection({ pattern: "fact-stamp/sheets/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: sheetSchema })
 };
 var sheetsOf = (ctx) => ctx.resources.factSheets;
 var readSheet = async (ctx, document) => (await sheetsOf(ctx).getOptional(document))?.state ?? EMPTY;
