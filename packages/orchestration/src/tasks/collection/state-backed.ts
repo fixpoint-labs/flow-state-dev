@@ -33,7 +33,10 @@ import { createTaskMethodTable, type TaskDecision, type TaskWritten, type TaskBo
 export interface StateBackedOptions extends TaskCapOptions {
   collectionId: string;
   /** The atomic state that holds the tasks — e.g. `ctx.sequencer`. Its state
-   *  schema must include a record at `[stateKey]`, e.g. `tasks: z.record(taskSchema)`. */
+   *  schema must include a record at `[stateKey]`, e.g.
+   *  `tasks: z.record(z.string(), z.unknown()).default({})`. Declare the rows as
+   *  `z.unknown()`, not `taskSchema`: a resource whose stored value fails its schema reads as the
+   *  schema's default, so one row under a removed status would make every row read as missing. */
   state: StateRef<Record<string, unknown>>;
   /** Key on the state that holds the `Record<id, Task>`. Default: `"tasks"`. */
   stateKey?: string;

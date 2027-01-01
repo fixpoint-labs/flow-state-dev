@@ -17,11 +17,12 @@ import { z } from "zod";
 import {
   fifoClaimOrder,
   getOrCreateTaskCollection,
-  taskSchema,
 } from "../../src/tasks";
 
 const tasksStateSchema = z.object({
-  tasks: z.record(z.string(), taskSchema).default({}),
+  // Rows are `z.unknown()`, as the task board declares them: one row that fails `taskSchema` would
+  // otherwise make the whole map read as empty.
+  tasks: z.record(z.string(), z.unknown()).default({}),
 });
 
 describe("sequencer-state integration", () => {
