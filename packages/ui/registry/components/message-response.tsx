@@ -127,8 +127,8 @@ const COMPACT = cn(
 );
 
 /**
- * Text an agent or a tool wrote, as Markdown, with any HTML in it but a fold
- * (`<details>`) shown as text, and no image loaded. `inline` keeps it to one truncated line: inline Markdown only, and a
+ * Text an agent or a tool wrote, as Markdown, with `<details>` drawn as a fold,
+ * all other HTML in it shown as text, and no image loaded. `inline` keeps it to one truncated line: inline Markdown only, and a
  * list item or heading is unwrapped to its text rather than drawn as a block. `compact` draws a
  * block as a card's prose rather than a document: no heading larger than the text around it. What a
  * run, a worker or a tool writes is drawn compact; a chat message keeps its document headings
