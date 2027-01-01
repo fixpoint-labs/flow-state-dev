@@ -65,7 +65,7 @@ export function CompareView({ artifact, kinds, pair, onPair, onDone, onEscape }:
           {([[from, old.text], [to, fresh.text]] as const).map(([version, content], at) => (
             <figure key={at}>
               <figcaption>Version {version.n}</figcaption>
-              <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={`${artifact.title}, version ${version.n}`} version={version.n} onEscape={onEscape} />
+              <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={`${artifact.title}, version ${version.n}`} version={version.n} onEscape={onEscape} keeps={{ artifact: artifact.id, write: false }} />
             </figure>
           ))}
         </div>

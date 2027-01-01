@@ -28,6 +28,12 @@ export interface BuiltInProps extends KindProps {
   readonly onLink?: (address: string) => void;
   /** Escape was pressed inside it, where the page can't hear it. */
   readonly onEscape?: () => void;
+  /**
+   * The artifact whose saved data an app starts with, and whether what it changes is kept. Only the
+   * artifact's own page on its newest version keeps; anywhere else it is a copy to read. Not there for
+   * a picture or a template: it starts with nothing and keeps nothing.
+   */
+  readonly keeps?: { readonly artifact: string; readonly write: boolean };
 }
 
 interface Kind extends KindFacts {

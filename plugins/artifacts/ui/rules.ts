@@ -183,6 +183,24 @@ export function squash(changes: readonly DataChange[]): DataChange[] {
   return out;
 }
 
+/** `changes` in runs that each fit one send: no more than a message holds, and no more characters than the limit. */
+export function chunked(changes: readonly DataChange[]): DataChange[][] {
+  const runs: DataChange[][] = [];
+  let size = 0;
+  for (const change of changes) {
+    const weight = change.op === "set" ? change.key.length + change.value.length : change.op === "remove" ? change.key.length : 0;
+    const last = runs.at(-1);
+    if (last === undefined || last.length >= MOST_CHANGES || size + weight > LIMITS.data) {
+      runs.push([change]);
+      size = weight;
+    } else {
+      last.push(change);
+      size += weight;
+    }
+  }
+  return runs;
+}
+
 /** The most changes one message holds. */
 export const MOST_CHANGES = 500;
 /**
