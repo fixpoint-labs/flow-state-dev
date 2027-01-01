@@ -6,9 +6,10 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Loading, Problem, SampleNote, Screen, Welcome } from "@flow-state-dev/workstation/plugin-ui";
 import { PluginIcon } from "./icon";
-import { type Draft, type Hand, type Held, type Shelf, useHands, useNow, useRunOf, useSampleRun, useShelf, useYours } from "./api";
+import { type Hand, type Held, type Shelf, useHands, useNow, useRunOf, useSampleRun, useShelf, useYours } from "./api";
 import { Book, Pressing, reached } from "./book";
-import { blankWriting, dropWriting, Editor, keepWriting, keptWriting, reworked, writingFrom, writingOf } from "./editor";
+import { blankWriting, dropWriting, Editor, keptWriting, writingOf } from "./editor";
+import { useDrafting } from "./drafting";
 import { Notes } from "./notes";
 import { type Run, type Runbook, currentOf, dayOf, tookAll } from "./rules";
 import { type RunLinks, RunScreen } from "./run";
@@ -67,14 +68,10 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
     setSaved(runbook);
     onOpen(`book.${runbook.id}`);
   };
-  const draftTo = (draft: Draft) => {
-    keepWriting(writingFrom(draft));
-    onOpen("new");
-  };
   const gone = (what: string) => page("Runbooks", undefined, "Runbooks", <p className="rb-aside">This {what} is no longer kept.</p>);
 
   if (on === "sample") return screen(<Sample onClose={() => onOpen()} />);
-  if (on === "notes") return page("Start from notes", undefined, "Runbooks", <Notes replaces={keptWriting("new")?.name} onDraft={draftTo} onBlank={() => onOpen("new")} />);
+  if (on === "notes") return page("Start from notes", undefined, "Runbooks", <Notes replaces={keptWriting("new")?.name} onReady={() => onOpen("new")} onBlank={() => onOpen("new")} />);
   if (on === "new") return page("New runbook", undefined, "Runbooks", <Write key="new" of={undefined} hands={hands} runs={[]} onSaved={done} onCancel={() => onOpen()} />);
   if (on === "run") {
     const run = value.runs.find((one) => one.id === id);
@@ -88,30 +85,15 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
     if (book === undefined) return gone("runbook");
     const runs = value.runs.filter((run) => run.runbook === id);
     if (on === "edit") return page("Edit the runbook", `book.${id}`, book.name, <Write key={id} of={book} hands={hands} runs={runs} onSaved={done} onCancel={() => onOpen(`book.${id}`)} />);
-    return page(book.name, undefined, "Runbooks", <Book key={item} starting={on === "start"} runbook={book} runs={runs} now={now} unsaved={keptWriting(id) !== undefined} onEdit={() => onOpen(`edit.${id}`)} onRework={(draft) => (keepWriting(reworked(book, draft)), onOpen(`edit.${id}`))} onRun={(run) => onOpen(`run.${run}`)} onRemoved={() => (setSaved(undefined), onOpen())} />);
+    return page(book.name, undefined, "Runbooks", <Book key={item} starting={on === "start"} runbook={book} runs={runs} now={now} unsaved={keptWriting(id) !== undefined} onEdit={() => onOpen(`edit.${id}`)} onReworked={() => onOpen(`edit.${id}`)} onRun={(run) => onOpen(`run.${run}`)} onRemoved={() => (setSaved(undefined), onOpen())} />);
   }
 
-  const kept = keptWriting("new");
-  const unsaved = kept === undefined ? null : (
-    <div className="wsp-note">
-      <span>You were writing “{kept.name.trim() || "a new runbook"}”. It isn’t saved.</span>
-      <Button onClick={() => onOpen("new")}>Go on</Button>
-      <Button
-        look="quiet"
-        onClick={() => {
-          dropWriting("new");
-          refresh();
-        }}
-      >
-        Discard
-      </Button>
-    </div>
-  );
+  const unsaved = <Unsaved onOpen={onOpen} />;
   if (value.runbooks.length === 0 && value.runs.length === 0) {
     return screen(
       <>
         {unsaved}
-        <Welcome 
+        <Welcome
           icon={<PluginIcon size={64} />}
           title="Write it once, and your team runs it"
           actions={
@@ -142,6 +124,28 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
         </Button>
       </div>
     </>,
+  );
+}
+
+/** A new runbook that isn't saved: still being drafted, or kept from before. Opening it is the user's to press. */
+function Unsaved({ onOpen }: { onOpen: Open }) {
+  const [, again] = useState(0);
+  const { busy, problem } = useDrafting("new", () => {});
+  const kept = keptWriting("new");
+  if (busy) return <p className="wsp-note" role="status"><span>Drafting the steps from your notes.</span></p>;
+  return (
+    <>
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
+      {kept === undefined ? null : (
+        <div className="wsp-note" role="status">
+          <span>{kept.name.trim() === "" ? "Your new runbook" : `“${kept.name.trim()}”`} isn’t saved yet.</span>
+          <Button onClick={() => onOpen("new")}>Go on</Button>
+          <Button look="quiet" onClick={() => (dropWriting("new"), again((n) => n + 1))}>
+            Discard
+          </Button>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -273,7 +277,7 @@ function Sample({ onClose }: { onClose: () => void }) {
         </Button>
       </header>
       {place === "book" ? (
-        <Book sample unsaved={false} runbook={made.runbook} runs={runs} now={now} onEdit={() => {}} onRework={() => {}} onRemoved={() => {}} onRun={(id) => setPlace(id === held.run.id ? "run" : id)} />
+        <Book sample unsaved={false} runbook={made.runbook} runs={runs} now={now} onEdit={() => {}} onReworked={() => {}} onRemoved={() => {}} onRun={(id) => setPlace(id === held.run.id ? "run" : id)} />
       ) : past !== undefined && past.id !== held.run.id ? (
         <RunScreen key={past.id} held={{ run: past, busy: false, problem: undefined, fixed: true, act: async () => false }} last={undefined} others={[]} links={{}} />
       ) : (

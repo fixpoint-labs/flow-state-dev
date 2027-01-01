@@ -4,7 +4,7 @@ import { Announce, Button, errorText, Problem, type WorkstationLinks } from "@fl
 import { useClient } from "@flow-state-dev/react";
 import type { Held } from "./api";
 import { useInbox, useNow } from "./api";
-import { ANYONE, canReopen, currentOf, dayOf, doerOf, earlier, type Entry, learned, overruled, phaseOf, type Phase, pressing, type Run, type Step, tookAll, tookOf, UNCHECKED, unchecked } from "./rules";
+import { ANYONE, canReopen, currentOf, dayOf, doerOf, earlier, type Entry, handedTo, learned, overruled, phaseOf, type Phase, pressing, type Run, type Step, tookAll, tookOf, UNCHECKED, unchecked } from "./rules";
 import { Prose } from "./prose";
 import { answerWait, type Wait, waitsOf } from "./work";
 import { dueOf, long, moment, pressWords, runMarkdown, standing, waited, whoOf } from "./words";
@@ -270,6 +270,7 @@ function Body(props: At & { phase: Phase }) {
     case "yours":
       return (
         <>
+          <Handed run={held.run} at={at} />
           {entry.mine === null ? null : <Results {...props} />}
           <Before entry={entry} />
           <Say
@@ -340,6 +341,20 @@ const TakeOver = ({ held, at }: { held: Held; at: number }) => (
     </Button>
   </div>
 );
+/** What the step before came to, there to read in a step of the user's own. */
+function Handed({ run, at }: { run: Run; at: number }) {
+  const handed = handedTo(run, at);
+  return handed === undefined ? null : (
+    <details className="rb-earlier" open>
+      <summary>
+        From step {handed.at + 1}, by {handed.by}: {run.steps[handed.at]!.title}
+      </summary>
+      <div className="rb-paper" tabIndex={0} role="region" aria-label={`From step ${handed.at + 1}`}>
+        <Prose text={handed.text} />
+      </div>
+    </details>
+  );
+}
 /** The times it was done before it was opened again. */
 const Before = ({ entry }: { entry: Entry }) =>
   entry.before.map((one) => one.evidence === "" ? <p key={one.at} className="rb-aside">Done {moment(one.at)}, then opened again.</p> : (
@@ -355,7 +370,7 @@ const Before = ({ entry }: { entry: Entry }) =>
 function Verdict({ held, entry, at, now }: At) {
   const check = entry.attempts.at(-1)!.check;
   if (check === null && phaseOf(held.run, at, now) === "checking") return null;
-  const { met, quote, missing, failed } = check ?? UNCHECKED;
+  const { met, quote, missing, failed, absent } = check ?? UNCHECKED;
   if (failed) return <p className="rb-verdict" data-by="none">Not checked: the check came to no clear answer. Read it yourself.</p>;
   return met ? (
     <p className="rb-verdict" data-by="check">
@@ -366,7 +381,7 @@ function Verdict({ held, entry, at, now }: At) {
   ) : (
     <p className="rb-verdict" data-by="doubt">
       <span>
-        <b>Still missing</b> {missing}
+        <b>{absent ? "Nothing to work on" : "Still missing"}</b> {missing}
       </span>
     </p>
   );

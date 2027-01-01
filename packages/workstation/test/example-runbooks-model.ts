@@ -16,7 +16,7 @@ export interface Script {
   /** A teammate's answer to the task it was given, or an error to fail it with. */
   step: (task: string) => string | Promise<string>;
   /** The check's answer for a result. By default it quotes the first line. */
-  judge?: (asked: string) => { met: boolean; quote: string; missing: string } | Error;
+  judge?: (asked: string) => { met: boolean; quote: string; missing: string; absent?: boolean } | Error;
   /** Who does a step that anyone may do, by worker id. */
   choose?: (asked: string) => { worker: string; why: string } | Error;
   draft?: (asked: string) => unknown;
@@ -43,12 +43,12 @@ export function scriptedTeam(script: Script): { resolver: ModelResolver; heard: 
       if (said instanceof Error) throw said;
       return say(JSON.stringify(said));
     }
-    if (kind === "draft") return say(JSON.stringify(script.draft?.(prompt)));
+    if (kind === "draft") return say(JSON.stringify(await script.draft?.(prompt)));
     if (kind === "judge") {
       const result = /<result>\n([\s\S]*)\n<\/result>/.exec(prompt)?.[1] ?? "";
       const said = script.judge?.(prompt) ?? { met: true, quote: result.split("\n")[0]!, missing: "" };
       if (said instanceof Error) throw said;
-      return say(JSON.stringify(said));
+      return say(JSON.stringify({ absent: false, ...said }));
     }
     return say(tools.length === 0 ? '{"items":[]}' : "Noted.") as GeneratorModelResult;
   };

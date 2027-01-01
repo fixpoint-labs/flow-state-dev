@@ -10,7 +10,7 @@ export const stepSchema = z.object({ id: idSchema, title: z.string(), how: z.str
 export const runbookSchema = z.object({ id: idSchema, name: z.string(), about: z.string(), needs: z.array(z.string()).default([]), steps: z.array(stepSchema), updatedAt: z.number(), version: z.number() });
 const shelfSchema = z.object({ runbooks: z.array(runbookSchema) });
 const resultSchema = z.object({ how: z.enum(["completed", "errored", "cancelled"]), text: z.string(), at: z.number() });
-export const checkSchema = z.object({ met: z.boolean(), quote: z.string(), missing: z.string(), failed: z.boolean() });
+export const checkSchema = z.object({ met: z.boolean(), quote: z.string(), missing: z.string(), failed: z.boolean(), absent: z.boolean().optional() });
 const doneSchema = z.object({ at: z.number(), by: z.enum(["you", "check"]), evidence: z.string() });
 const attemptSchema = z.object({
   at: z.number(),

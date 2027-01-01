@@ -2,8 +2,10 @@
 import { useState } from "react";
 import { Button, Problem, newId, useRun, errorText } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
-import type { Answered, Draft } from "./api";
+import type { Answered } from "./api";
 import { Copy } from "./copy";
+import { useDrafting } from "./drafting";
+import { reworked } from "./editor";
 import { Prose } from "./prose";
 import { ANYONE, asksFor, currentOf, dayOf, LONGEST, overruled, type Run, type Runbook, tookAll, tookOf, unchecked } from "./rules";
 import { nudge } from "./work";
@@ -11,7 +13,7 @@ import { count, day, daysWords, long, pressWords, runbookMarkdown, standing, wai
 
 const COLUMNS = 5;
 
-export function Book({ runbook, runs, now, onEdit, onRework, onRun, onRemoved, unsaved, starting: first = false, sample = false }: { runbook: Runbook; runs: readonly Run[]; now: number; onEdit: () => void; /** A model has gone over it, so that the team does what the team can. */ onRework: (draft: Draft) => void; onRun: (id: string) => void; onRemoved: () => void; /** This browser holds changes to it that were never saved. */ unsaved: boolean; /** Open on the form that starts a run. */ starting?: boolean; sample?: boolean }) {
+export function Book({ runbook, runs, now, onEdit, onReworked, onRun, onRemoved, unsaved, starting: first = false, sample = false }: { runbook: Runbook; runs: readonly Run[]; now: number; onEdit: () => void; /** A model has gone over it, so that the team does what the team can, and that is kept as a change to it. */ onReworked: () => void; onRun: (id: string) => void; onRemoved: () => void; /** This browser holds changes to it that were never saved. */ unsaved: boolean; /** Open on the form that starts a run. */ starting?: boolean; sample?: boolean }) {
   const [starting, setStarting] = useState(first);
   const open = runs.filter((run) => run.ended === null);
   const ended = runs.filter((run) => run.ended !== null);
@@ -28,7 +30,7 @@ export function Book({ runbook, runs, now, onEdit, onRework, onRun, onRemoved, u
           <Copy text={() => runbookMarkdown(runbook)}>Copy as text</Copy>
         </div>
       )}
-      {sample || starting || unsaved || !runbook.steps.every((step) => step.owner === null) ? null : <Rework runbook={runbook} onRework={onRework} />}
+      {sample || starting || unsaved || !runbook.steps.every((step) => step.owner === null) ? null : <Rework runbook={runbook} onReworked={onReworked} />}
       {open.length === 0 ? null : (
         <section className="rb-section">
           <h3>Under way</h3>
@@ -77,24 +79,13 @@ export function Book({ runbook, runs, now, onEdit, onRework, onRun, onRemoved, u
 }
 
 /** For a runbook that leaves every step to the user. */
-function Rework({ runbook, onRework }: { runbook: Runbook; onRework: (draft: Draft) => void }) {
-  const send = useRun("runbooks");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  const rework = async () => {
-    setBusy(true);
-    setProblem(undefined);
-    try {
-      onRework(await send<Draft>("draft", { notes: runbookMarkdown({ ...runbook, steps: runbook.steps.map((step) => ({ ...step, owner: ANYONE })) }).slice(0, LONGEST.notes) }));
-    } catch (error) {
-      setProblem(`It couldn’t be reworked. ${errorText(error)}`);
-      setBusy(false);
-    }
-  };
+function Rework({ runbook, onReworked }: { runbook: Runbook; onReworked: () => void }) {
+  const { busy, problem, draft } = useDrafting(runbook.id, onReworked);
+  const rework = () => draft(runbookMarkdown({ ...runbook, steps: runbook.steps.map((step) => ({ ...step, owner: ANYONE })) }).slice(0, LONGEST.notes), (made) => reworked(runbook, made));
   return (
     <div className="wsp-note">
       <span>Every step of this one is yours to do. Your team can run it instead.</span>
-      <Button disabled={busy} onClick={() => void rework()}>
+      <Button disabled={busy} onClick={rework}>
         {busy ? "Reworking the steps" : "Let my team run it"}
       </Button>
       {problem === undefined ? null : <Problem>{problem}</Problem>}

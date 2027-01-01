@@ -243,6 +243,63 @@ describe("runbooks screens", () => {
     await waitFor(async () => expect((await hands(app.client()).shelf()).runbooks[0]).toMatchObject({ name: "Month end", needs: ["Month"], steps: [{ owner: null }, { owner: "auto" }] }), LONG);
   }, 60_000);
 
+  it("keeps a draft that is ready after the user left, offers it, and moves them nowhere", async () => {
+    let ready = (): void => {};
+    const waiting = new Promise<void>((resolve) => (ready = resolve));
+    const { resolver } = scriptedTeam({ step: () => "", draft: () => waiting.then(() => ({ name: "Month end", about: "", needs: [], steps: [{ title: "Close the books", how: "", proof: "", owner: "team", quote: "" }] })) });
+    const app = await openPlugin(SLUG, { model: resolver });
+    await openWindow(app);
+    await press("Start from notes");
+    await write(/What should your team do each time/, "Then I closed the books.");
+    await press("Draft the steps");
+    await press("‹ Runbooks");
+    expect(await page().findByText("Drafting the steps from your notes.")).toBeTruthy();
+    // Gone from Runbooks altogether, as when another plugin's page is open.
+    cleanup();
+    ready();
+    await waitFor(() => expect(localStorage.getItem("runbooks.writing.new")).toContain("Close the books"), LONG);
+    expect(localStorage.getItem("runbooks.notes")).toBeNull();
+    await openWindow(app);
+    expect(await page().findByText("“Month end” isn’t saved yet.")).toBeTruthy();
+    await press("Go on");
+    expect(await page().findByDisplayValue("Month end")).toBeTruthy();
+  }, 60_000);
+
+  it("asks for one draft at a time, and never puts it over what the user wrote since", async () => {
+    let ready = (): void => {};
+    const waiting = new Promise<void>((resolve) => (ready = resolve));
+    const { resolver, heard } = scriptedTeam({ step: () => "", draft: () => waiting.then(() => ({ name: "Old", about: "", needs: [], steps: [{ title: "Old step", how: "", proof: "", owner: "team", quote: "" }] })) });
+    const app = await openPlugin(SLUG, { model: resolver });
+    await openWindow(app);
+    await press("Start from notes");
+    await write(/What should your team do each time/, "The first notes.");
+    await press("Draft the steps");
+    await press("‹ Runbooks");
+    await press("Start from notes");
+    expect((await page().findByRole("button", { name: "Drafting the steps" })) as HTMLButtonElement).toHaveProperty("disabled", true);
+    await press("‹ Runbooks");
+    await press("Write the steps");
+    await write(/^Name/, "My own");
+    ready();
+    await press("‹ Runbooks");
+    expect(await page().findByText(/You wrote something else in the meantime/, {}, LONG)).toBeTruthy();
+    expect(page().getByText("“My own” isn’t saved yet.")).toBeTruthy();
+    expect(heard.filter((one) => one.kind === "draft")).toHaveLength(1);
+  }, 60_000);
+
+  it("shows what the step before came to inside a step the user checks", async () => {
+    const { resolver } = scriptedTeam({ step: () => "Three parcels are late." });
+    const app = await openPlugin(SLUG, { model: resolver });
+    await hands(app.client()).save({ ...RELEASE, steps: [step("sum", "Write the summary", "Writer"), step("check", "Check the summary before it goes anywhere", null)] });
+    await hands(app.client()).start();
+    await openWindow(app, null);
+    await list().findByText("Waiting for you", {}, LONG);
+    fireEvent.click(list().getByRole("button", { name: /Product release 1\.8/ }));
+    expect((await page().findByRole("region", { name: "From step 1" }, LONG)).textContent).toContain("Three parcels are late.");
+    expect(page().getByText(/From step 1, by Writer/)).toBeTruthy();
+    expect(page().getByRole("button", { name: "Mark as done" })).toBeTruthy();
+  }, 60_000);
+
   it("starts with one line and a labelled sample that one press removes, and stores nothing of it", async () => {
     const app = await openPlugin(SLUG);
     await openWindow(app);

@@ -18,6 +18,7 @@ type Rules = {
   learned: (runs: readonly object[], step: string) => { note: string; lines: { from: string; text: string }[] };
   tookOf: (run: unknown, at: number, now: number) => { all: number; you: number };
   opensPullRequest: (step: object) => boolean;
+  ruled: (result: string, said: object) => object | undefined;
 };
 const rules = (await import(resolve(import.meta.dirname, "../../../plugins/runbooks/ui/rules.ts"))) as Rules;
 
@@ -145,6 +146,16 @@ describe("runbooks plugin", () => {
     expect(run.entries[0].done).toBeNull();
     // Nobody but the user can say it is good enough.
     expect((await mine.edit({ do: "approve", at: 0, turn: 3 })).run.entries[0].done.by).toBe("you");
+  }, 40_000);
+
+  it("stops for the user at once when what a step works on isn't there, and sends nobody back to look again", async () => {
+    const { mine, heard } = await open({ step: () => "There are no order notes in the docs folder.", judge: () => ({ met: false, quote: "", missing: "The docs folder has no order notes.", absent: true }) });
+    const run = await stops(mine, 0);
+    expect(run.entries[0].attempts).toMatchObject([{ check: { met: false, absent: true, missing: "The docs folder has no order notes." } }]);
+    expect(heard.filter((one) => one.kind === "step")).toHaveLength(1);
+    expect(run.entries[0].done).toBeNull();
+    // A model that contradicts itself doesn't tick it either.
+    expect(rules.ruled("There are no order notes.", { met: true, quote: "There are no order notes.", missing: "", absent: true })).toMatchObject({ met: false, absent: true });
   }, 40_000);
 
   it("goes on once the second try has what was missing", async () => {

@@ -8,14 +8,14 @@ Write a process down once, and your team runs it: a pull request review, a relea
 - **It finds who fits.** Each step goes to the teammate that suits it, by what came before. "Not by the coding agent that wrote it" is followed. You see who was chosen, and why. You can also name a teammate yourself.
 - **It checks each result.** The result is compared with the step, and with what Workstation recorded of a coding run. If something is missing, it goes back with a note, twice at most. "Found in the result" always quotes words that are really there.
 - **It goes on with no window open.** Start it, close the browser, and read what came of it later.
-- **It stops for you where you say so.** Give a step to yourself, or tick "Stop for my approval". It also stops when a teammate fails, or a result still falls short.
+- **It stops for you where you say so.** Give a step to yourself, or tick "Stop for my approval". It also stops when a teammate fails, when there is nothing for a step to work on, or when a result still falls short.
 - **Start from notes.** Say what your team should do each time and get a draft, with the words each step came from.
 - **Compare runs.** See the last five side by side: how long each step took, how long the run waited for you, and what was sent back. Copy any run as a record.
 
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/runbooks --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/runbooks-2.1.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/runbooks-2.1.1.fsd-plugin`, approve it and restart.
 3. Open **Runbooks** on the left and press **Show me a sample**. **Remove sample** takes it away.
 4. Press **Start from notes** and write: "Review a pull request. Two coding agents look at it, neither of them the one that wrote it. One list of findings at the end."
 5. Save it, press **Start a run**, and give it a pull request number.
