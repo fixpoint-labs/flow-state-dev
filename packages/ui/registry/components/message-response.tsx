@@ -11,6 +11,10 @@
  * source, so an image the text names is never fetched. Both resolve a
  * relative link against the page's base (`<base href>`), as the browser
  * resolves one, so `./inbox/x` stays under the prefix an app is served at.
+ *
+ * Both draw `<details>` and `<summary>` as a fold the reader opens
+ * (`message-details`), the one piece of HTML {@link MarkdownText} does not
+ * show as text.
  */
 import type { ComponentProps } from "react";
 import { memo, useState } from "react";
@@ -19,11 +23,13 @@ import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
 import { math } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
-import { defaultRehypePlugins, Streamdown } from "streamdown";
+import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown } from "streamdown";
+import { detailsComponents, foldDetails, spaceDetails } from "./message-details";
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
 const streamdownPlugins = { cjk, code, math, mermaid };
+const remarkPlugins = [...Object.values(defaultRemarkPlugins), foldDetails];
 
 const { raw: _raw, harden, ...withoutRaw } = defaultRehypePlugins;
 const [hardenPlugin, hardenOptions] = harden as Extract<typeof harden, readonly unknown[]>;
@@ -78,9 +84,9 @@ function useReplacedKey(children: MessageResponseProps["children"]): number {
  * or any other prop changes, but not for its rehype plugins alone.
  */
 export const MessageResponse = memo(
-  ({ className, ...props }: MessageResponseProps) => (
+  ({ className, children, components, ...props }: MessageResponseProps) => (
     <Streamdown
-      key={useReplacedKey(props.children)}
+      key={useReplacedKey(children)}
       className={cn(
         "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
         // Streamdown's inline code has a fixed corner; this one follows --radius-sm.
@@ -88,9 +94,13 @@ export const MessageResponse = memo(
         className
       )}
       plugins={streamdownPlugins}
+      remarkPlugins={remarkPlugins}
       rehypePlugins={Object.values({ ...defaultRehypePlugins, harden: hardenAtPage() })}
+      components={{ ...detailsComponents, ...components }}
       {...props}
-    />
+    >
+      {typeof children === "string" ? spaceDetails(children) : children}
+    </Streamdown>
   ),
   sameDraw
 );
@@ -117,8 +127,8 @@ const COMPACT = cn(
 );
 
 /**
- * Text an agent or a tool wrote, as Markdown, with any HTML in it shown as
- * text, and no image loaded. `inline` keeps it to one truncated line: inline Markdown only, and a
+ * Text an agent or a tool wrote, as Markdown, with any HTML in it but a fold
+ * (`<details>`) shown as text, and no image loaded. `inline` keeps it to one truncated line: inline Markdown only, and a
  * list item or heading is unwrapped to its text rather than drawn as a block. `compact` draws a
  * block as a card's prose rather than a document: no heading larger than the text around it. What a
  * run, a worker or a tool writes is drawn compact; a chat message keeps its document headings
