@@ -2254,6 +2254,9 @@ importers:
       '@flow-state-dev/core':
         specifier: workspace:*
         version: link:../core
+      '@flow-state-dev/orchestration':
+        specifier: workspace:*
+        version: link:../orchestration
       '@flow-state-dev/workforce':
         specifier: workspace:*
         version: link:../workforce

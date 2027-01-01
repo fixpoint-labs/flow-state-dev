@@ -477,6 +477,32 @@ export async function sendServiceMessage(
   );
 }
 
+// FIX-3536.
+/**
+ * Write to a worker by name, in its own conversation with the running user,
+ * as a service with no worker of its own. The turn it wakes is held as one
+ * outside text woke: the service's words may quote anybody's.
+ *
+ * The block declares `installation.resources` and `workerMessagesResources`.
+ *
+ * @param message.id Server-chosen, so a repeat lands once.
+ * @returns Why it wasn't sent, or nothing.
+ */
+export async function messageWorkerAsService(
+  ctx: BlockContext,
+  installation: WorkerInstallation,
+  flowKind: string,
+  message: { readonly sender: string; readonly worker: string; readonly text: string; readonly id: string },
+  from: string
+): Promise<string | undefined> {
+  const recipient = await installation.rosterWorker(ctx, message.worker);
+  const refused = recipientRefusal(installation, message.sender, message.worker, recipient);
+  if (refused !== undefined || recipient === undefined) return refused;
+  const to = { ...(await conversationAddress(ctx, recipient.id, recipient.flow)), worker: recipient.id };
+  const sent = await sendServiceMessage(ctx, installation, flowKind, { sender: message.sender, to, text: message.text, id: message.id, outside: true }, from);
+  return sent.ok ? undefined : sent.error;
+}
+
 /** What a send is given beside its input. Server code only, never a model's input. */
 interface SendOptions {
   readonly id?: string;

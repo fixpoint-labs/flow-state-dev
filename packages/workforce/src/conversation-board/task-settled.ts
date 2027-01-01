@@ -72,6 +72,7 @@ import { filingSessionIdOf } from "./filing-session";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "./ledger";
 import { noteTaskAnswer } from "@flow-state-dev/orchestration/task-board";
 import { admitOwnTask, markAdmittedTask } from "./task-admission";
+import { isForOwner } from "./task-for-owner";
 import { noteTaskEndingRead, taskEndingReadsStateSchema } from "./task-ending-read";
 import { messageTurnStateSchema } from "../messages/hop";
 import { markTurnFrom } from "../messages/outside-text";
@@ -452,7 +453,8 @@ export function taskSettledEntry(options: TaskSettledOptions) {
       const ownStep = ownStepEnding(ctx, ref, row);
       // A worker's own step answers to the turn that filed it, whatever `wakes` says of the
       // conversation's filed tasks: the last one wakes the turn the flow hears its endings on; with none, it is a line.
-      const decision = { act: ownStep === undefined ? heard(ctx) : ownStep === "wake-turn" && options.turn !== undefined ? ownStep : "line" };
+      // A task filed for an owner never wakes it: the owner decides what comes next (FIX-3536).
+      const decision = { act: isForOwner(row) ? "line" : ownStep === undefined ? heard(ctx) : ownStep === "wake-turn" && options.turn !== undefined ? ownStep : "line" };
       if (decision.act === "wake-turn" && ownStep === "wake-turn") await noteWokenBySteps(ctx);
       const text = noticeText(notice, row);
       // The turn reads the ending as its getTask read, in the line's place (FIX-2345).

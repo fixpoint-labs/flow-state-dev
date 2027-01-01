@@ -40,8 +40,29 @@ const goalSchema = writtenSchema.extend({ text: z.string() });
 const criteriaSchema = writtenSchema.extend({ items: z.array(z.string()) });
 const planSchema = writtenSchema.extend({ lines: z.array(z.string()) });
 const noteSchema = z.object({ text: z.string(), at: z.string() });
+/** What a question is about, when the flow asked it and so knows what each answer does. */
+const aboutSchema = z.object({
+  /** `step`: this milestone can't go on by itself. `returned`: the finished work keeps being judged not finished. `lost`: a filed task is gone. `milestone`: this app no longer has the one it's at. */
+  why: z.enum(["step", "returned", "lost", "milestone"]),
+  milestone: z.string().nullable(),
+  /** The line of the plan a lost task was for. */
+  line: z.string().nullable(),
+});
 /** What the holder asks, under a number of its own, so an answer to an older one can be told. */
 const questionSchema = z.object({ number: z.number().int(), text: z.string(), options: z.array(z.string()), at: z.string() });
+/** What came of filing a hired worker's task for a line of the plan: where it is, or why it was refused. Never how far it is: the task says that. */
+const filingSchema = z.union([z.object({ task: z.string(), session: z.string() }), z.object({ refused: z.string() })]);
+/** {@link filingSchema}'s type. */
+export type Filing = z.infer<typeof filingSchema>;
+/** What a judge last said. */
+const judgedSchema = z.object({
+  milestone: z.string(),
+  verdict: z.string(),
+  reason: z.string(),
+  /** Whether what's missing is on its way, so the judge looks again before anything runs again. */
+  waits: z.boolean().default(false),
+  at: z.string(),
+});
 /** A goal somebody proposed. `replaces` is how many versions the goal had then, so a yes to it can't land on another. */
 const proposedGoalSchema = goalSchema.extend({ why: z.string().nullable(), replaces: z.number().int().nonnegative() });
 const cancelledSchema = writtenSchema.extend({ why: z.string().nullable() });
@@ -77,6 +98,19 @@ const recordSchema = workItemRefSchema.extend({
   rounds: z.record(z.number().int().nonnegative()).default({}),
   note: noteSchema.nullable().default(null),
   question: questionSchema.nullable().default(null),
+  /** Null on a question its orchestrator's model asked. */
+  about: aboutSchema.nullable().default(null),
+  /** Rounds a user, or a milestone's own rule, added to what its type allows. */
+  extraRounds: z.record(z.number().int().nonnegative()).default({}),
+  /** Milestones it went on from without them being met, and what was still open. */
+  movedOn: z.record(z.string()).default({}),
+  /** Whether every milestone is behind it. */
+  finished: z.boolean().default(false),
+  /** How many times the finished work went back to the plan. */
+  returns: z.number().int().nonnegative().default(0),
+  judged: judgedSchema.nullable().default(null),
+  /** By the line of the plan. */
+  filed: z.record(filingSchema).default({}),
   /** How many questions there have been. */
   questions: z.number().int().nonnegative().default(0),
   /** The user whose run has it now. */
@@ -129,6 +163,12 @@ export const workItemSchema = workItemRefSchema.extend({
   plan: planSchema.nullable(),
   milestone: z.string().nullable(),
   rounds: z.record(z.number().int()),
+  /** Milestones it went on from without them being met, and what was still open. */
+  movedOn: z.record(z.string()),
+  /** What a judge last said, and of which milestone. */
+  judged: judgedSchema.nullable(),
+  /** What came of filing a task for a line of the plan: where it is, or why it was refused. */
+  filed: z.record(filingSchema),
   note: noteSchema.nullable(),
   question: questionSchema.nullable(),
   /** The user whose run has it now, or null. */
@@ -270,9 +310,11 @@ export async function writeRecord(ctx: BlockContext, item: WorkItemRef, by: stri
 export type LookResult = { readonly facts: JsonValue; readonly outcome: string | null } | { readonly failed: string };
 
 /** What an item drops as it closes: its holder, so a run left over is refused at once, and a question nobody has to answer now. */
-export const LET_GO = { holder: null, question: null } as const;
+export const LET_GO = { holder: null, question: null, about: null } as const;
+/** What starts over when a user changes what the work is for: every count, so the change is looked at like the first of it. */
+export const ROUNDS_AGAIN = { rounds: {}, extraRounds: {}, returns: 0 } as const;
 /** What an item that opens again starts over with. Its history stays. */
-export const OPEN_AGAIN = { outcome: null, cancelled: null, milestone: null, rounds: {} } as const;
+export const OPEN_AGAIN = { ...ROUNDS_AGAIN, outcome: null, cancelled: null, milestone: null, finished: false, movedOn: {}, judged: null } as const;
 
 /**
  * Save a look, unless a newer one has saved since it began: `saves` is the count it noted then.
@@ -348,6 +390,9 @@ export async function itemOf(ctx: BlockContext, record: WorkItemRecord, type: De
     plan: record.plan,
     milestone: record.milestone,
     rounds: record.rounds,
+    movedOn: record.movedOn,
+    judged: record.judged,
+    filed: record.filed,
     note: record.note,
     question: record.question,
     holder: record.holder,

@@ -3,7 +3,7 @@
  * sends it, and is judged by what the item reads afterwards, not by what the write answered.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { bootApp, reportType } from "./harness";
+import { bootApp, reportType, until } from "./harness";
 
 type App = Awaited<ReturnType<typeof bootApp>>;
 const apps: App[] = [];
@@ -36,10 +36,11 @@ describe("an item someone adds", () => {
     await alice.act("press", { ...at(item), press: "agree" });
     expect(await see(item)).toMatchObject({ status: "defined", goal: { text: "Name the slowest step", by: "alice", version: 1 }, criteria: { items: ["It has a number for each step"], version: 1 } });
     await alice.act("press", { ...at(item), press: "start" });
-    expect(await see(item)).toMatchObject({ status: "defined", holder: "alice", starts: 1 });
+    await until(async () => (await see(item)).status === "inProgress", "its run");
+    expect(await see(item)).toMatchObject({ holder: "alice", starts: 1 });
     await alice.act("close", { ...at(item), outcome: "answered" });
     expect(await see(item)).toMatchObject({ status: "done", outcome: "answered", holder: null });
-    expect((await see(item)).history.map((line) => line.what)).toEqual(["added", "wrote the goal", "wrote the criteria", "agreed to it", "started it", "closed: answered"]);
+    expect((await see(item)).history.map((line) => line.what)).toEqual(["added", "wrote the goal", "wrote the criteria", "agreed to it", "started it", "inProgress", "closed: answered"]);
   });
 
   it("is refused with a field its type doesn't take, a type with a source, or a parent it may not have", async () => {

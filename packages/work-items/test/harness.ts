@@ -17,7 +17,8 @@ import { internalEventsOf, workforce } from "@flow-state-dev/workforce/kit";
 import { z } from "zod";
 import { lookAtWorkItem, workItemView } from "../src/browser";
 import { defineWorkItemType, openWorkItem, readWorkItem, workItemResources, workItems, type DefinedWorkItemType, type WorkItem } from "../src/index";
-import type { LookInput } from "../src/type";
+import { milestoneInputSchema, type MilestoneInput } from "../src/milestone";
+import type { LookInput, MilestoneConfig } from "../src/type";
 
 const TOPIC = "source.moved";
 
@@ -74,16 +75,67 @@ export const reportType = (accept: (item: WorkItem) => string | null = () => nul
     accept: handler({ name: "accept-report", inputSchema: z.any(), outputSchema: z.string().nullable(), execute: (item) => accept(item as WorkItem) }),
   });
 
+/** What an `essay`'s steps do, and every run of them. A test replaces a step to fail, wait or never be content. */
+export const essaySteps = () => {
+  const ran: string[] = [];
+  const steps = {
+    ran,
+    plan: (_input: MilestoneInput): unknown => ["Read", "Write"],
+    draft: (input: MilestoneInput): unknown => `draft ${input.round}`,
+    judge: (_input: MilestoneInput): unknown => ({ verdict: "met", reason: "It reads well." }),
+    sources: (_input: MilestoneInput): unknown => ({ verdict: "met", reason: "All there." }),
+    /** Published once the last milestone is met, or passed over. */
+    accept: ({ judged, movedOn }: WorkItem): unknown => ((judged?.milestone === "sources" && judged.verdict === "met") || movedOn.sources !== undefined ? "published" : null),
+    rounds: 2,
+    afterRounds: undefined as MilestoneConfig["afterRounds"],
+  };
+  return steps;
+};
+export type EssaySteps = ReturnType<typeof essaySteps>;
+
+/** The `essay` type: a plan, then a draft that's written and judged, then a milestone that only a judge passes. */
+export const essayType = (steps: EssaySteps, also: readonly BlockDefinition<any, any>[] = []) => {
+  const step = (name: "plan" | "draft" | "judge" | "sources") =>
+    handler({
+      name: `essay-${name}`,
+      inputSchema: milestoneInputSchema,
+      outputSchema: z.any(),
+      execute: (input) => {
+        steps.ran.push(`${name} ${input.round}${input.reason === null ? "" : `: ${input.reason}`}`);
+        return steps[name](input);
+      },
+    });
+  return defineWorkItemType({
+    name: "essay",
+    description: "A written piece.",
+    goal: "A published essay",
+    outcomes: ["published"],
+    plan: { act: step("plan") },
+    milestones: { draft: { act: step("draft"), judge: step("judge"), rounds: steps.rounds, ...(steps.afterRounds === undefined ? {} : { afterRounds: steps.afterRounds }) }, sources: { judge: step("sources") } },
+    accept: handler({ name: "essay-accept", inputSchema: z.any(), outputSchema: z.any(), execute: (item) => (steps.ran.push("accept"), steps.accept(item as WorkItem)) }),
+    tools: also,
+  });
+};
+
 /** One turn of Lead: the tool it calls, on its first step. */
 export type Call = { toolName: string; args: Record<string, unknown> };
 
 /** A model that makes the calls it's given, one a turn, and an evaluator that says what it's told of the message it reads. */
-function scriptedModel() {
-  const script = { calls: [] as Call[], results: [] as any[], tools: [] as string[], judged: [] as string[], says: { asked: 0.95, injected: 0.02 } };
+function scriptedModel(hold?: Promise<void>) {
+  const script = { calls: [] as Call[], turns: [] as string[], results: [] as any[], orchestrator: { calls: [] as Call[], results: [] as any[], heard: [] as string[], tools: [] as string[] }, tools: [] as string[], judged: [] as string[], says: { asked: 0.95, injected: 0.02 } };
   let ids = 0;
   const step = (block: string | undefined, o: { tools?: { name: string }[]; messages?: { role?: string; content?: unknown }[] }) => {
     const last = o.messages?.at(-1);
+    if (block?.endsWith("-orchestrator-answer") === true) {
+      const { calls, results, heard } = script.orchestrator;
+      script.orchestrator.tools = (o.tools ?? []).map((tool) => tool.name);
+      if (last?.role === "tool") results.push(last.content);
+      else heard.push(JSON.stringify(last?.content));
+      const next = last?.role === "tool" ? undefined : calls.shift();
+      return next === undefined ? { text: "Noted.", finishReason: "stop" as const } : { toolCalls: [{ toolCallId: `call_${++ids}`, ...next }], finishReason: "tool-calls" as const };
+    }
     if (block !== "agent-answer") return { text: "ok", finishReason: "stop" as const };
+    if (!JSON.stringify(o).includes("You are Helper")) script.turns.push("core.lead");
     script.tools = (o.tools ?? []).map((tool) => tool.name);
     if (last?.role === "tool") {
       script.results.push(last.content);
@@ -96,6 +148,10 @@ function scriptedModel() {
     modelId,
     generateStep: async (o: never) => step(block, o),
     async *streamStep(o: never) {
+      if (block === "agent-answer" && JSON.stringify(o).includes("You are Helper")) {
+        script.turns.push("core.helper");
+        await hold;
+      }
       const result = step(block, o);
       if ("text" in result) yield { type: "text_delta", textDelta: result.text };
       for (const call of ("toolCalls" in result ? result.toolCalls : undefined) ?? []) {
@@ -117,17 +173,19 @@ function scriptedModel() {
   return { script, modelResolver: Object.assign(model, { resolveId: (id: string) => id, resolveEvaluationModel: () => judge }) };
 }
 
-/** Boot the app. `also` are blocks the desk runs, by their names. `stores` may be an earlier app's, for one that starts again with other types. */
-export async function bootApp(options: { stores?: ReturnType<typeof inMemoryStores>; types?: (source: { current: Source }, reads: Read[]) => Record<string, DefinedWorkItemType>; also?: readonly BlockDefinition<any, any>[] } = {}) {
+/** Boot the app. Helper answers nothing until `hold` settles. `also` are blocks the desk runs, by their names. `stores` may be an earlier app's, for one that starts again with other types. */
+export async function bootApp(options: { hold?: Promise<void>; stores?: ReturnType<typeof inMemoryStores>; types?: (source: { current: Source }, reads: Read[]) => Record<string, DefinedWorkItemType>; also?: readonly BlockDefinition<any, any>[] } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "work-items-"));
   mkdirSync(join(directory, "workforce/teams/core/workers/lead"), { recursive: true });
-  writeFileSync(join(directory, "workforce/teams/core/workers/lead/WORKER.md"), "---\nname: Lead\ndescription: Lead.\nmixins:\n  workItems: [tools]\n---\nYou are Lead.");
+  writeFileSync(join(directory, "workforce/teams/core/workers/lead/WORKER.md"), "---\nname: Lead\ndescription: Lead.\ndelegates: [core.helper]\nmixins:\n  workItems: [tools]\n---\nYou are Lead.");
+  mkdirSync(join(directory, "workforce/teams/core/workers/helper"), { recursive: true });
+  writeFileSync(join(directory, "workforce/teams/core/workers/helper/WORKER.md"), "---\nname: Helper\ndescription: Helper.\n---\nYou are Helper.");
 
   const source: { current: Source } = { current: () => ({ facts: { state: "open" } }) };
   const reads: Read[] = [];
   const change = changeType(source, reads);
   const stores = options.stores ?? inMemoryStores();
-  const { script, modelResolver } = scriptedModel();
+  const { script, modelResolver } = scriptedModel(options.hold);
 
   const desk = (installation: WorkerInstallation): FlowInstance[] => {
     const internal = internalEventsOf(installation);
@@ -168,7 +226,7 @@ export async function bootApp(options: { stores?: ReturnType<typeof inMemoryStor
 
   const state = createFlowState({
     // The kit is listed before the one it needs: order doesn't matter.
-    kits: [workItems({ judgeModel: "test/judge" }), workforce({ agent: { model: "test/scripted" }, internalEvents: { topics: { [TOPIC]: { kinds: ["moved"], description: "A change moved." } } } })],
+    kits: [workItems({ judgeModel: "test/judge", model: "test/scripted", contact: "core.lead" }), workforce({ agent: { model: "test/scripted" }, internalEvents: { topics: { [TOPIC]: { kinds: ["moved"], description: "A change moved." } } } })],
     folders: { scopes: [{ path: directory, scope: "folder" }], trusted: (root: string) => root === directory },
     fill: { [workItems.slots.types]: options.types?.(source, reads) ?? { change, report: reportType() }, [workforce.slots.flows]: { desk } },
     stores: { default: { primary: stores } },
@@ -233,7 +291,16 @@ export async function bootApp(options: { stores?: ReturnType<typeof inMemoryStor
     await state.dispose();
     rmSync(directory, { recursive: true, force: true });
   };
-  return { as, source, reads, stores, states: runtime.stores.resourceState, script, dispose };
+  return { as, source, reads, stores, runtime: runtime.stores, states: runtime.stores.resourceState, script, dispose };
+}
+
+/** Wait until `check` answers something. */
+export async function until<T>(check: () => Promise<T | undefined | null | false>, what: string, ms = 8_000): Promise<T> {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 15))) {
+    const found = await check();
+    if (found) return found;
+  }
+  throw new Error(`timed out: ${what}`);
 }
 
 /** A promise and the function that settles it. */
