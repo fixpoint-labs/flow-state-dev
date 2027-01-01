@@ -17,7 +17,7 @@ What you can do:
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/draft-review --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/draft-review-1.8.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/draft-review-1.0.0.fsd-plugin`, approve it and restart.
 3. Open **Draft Review** and press **Show me a sample**. It is a made-up memo after one round of comments. Press **Next** to go through the answers.
 4. For a real round, ask Writer for a one-page memo, press **Review** under the reply, comment on two or three things, and press **Send**. A new version takes about 10 to 20 seconds.
 
