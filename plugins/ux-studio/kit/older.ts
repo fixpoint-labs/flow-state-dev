@@ -35,11 +35,9 @@ export interface Outcome {
 async function findSets(folder: string): Promise<Map<string, string>> {
   const sets = new Map<string, string>();
   const look = async (run: string, depth: number): Promise<void> => {
-    const held = await readdir(join(run, outFolder("")), { withFileTypes: true }).catch(() => undefined);
-    if (held !== undefined) {
-      for (const one of held.sort((a, b) => a.name.localeCompare(b.name))) if (one.isDirectory() && SET.test(one.name) && !sets.has(one.name)) sets.set(one.name, run);
-      return;
-    }
+    const held = await readdir(join(run, outFolder("")), { withFileTypes: true }).catch(() => [] as Dirent[]);
+    for (const one of held.sort((a, b) => a.name.localeCompare(b.name))) if (one.isDirectory() && SET.test(one.name) && !sets.has(one.name)) sets.set(one.name, run);
+    // A project's own folder can hold sets and have runs under it, so it goes on.
     if (depth === DEEPEST) return;
     const inside = await readdir(run, { withFileTypes: true }).catch(() => [] as Dirent[]);
     for (const one of inside.sort((a, b) => a.name.localeCompare(b.name))) if (one.isDirectory() && !NOT_RUNS.has(one.name)) await look(join(run, one.name), depth + 1);
@@ -60,14 +58,19 @@ export async function importOlder(ctx: BlockContext, folder: string): Promise<Ou
   const skipped: { folder: string; why: string }[] = [];
   for (const [set, run] of await findSets(folder)) {
     const at = join(run, outFolder(set));
-    const one = await readOne(ctx, SET.exec(set)![1]!);
-    const round = one?.rounds.find((each) => each.key === set);
-    if (one === undefined) skipped.push({ folder: at, why: "There is no brainstorm of this id here." });
-    else if (one.sample) skipped.push({ folder: at, why: "That brainstorm is the sample." });
-    else if (round === undefined) skipped.push({ folder: at, why: `"${one.title}" has no such set.` });
-    else {
-      const ideas = await takeIdeas(ctx, one.id, run, round, one.screens);
-      imported.push({ brainstorm: one.id, set, ideas: ideas.length, withoutPicture: await bare(ctx, `${one.id}/${set}`, ideas) });
+    try {
+      const one = await readOne(ctx, SET.exec(set)![1]!);
+      const round = one?.rounds.find((each) => each.key === set);
+      if (one === undefined) skipped.push({ folder: at, why: "There is no brainstorm of this id here." });
+      else if (one.sample) skipped.push({ folder: at, why: "That brainstorm is the sample." });
+      else if (round === undefined) skipped.push({ folder: at, why: `"${one.title}" has no such set.` });
+      else {
+        const ideas = await takeIdeas(ctx, one.id, run, round, one.screens);
+        imported.push({ brainstorm: one.id, set, ideas: ideas.length, withoutPicture: await bare(ctx, `${one.id}/${set}`, ideas) });
+      }
+    } catch (error) {
+      // One bad set leaves the others to come in, and is told of.
+      skipped.push({ folder: at, why: `It couldn't be taken in: ${error instanceof Error ? error.message : String(error)}` });
     }
   }
   return { imported, skipped };
