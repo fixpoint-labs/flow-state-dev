@@ -114,6 +114,10 @@ export async function emitTranslatedEvent(
     case "result":
       // Mutates the handle, not the stream; the agent block handles it.
       return;
+    case "declined":
+      // A durable line, so the stream never leaves Claude Code's "the user doesn't want" as the only word.
+      ctx.emit.status(`Declined ${event.name}: ${event.by}.`, { transient: false });
+      return;
     case "file_op_observed":
     case "plan_item_observed":
     case "work_gap_observed":

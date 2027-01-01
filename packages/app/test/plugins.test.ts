@@ -4,7 +4,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { treeHash } from "@flow-state-dev/engine/folder";
@@ -125,6 +125,17 @@ describe("package.json, as the walk's gate asks about it", () => {
     expect((await checkPlugin({ name: "other", path: plugin() , scope: "folder" })).reason).toMatch(/names "release-notes", not its folder's "other"/);
   });
 
+  // FIX-3508: the app groups plugins by category, so a misspelled one is refused rather than filed under Other.
+  it.each([
+    ["one the app knows", "connectors", undefined],
+    ["none", undefined, undefined],
+    ["one it doesn't", "conectors", /category/],
+  ])("reads the category a plugin names: %s", async (_what, category, refusal) => {
+    const answer = await checkPlugin({ name: "release-notes", path: plugin({}, { flowState: { ...(category === undefined ? {} : { category }) } }), scope: "folder" });
+    if (refusal === undefined) expect(answer.fills).toBe(true);
+    else expect(answer).toMatchObject({ fills: false, reason: expect.stringMatching(refusal) });
+  });
+
   // FIX-3266: a plugin has the person paste a key into a labelled box, so the variable it names must be a key's.
   it.each([
     ["a key by its own name", [{ name: "NOTES_API_KEY", title: "Notes", sentTo: "https://api.notes.example/v1" }, { name: "NOTES_TOKEN" }], undefined],
@@ -214,6 +225,18 @@ describe("pack", () => {
     const config = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).flowState.config;
     expect(config.properties.setup["x-fsd-trustedOnly"]).toBe(true);
     expect(config.properties.model["x-fsd-trustedOnly"]).toBeUndefined();
+  });
+
+  // esbuild names a kit's default export from the path it was given, so a folder under a linked parent (macOS's /var) packed to other bytes than the same folder by its real path.
+  it("packs a folder under a linked parent to the same bundle as by its real path", async () => {
+    hostLibraries();
+    const dir = plugin({ "kit/index.ts": KIT, "kit/label.ts": `export const label = "bundled";` });
+    await packPlugin(dir, join(box.root, "out"));
+    const byRealPath = readFileSync(join(dir, "kit/bundle.mjs"), "utf8");
+    const parent = join(box.root, "linked-parent");
+    symlinkSync(dirname(dir), parent);
+    await packPlugin(join(parent, basename(dir)), join(box.root, "out"));
+    expect(readFileSync(join(dir, "kit/bundle.mjs"), "utf8")).toBe(byRealPath);
   });
 
   // FIX-3337 "One module instance": a plugin dependency is the installed plugin's kit, so pack never bundles a copy of it.

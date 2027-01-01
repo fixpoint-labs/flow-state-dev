@@ -1157,6 +1157,7 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
       expect(git(h.remote, "rev-parse", `refs/heads/${branch}`)).toBe(git(h.seen[0]!.cwd, "rev-parse", "HEAD"));
       // opened: gh was asked to open it from the run's branch into the base.
       expect(ghCalls().some((call) => call.startsWith("pr create") && call.includes(`--head acme:${branch}`) && call.includes("--repo github.com/acme/widgets") && call.includes("--base main"))).toBe(true);
+      expect(ghCalls().join("\n")).toContain("Opened from a coding run a user reviewed and accepted.");
       expect(done.output).toMatchObject({
         review: "accepted",
         landed: { kind: "pull-request", url: PR_URL, number: 42, branch, base: "main" },

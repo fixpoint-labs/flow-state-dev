@@ -637,6 +637,17 @@ mechanisms:
     status: canonical
     doc: packages/tools/README.md
 
+  - id: connector
+    job: An outside service's MCP server as one worker's tools, each held to what the user set for it (allow, ask first, off). `connectors` is its kit, `isConnector` the kit's check.
+    package: "@flow-state-dev/tools"
+    anchor: defineConnector
+    file: packages/tools/src/connectors/connector.ts
+    builtOn: [mcp-client, mixin]
+    overlaps:
+      - { id: mcp-client, relation: distinct-jobs, note: "mcp-client gives a generator a server's tools as they are; a connector adds the user's permission and approval per tool, and the view a settings page reads." }
+    status: canonical
+    doc: docs/architecture/kits.md
+
   # ── Orchestration ─────────────────────────────────────────────────────────
   - id: task
     job: One row of work on a board. Claim orders (fifo, priority) pick a pending row; the row carries status, attempts and holds. A hold keeps a row from being claimed, the filer's (status held) or the user's (`holds`, a question, a confirm, or a run's suspension mirrored). isClaimable is the one claim predicate over both.
