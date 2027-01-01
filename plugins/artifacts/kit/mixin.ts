@@ -1,12 +1,13 @@
-/** What Maker can do: list, read, search, change and save artifacts, and make one from a template. No other teammate gets these. Chief of Staff is told which templates there are, and nothing else. */
+/** What Maker can do: list, read, search, change and save artifacts, make one from a template, and hand the making to a coding agent. No other teammate gets these. Chief of Staff is told which templates there are, and nothing else. */
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { find, type KindFacts, latest, type Library, LIMITS, listed, Refused } from "../ui/rules";
 import { modelOf } from "../ui/templates";
+import { coderResources, createHandOver, forOrders } from "./coders";
 import { PARTS, partFrom, spotAtLine, spotsOf, withChanges } from "./parts";
 import { answering, contentResources, read, readContent, resources, save } from "./store";
-import { createMake, forLead, forMaker, modelBehind, readTemplate, readTemplates, templateResources } from "./templates";
+import { createMake, forLead, forMaker, modelBehind, readTemplate, readTemplates } from "./templates";
 
 const answer = z.object({ said: z.string() });
 const workerIn = (ctx: BlockContext) => String((ctx.session?.state as { workerId?: unknown } | undefined)?.workerId ?? "");
@@ -142,7 +143,7 @@ export function here({ artifacts, making }: Library, session: string): string {
   if (one === undefined) return "";
   return [
     "This whole conversation is about one artifact, which isn't made yet. When you save it, the user sees it beside this conversation.",
-    ...(one.template !== "" ? [`The user chose template ${one.template}: make it with makeFromTemplate.${one.own ? " Pass `ownModel` true." : ""}`] : one.kind !== "" ? [`The user chose its kind: ${one.kind}.`] : []),
+    ...(one.template !== "" ? [`The user chose template ${one.template}: make it from that one.${one.own ? " The user said to make it on your own model: call makeFromTemplate with `ownModel` true." : ""}`] : one.kind !== "" ? [`The user chose its kind: ${one.kind}.`] : []),
   ].join(" ");
 }
 
@@ -152,12 +153,12 @@ const templatesIn = (ctx: unknown) => readTemplates(ctx as BlockContext);
 export const createMixin = (kinds: readonly KindFacts[]) =>
   defineMixin({
     name: "artifacts",
-    resources: templateResources,
+    resources: coderResources,
     presets: {
-      tools: { tools: [listArtifacts, readArtifact, searchArtifact, createEdit(kinds), createSave(kinds), readTemplate, createMake(kinds, workerIn)] },
+      tools: { tools: [listArtifacts, readArtifact, searchArtifact, createEdit(kinds), createSave(kinds), readTemplate, createMake(kinds, workerIn), createHandOver(kinds)] },
       // Every teammate carries this one, and it says something to the lead alone.
       templates: { context: (_input: unknown, ctx: unknown) => (workerIn(ctx as BlockContext) === LEAD && templatesIn(ctx).length > 0 ? forLead(templatesIn(ctx)) : undefined) },
-      how: { context: (_input: unknown, ctx: unknown) => `The kinds of artifact, and how to write each:\n${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}\n\n${forMaker(templatesIn(ctx))}\n\n${here(read(ctx as BlockContext), String((ctx as BlockContext).session?.identity.id))}`.trim() },
+      how: { context: (_input: unknown, ctx: unknown) => `The kinds of artifact, and how to write each:\n${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}\n\n${forMaker(templatesIn(ctx))}\n\n${here(read(ctx as BlockContext), String((ctx as BlockContext).session?.identity.id))}\n\n${forOrders(ctx as BlockContext)}`.trim() },
       default: ["tools", "templates"],
     },
   });

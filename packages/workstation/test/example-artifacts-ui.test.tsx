@@ -1,6 +1,8 @@
 /** The `artifacts` plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { execFileSync } from "node:child_process";
+import { dirname, join } from "node:path";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
@@ -78,6 +80,22 @@ describe("artifacts screens", () => {
     await press("Make it the newest");
     await waitFor(() => expect(within(screen.getByRole("combobox", { name: "Version" })).getAllByRole("option")).toHaveLength(3), { timeout: 5_000 });
     expect(await screen.findByText(/14 April/)).toBeTruthy();
+  });
+
+  it("draws what a coding agent was given in one line, from beginning to end", async () => {
+    const steps = [callTool("createTask", { title: "Make Tea plan", goal: "Make a tea plan. [artifacts:o-1]", assignee: "teammates.claude-code", input: { workIn: "temp-folder" } }), say("Claude Code is on it.")];
+    const { resolver } = scriptedModel(steps);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
+    const project = join(dirname(process.env.HOME!), "repo");
+    execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "-m", "Start"]);
+    const { id } = await saved(app, { title: "Tea plan", content: "# Tea" });
+    render(over(app, <Page item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "Rewrite it" } });
+    await press("Send to Maker");
+    expect(await screen.findByText("Claude Code is on it.", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(await screen.findByText("Finished", {}, { timeout: 10_000 })).toBeTruthy();
+    // Its filing and its end aren't a card each.
+    expect(screen.getAllByText("Claude Code")).toHaveLength(1);
   });
 
   it("opens what the address names on its page, with every version beside it", async () => {
@@ -561,7 +579,7 @@ describe("artifacts screens", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Ask Maker" }).disabled).toBe(true);
     await press("Use Maker’s model this time");
     await press("Ask Maker");
-    await waitFor(() => expect(heard.some((one) => /The user chose template t-[\w-]+: make it with makeFromTemplate\. Pass `ownModel` true/.test(one) && one.includes("Explain payments"))).toBe(true), { timeout: 10_000 });
+    await waitFor(() => expect(heard.some((one) => /The user chose template t-[\w-]+: make it from that one\. The user said to make it on your own model: call makeFromTemplate with `ownModel` true/.test(one) && one.includes("Explain payments"))).toBe(true), { timeout: 10_000 });
   });
 
   it("lets the user write a template's words when no model can, and change or delete it later", async () => {
