@@ -38,8 +38,16 @@ export default function AddReply({ workerId, replyId, text, openPage, ReplyButto
     }
   };
   return (
-    <ReplyButton disabled={state === "adding"} onClick={() => void start()}>
-      {state === "adding" ? "Adding" : state === "failed" ? "Couldn’t add it. Try again" : "Add to Feedback Log"}
-    </ReplyButton>
+    <>
+      <ReplyButton disabled={state === "adding"} onClick={() => void start()}>
+        {state === "adding" ? "Adding" : "Add to Feedback Log"}
+      </ReplyButton>
+      {/* The app draws the button as an icon, so what went wrong stands beside it. */}
+      {state === "failed" && (
+        <span role="alert" style={{ alignSelf: "center", fontSize: 12 }}>
+          Couldn’t add it. Try again
+        </span>
+      )}
+    </>
   );
 }

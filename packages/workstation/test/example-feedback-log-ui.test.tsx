@@ -193,4 +193,20 @@ describe("feedback-log screens", () => {
     await waitFor(() => expect(openPage).toHaveBeenCalledWith("feedback-log", "source~reply-r1"), later);
     expect(await screen.findByRole("button", { name: "1 to review" }, later)).toBeTruthy();
   }, 30_000);
+
+  it("says beside the button when a reply couldn't be added, as the app shows the button's own words only on hover", async () => {
+    const [app, AddReply] = await Promise.all([openPlugin(SLUG), loadScreen<Reply>(SLUG, "reply-button.tsx")]);
+    const offline: typeof app.fetcher = async (input, init) => {
+      if (init?.method === "POST" && String(input instanceof Request ? input.url : input).includes("/actions/add")) throw new TypeError("offline");
+      return app.fetcher(input, init);
+    };
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={offline}>
+        <AddReply workerId="teammates.writer" replyId="r1" text={"More words here. ".repeat(20)} openPage={() => {}} ReplyButton={({ onClick, children }) => <button onClick={onClick}>{children}</button>} />
+      </FlowProvider>,
+    );
+    await press("Add to Feedback Log");
+    expect((await screen.findByRole("alert", {}, later)).textContent).toBe("Couldn’t add it. Try again");
+    expect(screen.getByRole("button", { name: "Add to Feedback Log" })).toBeTruthy();
+  }, 30_000);
 });
