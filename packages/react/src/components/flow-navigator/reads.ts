@@ -16,13 +16,8 @@
  * how these reads guard against late or racing responses is made there.
  */
 import { useState } from "react";
-import {
-  sessionQueryFor,
-  type Client,
-  type FlowListEntry,
-  type SessionsApi,
-  type SessionSummary
-} from "@flow-state-dev/client";
+import { type Client, type FlowListEntry, type SessionsApi, type SessionSummary } from "@flow-state-dev/client";
+import { sessionQueryFor } from "@flow-state-dev/client/internal";
 import { useFencedRead } from "../../internal/useFencedRead";
 import { useLiveSessionRead } from "../../internal/useLiveSessionRead";
 import type { FlowNavigatorLeaf } from "./grouping";

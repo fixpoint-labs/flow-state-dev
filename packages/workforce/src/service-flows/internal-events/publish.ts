@@ -22,7 +22,8 @@
  * would. It files no task and asks no reply, and the answer is
  * `{ published }` or `{ refused }`, never who heard.
  */
-import { defineMixin, handler, markDispatcher } from "@flow-state-dev/core";
+import { defineMixin, handler } from "@flow-state-dev/core";
+import { markDispatcher } from "@flow-state-dev/core/types";
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { MAX_SUBSCRIPTION_EVENT_TEXT, type BlockContext, type SubscriptionEvent } from "@flow-state-dev/core/types";
 import { withOutcome } from "@flow-state-dev/core/helpers";

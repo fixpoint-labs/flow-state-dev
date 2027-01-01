@@ -11,7 +11,6 @@ export type {
   InferFlowConfigFromSchema,
 } from "./types/block";
 export type {
-  HistoryTurn,
   OrgScopeHandle,
   RequestScopeHandle,
   SessionHistoryWindow,
@@ -53,7 +52,7 @@ export type {
 export { DEFAULT_ORG_ID, isValidOrgId } from "./types/auth";
 export { defineResource } from "./types/resource";
 export { defineView } from "./flow/defineView";
-export type { ViewChange, ViewConfig, ViewDefinition, ViewHearing, ViewInput, ViewOutput, ViewElement, ViewRunContext, ViewScope } from "./types/view";
+export type { ViewConfig, ViewDefinition, ViewInput, ViewOutput, ViewElement, ViewScope } from "./types/view";
 export { canonicalize as canonicalizeToolArgs } from "./blocks/internal/cache-tool-call";
 export type {
   ToolCacheEntry,
@@ -61,7 +60,6 @@ export type {
 } from "./blocks/tool-cache";
 export {
   defineResourceCollection,
-  isDefinedResourceCollection,
 } from "./types/resource-collection";
 export { ownerSegment } from "./types/collection-patterns";
 export { defineFacetedCollection } from "./types/faceted-collection";
@@ -140,32 +138,18 @@ export type {
  * `dispatcher()` block that sends to one.
  */
 export {
-  DISPATCH_TYPES,
   DispatchRefusedError,
-  bindTaskDispatcher,
-  markDispatcher,
-  taskBindingOf,
-  resolveTaskFlowKind,
-  resolveTaskState,
-  taskDispatchInputSchema,
-  taskSessionKeyFor
+  taskDispatchInputSchema
 } from "./types/dispatch";
 export type {
-  BlockDispatchType,
   DispatchAddress,
-  DispatchOutcome,
   DispatchRefusal,
-  DispatchSpec,
-  DispatchType,
   InternalEntry,
-  SessionTarget,
   TaskBinding,
-  TaskDispatchInput,
   TaskEntry,
   TaskEntryChoice,
   TaskFlowTarget,
   TaskStateTarget,
-  KeyedTaskSessionPolicy,
   TaskSessionChoice,
   TaskSessionPolicy,
   TaskTargetQuery
@@ -188,19 +172,14 @@ export type {
 } from "./mixin";
 export { contextFn } from "./context";
 export type { ContextFunction } from "./context";
-export { mapLimit } from "@flow-state-dev/contracts/helpers/concurrency";
 export { lifecycleSchema } from "./helpers/lifecycle-schema";
 export type { TracingLevel } from "./helpers/tracing-level";
 export { transientSlot } from "./helpers/transient-slot";
-export { firstInProcess } from "./helpers/once-per-process";
 export { FlowConfigRefusalError } from "./helpers/flow-config";
 export type { FlowConfigIssue, FlowConfigPath } from "./helpers/flow-config";
 export {
   __resetDeprecationWarningsForTests,
 } from "./helpers/deprecation";
-// Canonical item-log view (FIX-811): collapse a resumed request's superseded
-// re-emissions for the read paths (GET history, useSession, SSE replay seed).
-export { collapseToCanonicalLog } from "./items/canonical-log";
 export {
   dispatcher,
   dispatchHandleSchema,
@@ -225,12 +204,7 @@ export {
   type InternalDispatcherConfig,
   type TaskDispatcherConfig
 } from "./blocks";
-export {
-  defineFlow,
-  resolveEntry,
-  type EntryCoordinate,
-  type EntryMaps,
-} from "./flow";
+export { defineFlow } from "./flow";
 export { readResourceContentTool, writeResourceContentTool } from "./tools/resource-content-tools";
 export { resolveResourceByPath, resolveResourceByUri } from "./tools/resource-tools";
 export { resourceTools } from "./tools/resource-tools";
@@ -322,11 +296,8 @@ export { defineScheduleBinding, formatScheduleId } from "./types/schedules";
 export type {
   ConcurrencyConfig,
   ConcurrencyKey,
-  ConcurrencyKeyContext,
-  ConcurrencyPolicyName
+  ConcurrencyKeyContext
 } from "./types/concurrency";
-
-export { validateConcurrencyConfig } from "./types/concurrency";
 
 export type {
   WebhookBindingsConfig,
@@ -405,7 +376,7 @@ export {
   createCompositeVoiceProvider
 } from "./types/voice-provider";
 
-export type { VoiceErrorKind, VoiceErrorOptions } from "./types/voice-error";
+export type { VoiceErrorKind } from "./types/voice-error";
 export { VoiceError } from "./types/voice-error";
 
 // Model infrastructure (AI SDK adapters, provider detection, fallback)
@@ -417,7 +388,6 @@ export {
 } from "./models";
 export type {
   CreateModelResolverOptions,
-  IntentDefaults,
   ModelRule,
   PreferProviderRule,
   WhenRule,
@@ -456,4 +426,4 @@ export type {
 // The skip sentinel returned by ctx.suspend() lives alongside SuspensionError on
 // the top-level surface so flow authors import both from one place.
 export { SUSPENSION_SKIPPED } from "./types/suspension";
-export type { ResumeAction, SuspendForUserKind } from "./types/suspension";
+export type { ResumeAction } from "./types/suspension";

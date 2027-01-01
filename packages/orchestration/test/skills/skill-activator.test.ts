@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  createSkillActivator,
-  matchedSkillSchema,
-  skillActivationSourceSchema,
-} from "../../src/skills";
+import { createSkillActivator } from "../../src/skills";
+import { matchedSkillSchema, skillActivationSourceSchema } from "../../src/skills/skill-activation-types";
 
 describe("skillActivator — public schemas", () => {
   it("skillActivationSourceSchema enumerates the four origin tiers", () => {

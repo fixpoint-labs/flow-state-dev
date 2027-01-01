@@ -24,16 +24,8 @@
  *
  * A view ends like a read: its side chains drain and request-end hooks run.
  */
-import type {
-  BlockDefinition,
-  FlowInstance,
-  ViewChange,
-  ViewDefinition,
-  ViewHearing,
-  ViewRunContext,
-  ViewScope,
-  WireTopic
-} from "@flow-state-dev/core";
+import type { BlockDefinition, FlowInstance, ViewDefinition, ViewScope, WireTopic } from "@flow-state-dev/core";
+import type { ViewChange, ViewHearing, ViewRunContext } from "@flow-state-dev/core/types";
 import type { ZodTypeAny } from "zod";
 import { createExecutionContext } from "../context/createExecutionContext";
 import { NoSessionError } from "../context/no-session";

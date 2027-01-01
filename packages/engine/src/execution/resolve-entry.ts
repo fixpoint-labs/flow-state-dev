@@ -33,7 +33,7 @@
  * carried core on the dispatch envelope (`resolvedActionCore`), see
  * `runAction`'s `resolveAction`.
  */
-import { resolveEntry as resolveTypedEntry, type EntryCoordinate, type EntryMaps } from "@flow-state-dev/core";
+import { resolveEntry as resolveTypedEntry, type EntryCoordinate, type EntryMaps } from "@flow-state-dev/core/internal";
 import { dispatchTypeOf } from "./transport-sources";
 
 /**

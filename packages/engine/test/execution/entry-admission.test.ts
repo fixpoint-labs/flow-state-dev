@@ -23,7 +23,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { bindTaskDispatcher, defineFlow, handler, markDispatcher } from "@flow-state-dev/core";
+import { defineFlow, handler } from "@flow-state-dev/core";
+import { bindTaskDispatcher, markDispatcher } from "@flow-state-dev/core/types";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { resolveEntry } from "../../src/execution/resolve-entry";
 import {

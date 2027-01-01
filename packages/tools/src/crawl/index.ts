@@ -1,4 +1,5 @@
-import { handler, mapLimit } from "@flow-state-dev/core";
+import { handler } from "@flow-state-dev/core";
+import { mapLimit } from "@flow-state-dev/core/helpers";
 import { withPageWarning } from "../fetch/warning";
 import {
   crawlInputSchema,

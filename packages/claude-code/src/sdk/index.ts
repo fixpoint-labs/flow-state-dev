@@ -15,9 +15,6 @@
  */
 export {
   claudeCodeAgent,
-  claudeCodeSessionStateSchema,
-  CLAUDE_CODE_SESSION_ID_KEY,
-  CLAUDE_CODE_AGENT_RUNS_KEY,
   type ClaudeCodeAgentOptions,
   type ClaudeCodeSandboxSettings,
 } from "./agent";
@@ -51,7 +48,6 @@ export {
 // What a run loaded, as it reported it: the keyed line `claudeCodeAgent` writes. Also on `./browser`.
 export { CLAUDE_CODE_LOADED, readClaudeCodeLoaded, type ClaudeCodeLoaded } from "./loaded";
 export {
-  createClaudeCodeSessionProvider,
   type ClaudeCodeSession,
 } from "./session";
 export {
@@ -78,8 +74,6 @@ export {
   CLAUDE_CODE_GAPS,
   claudeCodeFileOpsCollection,
   claudeCodeGapsCollection,
-  claudeCodeFileOpStateSchema,
-  claudeCodeWorkRecorderResources,
   type ClaudeCodeFileOpKind,
 } from "./work-collections";
 export { ClaudeCodeSdkNotInstalledError, ClaudeCodeAgentRunError, ClaudeCodeAgentAbortedError } from "./errors";
@@ -95,6 +89,4 @@ export type {
 export {
   CLAUDE_CODE_WORKSPACE_OUTCOMES,
   claudeCodeWorkspaceOutcomesCollection,
-  claudeCodeWorkspaceOutcomeStateSchema,
-  claudeCodeWorkspaceResources,
 } from "./workspace-collections";

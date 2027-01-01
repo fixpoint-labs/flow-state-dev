@@ -80,8 +80,6 @@ export {
 
 export {
   useSuspensions,
-  resolveSuspension,
-  type ResolveSuspensionArgs,
   type SuspensionView,
   type UseSuspensionsOptions,
   type UseSuspensionsResult

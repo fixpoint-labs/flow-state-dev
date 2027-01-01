@@ -5,8 +5,8 @@
  * whole list, and a server that pages forever must not keep the reader busy.
  */
 import { describe, expect, it, vi } from "vitest";
+import { COLLECTION_READ_MAX_PAGES } from "../src/resource-client/read-every-page";
 import {
-  COLLECTION_READ_MAX_PAGES,
   CollectionReadStoppedError,
   readEveryCollectionPage,
   type CollectionListPage

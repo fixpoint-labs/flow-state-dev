@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { ChildSessionSummary } from "@flow-state-dev/client";
-import { taskSessionKeyFor } from "@flow-state-dev/core";
+import { taskSessionKeyFor } from "@flow-state-dev/core/types";
 import {
   decodeDispatchRunEntry,
   decodeDispatchRunKey,

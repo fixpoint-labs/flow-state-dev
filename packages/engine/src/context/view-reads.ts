@@ -21,7 +21,8 @@
  * names the task. An org board hears its ledger on the org topic instead (see
  * `ViewDependencies.board`).
  */
-import type { ViewHearing, WireTopic } from "@flow-state-dev/core";
+import type { WireTopic } from "@flow-state-dev/core";
+import type { ViewHearing } from "@flow-state-dev/core/types";
 import type { ChangeKind } from "@flow-state-dev/core/internal";
 import { wireTopicKey } from "@flow-state-dev/core/internal";
 import type { ModelResolver } from "@flow-state-dev/core/types";

@@ -40,12 +40,8 @@
  * refusing a delivery into an existing session by name.
  */
 
-import type {
-  ConcurrencyConfig,
-  ConcurrencyKey,
-  ConcurrencyKeyContext,
-  ConcurrencyPolicyName
-} from "@flow-state-dev/core";
+import type { ConcurrencyConfig, ConcurrencyKey, ConcurrencyKeyContext } from "@flow-state-dev/core";
+import type { ConcurrencyPolicyName } from "@flow-state-dev/core/types";
 import { sleep, errorText } from "@flow-state-dev/core/helpers";
 import { resolveEntry } from "../../execution/resolve-entry";
 import { DEFAULT_RUNTIME_LOGGER, logRuntimeEvent, type RuntimeLogger } from "../../execution/logging";

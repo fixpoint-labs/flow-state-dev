@@ -57,3 +57,5 @@ export { jsonSchemaIssues, type JsonSchemaIssue } from "./utils/json-schema-issu
 export { pluginVerdicts } from "./folder/fill";
 // FIX-3180: the request's tenant, read as every flow route reads it, for the app kit's keys route.
 export { extractTenantId } from "./routes/route-utils";
+// The path split the flow routes read, for a host that hands the router a catch-all segment list.
+export { decodePathSegments } from "./routes";

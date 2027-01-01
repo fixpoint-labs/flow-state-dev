@@ -10,12 +10,8 @@
  * `ready()` / `getRouter()` (Prisma's sync-construct / async-connect model),
  * so the same instance works in Next.js Route Handlers without top-level await.
  */
-import {
-  createModelResolver,
-  firstInProcess,
-  type CreateModelResolverOptions,
-  type FlowStateSettings
-} from "@flow-state-dev/core";
+import { createModelResolver, type CreateModelResolverOptions, type FlowStateSettings } from "@flow-state-dev/core";
+import { firstInProcess } from "@flow-state-dev/core/internal";
 import type { FlowInstance, InstanceOwnerPin } from "@flow-state-dev/core/types";
 import { createFlowRegistry, registryHasViews, type FlowRegistry } from "../registry/flow-registry";
 import {

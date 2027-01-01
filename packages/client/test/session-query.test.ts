@@ -7,9 +7,10 @@
  * answers a `flowId` + `flowKind` pair with the intersection.
  */
 import { describe, expect, it } from "vitest";
-// Through the package entry, not the module file: the helper is only useful to
+// Through the `/internal` entry, not the module file: the helper is only useful to
 // the two hosts if it is actually exported.
-import { sessionQueryFor, type FlowListEntry } from "../src";
+import { type FlowListEntry } from "../src";
+import { sessionQueryFor } from "../src/internal";
 
 const entry = (
   id: string,
