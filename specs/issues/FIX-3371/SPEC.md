@@ -38,7 +38,7 @@ A thread that only looks separate fails.
 
 | How we verify | |
 |---|---|
-| **Goal check** | `goals/teammates-lab/a-thread-from-a-reply/` · headless Chromium, scripted model, one leg on a real model · run by the implementer at completion, verdict in that PR |
+| **Goal check** | `goals/workstation-lab/a-thread-from-a-reply/` · headless Chromium, scripted model, one leg on a real model · run by the implementer at completion, verdict in that PR |
 | **Signal** | `quoted` the same teammate answers, and its first turn has that reply's text, not the other's · `apart` two answered thread turns add nothing to the main conversation · `one` *Start* in two windows, a message from each: one thread holds both · `label` only that reply reads *Open*, also once closed · `list` closing folds it away; *Open thread* shows every message; a new one brings it back · `kept` the same after a restart, in a new browser profile · `keys` Ctrl+. stops the thread's answer, not the main one · `answer` an approval and a question are answered there · `handover` real model: in 5 of 5 tries, work asked for in a thread becomes one task on the main board and none on the thread's · `trusted` the same words told by a conversation that isn't a thread get no brief · `private` a second user naming the thread, reply or list is answered as for an id that never existed · `gone` plugin removed: replies look as if never installed, and Teammates' code never names Threads |
 | **Input** | Reply text and the work asked for are drawn per run. Two replies, started on the older |
 | **Anti-game** | Don't assert on the plugin's own records. Read the model's input, the boards and the drawn page |
