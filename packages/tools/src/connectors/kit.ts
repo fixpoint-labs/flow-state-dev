@@ -5,7 +5,7 @@
 import { defineFlow, defineKit, defineView, handler, slot } from "@flow-state-dev/core";
 import { z } from "zod";
 import { isConnector, type Connector } from "./connector";
-import { signInResources } from "./sign-in";
+import { onlyHere, signInResources } from "./sign-in";
 import { choosePermission, connectorResources, toolPermission } from "./permissions";
 
 /** The flow the kit serves. */
@@ -40,7 +40,7 @@ const showOf = (find: (name: string) => Connector) =>
 /** What the flow's `show` view is, for a page's ref (a type import). */
 export type ConnectorView = ReturnType<typeof showOf>;
 
-function connectorsFlow(connectors: Readonly<Record<string, Connector>>) {
+function connectorsFlow(connectors: Readonly<Record<string, Connector>>, address: string | undefined) {
   const find = (name: string): Connector => {
     if (!Object.hasOwn(connectors, name)) throw new Error(`There is no connector "${name}".`);
     return connectors[name]!;
@@ -72,7 +72,11 @@ function connectorsFlow(connectors: Readonly<Record<string, Connector>>) {
     inputSchema: one.extend({ returnTo: z.string().url().max(2_000) }),
     outputSchema: z.object({ page: z.string() }),
     resources,
-    execute: async ({ connector, returnTo }, ctx) => ({ page: await signInTo(connector).start(ctx, returnTo) }),
+    execute: async ({ connector, returnTo }, ctx) => {
+      const { start } = signInTo(connector);
+      onlyHere(returnTo, address);
+      return { page: await start(ctx, returnTo) };
+    },
   });
   // The code stays in this request's record. It is worth nothing there: it works once, and only with the verifier kept on the server.
   const finishSignIn = handler({
@@ -108,17 +112,25 @@ function connectorsFlow(connectors: Readonly<Record<string, Connector>>) {
   })({ id: CONNECTORS_FLOW });
 }
 
-/** The connectors kit. It takes no options. A plugin's kit fills its slot with what `defineConnector` returned, under the connector's own name. */
+const configSchema = z
+  .object({
+    /** The app's own address, where a browser signing in to a service may be sent back to. An address on this machine needs no setting. */
+    address: z.string().url().optional(),
+  })
+  .strict();
+
+/** The connectors kit. A plugin's kit fills its slot with what `defineConnector` returned, under the connector's own name. */
 export const connectors = defineKit({
   name: "connectors",
+  config: configSchema,
   slots: {
     /** The connectors installed, each under its own name. */
     connectors: slot.keyed(z.custom<Connector>(isConnector, { message: "a connector is what `defineConnector` returns" })),
   },
-  install: ({ slots }) => {
+  install: ({ config, slots }) => {
     for (const [key, { name }] of Object.entries(slots.connectors)) {
       if (key !== name) throw new Error(`connectors: "${name}" is filled under "${key}". Fill it under its own name.`);
     }
-    return { flows: [connectorsFlow(slots.connectors)] };
+    return { flows: [connectorsFlow(slots.connectors, config.address)] };
   },
 });

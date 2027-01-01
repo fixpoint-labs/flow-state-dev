@@ -23,6 +23,8 @@ export type MCPTransportConfig = {
   headers?: Record<string, string>;
   /** Signs each request in, and renews what it signs with, where the server takes an OAuth sign-in in place of a key in `headers`. */
   authProvider?: OAuthClientProvider;
+  /** Makes every request to the server and, with `authProvider`, to the addresses it names for signing in. Default: the global `fetch`. */
+  fetch?: typeof globalThis.fetch;
 };
 
 export type MCPServerMetadata = {

@@ -155,6 +155,7 @@ async function defaultCreateClient(config: MCPServerConfig): Promise<MCPClient> 
       url: config.transport.url,
       headers: config.transport.headers,
       authProvider: config.transport.authProvider,
+      fetch: config.transport.fetch,
     },
   }) as unknown as MCPClient;
 }

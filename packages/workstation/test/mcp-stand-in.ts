@@ -67,8 +67,8 @@ export async function mcpSignInStandIn(served?: Served) {
   const live = { access: new Set<string>(), refresh: new Set<string>() };
   /** Every token given out: none may show anywhere. */
   const given: string[] = [];
-  /** `down`: the token endpoint fails for now. `renewing`: what happens elsewhere while it renews. */
-  const auth: { renewals: number; down: boolean; renewing?: () => Promise<unknown> } = { renewals: 0, down: false };
+  /** `down`: the token endpoint fails for now. `renewing`: what happens elsewhere while it renews. `at`: the other origin it says to sign in at. */
+  const auth: { renewals: number; down: boolean; renewing?: () => Promise<unknown>; at?: string } = { renewals: 0, down: false };
   const grant = () => {
     const [access_token, refresh_token] = [`access_${randomUUID()}`, `refresh_${randomUUID()}`];
     live.access.add(access_token);
@@ -78,8 +78,9 @@ export async function mcpSignInStandIn(served?: Served) {
   };
   const service = await standIn(
     (authorization) => live.access.has(authorization?.replace("Bearer ", "") ?? ""),
-    async ({ origin, pathname }, body) => {
-      if (pathname.startsWith("/.well-known/oauth-protected-resource")) return { body: { resource: `${origin}/mcp`, authorization_servers: [origin] } };
+    async ({ origin: own, pathname }, body) => {
+      const origin = auth.at ?? own;
+      if (pathname.startsWith("/.well-known/oauth-protected-resource")) return { body: { resource: `${own}/mcp`, authorization_servers: [origin] } };
       if (pathname.startsWith("/.well-known/")) return { body: { issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`, registration_endpoint: `${origin}/register`, response_types_supported: ["code"], code_challenge_methods_supported: ["S256"], token_endpoint_auth_methods_supported: ["none"] } };
       if (pathname === "/register") {
         const asked = JSON.parse(body) as { redirect_uris: string[] };
