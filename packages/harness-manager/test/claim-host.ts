@@ -26,7 +26,7 @@ import { z } from "zod";
 import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
-import type { HarnessAccess, HarnessBlock, HarnessRunInput } from "@flow-state-dev/core/harness";
+import type { HarnessAccess, HarnessBlock, HarnessDeclinedCall, HarnessRunInput } from "@flow-state-dev/core/harness";
 import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engine";
 import {
   defineTaskCollection,
@@ -46,6 +46,7 @@ import {
   type RunRecordState,
 } from "../src";
 import { RUNS, collectionRef } from "../src/run-record";
+import { readTaskResult, TASK_RESULTS, taskResultAt, taskResultCollection, type TaskResult } from "../src/task-result";
 import { WORKTREES, localWorkspaceHost, worktreesCollection, type WorktreeCollection, type WorktreeResourceState } from "@flow-state-dev/workspace";
 import { seedRepo } from "./fixtures";
 
@@ -73,6 +74,8 @@ export interface HarnessStep {
   commits?: number;
   /** Write this question to the attempt's ask marker. */
   ask?: string;
+  /** Calls the harness refused itself that the run ended on, as a handle reports them. */
+  declined?: HarnessDeclinedCall[];
   /** The run's three-way stop word. Default `"finished"`. */
   outcome?: "finished" | "stopped-at-limit";
   /** Throw this message instead of returning a handle. */
@@ -159,6 +162,7 @@ function stubHarness(script: HarnessStep[], seen: SeenRun[], accepts: HarnessBlo
           finalMessage: step.answer === undefined ? "done" : step.answer,
           usage: null,
           cost: null,
+          ...(step.declined !== undefined ? { declined: step.declined } : {}),
         };
       },
     }), accepts === undefined ? {} : { accepts }, enforcesAccess.length > 0 ? { enforcesAccess } : {}) as unknown as HarnessBlock;
@@ -447,6 +451,14 @@ export function claimHost(options: HostOptions) {
     resources: { runs: runRecordCollection },
     execute: async (input, ctx) => (await readRunRecord(ctx as never, input.topic)) ?? null,
   });
+  // What a task's latest finished run came back with.
+  const taskResult = handler({
+    name: "claim-host-task-result",
+    inputSchema: z.object({ ledgerId: z.string(), partition: z.string().optional(), id: z.string() }),
+    outputSchema: z.unknown(),
+    resources: { [TASK_RESULTS]: taskResultCollection },
+    execute: async (input, ctx) => (await readTaskResult(ctx as never, taskResultAt(input.ledgerId, input.partition, { id: input.id }))) ?? null,
+  });
   // The user's worktrees resource, as the host wrote it.
   const worktreeRows = handler({
     name: "claim-host-worktrees",
@@ -482,6 +494,7 @@ export function claimHost(options: HostOptions) {
       steer: { block: steer },
       cancel: { block: cancel },
       records: { block: records },
+      taskResult: { block: taskResult },
       worktrees: { block: worktreeRows },
       putRecord: { block: putRecordBlock },
     },
@@ -606,6 +619,15 @@ export function claimHost(options: HostOptions) {
   const worktrees = async (): Promise<WorktreeResourceState[]> =>
     (await act("worktrees", {})).output as WorktreeResourceState[];
 
+  const result = async (ledgerId: string, id: string, partition?: string): Promise<TaskResult | null> =>
+    (await act("taskResult", { ...at(ledgerId, partition), id })).output as TaskResult | null;
+
+  /** Whether the host still holds each file, by its reference. */
+  const holdsFiles = async (refs: readonly string[]): Promise<boolean[]> => {
+    const { stores: live } = await (state as unknown as { getRuntime(): Promise<{ stores: { blobs: { head(id: string): Promise<unknown> } } }> }).getRuntime();
+    return Promise.all(refs.map(async (ref) => (await live.blobs.head(ref.replace(/^fsd-blob:/, ""))) !== undefined));
+  };
+
   const putRecord = async (topic: string, state: Record<string, unknown>): Promise<void> => {
     await act("putRecord", { topic, state });
   };
@@ -621,6 +643,8 @@ export function claimHost(options: HostOptions) {
     row,
     runAttempt,
     record,
+    result,
+    holdsFiles,
     worktrees,
     putRecord,
     inOrg,

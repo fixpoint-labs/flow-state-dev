@@ -13,6 +13,7 @@ import { addPlugin, type PluginAllow, type PluginShown } from "../plugins/add";
 import { admittedRemote } from "../plugins/fetch-tree";
 import { linkPlugin } from "../plugins/link";
 import { escapeControls, packPlugin, sharePlugin } from "../plugins/pack";
+import { keyRequestLine } from "../../admin/contract";
 import { AppHostError } from "../server/host-error";
 import type { AppCliIo, AppCommand } from "./cli";
 import { resolveFolder, type Principals } from "./folder";
@@ -122,6 +123,7 @@ export function pluginCommands({ command, defaultFolder, formerDefaultFolder, pr
             allow: async (shown) => {
               io.write(`${shown.name} ${shown.version}, in developer mode from ${escapeControls(shown.folder)}: ${shown.files.length} file${shown.files.length === 1 ? "" : "s"}, its node_modules and .git left to you`);
               for (const file of shown.files) io.write(`  ${escapeControls(file)}`);
+              writeWorkingRootFiles(shown.workingRootFiles, "linked", io);
               io.write(`Hash: ${shown.hash}`);
               io.write("It loads from this folder at this hash: an edit turns it off until you link it again.");
               if (!canPrompt) return false;
@@ -148,14 +150,17 @@ export function pluginCommands({ command, defaultFolder, formerDefaultFolder, pr
 }
 
 /**
- * The trees `add` asks about, on one yes: the plugin's files, where it lands, its hash and the one
- * it replaces; then each plugin it pulls in, the same way, and each folder dependency it waits on.
+ * The trees `add` asks about, on one yes: the plugin's files, the working-root files it reads,
+ * where it lands, its hash and the one it replaces; then each plugin it pulls in, the same way,
+ * and each folder dependency it waits on.
  */
 function writeShown(shown: PluginShown, io: AppCliIo): void {
   io.write(`${shown.name} ${shown.version}: ${shown.files.length} file${shown.files.length === 1 ? "" : "s"}, to ${shown.path}`);
   for (const file of shown.files) io.write(`  ${file}`);
+  writeWorkingRootFiles(shown.workingRootFiles, "added", io);
   io.write(`Hash: ${shown.hash}`);
   if (shown.replaces !== undefined) io.write(`Replaces the enabled tree: ${shown.replaces}`);
+  writeKeys(shown, "", io);
   writeLibraries(shown, "", io);
   for (const dependency of shown.dependencies) {
     const needed = `needed by ${dependency.pulledInBy.join(", ")}`;
@@ -164,6 +169,7 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
     if (!dependency.turnsOn) for (const file of dependency.files) io.write(`  ${file}`);
     io.write(`  Hash: ${dependency.hash}`);
     if (dependency.replaces !== undefined) io.write(`  Replaces the enabled tree: ${dependency.replaces}`);
+    writeKeys(dependency, "  ", io);
     writeLibraries(dependency, "  ", io);
   }
   if ([shown, ...shown.dependencies].some((tree) => tree.libraries.some((library) => library.installScript))) {
@@ -172,6 +178,18 @@ function writeShown(shown: PluginShown, io: AppCliIo): void {
   for (const { name, from, by } of shown.waiting) {
     io.write(`Waits on ${name} (${escapeControls(from)}), needed by ${by}: it isn't installed and on, so ${by} won't load until it is.`);
   }
+}
+
+/** The files of the working root a plugin reads, `again` being how it is enabled once one of them changes. */
+function writeWorkingRootFiles(files: readonly string[], again: "added" | "linked", io: AppCliIo): void {
+  if (files.length === 0) return;
+  io.write(`With ${files.length} file${files.length === 1 ? "" : "s"} of this folder it reads, hashed with it (a change turns it off until it is ${again} again):`);
+  for (const file of files) io.write(`  ${escapeControls(file)}`);
+}
+
+/** The keys a plugin takes, one line each, with where it says it sends each: its own word. */
+function writeKeys(tree: Pick<PluginShown, "keys">, indent: string, io: AppCliIo): void {
+  for (const key of tree.keys ?? []) io.write(`${indent}It ${keyRequestLine(key)} Set it in Settings, or in the folder's .flow-state/.env.`);
 }
 
 /** A tree's libraries, as one line under it: each name and version, marked when it carries an install script. */

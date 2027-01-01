@@ -54,7 +54,7 @@ import type {
   UsesEntry,
 } from "../mixin/types";
 import { parseModelString } from "../models/providerDetection";
-import { runEvaluation } from "../models/evaluate";
+import { runEvaluation, type EvaluationCallResult } from "../models/evaluate";
 import { assertModelTimeout, DEFAULT_MODEL_CALL_LIMIT_MS } from "../errors/model-stall";
 import { isPlainObject } from "@flow-state-dev/contracts/helpers/deep-equal";
 import { buildBlock } from "./internal/build-block";
@@ -143,7 +143,7 @@ function refuse(blockName: string, message: string): never {
  * one model: a text model, an intent, a fallback array or a `selectModel`
  * function.
  */
-function checkModelConfig(blockName: string, model: unknown): void {
+export function checkModelConfig(blockName: string, model: unknown): void {
   if (typeof model === "string") {
     if (parseModelString(model).type === "intent") {
       refuse(
@@ -217,7 +217,7 @@ function checkState(blockName: string, state: unknown): asserts state is Evaluat
 async function resolveModelString(
   blockName: string,
   modelId: string,
-  ctx: BlockContext
+  ctx: Pick<BlockContext, "resolveModel">
 ): Promise<EvaluationModel> {
   const resolve = ctx.resolveModel?.resolveEvaluationModel;
   if (resolve === undefined) {
@@ -232,6 +232,37 @@ async function resolveModelString(
     refuse(blockName, `the model resolver returned a model for "${modelId}" that cannot evaluate.`);
   }
   return model;
+}
+
+/** A model as its string, or `provider/modelId` for an instance. */
+const requestedOf = (model: string | EvaluationModel): string =>
+  typeof model === "string" ? model : `${model.provider}/${model.modelId}`;
+
+/**
+ * Ask one evaluation model as `blockName`: look the model up through the app's
+ * model setup, make the one call, and report what it spent. What the evaluator
+ * block and `outsideTextCheck` both run.
+ */
+export async function callEvaluationModel(
+  blockName: string,
+  model: string | EvaluationModel,
+  call: { state: EvaluationInput; questions: EvaluatorQuestions; stepMs?: number },
+  ctx: Pick<BlockContext, "resolveModel" | "signal" | "_runtimeHooks">
+): Promise<EvaluationCallResult> {
+  const requested = requestedOf(model);
+  const result = await runEvaluation({
+    ...call,
+    model: typeof model === "string" ? await resolveModelString(blockName, model, ctx) : model,
+    signal: ctx.signal,
+    requested
+  });
+  ctx._runtimeHooks?.onGeneratorModelResult?.({
+    model: requested,
+    usage: result.usage,
+    identity: result.identity,
+    account: result.account
+  });
+  return result;
 }
 
 // ---------------------------------------------------------------------------
@@ -508,35 +539,12 @@ export function evaluator<
     const state = stateFn !== undefined ? await stateFn(input, ctx) : input;
     checkState(blockName, state);
 
-    const requestedModel =
-      typeof config.model === "string"
-        ? config.model
-        : `${config.model.provider}/${config.model.modelId}`;
     ctx._runtimeHooks?.onBlockTraceCapture?.(
-      { phase: "evaluator", data: { evaluator: { model: requestedModel, questions } } },
+      { phase: "evaluator", data: { evaluator: { model: requestedOf(config.model), questions } } },
       ctx
     );
 
-    const model =
-      typeof config.model === "string"
-        ? await resolveModelString(blockName, config.model, ctx)
-        : config.model;
-
-    const result = await runEvaluation({
-      model,
-      state,
-      questions,
-      signal: ctx.signal,
-      stepMs,
-      requested: requestedModel,
-    });
-
-    ctx._runtimeHooks?.onGeneratorModelResult?.({
-      model: requestedModel,
-      usage: result.usage,
-      identity: result.identity,
-      account: result.account,
-    });
+    const result = await callEvaluationModel(blockName, config.model, { state, questions, stepMs }, ctx);
 
     return { answers: result.answers } as EvaluatorOutput<TQuestions>;
   };

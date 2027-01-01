@@ -17,6 +17,7 @@ const IDENTITY = {
   tenantId: undefined,
   orgId: DEFAULT_ORG_ID,
   sessionId: "s_parent",
+  requestId: "req_sender",
   lineageId: "lin_parent"
 };
 

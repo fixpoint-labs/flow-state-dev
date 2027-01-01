@@ -14,26 +14,28 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { hostLibrariesFrom, kitSettings, pluginKits, pluginSettingsKey, resolveScopes, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
+import { hostLibrariesFrom, kitSettings, pluginIcons, pluginKits, pluginSettingsKey, pluginTrustedKits, resolveScopes, resolveTrust, startPlugins, startSources, type OpenedFolder, type PluginStart } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { readOperatorGitHubToken } from "@flow-state-dev/github";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
-import { openWorkstation, screenshotCommand, REVIEWERS_EDIT_MODEL, type WorkstationOptions } from "../host.mts";
+import { openWorkstation, screenshotCommand, type WorkstationOptions } from "../host.mts";
 import { devtool } from "../kit.mts";
 import { codingState } from "./coding-state.ts";
+import { SEARCH_KEYS } from "../src/lib/search-keys.ts";
 import { directKeys, directProviders } from "./direct-providers.ts";
 import { fillsUnderNewName } from "./former-fills.ts";
+import { pluginAddsFlow, recordingAdds, type PluginAdds } from "./plugin-adds.ts";
 import { FORMER, keepFolderSandbox, resolveSettings, type WorkstationConfig } from "./kit.ts";
-import { helperModel } from "./work-models.ts";
+import { JUDGE_MODEL, helperModel } from "./work-models.ts";
 
 // A plugin imports the packages Workstation depends on, `@flow-state-dev/workforce` among them.
 hostLibrariesFrom(import.meta.url);
 
-/** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
-const APP_KEYS: readonly string[] = ["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
+/** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents', GitHub's and each web search provider's. */
+const APP_KEYS: readonly string[] = ["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN", ...Object.keys(SEARCH_KEYS)];
 
 /**
  * What a test or a goal's own config swaps in, in process: never set from a folder or a request.
@@ -56,14 +58,15 @@ export interface WorkstationAppOverrides {
 }
 
 /**
- * Build the server for `opened`. A restart that fails is undone by the app kit's restart parent, which
+ * Build the server for `opened`. A plugin it can't start with is turned off, and the rest starts
+ * (`startPlugins`). A restart that fails is undone by the app kit's restart parent, which
  * puts back the enables and settings it copied and records the failure.
  *
  * @throws What building it throws: a `WORKSTATION_*` variable that doesn't read, a folder the app kit
  *   refuses (`codingState`), a workers' tree that doesn't load.
  */
 export async function workstationApp(opened: OpenedFolder<WorkstationConfig>, overrides: WorkstationAppOverrides = {}) {
-  return build(opened, overrides);
+  return startPlugins({ workingRoot: opened.workingRoot, trust: opened.trust }, (start) => build(opened, overrides, start));
 }
 
 /** The store in the folder's data root. One made under the app's old name keeps its file name: renaming a SQLite file another process may have open can corrupt it. */
@@ -72,7 +75,7 @@ function storeFile(dataRoot: string): string {
   return existsSync(former) ? former : join(dataRoot, "workstation.sqlite");
 }
 
-async function build(opened: OpenedFolder<WorkstationConfig>, overrides: WorkstationAppOverrides) {
+async function build(opened: OpenedFolder<WorkstationConfig>, overrides: WorkstationAppOverrides, start: PluginStart) {
   const env = opened.launchEnv;
   const where = { workingRoot: opened.workingRoot, trust: opened.trust };
   const settings = resolveSettings(await keepFolderSandbox(opened.settings, where), env);
@@ -93,16 +96,26 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
   // their enabled plugins install, each with the settings saved on its page (`plugins.<name>`).
   const folders = startSources(where);
   const plugins: KitInstance[] = [];
-  for (const { name, kit } of await pluginKits(folders)) {
-    // A plugin kit with no `config` takes none.
-    const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(where);
-    plugins.push(fillsUnderNewName((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance));
+  // What each plugin adds to the rail, recorded as the start plans the kits, for the Plugins screen.
+  const pluginAdds: PluginAdds = {};
+  const loaded = await pluginKits(folders);
+  // The folder's trust, over each plugin's own settings: a value that runs on this machine applies once `init` confirmed it.
+  const pluginsWhere = { ...where, trust: await resolveTrust(opened.workingRoot, pluginTrustedKits(loaded)) };
+  for (const plugin of loaded) {
+    const { name, kit } = plugin;
+    const instance = await start.instance(plugin, async () => {
+      // A plugin kit with no `config` takes none.
+      const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(pluginsWhere);
+      return fillsUnderNewName((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance);
+    });
+    plugins.push(recordingAdds(instance, name, pluginAdds));
   }
   return openWorkstation({
     folders,
+    pluginsTurnedOff: start.turnedOff.map((plugin) => plugin.name),
     kits: [...plugins, ...(overrides.moreKits ?? []), ...(settings.devtool ? [devtool()] : [])],
     debugReads: settings.devtool && opened.local,
-    flows: [...admin.flows],
+    flows: [...admin.flows, pluginAddsFlow(pluginAdds, await pluginIcons(folders))],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
     ...(overrides.tree === undefined ? {} : { tree: overrides.tree }),
@@ -131,8 +144,10 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
     pass: settings.pass,
     claudeUserSettings: settings.claudeUserSettings,
     codexSandbox: settings.codexSandbox,
+    ...(settings.address === undefined ? {} : { address: settings.address }),
     codingWorkIn: settings.codingWorkIn,
     codingLandOn: settings.codingLandOn,
+    codingModels: settings.codingModels,
     routeOrder: settings.routeOrder,
     backupModels: settings.backupModels,
     // Unless Settings choose otherwise, helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
@@ -140,7 +155,7 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
     workModels: Object.fromEntries(
       Object.entries({ utility: helperModel(settings.routeOrder, process.env, settings.models) ?? settings.model, ...settings.workModels }).map(([intent, chosen]) => [intent, [...new Set([chosen, settings.model])]]),
     ),
-    ...(describeModelRoute(REVIEWERS_EDIT_MODEL, process.env, { routeOrder: settings.routeOrder, routeFirst: settings.routeFirst, allow: settings.models }).available ? {} : { judgeModel: settings.model }),
+    ...(describeModelRoute(JUDGE_MODEL, process.env, { routeOrder: settings.routeOrder, routeFirst: settings.routeFirst, allow: settings.models }).available ? {} : { judgeModel: settings.model }),
     providers: directProviders(process.env),
     providerKeys: directKeys(process.env),
     ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),

@@ -15,6 +15,7 @@ import { codingTask, stubServer, TestProvider, POPUP_READ } from "./stub-server"
 import { PopupView } from "../src/components/Popups";
 import { scriptedServer, ScriptedProvider, rosterReadsBy, type ScriptedServer } from "./scripted-server";
 import { setUiFills } from "./ui-fills";
+import { readAddress, writeAddress, writeSettingsSection } from "../src/lib/address";
 
 const fast = () => scriptedServer({ speed: 0.05 });
 
@@ -44,6 +45,12 @@ async function back() {
 }
 
 describe("the page's address", () => {
+  it("opens Plugins when a connector's service sends the browser back, and for no other state", () => {
+    const state = "notes.0f8fad5b-d9cb-469f-a165-70867728950e";
+    const opened = (search: string) => (window.history.replaceState(null, "", `/?${search}`), readAddress().screen);
+    expect([opened(`state=${state}&code=abc`), opened(`state=${state}&error=access_denied`), opened(`state=${state}`), opened("state=other&code=abc")]).toEqual(["plugins", "plugins", undefined, undefined]);
+  });
+
   it("reopens the teammate that was open, not the first, after a reload", async () => {
     const adapter = fast();
     render(<ScriptedProvider server={adapter}><App /></ScriptedProvider>);
@@ -211,5 +218,20 @@ describe("the page's address", () => {
     rerender(draw("session-a", "task-a"));
     await screen.findByRole("dialog", { name: /draft the notes/i });
     expect(missing).toEqual([]);
+  });
+});
+
+describe("the Settings section in the address", () => {
+  it("is kept while Settings is open and dropped when anything else opens, so it never reopens a section elsewhere", () => {
+    writeAddress({ worker: "w", screen: "settings" }, "replace");
+    writeSettingsSection("accounts");
+    writeAddress({ worker: "w", screen: "settings" }, "replace");
+    expect(params().get("section")).toBe("accounts");
+    writeAddress({ worker: "w", screen: "plugins" }, "replace");
+    expect(params().get("section")).toBeNull();
+    writeAddress({ worker: "w", screen: "settings" }, "replace");
+    writeSettingsSection("coding");
+    writeAddress({ worker: "w" }, "replace");
+    expect(params().get("section")).toBeNull();
   });
 });

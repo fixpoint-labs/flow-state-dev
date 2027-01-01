@@ -54,6 +54,8 @@ import {
   resolveAllowedActions,
   BOARD_NOTICE_SEAM,
   BOARD_READ_SEAM,
+  HELD_SESSION_SEAM,
+  type HeldSessionSeam,
   type BoardReadSeam,
   DISPATCH_SEAM,
   ATTACHMENT_SEAM,
@@ -1258,6 +1260,7 @@ export async function createExecutionContext<
             tenantId: options.tenantId,
             orgId: resolvedOrgId,
             sessionId,
+            requestId,
             lineageId
           },
           dispatchOperation: options.requestHost.dispatchOperation,
@@ -3675,29 +3678,34 @@ export async function createExecutionContext<
    * Each row is admitted as `ctx.resources.at` admits its session; a view's
    * read is heard on the owner's change topic for each collection it lists.
    */
-  let acrossSessionsHandles: ReturnType<typeof createAcrossSessions> | undefined;
-  const acrossSessions = (): ReturnType<typeof createAcrossSessions> => {
-    if (acrossSessionsHandles !== undefined) return acrossSessionsHandles;
+  const acrossSessionsHandles: { named?: ReturnType<typeof createAcrossSessions>; held?: ReturnType<typeof createAcrossSessions> } = {};
+  const readAcross = (by: "named" | "held"): ReturnType<typeof createAcrossSessions> => {
+    const made = acrossSessionsHandles[by];
+    if (made !== undefined) return made;
     const flows = options.requestHost?.flows;
     if (flows === undefined) {
       throw new FlowStateConfigError("`ctx.resources.acrossSessions()` needs the host's flow registry, to admit each session as the routes do.");
     }
     const reach = namedReach({ options, userId, resolvedOrgId, sessionId, runResolvedBy });
-    acrossSessionsHandles = createAcrossSessions({
+    return (acrossSessionsHandles[by] = createAcrossSessions({
       configs: acrossSessionConfigs,
       store: stores.resourceState,
       admission: { stores, registry: flows, hostResolver: options.effectiveRuntimeConfig?.hostResolver, principal: reach.principal, sessionId },
       owner: { userId, orgId: resolvedOrgId, tenantId: options.tenantId },
       actorUserId: userId,
-      origin: reach.fence.origin,
+      origin: by === "held" ? undefined : reach.fence.origin,
       sharesLineage: (prefix) => sharesLineageRef.current({ prefix }),
       ...(viewDependencies !== undefined
         ? { record: (config: ResourceCollectionConfig) => viewDependencies.acrossSessions(changeTopicResource(flow.id, config.pattern)) }
         : {})
-    });
-    return acrossSessionsHandles;
+    }));
   };
-  (flatResourcesRegistry as { acrossSessions: unknown }).acrossSessions = acrossSessions;
+  (flatResourcesRegistry as { acrossSessions: unknown }).acrossSessions = () => readAcross("named");
+  // FIX-2686: a task board's reads of a session the server recorded. Not enumerable: no resource, and not for apps.
+  Object.defineProperty(flatResourcesRegistry, HELD_SESSION_SEAM, {
+    enumerable: false,
+    value: { at: namedAt.atHeld, acrossSessions: () => readAcross("held") } as unknown as HeldSessionSeam
+  });
 
   // FIX-2625: a task board's ledger is named by the accessor whose handle its
   // task collection read through, and lives at that accessor's scope.
@@ -3963,6 +3971,7 @@ export async function createExecutionContext<
     // The base handler every per-block capture chains up to (FIX-2145): the
     // one place a model result reaches the request's spend ledger.
     onGeneratorModelResult: (payload) => requestSpendLedger.addModelResult(payload),
+    onProviderToolStart: options.onProviderToolStart,
     onBlockStart: logger
       ? (blockName, blockKind, input, transient) => {
           // Transient blocks (e.g. task-board's poll loop) fire hundreds

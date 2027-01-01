@@ -108,6 +108,31 @@ describe("isRetryableError", () => {
     expect(isRetryableError(statusCodeError("bad request", 400))).toBe(false);
   });
 
+  // One reading of a failure: what `moveOnFor` calls busy is what is worth
+  // asking again, so a model that answers with only a status is not passed
+  // over for the next one without its own second try.
+  it.each([408, 504, 529])("returns true for a bare %i, which a list also moves on from", (status) => {
+    expect(isRetryableError(statusCodeError("busy", status))).toBe(true);
+  });
+
+  it("returns true for a connection that dropped or a host that was not found", () => {
+    expect(isRetryableError(new Error("read ECONNRESET"))).toBe(true);
+    expect(isRetryableError(new Error("getaddrinfo ENOTFOUND api.example.com"))).toBe(true);
+  });
+
+  it("returns false for an account out of budget, though the provider answers 429 and marks it retryable", async () => {
+    const { APICallError } = await import("ai");
+    const spent = new APICallError({
+      message: "You exceeded your current quota",
+      url: "https://api.example.com",
+      requestBodyValues: {},
+      statusCode: 429,
+      responseBody: JSON.stringify({ error: { code: "insufficient_quota" } })
+    });
+    expect(spent.isRetryable).toBe(true);
+    expect(isRetryableError(spent)).toBe(false);
+  });
+
   it("returns true for network errors", () => {
     expect(isRetryableError(new Error("fetch failed"))).toBe(true);
     expect(isRetryableError(new Error("ECONNREFUSED"))).toBe(true);

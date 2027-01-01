@@ -8,7 +8,7 @@
  * tools relayed to a coding run (`callTool` + the catalog's `jsonSchema`)
  * both go through it.
  */
-import { FlowError, handler } from "@flow-state-dev/core";
+import { FlowError, handler, type utility } from "@flow-state-dev/core";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { z } from "zod";
 import { MCP_TOOL_META, type MCPToolMeta, type AiSdkMcpTool } from "./types";
@@ -23,6 +23,7 @@ import type {
   MCPServerConfig,
 } from "./types";
 import { errorText, withDeadline } from "@flow-state-dev/core/helpers";
+import { withMcpWarning } from "../outside-text";
 
 /** A server's limit when its config sets none: the MCP TypeScript SDK's own request default. */
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -58,6 +59,8 @@ function mcpToolToHandler(
   serverName: string,
   originalName: string,
   mcpTool: AiSdkMcpTool,
+  outsideText: utility.OutsideTextCheck | undefined,
+  config: MCPServerConfig,
 ): GeneratorTool {
   const namespacedName = `mcp__${serverName}__${originalName}`;
 
@@ -75,7 +78,8 @@ function mcpToolToHandler(
         };
       }
       // A person's stop goes to the server's client, which cancels the request.
-      return mcpTool.execute(input, ctx.signal === undefined ? {} : { abortSignal: ctx.signal });
+      const execute = mcpTool.execute;
+      return withMcpWarning(outsideText, ctx, namespacedName, async () => execute(input, ctx.signal === undefined ? {} : { abortSignal: ctx.signal }), (message) => withoutConnection(message, config));
     },
   });
 
@@ -125,15 +129,22 @@ export function redactSecrets(text: string, secrets: readonly (string | undefine
  * so a credential a client echoed in its error never reaches the catalog or a
  * log line. Each value is removed whole, and so is each of its credential
  * words, however short: every word but a leading scheme (`Bearer` in
- * `Bearer <key>`), which is left so the message still reads.
+ * `Bearer <key>`), which is left so the message still reads. What a sign-in
+ * holds (`authProvider`) goes too.
  */
-function withoutHeaderValues(message: string, config: MCPServerConfig): string {
+async function withoutHeaderValues(message: string, config: MCPServerConfig): Promise<string> {
   const headers = (config.transport as { headers?: Record<string, string> }).headers ?? {};
   const secrets = Object.values(headers).flatMap((value) => {
     const words = value.trim().split(/\s+/);
     return [value, ...(words.length > 1 ? words.slice(1) : words)];
   });
-  return redactSecrets(message, secrets);
+  const tokens = await config.transport.authProvider?.tokens();
+  return redactSecrets(message, [...secrets, tokens?.access_token, tokens?.refresh_token]);
+}
+
+/** A failed call's message as the outside-text check may read it: without the server's address or its header values. */
+async function withoutConnection(message: string, config: MCPServerConfig): Promise<string> {
+  return redactSecrets(await withoutHeaderValues(message, config), [config.transport.url]);
 }
 
 async function defaultCreateClient(config: MCPServerConfig): Promise<MCPClient> {
@@ -143,6 +154,8 @@ async function defaultCreateClient(config: MCPServerConfig): Promise<MCPClient> 
       type: config.transport.type,
       url: config.transport.url,
       headers: config.transport.headers,
+      authProvider: config.transport.authProvider,
+      fetch: config.transport.fetch,
     },
   }) as unknown as MCPClient;
 }
@@ -181,7 +194,7 @@ function bounded(config: MCPServerConfig, tools: Record<string, AiSdkMcpTool>): 
 }
 
 export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
-  const { servers, _createClient = defaultCreateClient } = options;
+  const { servers, outsideText, _createClient = defaultCreateClient } = options;
   const entries: ServerEntry[] = servers.map((config) => ({
     config,
     status: "pending",
@@ -222,11 +235,13 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
     const handlers: GeneratorTool[] = [];
     const catalog: MCPCatalogTool[] = [];
     for (const [originalName, mcpTool] of Object.entries(mcpTools)) {
-      handlers.push(mcpToolToHandler(entry.config.name, originalName, mcpTool));
+      handlers.push(mcpToolToHandler(entry.config.name, originalName, mcpTool, outsideText, entry.config));
       catalog.push({
         name: `mcp__${entry.config.name}__${originalName}`,
         originalName,
+        ...(mcpTool.title === undefined ? {} : { title: mcpTool.title }),
         description: mcpTool.description ?? `Tool from MCP server: ${entry.config.name}`,
+        readOnly: mcpTool.metadata?.annotations?.readOnlyHint === true,
         inputSchema: mcpTool.inputSchema,
         jsonSchema: plainJsonSchema(mcpTool.inputSchema),
       });
@@ -244,7 +259,7 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
         try {
           await connect(entry);
         } catch (err) {
-          const message = withoutHeaderValues(errorText(err), entry.config);
+          const message = await withoutHeaderValues(errorText(err), entry.config);
           entry.status = "errored";
           entry.error = message;
           console.warn(`[mcp] Failed to connect to "${entry.config.name}": ${message}`);
@@ -296,9 +311,11 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
         if (!name.startsWith(prefix)) continue;
         const tool = entry.clientTools[name.slice(prefix.length)];
         if (tool === undefined) continue;
-        if (!tool.execute) throw new Error(`Tool ${name} on server ${entry.config.name} does not support execution.`);
+        const { execute } = tool;
+        if (!execute) throw new Error(`Tool ${name} on server ${entry.config.name} does not support execution.`);
         options.signal?.throwIfAborted();
-        return tool.execute(args, options.signal === undefined ? {} : { abortSignal: options.signal });
+        const call = async () => execute(args, options.signal === undefined ? {} : { abortSignal: options.signal });
+        return options.ctx === undefined ? call() : withMcpWarning(outsideText, options.ctx, name, call, (message) => withoutConnection(message, entry.config));
       }
       throw new Error(`No connected MCP server has a tool named ${name}.`);
     },

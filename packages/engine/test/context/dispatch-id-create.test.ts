@@ -132,6 +132,11 @@ describe("an { id } dispatch target with starting state", () => {
       expect(record).toMatchObject({ flowKind: "id-born", userId: USER_ID, orgId: DEFAULT_ORG_ID, state: { owner: "alpha", seen: 0 } });
       // A session of its own, not a child of the sender's.
       expect(record?.parentSessionId ?? undefined).toBeUndefined();
+      // Its run still names the request that sent it, the only tie back there is.
+      const delivered = await runtime.stores.request.get((result.output as { requestId: string }).requestId);
+      expect(delivered?.metadata).toMatchObject({
+        dispatch: { from: { sessionId: `s_sender_${USER_ID}`, requestId: result.requestId } }
+      });
 
       // Judged as a dispatch, for the sending principal.
       expect(observed.checks).toHaveLength(1);

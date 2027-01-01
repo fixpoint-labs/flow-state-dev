@@ -29,6 +29,8 @@ import type { RosterWorker, WorkerInstallation } from "../workers/installation";
 import { FILING_SESSION_STATE_KEY, TASK_ID_STATE_KEY, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { messageHearingOf } from "./received-mark";
 import { messageBoardOfState } from "./message-board";
+import { boardSessionFromBirthState } from "../conversation-board/birth-state-board";
+import { turnFromOutside } from "./outside-text";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
 /** A message's target: a worker by its id, a task by its id, or one of the user's conversations by its session id. */
@@ -120,6 +122,25 @@ export async function checkTaskTarget(
   return checkTargetSession(ctx, installation, found.sessionId, { task: taskId, ledger: found.ledger });
 }
 
+// FIX-2686.
+/**
+ * The sessions whose board may hold a task the turn named. In a turn a
+ * delivery from outside started, only the two the server recorded: the
+ * running session, and the one whose task it works. The id may be the
+ * outsider's, and a search would hand it the user's other conversations.
+ */
+async function sessionsToSearch(ctx: BlockContext, taskId: string): Promise<string[]> {
+  if (!turnFromOutside(ctx)) {
+    try {
+      return await sessionsHoldingTask(ctx, CONVERSATION_LEDGER_ID, taskId);
+    } catch (error) {
+      if ((error as Error).name !== "UntrustedReachError") throw error;
+    }
+  }
+  const above = boardSessionFromBirthState(ctx);
+  return [...new Set([ctx.session.identity.id, ...(above === undefined ? [] : [above])])];
+}
+
 /**
  * The session the task `taskId` runs in, as its run named it, with the ledger
  * that holds the row: `undefined` for no row, no run link (not started, or a
@@ -132,7 +153,7 @@ export async function taskSessionOf(
 ): Promise<{ readonly sessionId: string; readonly ledger: TaskCollectionRef } | undefined> {
   // Only boards that, as this request reads them, hold the row count.
   const held: TaskCollectionRef[] = [];
-  for (const session of await sessionsHoldingTask(ctx, CONVERSATION_LEDGER_ID, taskId)) {
+  for (const session of await sessionsToSearch(ctx, taskId)) {
     const ledger = await conversationLedgerAt(ctx, session);
     // A durable board reads a finished task by id.
     await ledger?.load?.([taskId]);

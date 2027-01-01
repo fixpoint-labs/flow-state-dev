@@ -28,6 +28,9 @@ export const MODEL_NAME = /^(?!intent\/)[\w-]+\/[^\s/]+$/;
 /** The model small helper calls (`intent/utility`) run on, unless the first account in the order serves only another maker's. */
 export const UTILITY_MODEL = "openai/gpt-6-luna";
 
+/** The evaluation model that reads the operator's message for the trusted reviewers' edit check, and every text from outside before a worker does. */
+export const JUDGE_MODEL = "typesafe-ai/jev";
+
 /** Who can be asked to serve a model: your own key with its maker, or a gateway. */
 export const ROUTES = ["direct", "openrouter", "vercel"] as const;
 

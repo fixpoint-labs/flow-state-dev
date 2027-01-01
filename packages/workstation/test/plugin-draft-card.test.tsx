@@ -11,7 +11,8 @@ import { FlowProvider, type ItemLine } from "@flow-state-dev/react";
 import { LineContext } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppProvider } from "../src/app";
-import { InPopup, Line, workstationRenderers } from "../src/components/lines";
+import { InPopup } from "../src/lib/conversation-look";
+import { Line, workstationRenderers } from "../src/components/lines";
 import { PLUGIN_MANAGER_WORKER } from "../src/lib/plugin-draft";
 import { filed, linesOf, pluginDraft } from "./lines";
 import { codingTask, Refused, stubServer, type Posted } from "./stub-server";
@@ -42,6 +43,7 @@ const shown = (reach: typeof REACHES | typeof NOTHING) => ({
   name: "time-teller",
   version: "0.1.0",
   files: ["package.json", "workers/clock/WORKER.md"],
+  workingRootFiles: [],
   hash: "h-shown",
   source: "draft time-teller",
   replaces: {},
@@ -121,7 +123,7 @@ describe("the draft card", () => {
     expect(approval.querySelector('[data-file="workers/clock/WORKER.md"] pre')?.textContent).toContain("+name: Clock");
     // The same draft, on the Plugins screen: the preview the slot now holds.
     const link = within(await card()).getByRole("link", { name: /Plugins screen/ }) as HTMLAnchorElement;
-    expect(new URL(link.href).searchParams.get("screen")).toBe("settings");
+    expect(new URL(link.href).searchParams.get("screen")).toBe("plugins");
     expect(new URL(link.href).searchParams.get("plugins")).toBe("preview");
   });
 
