@@ -20,7 +20,8 @@ are real. `goals/lib/github-stub` stands in for GitHub over a real bare reposito
   (**a:result**; **a:pull-request-result** for the two on a pull request), its two files
   (**a:files**), and exactly one button (**a:one-button**), *View PR #n* or *Accept*.
 - **b** After a reload, *Accept* ends each branch task (**b:ends**), and every branch, here and on
-  the remote, is where it was (**b:branches**).
+  the remote, is where it was (**b:branches**). *Stop* cancels a third (**b:stops**). Each report is
+  taller than the sheet, and none of the three presses scrolls the app itself (**b:still**).
 - **c** Words typed on a task whose pull request is open make the button *Ask for changes*. The task
   runs exactly once more (**c:once**), is handed those words (**c:words**), and the sheet, never
   reloaded, shows the new run's result in place of the old one (**c:newest**).
@@ -66,3 +67,5 @@ log, and a task's end from the board, never from what the sheet says about them.
 | 2026-12-30 | same, review fixes in; f:button now read over two seconds | n/a | PASS | All legs, as above. d: *Keep it on its branch* ended the task and no remote branch moved. f: *Accept* was there in all 40 reads |
 | 2026-12-30 | same | n/a | FAIL (expected, `old-screen`) | a:pull-request-result, and the rest of leg a |
 | 2026-12-30 | same | n/a | FAIL (expected, `no-fence`) | f:button, with the reads *Accept*, no button and no sheet; f:beside too |
+| 2027-01-01 | main at `a11edb186`, with b:still added | n/a | FAIL | b:still, a real fault: *Accept* pushed the app up 77px and *Stop* 102px. The sheet going back to its top scrolled the app's frame, which a plugin section's hidden text had made taller than the window |
+| 2027-01-01 | same, with the frame clipped | n/a | PASS | Legs b and f |

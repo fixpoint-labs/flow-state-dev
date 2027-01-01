@@ -66,6 +66,17 @@ const line = Buffer.concat([Buffer.from([0]), Buffer.alloc(40 * 3, (files * 40) 
 writeFileSync(join(process.env.FSD_SCREENSHOTS_DIR, "ledger.png"), Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", head), chunk("IDAT", deflateSync(Buffer.concat(Array(30).fill(line)))), chunk("IEND", Buffer.alloc(0))]));
 `;
 
+/**
+ * How far any box around the sheet has been scrolled, in pixels. Workstation fills the window and only the lists
+ * and feeds in it scroll, so anything but 0 is the whole app pushed up out of the window.
+ */
+const appMoved = (page: Page): Promise<number> =>
+  page.evaluate(() => {
+    let moved = 0;
+    for (let el = document.querySelector('[role="dialog"]'); el !== null; el = el.parentElement) moved = Math.max(moved, el.scrollTop);
+    return moved;
+  });
+
 /** The task's sheet as it is drawn. */
 const sheet = (page: Page) => page.locator('[role="dialog"]').first();
 interface Drawn {
@@ -226,9 +237,22 @@ await goal("workstation-lab › one task screen", { model: "n/a (scripted)", iss
       check("ends", pressed && ended?.status === "done", `"${task.title}" reads ${ended?.status} after Accept (pressed: ${pressed})`);
       const after = await until(() => drawn(page), (now) => now?.status === "done", { ms: 20_000 });
       equal("ends", after?.buttons, [], `"${task.title}"'s buttons once it is done`);
+      // The sheet goes back to its top just after the task ends, and takes nothing around it along.
+      await page.waitForTimeout(500);
+      equal("still", await appMoved(page), 0, `how far the app moved when "${task.title}" was accepted, in pixels`);
       await page.context().close();
     }
     if (equal("branches", [localBranches(), remoteBranches()], before, "every branch, here and on the remote, after both were accepted")) evidence(`after Accept, ${before.flat().length} branches are where they were`);
+    const stopped = await file("A task to stop", second, { landOn: "local-branch" });
+    await rested(stopped.id);
+    const page = await open(stopped.id);
+    await until(() => drawn(page), (now) => now?.buttons[0]?.says === "Accept", { ms: 20_000 });
+    await sheet(page).getByRole("button", { name: "Stop", exact: true }).click();
+    await sheet(page).getByRole("button", { name: "Stop task", exact: true }).click();
+    const ended = await until(() => row(stopped.id), (now) => now?.status === "cancelled", { ms: 30_000 });
+    check("stops", ended?.status === "cancelled", `"${stopped.title}" reads ${ended?.status} after Stop`);
+    await page.waitForTimeout(1_000);
+    equal("still", await appMoved(page), 0, `how far the app moved when "${stopped.title}" was stopped, in pixels`);
   })
   .leg("c", "Ask for changes runs the task once more, holding the words", async ({ row, file, rested, open, press, runsOf, until, check, equal, evidence }) => {
     const task = await file("A pull request to change", fixture.tasks[0], {});
