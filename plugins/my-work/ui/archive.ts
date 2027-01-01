@@ -62,7 +62,7 @@ const archiveOf = (client: Client): Source<Archive> =>
     /** What was read of each conversation. It outlives a long rest, so only what changed is read again. */
     const before = remembered(client, KEEP);
     const kept = new Map<string, Kept>(before && (JSON.parse(before.text) as [string, Kept][]));
-    const shown = (): Archive => (kept.size === 0 ? { unread: 0 } : { records: [...kept.values()].map((one) => one.records), unread: 0 });
+    const shown = (): Archive => (kept.size === 0 && before === undefined ? { unread: 0 } : { records: [...kept.values()].map((one) => one.records), unread: 0 });
     return source<Archive>((put) => {
       const [board, team] = [boardOf(client), teamOf(client)];
       let now = shown();

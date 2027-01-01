@@ -1115,6 +1115,40 @@ describe("my-work screens", () => {
       await waitFor(() => expect(screen.queryByText(/couldn’t be read/)).toBeNull(), { timeout: 10_000 });
     }, 90_000);
 
+    it("opens after a reload on what it last told, and doesn't call an empty day empty before it has looked", async () => {
+      browserKeeps();
+      const { app, show } = await open(mover());
+      const empty = show();
+      expect(await screen.findByText(/^Nothing here yet/, {}, { timeout: 15_000 })).toBeTruthy();
+      await close(empty);
+      const first = holding(app.fetcher, () => true);
+      const page = show(first.through);
+      await aMoment();
+      expect(sketch()).toBeNull();
+      expect(screen.getByText("Checking for anything new")).toBeTruthy();
+      expect(screen.queryByText(/^Nothing here yet/)).toBeNull();
+      first.letGo();
+      expect(await screen.findByText(/^Nothing here yet/, {}, { timeout: 15_000 })).toBeTruthy();
+
+      await moved();
+      view("History");
+      await part("Failed");
+      await close(page);
+      const second = holding(app.fetcher, () => true);
+      show(second.through);
+      expect((await part("Decided")).getByText("“Skip it, no time”")).toBeTruthy();
+      expect(screen.queryByRole("status", { name: "Reading your history" })).toBeNull();
+      const board = clipboard();
+      fireEvent.click(screen.getByRole("button", { name: "Copy as an update" }));
+      await screen.findByRole("button", { name: "Copied" });
+      expect(board.copied[0]).toContain("The newest was still being read");
+      second.letGo();
+      await waitFor(() => {
+        fireEvent.click(screen.getByRole("button", { name: /^(Copied|Copy as an update)$/ }));
+        expect(board.copied.at(-1)).not.toContain("The newest was still being read");
+      }, { timeout: 20_000, interval: 500 });
+    }, 120_000);
+
     it("shows another user nothing of the first one's history", async () => {
       const { app, show, Opened } = await open(mover());
       const page = show();
