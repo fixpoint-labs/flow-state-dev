@@ -29,7 +29,7 @@ export default defineKit({
       [WORKSTATION.slots.pages]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("main-page.tsx") } },
       [WORKSTATION.slots.sidebars]: { artifacts: { title: "Artifacts", icon: "layers", opens: "artifacts", entry: ui("main-list.tsx") } },
       [WORKSTATION.slots.panelTabs]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("conversation-tab.tsx") } },
-      [WORKSTATION.slots.replyButtons]: { "artifacts/keep": { title: "Save to Artifacts", entry: ui("keep-button.tsx") } },
+      [WORKSTATION.slots.replyButtons]: { "artifacts/keep": { title: "Save to Artifacts", icon: "layers", entry: ui("keep-button.tsx") } },
       [CARDS.slots.renderers]: { "data:artifacts:saved": { entry: ui("saved-card.tsx") } },
     }) as never,
   install: ({ slots }) => ({ flows: [createFlow(allKinds(slots.kinds as never))] }),

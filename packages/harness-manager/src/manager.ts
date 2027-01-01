@@ -148,6 +148,7 @@ import {
   withHoldRetries,
 } from "./held";
 import { askMarkerPath, readAskMarker } from "./ask";
+import { declinedQuestion } from "./declined";
 import { flowStateChangeProblem, RUN_FILES_EXCLUDE_RULE } from "./run-files";
 import { planRunWrote } from "./plan-postcheck";
 import { readReplyDrafts, replyFolderPath, type ReviewReplyPoster } from "./replies";
@@ -2374,6 +2375,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       cost: z
         .object({ usd: z.number(), basis: z.string() })
         .nullable(),
+      declined: z.array(z.object({ toolName: z.string(), touches: z.string().nullable(), by: z.string() })).optional(),
     }),
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
@@ -2504,7 +2506,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
       // **This run's marker path, never a fixed one**: an earlier run's question
       // file survives on disk and would read as this run asking.
-      const question = await readAskMarker(state.workspacePath, identity.attempt, state.run!);
+      // Its own question first; else one the run's harness refused with no one asked, which the run obeyed by stopping.
+      const question = (await readAskMarker(state.workspacePath, identity.attempt, state.run!)) ?? declinedQuestion(handle.declined);
       // Why the phase's check said not done, when it said (`ModeDoneVerdict.reason`).
       let notDoneReason: string | undefined;
 
