@@ -14,7 +14,7 @@ See the latest and the top-ranked models you don't have yet, add one to Workstat
 
 Nothing changes unless you press a button. The team's model and the models for each type of work stay in **Settings**.
 
-An added model is ready at once, or after a restart where Workstation needs one. A free Google model beside a Google key needs one, for example: until then the Google key would be asked first. The page marks such a model “On after a restart”.
+An added model is ready at once, or after a restart where Workstation needs one. An open model from OpenAI beside an OpenAI key needs one, for example: until then the OpenAI key would be asked first. The page marks such a model “On after a restart”.
 
 ## Try it in two minutes
 

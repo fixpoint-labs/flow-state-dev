@@ -142,6 +142,21 @@ describe("codexAgent — what it hands the SDK", () => {
     });
   });
 
+  // FIX-3570: Codex no longer refuses these itself on an unattended run, and its own reviewer may say yes.
+  it("refuses a request to leave the sandbox unless the host chose a policy, on a fresh thread and a resumed one", async () => {
+    const policyOf = async (thread: CodexAgentOptions["thread"], resume?: string) => {
+      const { resolve, rec } = scripted(OK_STREAM);
+      const block = codexAgent({ ...GATE_OFF, resolveCodexClient: resolve, thread, ...(resume === undefined ? {} : { resume: () => resume }) });
+      const { error } = await testBlock(block, { input: { prompt: "go" } });
+      expect(error).toBeNull();
+      return (resume === undefined ? rec.started[0] : rec.resumed[0]!.options)?.approvalPolicy;
+    };
+    expect(await policyOf(undefined)).toBe("never");
+    expect(await policyOf({ sandboxMode: "workspace-write", approvalPolicy: undefined })).toBe("never");
+    expect(await policyOf(undefined, "thr_saved")).toBe("never");
+    expect(await policyOf({ approvalPolicy: "on-request" })).toBe("on-request");
+  });
+
   it("adds the run's writable directories after the thread's own, resolved per run", async () => {
     const { resolve, rec } = scripted(OK_STREAM);
     const block = codexAgent({
