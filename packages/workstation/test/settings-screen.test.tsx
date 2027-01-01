@@ -378,6 +378,18 @@ describe("the Settings screen", () => {
     expect(savedSettings(root).routeFirst).toEqual({ "anthropic/claude-opus-5-6": "openrouter" });
   });
 
+  // A changed count that won't go away asks the person to save what is already saved.
+  it("counts no change once the first account chosen for a model is back to the saved one", async () => {
+    await drawn(<SettingsScreen />, { settings: { routeFirst: { "anthropic/claude-opus-5-6": "openrouter", "openai/gpt-6.1-sol": "openrouter" } } });
+    await openSection("Models");
+    await modelEntry("Claude Opus 5.6");
+    const first = screen.getByLabelText("Try first for Claude Opus 5.6");
+    fireEvent.change(first, { target: { value: "vercel" } });
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    fireEvent.change(first, { target: { value: "openrouter" } });
+    expect(screen.queryByText("1 unsaved change")).toBeNull();
+  });
+
   // The two settings files can spell one model two ways, and the folder's choice stands.
   it("lets a folder change the first account the user's own settings chose, in either spelling", async () => {
     mkdirSync(join(HOME, ".flow-state"), { recursive: true });

@@ -8,40 +8,22 @@ import { harnessModelsViewRef, type HarnessModels } from "@flow-state-dev/harnes
 import { useAppClient } from "../app";
 import { CODING_HARNESSES, harnessName } from "../lib/harness-name";
 import { modelLabel } from "../lib/harness";
+import { filled, type Draft } from "../lib/settings-fields";
 import { cn } from "../lib/utils";
 import { field } from "./TeammateForms";
 
 /** Which tasks a model is for, in the order they are drawn. */
 const TIERS = [["default", "Default"], ["simple", "Simple tasks"], ["complex", "Complex tasks"]] as const;
 type Tier = (typeof TIERS)[number][0];
-/** `codingModels` as the settings hold it. */
-export type CodingModelChoices = Readonly<Record<string, Readonly<Partial<Record<Tier, string>>> | undefined>>;
 
 const LIST = harnessModelsViewRef();
 
-/** A saved `codingModels` as text, one `agent tier model` per line in one order, so two that say the same compare equal. */
-export const codingModelsText = (saved: unknown): string => {
-  const choices = (saved ?? {}) as CodingModelChoices;
-  return CODING_HARNESSES.flatMap((harness) => TIERS.flatMap(([tier]) => (choices[harness]?.[tier] === undefined ? [] : [`${harness} ${tier} ${choices[harness][tier]}`]))).join("\n");
-};
-/** {@link codingModelsText} read back; `""` for no choice. */
-export const codingModelsOf = (text: string): CodingModelChoices | "" => {
-  const choices: Record<string, Partial<Record<Tier, string>>> = {};
-  for (const line of text.split("\n").filter((each) => each !== "")) {
-    const [harness, tier, ...model] = line.split(" ") as [string, Tier, ...string[]];
-    (choices[harness] ??= {})[tier] = model.join(" ");
-  }
-  return Object.keys(choices).length === 0 ? "" : choices;
-};
-
 /** The models of each coding agent. `inherited` is the user settings' choices, which stand where the folder makes none. */
-export function CodingModels({ value, inherited, disabled, onChange }: { value: string; inherited: unknown; disabled: boolean; onChange: (text: string) => void }) {
+export function CodingModels({ value = {}, inherited = {}, disabled, onChange }: { value: Draft["codingModels"]; inherited: Draft["codingModels"]; disabled: boolean; onChange: (next: Draft["codingModels"]) => void }) {
   const { client } = useAppClient();
   // Read once as the section opens, never on a timer: each read starts every agent to ask it.
   const list = useView(LIST, {}, { client, pollIntervalMs: null });
-  const own = codingModelsOf(value) || {};
-  const under = codingModelsOf(codingModelsText(inherited)) || {};
-  const pick = (harness: string, tier: Tier, model: string) => onChange(codingModelsText({ ...own, [harness]: { ...own[harness], [tier]: model || undefined } }));
+  const pick = (harness: string, tier: Tier, model: string) => onChange(filled({ ...value, [harness]: filled({ ...value[harness], [tier]: model || undefined }) }));
   return (
     <div className="flex flex-col divide-y divide-border text-sm">
       {CODING_HARNESSES.map((harness) => {
@@ -56,7 +38,7 @@ export function CodingModels({ value, inherited, disabled, onChange }: { value: 
               {TIERS.map(([tier, label]) => (
                 <label key={tier} className="flex min-w-0 flex-col gap-1 text-xs text-text-2">
                   {label}
-                  <ModelChoice label={`${name}: ${label}`} offered={offered} value={own[harness]?.[tier] ?? ""} unset={unsetText(tier, under[harness]?.[tier], offered)} disabled={disabled} onChange={(model) => pick(harness, tier, model)} />
+                  <ModelChoice label={`${name}: ${label}`} offered={offered} value={value[harness]?.[tier] ?? ""} unset={unsetText(tier, inherited[harness]?.[tier], offered)} disabled={disabled} onChange={(model) => pick(harness, tier, model)} />
                 </label>
               ))}
             </div>
