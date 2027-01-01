@@ -67,9 +67,10 @@ export const sentOf = (talk: Talk): readonly Comment[] => talk.comments.filter((
 /**
  * What Maker is told. The first line points at each comment's words, and only the user's own words
  * stand under it: another plugin may take those as said by the user, which a quote isn't.
+ * A blank line stands only between two comments, so each can be told from the next.
  */
 export const requestFor = (artifact: string, newest: number, comments: readonly Comment[]): string =>
-  `Change artifact ${artifact}, starting from its newest version, ${newest}. Below are the user's ${comments.length === 1 ? "comment" : `${comments.length} comments`}. Answer with one call of answerComments. ${comments.map((one, at) => `${at + 1}: ${one.quote === "" ? "On the whole document" : partCalled(one.quote, one.place)}.`).join(" ")}\n\n${comments.map((one, at) => `${at + 1}. ${one.text}`).join("\n\n")}`;
+  `Change artifact ${artifact}, starting from its newest version, ${newest}. Below are the user's ${comments.length === 1 ? "comment" : `${comments.length} comments`}. Answer with one call of answerComments. ${comments.map((one, at) => `${at + 1}: ${one.quote === "" ? "On the whole document" : partCalled(one.quote, one.place)}.`).join(" ")}\n\n${comments.map((one, at) => `${at + 1}. ${one.text.replace(/\n\s*\n/g, "\n")}`).join("\n\n")}`;
 
 // --- The version that answers -------------------------------------------------------------------
 
