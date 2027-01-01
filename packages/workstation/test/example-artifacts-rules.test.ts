@@ -32,6 +32,8 @@ describe("files that work without Workstation", () => {
     expect(parts["word/numbering.xml"]).toContain('<w:startOverride w:val="3"/>');
     expect(parts["word/_rels/document.xml.rels"]).toContain('Target="https://example.com/?a=1&amp;b=2"');
     expect(Object.values(parts).join("")).not.toContain("javascript:");
+    // Half of an emoji isn't allowed in XML, and Word wouldn't open the file.
+    expect(wordParts("Cut \ud83d off 😀")["word/document.xml"]).toContain("Cut  off 😀");
   });
   it("packs files into a zip others can read", () => {
     const zip = zipped({ "a.txt": "123456789" });

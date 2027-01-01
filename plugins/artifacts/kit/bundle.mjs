@@ -458,7 +458,7 @@ async function save(ctx, kinds, given) {
     const after = await change(ctx, (now) => one2.artifact === void 0 ? add(now, { id: id2, title: one2.title, kind: one2.kind }, version) : addVersion(now, id2, one2.kind, version, one2.newest));
     return { id: id2, version: after.artifacts.find((artifact) => artifact.id === id2).versions.find((saved2) => saved2.key === key).n };
   } catch (error) {
-    await contentsOf(ctx).delete(key);
+    await contentsOf(ctx).delete(key).catch(() => void 0);
     throw error;
   }
 }
