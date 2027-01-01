@@ -51,7 +51,8 @@ import { FoldTrigger, SentLine, sentWords, withBrief, workforceLineRenderers } f
 import { clockTime, LineTime } from "./LineTime";
 import { PluginChangeCard } from "./PluginChangeCard";
 import { PluginDraftCard } from "./PluginDraftCard";
-import { REPLY_BUTTON, ReplyButtons } from "./ReplyButtons";
+import { RailTips } from "./RailTip";
+import { ReplyButtons, ToolbarButton } from "./ReplyButtons";
 import { TaskCard } from "./TaskCard";
 import { TaskLanded, TaskReply } from "./TaskResult";
 import { CHEVRON, toggleOnHeader, WorkEntry, type EntryState } from "./WorkEntry";
@@ -91,9 +92,6 @@ export const textOf = (item: MessageItem): string => item.content.map((part) => 
 /** The files a message carries: its `file` parts, references to the stored bytes. */
 export const filesOf = (item: MessageItem): FileContent[] => item.content.filter((part): part is FileContent => part.type === "file");
 
-/** What sits under a message in the space below it, shown while it is pointed at; in the flow, always there, where nothing hovers. */
-const ON_POINT = "absolute top-full pt-1 opacity-0 transition-opacity pointer-coarse:static pointer-coarse:pt-0 pointer-coarse:opacity-100";
-
 /** What you said, and what the worker said. */
 function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   const { readFile } = useLineContext();
@@ -112,7 +110,7 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
           </div>
         ) : null}
         {at === undefined ? null : (
-          <time dateTime={new Date(item.ts).toISOString()} className={cn(ON_POINT, "right-1 group-hover/mine:opacity-100 font-mono text-xs text-text-3")} data-part="time">
+          <time dateTime={new Date(item.ts).toISOString()} className={"absolute top-full right-1 pt-1 font-mono text-xs text-text-3 opacity-0 transition-opacity group-hover/mine:opacity-100 pointer-coarse:static pointer-coarse:pt-0 pointer-coarse:opacity-100"} data-part="time">
             {at}
           </time>
         )}
@@ -129,30 +127,33 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
       {moved === undefined ? null : <span className="mt-1 block text-xs text-text-3" data-part="model-moved">{moved}</span>}
       {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
       {compact || text.trim() === "" ? null : (
-        <div data-part="reply-buttons" className={cn(ON_POINT, "pointer-events-none right-0 z-10 -mt-1 flex flex-wrap items-center rounded-md border border-border bg-card p-0.5 group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:mt-1 pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:p-0")}>
-          <CopyReply text={text} />
-          {/* A half-written reply gets none, one whose run died and will run again included; one cut off for good is all there is of it. */}
-          {incomplete || item.status !== "in_progress" ? <ReplyButtons replyId={item.id} text={text} /> : null}
+        // Runs the reply's height, so the toolbar stays on screen while a reply taller than the screen is read.
+        <div className="pointer-events-none absolute -top-7 right-0 bottom-0 z-10 pointer-coarse:static">
+          <div data-part="reply-buttons" className="sticky top-2 flex w-fit items-center rounded-md border border-border bg-card p-0.5 opacity-0 shadow-(--shadow-card) transition-opacity group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:mt-1 pointer-coarse:flex-wrap pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:p-0 pointer-coarse:opacity-100 pointer-coarse:shadow-none">
+            <RailTips>
+              <CopyReply text={text} />
+              {/* A half-written reply gets none, one whose run died and will run again included; one cut off for good is all there is of it. */}
+              {incomplete || item.status !== "in_progress" ? <ReplyButtons replyId={item.id} text={text} /> : null}
+            </RailTips>
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-/** A reply's Copy: its Markdown to the clipboard. Shown on hover or focus, and always where there is no hover. */
+/** A reply's Copy: its Markdown to the clipboard. */
 function CopyReply({ text }: { text: string }) {
   const { copied, copy } = useCopy();
+  const Icon = copied ? CheckIcon : CopyIcon;
   return (
-    <button
-      type="button"
+    <ToolbarButton
       onClick={() => void copy(text)}
       aria-label={copied ? "Copied" : "Copy reply"}
       data-part="copy-reply"
-      className={REPLY_BUTTON}
-    >
-      {copied ? <CheckIcon aria-hidden className="size-3" /> : <CopyIcon aria-hidden className="size-3" />}
-      {copied ? "Copied" : "Copy"}
-    </button>
+      icon={<Icon aria-hidden className="size-4" />}
+      words={copied ? "Copied" : "Copy"}
+    />
   );
 }
 

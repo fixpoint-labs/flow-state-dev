@@ -1,6 +1,6 @@
 /**
- * The buttons plugins put under a teammate's reply, beside its Copy: the `replyButtons` slot
- * (`kit.mts`), each fill drawn once under every reply with `WorkstationReplyButtonProps`.
+ * The buttons plugins put in a teammate's reply's toolbar, beside its Copy: the `replyButtons` slot
+ * (`kit.mts`), each fill drawn once per reply with `WorkstationReplyButtonProps`.
  *
  * One fill is drawn as many times as there are replies, so unlike the other slots' fills one that
  * doesn't load, or throws while drawing, draws nothing: an error in its place would repeat down the
@@ -13,17 +13,43 @@ import { useUiSlot, type UiSlotFill } from "@flow-state-dev/app/react";
 import { WORKSTATION_KIT } from "../lib/plugin-fills";
 import { useFillLinks } from "./fill-links";
 import type { WorkstationReplyButtonProps } from "./fill-props";
+import { RailTip } from "./RailTip";
+import { TabIcon } from "./TabIcon";
 
-/** The look of a button under a reply, Copy's included. Shown on hover or focus, and always where there is no hover. */
-export const REPLY_BUTTON =
-  "inline-flex h-6 items-center gap-1 rounded px-1.5 text-xs text-text-3 opacity-0 transition-opacity group-hover/reply:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-3 pointer-coarse:opacity-100";
-
-/** The button a plugin draws: its words and its click, in {@link REPLY_BUTTON}'s look. */
-function ReplyButton({ onClick, disabled, children }: ComponentProps<WorkstationReplyButtonProps["ReplyButton"]>) {
+/**
+ * One button of a reply's toolbar, Copy's included: its icon, with its words in a tip and as its name.
+ * Where nothing hovers there is no tip, so the words stand beside the icon.
+ */
+export function ToolbarButton({ icon, words, ...button }: { icon: ReactNode; words: ReactNode } & Omit<ComponentProps<"button">, "children">) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className={REPLY_BUTTON}>
-      {children}
-    </button>
+    <RailTip side="top" label={words}>
+      <button
+        type="button"
+        {...button}
+        className="inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded px-1 text-xs text-text-3 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-text-3"
+      >
+        {icon}
+        <span className="sr-only pointer-coarse:not-sr-only">{words}</span>
+      </button>
+    </RailTip>
+  );
+}
+
+/** The fill a {@link ReplyButton} is drawn by, whose icon it takes. */
+const DrawnFill = createContext<UiSlotFill | undefined>(undefined);
+
+/** The button a plugin draws: its words and its click, under its fill's icon. */
+function ReplyButton({ onClick, disabled, children }: ComponentProps<WorkstationReplyButtonProps["ReplyButton"]>) {
+  const fill = useContext(DrawnFill);
+  const icon = typeof fill?.fields?.icon === "string" ? fill.fields.icon : undefined;
+  return (
+    <ToolbarButton
+      onClick={onClick}
+      disabled={disabled}
+      // A letter stands in for an icon only where the words aren't drawn.
+      icon={<span className={icon === undefined ? "pointer-coarse:hidden" : undefined}><TabIcon icon={icon} title={fill?.title ?? fill?.key ?? ""} /></span>}
+      words={children}
+    />
   );
 }
 
@@ -76,7 +102,7 @@ export function ReplyButtonsProvider({ workerId, sessionId, children }: Pick<Sha
   return <Buttons.Provider value={value}>{children}</Buttons.Provider>;
 }
 
-/** The plugins' buttons under one reply, in install order; nothing outside a conversation. */
+/** The plugins' buttons on one reply, in install order; nothing outside a conversation. */
 export function ReplyButtons({ replyId, text }: Pick<WorkstationReplyButtonProps, "replyId" | "text">) {
   const conversation = useContext(Buttons);
   if (conversation === undefined) return null;
@@ -84,7 +110,9 @@ export function ReplyButtons({ replyId, text }: Pick<WorkstationReplyButtonProps
   return fills.map((fill) =>
     fill.state === "ready" ? (
       <QuietBoundary key={fill.key} fill={fill}>
-        <fill.component {...shared} replyId={replyId} text={text} ReplyButton={ReplyButton} />
+        <DrawnFill.Provider value={fill}>
+          <fill.component {...shared} replyId={replyId} text={text} ReplyButton={ReplyButton} />
+        </DrawnFill.Provider>
       </QuietBoundary>
     ) : null,
   );
