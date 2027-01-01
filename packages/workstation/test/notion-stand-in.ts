@@ -2,7 +2,7 @@
 import { mcpSignInStandIn } from "./mcp-stand-in";
 
 type Json = Record<string, any>;
-export interface StandInPage {
+interface StandInPage {
   id: string;
   title: string;
   icon?: string;
@@ -14,7 +14,7 @@ export interface StandInPage {
 const id = (n: number) => `0123456789abcdef0123456789ab${String(n).padStart(4, "0")}`;
 export const url = (page: string) => `https://app.notion.com/p/${page}`;
 export const LAUNCH = id(1);
-export const PLANTED = id(2);
+const PLANTED = id(2);
 export const TASKS = id(3);
 const TASK = id(4);
 const SOURCE = "collection://00000000-0000-4000-8000-000000000003";
