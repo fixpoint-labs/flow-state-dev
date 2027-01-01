@@ -44,6 +44,7 @@ describe("which category a pull request is", () => {
 
   it("names the parts where a small change can do harm, and not their tests or documents", () => {
     expect(touchesOf([".github/workflows/ci.yml", "src/oauth2/session.ts", "pnpm-lock.yaml"])).toEqual(["Automation that runs on GitHub", "Dependencies", "Sign-in and secrets"]);
+    expect(touchesOf(["requirements-dev.txt"])).toEqual(["Dependencies"]);
     expect(touchesOf(["docs/auth.md", "test/auth.test.ts", "src/authors.ts"])).toEqual([]);
   });
 
@@ -146,6 +147,8 @@ describe("how findings of several models are put side by side", () => {
     expect(text).toContain("Found by GPT-6 Sol, an AI model.");
     expect(text).toContain("Claude Sonnet 5.6 disagrees: It is.");
     expect(text).not.toContain("@everyone");
+    // Its own backslashes can't undo the ones that keep a link from being one.
+    expect(commentMarkdown({ ...finding!, said: [{ ...finding!.said[0]!, why: "See \\[here\\](https://evil.example)" }] })).toContain("See \\\\\\[here\\\\\\](");
   });
 });
 

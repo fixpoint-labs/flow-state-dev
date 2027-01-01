@@ -38,8 +38,9 @@ export function Posting({ n, run, ids, onClose, onPosted }: Props) {
     setBusy(true);
     try {
       const done = await ask<{ url?: string; refused?: string }>("send", { n, run, ids, key: draft!.key });
-      if (done.refused !== undefined) throw new Error(done.refused);
+      if (done.url === undefined) throw new Error(done.refused);
       setUrl(done.url);
+      setProblem(done.refused);
       onPosted();
     } catch (error) {
       // What is on GitHub may not be what was shown, so it has to be looked at again.
@@ -63,9 +64,7 @@ export function Posting({ n, run, ids, onClose, onPosted }: Props) {
             See it on GitHub
           </a>
         </p>
-      ) : problem !== undefined ? (
-        <Problem>{problem}</Problem>
-      ) : draft === undefined ? (
+      ) : problem !== undefined ? null : draft === undefined ? (
         <Loading label="Finding the lines on GitHub" />
       ) : (
         <p>
@@ -73,13 +72,14 @@ export function Posting({ n, run, ids, onClose, onPosted }: Props) {
           {loose === 0 ? "" : ` ${loose === 1 ? "One finding has" : `${loose} findings have`} no line in the change as it is now, so GitHub takes no comment there. ${loose === 1 ? "It stands" : "They stand"} in the review’s own text.`}
         </p>
       )}
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
       <div className="prm-buttons">
         {draft !== undefined && url === undefined ? (
           <Button look="primary" disabled={busy} onClick={() => void send()}>
             {busy ? "Posting" : "Post on GitHub"}
           </Button>
         ) : null}
-        {problem === undefined ? null : <Button onClick={() => void look()}>Look again</Button>}
+        {problem === undefined || url !== undefined ? null : <Button onClick={() => void look()}>Look again</Button>}
         <Button disabled={busy} onClick={onClose}>
           {url === undefined ? "Cancel" : "Close"}
         </Button>

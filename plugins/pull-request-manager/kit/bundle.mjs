@@ -80,7 +80,7 @@ var VERBS = {
   test: "tests"
 };
 var isPlan = (path) => /(^|\/)(specs?|rfcs?|adrs?|proposals)\//i.test(path);
-var isDoc = (path) => /\.(mdx?|rst|adoc|txt)$/i.test(path) || /^docs?\//i.test(path);
+var isDoc = (path) => /\.(mdx?|rst|adoc|txt)$/i.test(path) && !/(^|\/)requirements[\w.-]*\.txt$/i.test(path) || /^docs?\//i.test(path);
 var isTest = (path) => /(^|\/)(tests?|__tests__|e2e|spec)\//i.test(path) || /[._-](test|spec)\.\w+$/i.test(path);
 var own = (map, word) => word !== void 0 && Object.hasOwn(map, word.toLowerCase()) ? map[word.toLowerCase()] : void 0;
 function kindOf({ title, labels, branch, paths, allPaths }) {
@@ -646,7 +646,7 @@ var modelNames = (ids) => {
   return all.length < 2 ? all[0] ?? "" : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`;
 };
 var quiet = (text) => text.replace(/@(?=[\w-])/g, "@\u200B");
-var bare = (text) => quiet(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/([[\]])/g, "\\$1");
+var bare = (text) => quiet(text).replace(/\\/g, "\\\\").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/([[\]])/g, "\\$1");
 var safe = (text) => /``|\\`/.test(text) || text.split("`").length % 2 === 0 ? bare(text) : text.split("`").map((part, at) => at % 2 === 0 ? bare(part) : quiet(part)).join("`");
 var fence = (text) => {
   const ticks = "`".repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((one) => one[0].length + 1)));
@@ -1089,7 +1089,7 @@ var jobOf = (run) => {
 };
 var change = (ctx, run, next) => {
   const { repository, n, about } = jobOf(run);
-  return changeRun(ctx, repository, n, about.title, run, next);
+  return changeRun(ctx, repository, n, about.title, run, (now) => isRunning(now) ? next(now) : now);
 };
 var withTrouble = (now, model, why) => why === void 0 || now.trouble.some((one) => one.model === model && one.why === why) ? now.trouble : [...now.trouble, { model, why }];
 var UNREADABLE = "Its answer couldn\u2019t be read.";
@@ -1407,8 +1407,10 @@ var send = handler({
       const { repository, title, draft: draft2 } = await drafted(ctx, input);
       if (draft2.key !== input.key) return { refused: "The pull request changed since you looked, so nothing was posted. Look at it again." };
       const url = await post(repository, input.n, draft2);
-      await changeRun(ctx, repository, input.n, title, input.run, (now) => ({ ...now, findings: now.findings.map((one) => input.ids.includes(one.id) ? { ...one, posted: { at: Date.now(), url } } : one) }));
-      return { url };
+      return await changeRun(ctx, repository, input.n, title, input.run, (now) => ({ ...now, findings: now.findings.map((one) => input.ids.includes(one.id) ? { ...one, posted: { at: Date.now(), url } } : one) })).then(
+        () => ({ url }),
+        () => ({ url, refused: "It is on GitHub, but that couldn\u2019t be written down here. Don\u2019t post it again." })
+      );
     } catch (error) {
       return { refused: reasonOf(error) };
     } finally {

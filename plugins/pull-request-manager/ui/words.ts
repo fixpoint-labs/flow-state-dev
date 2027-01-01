@@ -61,7 +61,7 @@ export const foundBy = (models: readonly string[], all: readonly string[]) =>
 
 /** A model's words, for a page that others read: no tags, and nobody is called by an `@`. */
 const quiet = (text: string) => text.replace(/@(?=[\w-])/g, "@\u200b");
-const bare = (text: string) => quiet(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/([[\]])/g, "\\$1");
+const bare = (text: string) => quiet(text).replace(/\\/g, "\\\\").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/([[\]])/g, "\\$1");
 /** Code between two backticks is shown as it is, so nothing in it is written out. Only where it is plain which are pairs. */
 const safe = (text: string) => (/``|\\`/.test(text) || text.split("`").length % 2 === 0 ? bare(text) : text.split("`").map((part, at) => (at % 2 === 0 ? bare(part) : quiet(part))).join("`"));
 const fence = (text: string) => {

@@ -87,7 +87,7 @@ const VERBS: Readonly<Record<string, Kind>> = {
   document: "docs", test: "tests",
 };
 const isPlan = (path: string) => /(^|\/)(specs?|rfcs?|adrs?|proposals)\//i.test(path);
-const isDoc = (path: string) => /\.(mdx?|rst|adoc|txt)$/i.test(path) || /^docs?\//i.test(path);
+const isDoc = (path: string) => (/\.(mdx?|rst|adoc|txt)$/i.test(path) && !/(^|\/)requirements[\w.-]*\.txt$/i.test(path)) || /^docs?\//i.test(path);
 const isTest = (path: string) => /(^|\/)(tests?|__tests__|e2e|spec)\//i.test(path) || /[._-](test|spec)\.\w+$/i.test(path);
 const own = (map: Readonly<Record<string, Kind>>, word: string | undefined) => (word !== undefined && Object.hasOwn(map, word.toLowerCase()) ? map[word.toLowerCase()] : undefined);
 

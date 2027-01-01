@@ -190,9 +190,10 @@ const jobOf = (run: string): Job => {
   if (job === undefined) throw new Error("The review was stopped.");
   return job;
 };
+/** Write down how a review is getting on. One the user stopped meanwhile stays as it is. */
 const change = (ctx: unknown, run: string, next: (run: Run) => Run) => {
   const { repository, n, about } = jobOf(run);
-  return changeRun(ctx as BlockContext, repository, n, about.title, run, next);
+  return changeRun(ctx as BlockContext, repository, n, about.title, run, (now) => (isRunning(now) ? next(now) : now));
 };
 /** One reason for each model is enough. */
 const withTrouble = (now: Run, model: string, why: string | undefined): Run["trouble"] => (why === undefined || now.trouble.some((one) => one.model === model && one.why === why) ? now.trouble : [...now.trouble, { model, why }]);
@@ -530,8 +531,11 @@ const send = handler({
       const { repository, title, draft } = await drafted(ctx, input);
       if (draft.key !== input.key) return { refused: "The pull request changed since you looked, so nothing was posted. Look at it again." };
       const url = await post(repository, input.n, draft);
-      await changeRun(ctx, repository, input.n, title, input.run, (now) => ({ ...now, findings: now.findings.map((one) => (input.ids.includes(one.id) ? { ...one, posted: { at: Date.now(), url } } : one)) }));
-      return { url };
+      // It is on GitHub from here on, whatever happens.
+      return await changeRun(ctx, repository, input.n, title, input.run, (now) => ({ ...now, findings: now.findings.map((one) => (input.ids.includes(one.id) ? { ...one, posted: { at: Date.now(), url } } : one)) })).then(
+        () => ({ url }),
+        () => ({ url, refused: "It is on GitHub, but that couldn’t be written down here. Don’t post it again." }),
+      );
     } catch (error) {
       return { refused: reasonOf(error) };
     } finally {
