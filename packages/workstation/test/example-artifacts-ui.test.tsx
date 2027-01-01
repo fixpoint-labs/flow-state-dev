@@ -550,6 +550,8 @@ describe("artifacts screens: what an app keeps", () => {
     });
     const inner = {};
     Object.defineProperty(element, "contentWindow", { value: { 0: inner, length: 1 }, configurable: true });
+    // The page listens from an effect: let it attach before anything is said to it.
+    await act(async () => undefined);
     const say = (ops: unknown[]) => act(() => void window.dispatchEvent(new MessageEvent("message", { data: { app: "data", ops }, source: inner as never })));
     return { element, say };
   };
@@ -650,8 +652,11 @@ describe("artifacts screens: what an app keeps", () => {
     await act2(app, "changeData", { artifact: id, changes: [{ op: "set", key: "log", value: "kept" }] });
     render(over(app, <Page item={id} />));
     const box = await frame();
-    await act(() => void window.dispatchEvent(new MessageEvent("message", { data: { app: "full" }, source: (box.element.contentWindow as unknown as Record<number, object>)[0] as never })));
-    expect(await screen.findByText(/saved data is full/)).toBeTruthy();
+    // Said again until it is heard, so a slow machine can't make this a race with the page's listener.
+    await waitFor(() => {
+      window.dispatchEvent(new MessageEvent("message", { data: { app: "full" }, source: (box.element.contentWindow as unknown as Record<number, object>)[0] as never }));
+      expect(screen.getByText(/saved data is full/)).toBeTruthy();
+    });
     expect(await kept(app, id)).toEqual({ log: "kept" });
   });
 });
