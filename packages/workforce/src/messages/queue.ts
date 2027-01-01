@@ -1,8 +1,11 @@
-// FIX-2239, epic ER-4 and D3; FIX-2058 ER-2; FIX-2578.
+// FIX-2239, epic ER-4 and D3; FIX-2058 ER-2; FIX-2578; FIX-3579.
 /**
  * A message queues behind the user: one to a
- * session stopped for the user, or to a task held on one, lands only once
- * nothing holds it. Checked at `onMessageReceived`'s admission, after the take
+ * session stopped for the user, or to a task held on one, lands once
+ * nothing holds it, or {@link QUEUE_LIMIT_MS} after it was sent. The limit is
+ * so an unanswered question, or a stop whose turn never ends, can't keep a
+ * message unread for good: the message then lands beside the stop, which stays
+ * open to answer. Checked at `onMessageReceived`'s admission, after the take
  * and before the items, the one point every send, call and resend passes.
  *
  * What holds a session:
@@ -41,6 +44,9 @@ import { markTask } from "./outside-text";
 
 /** How often a message queued behind a task's question looks again, at most. */
 export const QUESTION_RECHECK_MS = 30_000;
+
+/** How long after it was sent a message may still queue behind the user: past it, it lands while the stop stays open. */
+export const QUEUE_LIMIT_MS = 5 * 60_000;
 
 /** What holds the running session for the user now, as a wait binds to it; `null` when nothing does. */
 async function userHoldOf(ctx: BlockContext): Promise<WaitGateBinding | null> {
@@ -177,21 +183,23 @@ export async function closesEndedTask(ctx: BlockContext, message: Pick<WorkerMes
 /**
  * Wait while the user holds the running session, before message `row` lands.
  *
- * @returns `"admitted"` once nothing holds it; `"not_admitted"` when its wait
+ * @returns `"admitted"` once nothing holds it, or it has waited {@link QUEUE_LIMIT_MS}; `"not_admitted"` when its wait
  *   would be too deep, or the request was stopped while it waited.
  */
-export async function queueBehindUser(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id">): Promise<"admitted" | "not_admitted"> {
+export async function queueBehindUser(ctx: BlockContext, row: Pick<WorkerMessageResourceState, "id" | "at">): Promise<"admitted" | "not_admitted"> {
   const waits = requestHostOf(ctx)?.waits;
   // A host that can't hold a wait can't queue a message: it lands as before. That includes a host
   // with no sweeper, since a question's park looks again only when its deadline resumes it.
   if (waits === undefined || !canHoldWait(ctx) || ctx.runOnce === undefined || ctx.suspend === undefined) return "admitted";
   const once = ctx.runOnce.bind(ctx);
   const ref = await messageLogOf(ctx).getOptional(row.id);
+  // From when it was sent, not from this take: a message taken again keeps the wait it has spent.
+  const until = row.at + QUEUE_LIMIT_MS;
   for (let round = 0; ; round += 1) {
     // Read once per round and recorded: the replay after a park decides as the first run did.
-    const hold = await once(`fsd.queue.hold:${row.id}:${round}`, () => userHoldOf(ctx));
+    const hold = await once(`fsd.queue.hold:${row.id}:${round}`, async () => (Date.now() >= until ? null : await userHoldOf(ctx)));
     if (hold === null) {
-      if (round > 0) await ref?.updateState(({ queuedBehind: _queued, ...rest }) => rest);
+      if (ref?.state.queuedBehind !== undefined) await ref?.updateState(({ queuedBehind: _queued, ...rest }) => rest);
       return "admitted";
     }
     const depth = await once(`fsd.queue.depth:${row.id}:${round}`, () => waits.depth({ binding: hold }));
@@ -199,11 +207,13 @@ export async function queueBehindUser(ctx: BlockContext, row: Pick<WorkerMessage
     if (round === 0) await ref?.patchState({ queuedBehind: "user" });
     const planned = await once(`fsd.queue.plan:${row.id}:${round}`, async () => ({
       gateId: `queue:${row.id}#${globalThis.crypto.randomUUID()}`,
+      // A task's hold has no request whose end resumes this, so it looks again sooner.
       deadline:
         Date.now() +
-        ("requestId" in hold
-          ? waits.deadlines.defaultMs
-          : Math.min(waits.deadlines.maxMs, Math.max(waits.deadlines.minMs, QUESTION_RECHECK_MS)))
+        Math.min(
+          waits.deadlines.maxMs,
+          Math.max(waits.deadlines.minMs, Math.min(until - Date.now(), "requestId" in hold ? waits.deadlines.defaultMs : QUESTION_RECHECK_MS))
+        )
     }));
     const outcome = await parkOnWait(ctx, {
       gateId: planned.gateId,
