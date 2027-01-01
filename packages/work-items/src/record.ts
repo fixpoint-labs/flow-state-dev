@@ -75,11 +75,12 @@ const noteSchema = z.object({ text: z.string(), at: z.string() });
 const aboutSchema = z.object({
   /**
    * `step`: this milestone can't go on by itself. `returned`: the finished work keeps being judged not finished. `lost`: a filed task is gone. `milestone`: this app no longer has the one it's at.
-   * `worker`: nobody is named to do the work. `unclear`: a criterion can be read in more than one way. `criteria`: new criteria need a yes. `cancelled`: a user cancelled one of its tasks.
+   * `worker`: one of its fields is missing, such as who does the work, and the answer is kept there. `unclear`: a criterion can be read in more than one way. `criteria`: new criteria need a yes. `cancelled`: a user cancelled one of its tasks.
+   * `blocker`: what it waited on ended without giving it that.
    */
-  why: z.enum(["step", "returned", "lost", "milestone", "worker", "unclear", "criteria", "cancelled"]),
+  why: z.enum(["step", "returned", "lost", "milestone", "worker", "unclear", "criteria", "cancelled", "blocker"]),
   milestone: z.string().nullable(),
-  /** The line of the plan a lost or cancelled task was for, or the criterion that's unclear. */
+  /** The line of the plan a lost or cancelled task was for, the criterion that's unclear, the field that's missing, or the id of what it waited on. */
   line: z.string().nullable(),
 });
 /** What the holder asks, under a number of its own, so an answer to an older one can be told. */
@@ -339,6 +340,10 @@ export const itemsUnder = async (ctx: BlockContext, item: WorkItemRef): Promise<
 export const itemsWaitingOn = async (ctx: BlockContext, item: WorkItemRef): Promise<WorkItemRecord[]> =>
   (await foundBy(ctx, "linksTo", itemId(item))).filter((other) => linksOf(other).some(({ link, to }) => link === "blockedBy" && to === itemId(item)));
 
+/** What an item waits on, as each is now. One that's gone isn't waited on. */
+export const blockersOf = async (ctx: BlockContext, record: WorkItemRecord): Promise<WorkItemRecord[]> =>
+  (await Promise.all(linksOf(record).flatMap(({ link, to }) => (link === "blockedBy" ? [committedRecord(ctx, refOfId(to))] : [])))).filter((other) => other !== undefined);
+
 /** A change inside a write: the next record and a line for its history, null for nothing to change, or why it's refused. */
 export type Change = { readonly next: WorkItemRecord; readonly what: string } | { readonly refused: string } | null;
 
@@ -429,7 +434,10 @@ export async function itemOf(ctx: BlockContext, record: WorkItemRecord, type: De
   ).flat();
   const id = itemId(record);
   const linkedFrom = (await foundBy(ctx, "linksTo", id)).flatMap((other) => linksOf(other).flatMap(({ link, to }) => (to === id ? [end(link, other)] : [])));
-  const [goal, criteria] = [record.goals.at(-1), record.criteria.at(-1)];
+  const [own, criteria] = [record.goals.at(-1), record.criteria.at(-1)];
+  // With none of its own, it's for what the item above it is for.
+  const above = parentOf(record);
+  const inherited = own !== undefined || above === null ? undefined : (await savedRecord(ctx, refOfId(above)))?.goals.at(-1);
   return {
     type: record.type,
     key: record.key,
@@ -440,7 +448,7 @@ export async function itemOf(ctx: BlockContext, record: WorkItemRecord, type: De
     lookedAt: record.lookedAt,
     lookFailed: record.lookFailed,
     title: record.title,
-    goal: goal !== undefined ? { ...goal, version: record.goals.length } : type?.goal === undefined ? null : { text: type.goal, by: null, at: null, version: 0 },
+    goal: own !== undefined ? { ...own, version: record.goals.length } : inherited !== undefined ? { ...inherited, version: 0 } : type?.goal === undefined ? null : { text: type.goal, by: null, at: null, version: 0 },
     proposedGoal: record.proposedGoal,
     criteria: criteria === undefined ? null : { ...criteria, version: record.criteria.length },
     proposedCriteria: record.proposedCriteria,

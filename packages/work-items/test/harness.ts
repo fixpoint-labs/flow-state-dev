@@ -33,12 +33,14 @@ const factsSchema = z.object({ state: z.enum(["open", "merged", "closed"]) });
 export type Facts = z.infer<typeof factsSchema>;
 
 /** The `change` type, over `source`. */
-export const changeType = (source: { current: Source }, reads: Read[] = [], accept: (facts: Facts) => string | null = ({ state }) => (state === "open" ? null : state)) =>
+export const changeType = (source: { current: Source }, reads: Read[] = [], accept: (facts: Facts) => string | null = ({ state }) => (state === "open" ? null : state), waited: string[] = []) =>
   defineWorkItemType({
     name: "change",
     description: "A change someone asked for.",
     facts: factsSchema,
     outcomes: ["merged", "closed"],
+    endsShort: ["closed"],
+    onWaited: { run: async (_ctx, key) => void waited.push(key), resources: {} },
     look: (installation: WorkerInstallation) =>
       handler({
         name: "look-at-change",

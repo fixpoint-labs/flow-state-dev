@@ -24,9 +24,9 @@ import { z } from "zod";
 import { acceptedOf, acceptRouter } from "./accept";
 import { itemTaskResources, lostLines } from "./filing";
 import { actOutputSchema, afterRoundsSchema, judgementSchema, milestoneInputSchema, planOutputSchema, type AfterRounds, type Judgement, type MilestoneInput } from "./milestone";
-import { committedRecord, isOpen, itemId, itemOf, principalOf, workItemRefSchema, type Change, type WorkItemRecord, type Written } from "./record";
+import { blockersOf, committedRecord, isOpen, itemId, itemOf, principalOf, workItemRefSchema, type Change, type WorkItemRecord, type Written } from "./record";
 import { ITEM_SENDER, NEWS, ORCHESTRATOR_FLOW, RUN_ENTRY, runInputSchema, runsOf, runsResources } from "./runs";
-import { atTheEnd, closes, enter, goOn, lostItsPlace, lostItsTask, nextOf, oneMore, returned, roundsOf, stuck } from "./steps";
+import { atTheEnd, backTo, blockerFellShort, closes, enter, goOn, lostItsPlace, lostItsTask, needsChoice, nextOf, oneMore, returned, roundsOf, stuck } from "./steps";
 import { talker, type TalkOptions } from "./talk";
 import { builtBlock, PLAN, readsSource, type Built, type DefinedWorkItemType, type StepConfig } from "./type";
 import { enterItem, messageSchema, tellDependents, WAKE_ENTRY, type ItemMessage } from "./wake";
@@ -118,7 +118,7 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
 
   // ---- one pass -----------------------------------------------------------------
 
-  const resources = { ...itemTaskResources(installation), ...runsResources, ...workerMessagesResources };
+  const resources = { ...itemTaskResources(installation), ...runsResources, ...workerMessagesResources, ...Object.assign({}, ...Object.values(types).map(({ onWaited }) => onWaited?.resources ?? {})) };
 
   const choose = handler({
     name: "orchestrator-choose",
@@ -134,7 +134,19 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
       const { messages, ids, news } = await hear(ctx);
       if (!turn.checked || news) return { ...turn, checked: true, next: "accept" };
       if (messages.length > 0) return { ...turn, next: "talk", messages, ids };
-      if (record.question !== null) return { ...turn, next: "rest" };
+      const waitsOn = await blockersOf(ctx, record);
+      const short = waitsOn.find(endedShort);
+      if (record.question !== null) {
+        // What it asks about came back: there's nothing to answer.
+        const settled = record.about?.why === "blocker" && !waitsOn.some((each) => itemId(each) === record.about!.line && endedShort(each));
+        return settled ? after(turn, await write(ctx, turn, (now) => ({ next: { ...now, question: null, about: null }, what: "what it waited on is open again" }))) : { ...turn, next: "rest" };
+      }
+      if (short !== undefined) return after(turn, await write(ctx, turn, (now, at) => blockerFellShort(type, now, short, at)));
+      // Nothing new starts while it waits. What was running has finished.
+      if (waitsOn.some(isOpen)) {
+        await hearTheEndOf(ctx, waitsOn.filter(isOpen));
+        return { ...turn, next: "rest" };
+      }
       const [lost] = await lostLines(ctx, record);
       if (lost !== undefined) return after(turn, await write(ctx, turn, (now, at) => lostItsTask(now, lost, at)));
       const next = nextOf(type, record);
@@ -149,6 +161,13 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
       return { ...turn, next: "step", milestone: next.milestone, round: acts ? ran + 1 : ran, acts };
     },
   });
+  /** Whether what was waited on ended without giving what was waited for. */
+  const endedShort = (blocker: WorkItemRecord): boolean => !isOpen(blocker) && (blocker.outcome === null || typeNamed(types, blocker.type)?.endsShort?.includes(blocker.outcome) === true);
+  const hearTheEndOf = async (ctx: BlockContext, blockers: readonly WorkItemRecord[]): Promise<void> => {
+    for (const { type, key } of blockers) {
+      await typeNamed(types, type)?.onWaited?.run(ctx, key).catch((error: unknown) => console.warn(`[work-items] the end of the ${type} "${key}" may not be heard: ${errorText(error)}`));
+    }
+  };
   const stepOf = (type: DefinedWorkItemType, milestone: string): StepConfig => (milestone === PLAN ? type.plan! : type.milestones![milestone]!);
 
   // ---- finished? ----------------------------------------------------------------
@@ -199,7 +218,7 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
         const { history: _history, ...item } = await itemOf(ctx, record, typeOf(turn.type));
         const judged = record.judged;
         const reason = judged !== null && judged.verdict !== "met" && (judged.milestone === turn.milestone || judged.milestone === "finished") ? judged.reason : null;
-        return { turn, input: { item, milestone: turn.milestone!, round: turn.round, reason } };
+        return { turn, input: { item, milestone: turn.milestone!, round: turn.round, reason, lastRound: turn.round >= roundsOf(typeOf(turn.type), record, turn.milestone!) } };
       },
     });
   /** Every block the types have for one part of a step, under the type and the milestone it's for. */
@@ -270,6 +289,7 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
       const milestone = turn.milestone!;
       const lines = milestone === PLAN ? planOf(planOutputSchema.parse(answer)) : null;
       const line = milestone === PLAN ? (lines === null ? null : "wrote the plan") : actOutputSchema.parse(answer);
+      if (line !== null && typeof line !== "string") return after({ ...turn, next: "rest" }, await write(ctx, turn, (record, at) => stuck(record, milestone, line.failed, at)));
       // An act may ask the user itself. Until they answer, there's nothing to judge.
       if (line === null) return (await committedRecord(ctx, turn))?.question == null ? turn : { ...turn, next: "rest" };
       const { userId: by } = principalOf(ctx);
@@ -290,11 +310,13 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
       const milestone = turn.milestone!;
       const type = typeOf(turn.type);
       if ("failed" in judgement) return after(turn, await write(ctx, turn, (record, at) => stuck(record, milestone, `The check on ${milestone} didn't work: ${judgement.failed}`, at)));
-      const { verdict: said, reason } = judgement;
+      const { verdict: said, reason, back, question } = judgement;
       const waits = said === "notYet" && judgement.waits === true;
       const keep = (record: WorkItemRecord, at: string): WorkItemRecord => ({ ...record, judged: { milestone, verdict: said, reason, waits, at } });
       if (said === "met") return after({ ...turn, checked: false }, await write(ctx, turn, (record, at) => goOn(type, keep(record, at), milestone)));
       if (said === "cantBeMet") return after(turn, await write(ctx, turn, (record, at) => stuck(keep(record, at), milestone, `${milestone} can't be met: ${reason}`, at)));
+      if (question !== undefined) return after(turn, await write(ctx, turn, (record, at) => needsChoice(keep(record, at), question, at)));
+      if (back !== undefined) return after(turn, await write(ctx, turn, (record, at) => backTo(type, keep(record, at), back, reason)));
       const same = (record: WorkItemRecord) => record.judged?.milestone === milestone && record.judged.verdict === said && record.judged.reason === reason && record.judged.waits === waits;
       const saved = await write(ctx, turn, (record, at) => (same(record) ? null : { next: keep(record, at), what: `${milestone}: not yet: ${reason}` }));
       if ("refused" in saved) return after(turn, saved);

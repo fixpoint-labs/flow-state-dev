@@ -2,7 +2,8 @@
  * A work item type: what one kind of work is, how to read it at its source, and when it's closed.
  * A kit writes one with `defineWorkItemType` and puts it in the `types` slot under its name.
  */
-import type { BlockDefinition } from "@flow-state-dev/core/types";
+import type { DeclaredResources } from "@flow-state-dev/core";
+import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { z } from "zod";
 
@@ -86,6 +87,10 @@ export interface WorkItemTypeConfig<TFacts extends z.ZodTypeAny = z.ZodTypeAny, 
    * met and that nothing was dropped for being hard. Left out: only a user changes them.
    */
   readonly escalate?: Built;
+  /** The outcomes that leave whatever waited on it without what it waited for, such as a pull request that closed unmerged. Their users are then asked. Cancelled always does. */
+  readonly endsShort?: readonly NoInfer<TOutcome>[];
+  /** Runs when somebody's item has to wait on one of these, as that user, so that its end is heard. It may run again each time they wait. */
+  readonly onWaited?: { readonly run: (ctx: BlockContext, key: string) => Promise<void>; readonly resources: DeclaredResources };
   /** What its orchestrator should know when a user talks to it. */
   readonly instructions?: string;
   /** How an agreed item gets its plan. Left out: it goes straight to its milestones. */
