@@ -7,12 +7,12 @@ import { apply, type Brainstorm, type Change, type Line, lineOf, MOST, Refused }
 import { brainstormSchema, listSchema } from "./schema";
 
 export const listResources = {
-  uxStudioList: defineResource({ scope: "user", flowIsolation: false, stateSchema: listSchema, default: { brainstorms: [] } as z.infer<typeof listSchema> }),
+  uxStudioList: defineResource({ ref: "ux-studio/list", scope: "user", flowIsolation: false, stateSchema: listSchema, default: { brainstorms: [] } as z.infer<typeof listSchema> }),
 } as const;
 export const resources = {
   ...listResources,
-  uxStudio: defineResourceCollection({ pattern: "ux-studio/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: brainstormSchema }),
-  uxStudioFiles: defineResourceCollection({ pattern: "ux-studio-files/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({}) }),
+  uxStudio: defineResourceCollection({ pattern: "ux-studio/brainstorms/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: brainstormSchema }),
+  uxStudioFiles: defineResourceCollection({ pattern: "ux-studio/files/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({}) }),
 } as const;
 
 type List = { readonly brainstorms: readonly Line[] };

@@ -697,12 +697,12 @@ var sourceSchema = z.discriminatedUnion("from", [z.object({ from: z.literal("app
 
 // ../../plugins/ux-studio/kit/store.ts
 var listResources = {
-  uxStudioList: defineResource({ scope: "user", flowIsolation: false, stateSchema: listSchema, default: { brainstorms: [] } })
+  uxStudioList: defineResource({ ref: "ux-studio/list", scope: "user", flowIsolation: false, stateSchema: listSchema, default: { brainstorms: [] } })
 };
 var resources = {
   ...listResources,
-  uxStudio: defineResourceCollection({ pattern: "ux-studio/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: brainstormSchema }),
-  uxStudioFiles: defineResourceCollection({ pattern: "ux-studio-files/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z2.object({}) })
+  uxStudio: defineResourceCollection({ pattern: "ux-studio/brainstorms/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: brainstormSchema }),
+  uxStudioFiles: defineResourceCollection({ pattern: "ux-studio/files/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z2.object({}) })
 };
 var listOf = (ctx) => ctx.resources.uxStudioList;
 var recordsOf = (ctx) => ctx.resources.uxStudio;

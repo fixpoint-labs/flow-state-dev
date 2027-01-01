@@ -128,7 +128,7 @@ describe("ux-studio plugin", () => {
     const { file } = await act(app.client(), "ask", { id: one!.id, note: "", coder: CODER });
     // A brainstorm as an earlier version left it: its set is over, with its idea on the record and its pages nowhere here.
     const store = new DatabaseSync(join(dirname(process.env.HOME!), "workstation.sqlite"));
-    const key = `ux-studio/${one!.id}`;
+    const key = `ux-studio/brainstorms/${one!.id}`;
     const { state } = store.prepare("SELECT state FROM resource_state WHERE resource_key = ?").get(key) as { state: string };
     const record = JSON.parse(state) as Brainstorm & { rounds: { ideas: unknown[]; endedAt: number | null }[] };
     record.rounds[0]!.endedAt = 1;
@@ -238,7 +238,7 @@ describe("ux-studio plugin", () => {
     const { one } = await act(app.client(), "start", { wish: "", source: image });
     // Take out of the record what an older version never wrote.
     const store = new DatabaseSync(join(dirname(process.env.HOME!), "workstation.sqlite"));
-    const key = `ux-studio/${one!.id}`;
+    const key = `ux-studio/brainstorms/${one!.id}`;
     const { state } = store.prepare("SELECT state FROM resource_state WHERE resource_key = ?").get(key) as { state: string };
     const older = state.replace(/,"given":\[\]/, "").replace(/,"chat":null/, "");
     expect(older).not.toMatch(/given|chat/);
