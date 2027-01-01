@@ -14,7 +14,8 @@ import { codexHarness } from "../src/harness";
 function install(version: string): () => string[] {
   const dir = mkdtempSync(join(tmpdir(), "installed-codex-"));
   const log = join(dir, "starts");
-  writeFileSync(join(dir, "codex"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${version}"; exit 0; fi\necho "$*" >> "${log}"\nexit 1\n`);
+  // A run's prompt is read before it ends, as Codex does: the SDK's write to one that is gone is an uncaught error.
+  writeFileSync(join(dir, "codex"), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${version}"; exit 0; fi\necho "$*" >> "${log}"\nif [ "$1" = "exec" ]; then cat > /dev/null; fi\nexit 1\n`);
   chmodSync(join(dir, "codex"), 0o755);
   vi.stubEnv("PATH", `${dir}${delimiter}${process.env.PATH ?? ""}`);
   vi.stubEnv("HOME", dir);
