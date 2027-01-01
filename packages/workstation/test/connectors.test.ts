@@ -151,6 +151,19 @@ describe("a connector", () => {
     expect(notes.calls).toEqual(["list_notes", "add_note"]);
   });
 
+  it("refuses a call the service's own schema doesn't take before the user is asked, and says what is wrong", async () => {
+    const host = await open([call("add_note", { text: 3 }), call("add_note", {}), call("add_note", { text: "Eggs", extra: "ignored" }), say("Added.")]);
+    const turn = await host.turn("Add eggs");
+    const hold = await host.asked();
+    expect(hold.ask.prompt).toContain('"text": "Eggs"');
+    expect(host.calls[1]!.prompt).toContain("doesn't take these arguments");
+    expect(host.calls[1]!.prompt).toContain("text");
+    expect(host.calls).toHaveLength(3);
+    await host.answer(hold, true);
+    await turn.done();
+    expect(notes.calls).toEqual(["add_note"]);
+  });
+
   it("sends nothing on a no, also when the user lets the tool through while it waits", async () => {
     const host = await open([call("add_note", { text: "Eggs" }), say("Fine.")]);
     const turn = await host.turn("Add eggs");

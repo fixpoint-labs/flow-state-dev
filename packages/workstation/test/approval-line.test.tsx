@@ -47,6 +47,17 @@ describe("an answered approval", () => {
     await waitFor(() => expect(shownBody(region())).toBeNull());
   });
 
+  it("draws the first line of a Markdown approval, and names a connector's tool as the approval did", async () => {
+    const asked = { ...stop(), title: "Notes: Update note", message: 'Change **Milk** to `Eggs`?\n\n```json\n{ "text": "Eggs" }\n```', blockInstanceId: "r1:root/tool[mcp__notes__update_note][0%3Ac-u1]:0" };
+    drawLines(linesOf([call("u1", "r1", "mcp__notes__update_note", { text: "Eggs" }, "completed", {}), asked, answered("a1", "r1", "sus_1", "approved")]), { who: "Lead" });
+    await waitFor(() => expect(region().textContent).toContain("Change Milk to Eggs?"));
+    expect(region().textContent).not.toContain("json");
+    fireEvent.click(screen.getByRole("button", { name: "Show what you approved" }));
+    const body = await waitFor(() => shownBody(region())!);
+    expect(body.textContent).toContain("Notes: Update note");
+    expect(body.textContent).not.toContain("mcp__");
+  });
+
   it("says you rejected one you rejected", () => {
     drawLines(linesOf([hire, stop(), answered("a1", "r1", "sus_1", "rejected")]), { who: "Lead" });
     expect(region().textContent).toContain("You rejected");

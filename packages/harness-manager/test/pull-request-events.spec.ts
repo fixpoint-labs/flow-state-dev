@@ -258,6 +258,37 @@ describe("a coding task woken by an event about its pull request", () => {
     expect(app.stub.runs[2]!.prompt).toContain(EVENTS[0]);
   }, 60_000);
 
+  // FIX-3543: a task filed before what a coding task takes last changed was refused on its wake, and the refusal
+  // spent every attempt, though its input ({ mode } alone) still fit. What it asked for is still what it says.
+  it("runs when it was filed under an earlier declaration of what a coding task takes, and its input still fits", async () => {
+    const app = await waitingTask();
+    await app.rewrite((task) => {
+      const stamp = task.metadata?.inputFilledFor as Record<string, unknown>;
+      expect(stamp).toMatchObject({ flow: "coder" });
+      return { ...task, metadata: { ...task.metadata, inputFilledFor: { ...stamp, declaration: "an-older-declaration" } } };
+    });
+    await app.deliver(["This branch has conflicts that must be resolved."]);
+    await app.until(async () => app.stub.runs.length, (n) => n === 2, "the woken turn");
+    expect(app.stub.runs[1]!.prompt).toContain("This branch has conflicts that must be resolved.");
+    await app.until(app.task, (task) => task.status === "waiting", "the task to wait again");
+  }, 60_000);
+
+  // What it asked for can't be told on a task the coder flow never checked: the wake ends it, once, saying how to go on.
+  it("ends, saying how to carry on its work, when it was stored without the coder flow's check", async () => {
+    const app = await waitingTask();
+    const before = await app.task();
+    await app.rewrite((task) => {
+      const { inputFilledFor: _stamp, ...metadata } = task.metadata ?? {};
+      return { ...task, metadata };
+    });
+    await app.deliver(["This branch has conflicts that must be resolved."]);
+    const ended = await app.until(app.task, (task) => task.status === "failed", "the task to end");
+    expect(ended.error).toContain("task_outdated: this task was stored before coding tasks were checked as they're filed");
+    expect(ended.error).toContain(`To carry on its work, file a follow-up with createTask({ followUpOf: "${before.id}" })`);
+    expect(ended.attempts).toBe(before.attempts + 1);
+    expect(app.stub.runs).toHaveLength(1);
+  }, 60_000);
+
   // GitHub sends a review, then its comments, about a second apart. A turn started on the first acts on
   // half a review: seen in the FIX-3316 rehearsal, where it cost a second turn and an extra push.
   it("reads the events that arrive just after the first in the same turn", async () => {
