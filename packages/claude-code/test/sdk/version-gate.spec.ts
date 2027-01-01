@@ -32,11 +32,11 @@ const PEER_RANGE = (JSON.parse(readFileSync(join(import.meta.dirname, "../../pac
 
 describe("the installed-SDK version gate", () => {
   it("peers its SDK at a bounded range", () => {
-    expect(PEER_RANGE).toBe(">=0.3.316 <0.4.0");
+    expect(PEER_RANGE).toBe(">=0.3.358 <0.4.0");
   });
 
   it.each([
-    ["one step below", "0.3.315"],
+    ["one step below", "0.3.357"],
     ["one step above", "0.4.0"],
   ])("refuses at build time an SDK %s the tested range, naming both versions", (_side, version) => {
     let thrown: unknown;
