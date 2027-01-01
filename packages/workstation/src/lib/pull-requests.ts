@@ -99,7 +99,7 @@ export type PullRequestStanding = PullRequestFacts["state"] | "conflicts" | "che
 
 /**
  * What a pull request's badge says: the one thing that needs you first, so a failing check hides that it's a draft.
- * Conflicts come before everything: nothing merges past them, and GitHub runs no new checks until they're gone.
+ * Conflicts come before everything: nothing merges past them.
  */
 export function pullRequestStanding({ state, checks, conflicts, reviews }: Pick<PullRequestFacts, "state" | "checks" | "conflicts" | "reviews">): PullRequestStanding {
   if (state === "merged" || state === "closed") return state;

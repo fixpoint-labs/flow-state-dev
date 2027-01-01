@@ -46,3 +46,4 @@ fail `a:badge` and `b:fixed`.
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
 | 2027-01-01 | on a11edb186 | n/a | PASS a, b, c | Cloud thread, `GOAL_RESOLVE=commit`: no merge commit was made in this run. |
+| 2027-01-01 | 5e7f3bfd6 | n/a | CONTROL HELD `unheard` | Failed `a:badge`, `b:fixed`; also red `b:badge`, `b:once`. Cloud thread, `GOAL_RESOLVE=commit`. |
