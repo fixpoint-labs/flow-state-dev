@@ -7,7 +7,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { FlowProvider, useClient, type ItemLine } from "@flow-state-dev/react";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { Chat, ChatSpeaker, type ChatProps, Screen, Split, SplitToggle, useSplit } from "../plugin-ui";
-import { parkedOn, stepsFirst } from "../src/components/Thread";
+import { parkedOn, stepsFirst } from "../src/components/ConversationBody";
 import { callTool, closePlugins, onPage, openPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const WRITER = "teammates.writer";

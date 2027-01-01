@@ -14,7 +14,7 @@ import { namesGateway } from "../../server/model-list.ts";
 import { ConnectionBanner, isFeedStale } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import type { Popup } from "./Popups";
-import { Thread } from "./Thread";
+import { ConversationBody } from "./ConversationBody";
 import { useDelegates } from "../lib/coders";
 
 /** Nobody to hand work to, as before the first read. */
@@ -26,7 +26,7 @@ const HEADER_BUTTON =
 
 /**
  * The center: one of the worker's sessions, the one that is open. A divider marks where the turns
- * the worker reads word for word begin. The lines and the message box are `Thread`'s; the
+ * the worker reads word for word begin. The lines and the message box are `ConversationBody`'s; the
  * header is a notch over the top of the conversation (`ConversationNotch`):
  * the teammate and its status, opening to its description, settings, coders
  * and *Edit teammate*, which opens the rename-and-instructions form (with
@@ -145,7 +145,7 @@ export function Conversation({
           </button>
         </div>
       ) : null}
-      <Thread
+      <ConversationBody
         worker={worker}
         sessionId={sessionId}
         workers={workers}

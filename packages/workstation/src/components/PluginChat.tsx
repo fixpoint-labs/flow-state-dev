@@ -1,6 +1,6 @@
 /**
  * The conversation a plugin's screen draws (`Chat` of `@flow-state-dev/workstation/plugin-ui`):
- * Workstation's own `Thread`, over a session the plugin names. The page hands it down with
+ * Workstation's own `ConversationBody`, over a session the plugin names. The page hands it down with
  * {@link PluginChatProvider}, so a plugin's screen has the page's team and its one client.
  */
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
@@ -19,7 +19,7 @@ import { Avatar } from "./Avatar";
 import { useFillLinks } from "./fill-links";
 import { drawsLine, Line, useLineRenderers, useLinesNames } from "./lines";
 import { StepWords } from "./step-words";
-import { Thread } from "./Thread";
+import { ConversationBody } from "./ConversationBody";
 import { WorkingDots } from "./WorkingDots";
 
 interface Team {
@@ -126,7 +126,7 @@ function Followed({
   return (
     <section aria-label={called} className="wsp-chat flex h-full min-h-0 flex-1 flex-col bg-card text-foreground">
       {sessionId === undefined || followed === undefined ? null : <ConnectionBanner feed={{ state: followed.connection }} onRetry={() => window.location.reload()} />}
-      <Thread
+      <ConversationBody
         beside
         worker={teammate}
         sessionId={sessionId}
@@ -144,7 +144,7 @@ function Followed({
         composer={{ draft: draftId, label: `Message to ${called}`, placeholder: placeholder ?? `Message ${called}…`, about, tools, notes, prefill }}
       >
         {children}
-      </Thread>
+      </ConversationBody>
     </section>
   );
 }

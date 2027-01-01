@@ -121,7 +121,7 @@ type Box = ComponentProps<typeof Composer>;
  * leaves its line in the conversation, and the newest one says how much
  * background work still runs while nothing came after it.
  */
-export function Thread({
+export function ConversationBody({
   worker, sessionId, workers, nameOf, lookOf, isCoding, openTask, openMessage, onViewTasks, top, empty, composer, children,
   name, beside = false, log, people, renderers = workstationRenderers, readSent, onSend, onStop, busy = false,
 }: {

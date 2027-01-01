@@ -8,7 +8,7 @@ export interface SplitState {
   readonly open: boolean;
   /** Whether the side is the one on screen, where only one fits. */
   readonly over: boolean;
-  /** Bring the side on screen, however much room there is. */
+  /** Bring the side on screen, however wide the screen is. */
   readonly showSide: () => void;
   /** Bring what it stands beside on screen, where only one fits. */
   readonly showMain: () => void;
