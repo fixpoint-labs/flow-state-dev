@@ -137,13 +137,17 @@
       "name": "message-response",
       "title": "Message Response",
       "type": "registry:component",
-      "description": "Markdown drawn with Streamdown: MessageResponse, the renderer chat messages use, and MarkdownText for text a card shows, with any HTML in it kept as text, a one-line inline form and a compact form whose headings are drawn at the body size.",
-      "dependencies": ["streamdown", "@streamdown/cjk", "@streamdown/code", "@streamdown/math", "@streamdown/mermaid"],
+      "description": "Markdown drawn with Streamdown: MessageResponse, the renderer chat messages use, and MarkdownText for text a card shows, with <details> drawn as a fold and all other HTML kept as text, a one-line inline form and a compact form whose headings are drawn at the body size.",
+      "dependencies": ["lucide-react", "streamdown", "@streamdown/cjk", "@streamdown/code", "@streamdown/math", "@streamdown/mermaid"],
       "registryDependencies": [],
       "files": [{
         "type": "registry:component",
         "path": "registry/components/message-response.tsx",
         "target": "components/flow-state/message-response.tsx"
+      }, {
+        "type": "registry:component",
+        "path": "registry/components/message-details.tsx",
+        "target": "components/flow-state/message-details.tsx"
       }],
       "categories": ["ai", "chat"]
     },
