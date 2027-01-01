@@ -51,8 +51,7 @@ export interface WorkstationOptions extends CodingPlaceOptions {
   dataRoot?: string;
   /** Settings a `WORKSTATION_*` variable pins, for the Settings screen to show as pinned. */
   pinned?: readonly { setting: string; variable: string; value: unknown }[];
-  tree?: string;
-  runTimeoutMs?: number;
+  tree?: string; runTimeoutMs?: number;
   setup?: WorkspaceSetup;
   checks?: readonly string[];
   screenshots?: ScreenshotCommand;
