@@ -224,12 +224,14 @@ describe("linear plugin", () => {
     expect((await host.shown()).changes).toMatchObject([{ issue: "ENG-5", url: "https://linear.app/example/issue/ENG-5", outcome: "done" }]);
   });
 
-  it("has no tools while Linear refuses the key, tries again on the next turn, and never shows or logs the key", async () => {
+  it("has no tools while Linear refuses the key, tries again once a minute has passed, and never shows or logs the key", async () => {
     linear.set.refuse = true; // Its answer repeats the key, as a careless server might.
     const host = await open([say("No tools."), call("GetCurrentUser", {}), say("Yes.")]);
     await (await host.turn("Hi")).done();
     expect(host.calls[0]!.tools.filter((tool) => /linear/i.test(tool))).toEqual([]);
     linear.set.refuse = false;
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now + 61_000); // A failed connection is left alone for a minute.
     await (await host.turn("Again")).done();
     expect(host.calls[2]!.prompt).toContain("Sam Rivera");
     expect(logged.join("\n")).toContain("[mcp]"); // The log was being read.
