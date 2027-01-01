@@ -27,11 +27,11 @@ const draftsSchema = z.object({ drafts: z.array(draftSchema), version: z.number(
 
 /** What a teammate's turn loads: never the drafts' text. */
 export const voiceResources = {
-  voicePrint: defineResource({ scope: "user", flowIsolation: false, stateSchema: voiceSchema, default: NO_VOICE as z.infer<typeof voiceSchema> }),
+  voicePrint: defineResource({ ref: "voice-print/voice", scope: "user", flowIsolation: false, stateSchema: voiceSchema, default: NO_VOICE as z.infer<typeof voiceSchema> }),
 } as const;
 export const resources = {
   ...voiceResources,
-  voicePrintDrafts: defineResource({ scope: "user", flowIsolation: false, stateSchema: draftsSchema, default: NO_DRAFTS as z.infer<typeof draftsSchema> }),
+  voicePrintDrafts: defineResource({ ref: "voice-print/drafts", scope: "user", flowIsolation: false, stateSchema: draftsSchema, default: NO_DRAFTS as z.infer<typeof draftsSchema> }),
 } as const;
 
 type Refs = { voicePrint: { readonly state: Voice }; voicePrintDrafts: { readonly state: Drafts } };

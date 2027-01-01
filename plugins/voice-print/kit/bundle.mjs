@@ -458,11 +458,11 @@ var draftSchema = z.object({
 });
 var draftsSchema = z.object({ drafts: z.array(draftSchema), version: z.number() });
 var voiceResources = {
-  voicePrint: defineResource({ scope: "user", flowIsolation: false, stateSchema: voiceSchema, default: NO_VOICE })
+  voicePrint: defineResource({ ref: "voice-print/voice", scope: "user", flowIsolation: false, stateSchema: voiceSchema, default: NO_VOICE })
 };
 var resources = {
   ...voiceResources,
-  voicePrintDrafts: defineResource({ scope: "user", flowIsolation: false, stateSchema: draftsSchema, default: NO_DRAFTS })
+  voicePrintDrafts: defineResource({ ref: "voice-print/drafts", scope: "user", flowIsolation: false, stateSchema: draftsSchema, default: NO_DRAFTS })
 };
 var refs = (ctx) => ctx.resources;
 var readVoice = (ctx) => refs(ctx).voicePrint.state;
