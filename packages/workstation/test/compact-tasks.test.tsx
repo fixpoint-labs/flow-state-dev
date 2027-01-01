@@ -5,7 +5,6 @@
  * or focused, so choosing the small card loses nothing.
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { progressNoteOf } from "@flow-state-dev/orchestration/internal";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { afterEach, describe, expect, it } from "vitest";
 import { TeammatePanel } from "../src/components/TeammatePanel";
@@ -94,21 +93,20 @@ describe("a compact task", () => {
 });
 
 describe("the type of work a note says", () => {
-  // Through the writer of the notes, so a reworded note fails here rather than silently losing its icon.
-  const tool = (name: string, args: object) => progressNoteOf({ kind: "tool", name, arguments: JSON.stringify(args) } as never)!;
+  // The words each note starts with, as orchestration's `progress-note.ts` and harness-manager's phases write them.
   it.each([
-    ["thinking", progressNoteOf({ kind: "thinking" } as never)!],
-    ["command", tool("Bash", { command: "pnpm test" })],
-    ["edit", tool("Edit", { file_path: "src/a.ts" })],
-    ["read", tool("Read", { file_path: "src/a.ts" })],
-    ["search", tool("Grep", { pattern: "foo" })],
-    ["fetch", tool("WebFetch", { url: "https://example.com" })],
-    ["plan", tool("TodoWrite", {})],
-    ["tool", tool("mcp__linear__save_issue", {})],
+    ["thinking", "Thinking…"],
+    ["command", "Running pnpm test"],
+    ["edit", "Editing src/a.ts"],
+    ["read", "Reading src/a.ts"],
+    ["search", 'Searching "foo"'],
+    ["fetch", "Fetching https://example.com"],
+    ["plan", "Updating the plan"],
+    ["tool", "Using save_issue"],
     ["check", "Checking the work…"],
     ["start", "Preparing worktree…"],
     ["start", "Starting…"],
-    ["message", progressNoteOf({ kind: "message", text: "I'll start with the review comments." } as never)!],
+    ["message", "I'll start with the review comments."],
   ])("%s: %s", (type, note) => {
     expect(workTypeOf(note)).toBe(type);
   });
