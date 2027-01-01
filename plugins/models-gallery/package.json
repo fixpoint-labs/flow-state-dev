@@ -8,6 +8,7 @@
     "@flow-state-dev/core": ">=0.0.0"
   },
   "flowState": {
+    "category": "diagnostics",
     "icon": "icon.svg"
   }
 }

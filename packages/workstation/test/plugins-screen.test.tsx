@@ -5,7 +5,7 @@
  * - **Nothing changes on a click.** A switch or a Remove only joins the batch the bar at the top
  *   counts; the guarded flow is called once, on *Review and restart*'s Approve, with every change
  *   in it, then the restart. A switch flipped back takes its change out.
- * - **Each row says what it is.** Grouped by where it is installed, with its version, what it adds
+ * - **Each row says what it is.** Grouped by category, with its version, what it adds
  *   (the rail tabs and pages its kit filled, the teammates it came with), who needs it, and a plugin
  *   that is enabled but doesn't load marked, with its reason and a way to review it.
  * - **The panel.** One plugin's switch, what it adds, what it needs and what stops without it, and
@@ -54,9 +54,9 @@ const listed = (name: string, state: string, over: Record<string, unknown> = {})
 
 /** A folder with Artifacts (a rail tab and a teammate, needed by Notes), Notes (needs Artifacts), Weekly Report (off) and Gallery (changed since it was added). */
 const FOLDER = [
-  listed("artifacts", "ready", { version: "0.8.0", enabled: { hash: "aaaa1111bbbb", source: "pack artifacts-0.8.0.fsd-plugin" }, stopsLoading: ["notes"] }),
-  listed("notes", "ready", { version: "0.2.0", enabled: { hash: "cccc2222" }, needs: ["artifacts"] }),
-  listed("weekly-report", "refused", { version: "0.2.4", problem: "weekly-report isn't enabled." }),
+  listed("artifacts", "ready", { category: "productivity", version: "0.8.0", enabled: { hash: "aaaa1111bbbb", source: "pack artifacts-0.8.0.fsd-plugin" }, stopsLoading: ["notes"] }),
+  listed("notes", "ready", { category: "productivity", version: "0.2.0", enabled: { hash: "cccc2222" }, needs: ["artifacts"] }),
+  listed("weekly-report", "refused", { category: "connectors", version: "0.2.4", problem: "weekly-report isn't enabled." }),
   listed("models-gallery", "refused", { scope: "user", version: "0.2.2", enabled: { hash: "dddd3333" }, problem: "Its files changed since it was added, so it isn't loaded." }),
 ];
 const CONTEXT = { plugins: { "workstation.maker": "artifacts" } };
@@ -80,11 +80,13 @@ function drawn(stand: ReturnType<typeof stubServer>, { strict = false } = {}) {
 const drawnPlugin = (name: string) => document.querySelector(`[data-plugin-row="${name}"]`) as HTMLElement;
 
 describe("the Plugins screen", () => {
-  it("lists each plugin under where it is installed, with its version, what it adds, who needs it, and what needs a look", async () => {
+  it("lists each plugin under its category, with its version, what it adds, who needs it, and what needs a look", async () => {
     drawn(server({ settings: settings(FOLDER) }));
-    const folder = await screen.findByRole("region", { name: "This folder" }, LOAD);
-    expect([...folder.querySelectorAll("[data-plugin-row]")].map((el) => el.getAttribute("data-plugin-row"))).toEqual(["artifacts", "notes", "weekly-report"]);
-    expect(within(screen.getByRole("region", { name: "Your own" })).getByText("Models Gallery")).toBeTruthy();
+    await screen.findByRole("region", { name: "Productivity" }, LOAD);
+    // Connectors first, a category nobody is in left out, and a plugin that names none last. A plugin that is off keeps its place.
+    const groups = [...document.querySelectorAll("[data-plugin-category]")].map((el) => [el.getAttribute("aria-label"), [...el.querySelectorAll("[data-plugin-row]")].map((plugin) => plugin.getAttribute("data-plugin-row"))]);
+    expect(groups).toEqual([["Connectors", ["weekly-report"]], ["Productivity", ["artifacts", "notes"]], ["Other", ["models-gallery"]]]);
+    expect(drawnPlugin("models-gallery").textContent).toContain("your own");
     expect(screen.getByText("What extends this team: 4 installed, 2 on. A change applies on the restart you approve.")).toBeTruthy();
     await waitFor(() => expect(drawnPlugin("artifacts").textContent).toContain("Rail tab"), LOAD);
     expect(drawnPlugin("artifacts").textContent).toContain("artifacts · 0.8.0");
@@ -143,9 +145,43 @@ describe("the Plugins screen", () => {
     expect(adminCalls(stand.posts)[2]!.input).toEqual({ scope: "folder", name: "weekly-report", hash: "eeee4444" });
   });
 
+  it("shows a connector's tools in its plugin's panel, each with what a teammate may do, and saves a choice at once", async () => {
+    const tools = [
+      { name: "add_note", title: "Add a note", description: "Adds a note.", readOnly: false, permission: "ask" },
+      { name: "list_notes", title: "List notes", description: "Lists the notes.", readOnly: true, permission: "allow" },
+    ];
+    let status = "failed";
+    const stand = server({
+      settings: settings([listed("notes-service", "ready", { category: "connectors" })]),
+      adds: { "notes-service": [{ kind: "connector", key: "notes", title: "Notes" }] },
+      show: () => ({ title: "Notes", status, problem: status === "failed" ? "Notes can't be reached." : null, tools: status === "connected" ? tools : [] }),
+      // Reports the new try as under way, as a slow service does; the page has to look again by itself.
+      connect: () => ((status = "connecting"), setTimeout(() => (status = "connected"), 300), { problem: null }),
+      setPermission: (posted: Posted) => {
+        const { tool, permission } = posted.body.input as { tool: string; permission: string };
+        tools.find(({ name }) => name === tool)!.permission = permission;
+        return { permission };
+      },
+    });
+    drawn(stand);
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Connectors" }, LOAD)).findByText("Notes Service"));
+    await screen.findByText("Notes can't be reached.", undefined, LOAD);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    const changes = await screen.findByRole("region", { name: "Can change things" }, LOAD);
+    expect(within(screen.getByRole("region", { name: "Only read" })).getByRole<HTMLSelectElement>("combobox", { name: "List notes" }).value).toBe("allow");
+    const choice = within(changes).getByRole<HTMLSelectElement>("combobox", { name: "Add a note" });
+    expect(choice.value).toBe("ask");
+    await waitFor(() => expect(choice.disabled).toBe(false), LOAD);
+    fireEvent.change(choice, { target: { value: "allow" } });
+    await waitFor(() => expect(tools[0]!.permission).toBe("allow"), LOAD);
+    await waitFor(() => expect([choice.value, choice.disabled]).toEqual(["allow", false]), LOAD);
+    // Nothing joins the changes that wait for a restart.
+    expect(screen.queryByText(/waits for your approval/)).toBeNull();
+  });
+
   it("opens one plugin's panel: its switch, what it adds, what it needs, what stops without it, and its enable", async () => {
     drawn(server({ settings: settings(FOLDER) }));
-    fireEvent.click(await within(await screen.findByRole("region", { name: "This folder" }, LOAD)).findByText("Artifacts"));
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Productivity" }, LOAD)).findByText("Artifacts"));
     const panel = await screen.findByRole("region", { name: "Artifacts" });
     expect(within(panel).getByText("artifacts · 0.8.0 · this folder")).toBeTruthy();
     expect(within(panel).getByText("Loads when Workstation starts. Turning it off applies on the restart you approve.")).toBeTruthy();
@@ -173,7 +209,7 @@ describe("the Plugins screen", () => {
       return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } });
     }) as typeof fetch;
     drawn(stand);
-    fireEvent.click(await within(await screen.findByRole("region", { name: "This folder" }, LOAD)).findByText("Notes"));
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Other" }, LOAD)).findByText("Notes"));
     const panel = await screen.findByRole("region", { name: "Notes" });
     expect(await within(panel).findByText('Notes uses it and calls it "OpenAI". It says it sends it to api.notes.example.', undefined, LOAD)).toBeTruthy();
     expect(within(panel).queryByText("GITHUB_TOKEN")).toBeNull();
@@ -382,7 +418,7 @@ describe("the Plugins screen", () => {
   it("starts each plugin's settings from its own saved value: a field typed for one never carries into the next", async () => {
     const config = { type: "object", properties: { city: { type: "string", title: "City" } } };
     drawn(server({ settings: settings([listed("alpha", "ready", { config }), listed("beta", "ready", { config })]) }));
-    fireEvent.click(await within(await screen.findByRole("region", { name: "This folder" }, LOAD)).findByText("Alpha"));
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Other" }, LOAD)).findByText("Alpha"));
     const alpha = await screen.findByRole("region", { name: "Alpha" });
     /** The plugin's one settings field, in its panel's form. */
     const city = (panel: HTMLElement) => waitFor(() => panel.querySelector<HTMLInputElement>("[data-plugin-settings-panel] form input")!, LOAD);
@@ -423,7 +459,7 @@ describe("the Plugins screen", () => {
   it("opened without the request, previews nothing", async () => {
     const stand = server({ settings: settings(FOLDER) });
     drawn(stand);
-    await screen.findByRole("region", { name: "This folder" }, LOAD);
+    await screen.findByRole("region", { name: "Productivity" }, LOAD);
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(adminCalls(stand.posts)).toEqual([]);
