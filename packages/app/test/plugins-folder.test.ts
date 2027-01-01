@@ -15,8 +15,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { gt } from "semver";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { offeredPlugins } from "../src/host/plugins/offered";
-import { packPlugin, pluginFiles, shippedFiles } from "../src/host/plugins/pack";
+import { offeredPlugins, type OfferedPlugin } from "../src/host/plugins/offered";
+import { bundleKit, pluginFiles, shippedFiles } from "../src/host/plugins/pack";
 
 const REPO = resolve(import.meta.dirname, "../../..");
 // A hook's `GIT_DIR` would point these at another repository.
@@ -44,16 +44,13 @@ async function notRaised(repo: string, base: string): Promise<string[]> {
   return found;
 }
 
-/** Why the committed bundle of the plugin at `dir` isn't what its source builds, if it isn't. The path comments the bundler writes are left out. */
-async function staleBundle(dir: string, work: string): Promise<string | undefined> {
-  const bundle = join("kit", "bundle.mjs");
-  if (!existsSync(join(dir, "kit"))) return undefined;
-  const copy = join(work, "copy");
-  rmSync(copy, { recursive: true, force: true });
-  cpSync(dir, copy, { recursive: true });
-  await packPlugin(copy, join(work, "out"));
-  const code = (root: string) => (existsSync(join(root, bundle)) ? readFileSync(join(root, bundle), "utf8").replace(/^\/\/ .*$/gm, "") : "");
-  return code(copy) === code(dir) ? undefined : `${dir}: kit/bundle.mjs isn't what its source builds: pack the plugin and commit it`;
+/** Why the committed bundle of `plugin` isn't what its source builds, if it isn't: built, never run. The path comments the bundler writes are left out. */
+async function staleBundle({ dir, manifest }: OfferedPlugin, work: string): Promise<string | undefined> {
+  if (!existsSync(join(dir, "kit")) || manifest === undefined) return undefined;
+  const built = join(work, "bundle.mjs");
+  await bundleKit(dir, manifest, built);
+  const code = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").replace(/^\/\/ .*$/gm, "") : "");
+  return code(built) === code(join(dir, "kit", "bundle.mjs")) ? undefined : `${dir}: kit/bundle.mjs isn't what its source builds: pack the plugin and commit it`;
 }
 
 let work: string;
@@ -63,8 +60,8 @@ afterEach(() => rmSync(work, { recursive: true, force: true }));
 it("holds no plugin changed without a higher version, and none with a bundle behind its source", async () => {
   expect(await notRaised(REPO, baseOf(REPO))).toEqual([]);
   const stale: string[] = [];
-  for (const { dir } of await offeredPlugins(join(REPO, "plugins"))) {
-    const why = await staleBundle(dir, work);
+  for (const plugin of await offeredPlugins(join(REPO, "plugins"))) {
+    const why = await staleBundle(plugin, work);
     if (why !== undefined) stale.push(why);
   }
   expect(stale).toEqual([]);
@@ -102,5 +99,6 @@ it("names a bundle its source has moved on from", async () => {
   cpSync(join(REPO, "plugins/models-gallery"), dir, { recursive: true });
   const entry = join(dir, "kit/index.ts");
   writeFileSync(entry, readFileSync(entry, "utf8").replace('title: "Models Gallery"', 'title: "Renamed"'));
-  expect(await staleBundle(dir, work)).toMatch(/isn't what its source builds/);
+  const [copy] = await offeredPlugins(work);
+  expect(await staleBundle(copy!, work)).toMatch(/isn't what its source builds/);
 }, 60_000);

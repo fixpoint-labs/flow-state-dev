@@ -209,9 +209,10 @@ async function copyState(from: ReadFrom, plugin: OfferedPlugin, installed: Insta
 /**
  * How `installed` stands against `plugin`, the folder's own of its name: whether it follows the folder,
  * whether someone changed it, and the folder's version when it has one to offer, with why it isn't in.
- * `undefined` for one linked in developer mode, which runs from its source folder.
+ * `undefined` for one linked in developer mode, which runs from its source folder. Its `next-start` is
+ * before the version is asked what it needs: {@link pluginStandings} and {@link updatePlugins} each ask.
  */
-async function pluginStanding(from: ReadFrom, principals: "single" | "multi", folder: string, plugin: OfferedPlugin, installed: InstalledPlugin, record: PluginRecord | undefined): Promise<PluginStanding | undefined> {
+async function pluginStanding(from: ReadFrom, folder: string, plugin: OfferedPlugin, installed: InstalledPlugin, record: PluginRecord | undefined): Promise<PluginStanding | undefined> {
   const version = plugin.manifest?.version;
   const has = installed.manifest?.version;
   if (installed.developer === true || has === undefined) return undefined;
@@ -219,9 +220,9 @@ async function pluginStanding(from: ReadFrom, principals: "single" | "multi", fo
   const { changed, undone } = await copyState(from, plugin, installed, record);
   const standing = { follows, autoUpdate: record?.updates !== false, changed };
   if (version === undefined) return standing;
-  const offer = (why: NonNullable<PluginStanding["update"]>["why"], asks?: readonly string[], problem = plugin.problem) => ({
+  const offer = (why: NonNullable<PluginStanding["update"]>["why"]) => ({
     ...standing,
-    update: { version, older: lt(version, has), why, ...(asks === undefined ? {} : { asks: [...asks] }), ...(problem === undefined ? {} : { problem }) },
+    update: { version, older: lt(version, has), why, ...(plugin.problem === undefined ? {} : { problem: plugin.problem }) },
   });
   const newer = gt(version, has);
   // A changed copy that left the folder (Plugin Builder's) may run ahead of it, as a trial file does.
@@ -232,12 +233,18 @@ async function pluginStanding(from: ReadFrom, principals: "single" | "multi", fo
   if (!newer) return standing;
   if (installed.enabled === undefined) return offer("off");
   if (record?.updates === false) return offer("paused");
-  if (plugin.problem !== undefined) return offer("next-start");
+  return offer("next-start");
+}
+
+/** `standing` with its `next-start` version asked what it needs: still that, or `asks`, or why it can't be installed. */
+async function askedStanding(from: ReadFrom, principals: "single" | "multi", folder: string, plugin: OfferedPlugin, installed: InstalledPlugin, standing: PluginStanding): Promise<PluginStanding> {
+  const { update } = standing;
+  if (update?.why !== "next-start" || update.problem !== undefined) return standing;
   try {
     const asks = await takeUpdate(from, principals, folder, plugin, installed, false);
-    return asks.length === 0 ? offer("next-start") : offer("asks", asks);
+    return asks.length === 0 ? standing : { ...standing, update: { ...update, why: "asks", asks } };
   } catch (error) {
-    return offer("next-start", undefined, errorText(error));
+    return { ...standing, update: { ...update, problem: errorText(error) } };
   }
 }
 
@@ -262,22 +269,29 @@ async function installedFrom(from: ReadFrom, principals: "single" | "multi", off
   });
 }
 
+/** How installed plugin `name` in `scope` stands against `folder`'s, without asking what a newer version needs. */
+export async function standingOf(from: ReadFrom, principals: "single" | "multi", folder: string, scope: SettingsScope, name: string): Promise<PluginStanding | undefined> {
+  const offers = (await offeredPlugins(folder)).filter((plugin) => plugin.name === name);
+  const found = (await installedFrom(from, principals, offers)).find(({ installed }) => installed.scope === scope);
+  return found === undefined ? undefined : pluginStanding(from, folder, found.plugin, found.installed, found.record);
+}
+
 /** How each installed plugin that `updates.folder` offers stands against it, by scope and name. */
 export async function pluginStandings(from: ReadFrom, principals: "single" | "multi", { folder, updated, failed }: PluginUpdates): Promise<Map<string, PluginStanding>> {
   const standings = new Map<string, PluginStanding>();
   for (const { plugin, installed, record } of await installedFrom(from, principals, await offeredPlugins(folder))) {
-    const standing = await pluginStanding(from, principals, folder, plugin, installed, record);
+    const standing = await pluginStanding(from, folder, plugin, installed, record);
     const id = `${installed.scope}/${installed.name}`;
     const was = updated.get(id);
     const failure = failed.get(id);
-    if (standing !== undefined) standings.set(id, { ...standing, ...(was === undefined ? {} : { updatedFrom: was }), ...(failure === undefined ? {} : { failure }) });
+    if (standing !== undefined) standings.set(id, { ...(await askedStanding(from, principals, folder, plugin, installed, standing)), ...(was === undefined ? {} : { updatedFrom: was }), ...(failure === undefined ? {} : { failure }) });
   }
   return standings;
 }
 
 /**
  * Put in each new version `folder` has of an installed plugin that follows it, once, before the start
- * loads any: those whose {@link pluginStandings} is `next-start`. One that can't be installed is named
+ * loads any: those whose standing is `next-start` and that ask for nothing. One that can't be installed is named
  * with why and keeps the version it has; nothing here stops the start. `recovering`, the start after a
  * failed restart was put back, installs none: that start must be the last good one.
  */
@@ -292,7 +306,7 @@ export async function updatePlugins(from: ReadFrom, folder: string, { principals
       for (const { plugin, installed, record } of await installedFrom(from, principals, await offeredPlugins(folder))) {
         const id = `${installed.scope}/${installed.name}`;
         if (failed.has(id)) continue;
-        const { update } = (await pluginStanding(from, principals, folder, plugin, installed, record)) ?? {};
+        const { update } = (await pluginStanding(from, folder, plugin, installed, record)) ?? {};
         if (update?.why !== "next-start") continue;
         try {
           if (update.problem !== undefined) throw new Error(update.problem);

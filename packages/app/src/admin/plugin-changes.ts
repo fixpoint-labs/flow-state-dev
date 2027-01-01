@@ -44,7 +44,7 @@ import { admittedRemote, checkPluginLimits, copyNoFollow, fetchPluginTree, inspe
 import type { InstalledPlugin, PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
 import { readPluginIcon, shownPluginIcon } from "../host/plugins/icon";
 import { PLUGIN_BUNDLE, pluginNeeds, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
-import { copyOffered, offeredPlugins, offeredSource, pluginStandings, type PluginUpdates } from "../host/plugins/offered";
+import { copyOffered, offeredPlugins, offeredSource, standingOf, type PluginUpdates } from "../host/plugins/offered";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
 import type { ReadFrom, SettingsScope, Where } from "../where";
@@ -160,7 +160,7 @@ export async function stageOffered(workingRoot: string, folder: string, name: st
   const slot = await freshSlot(workingRoot);
   try {
     await copyOffered(plugin, join(slot, TREE));
-    await writeFile(join(slot, SOURCE_FILE), JSON.stringify({ source, scope, checkout: folder }));
+    await writeFile(join(slot, SOURCE_FILE), JSON.stringify({ source, scope, offered: true }));
     return source;
   } catch (error) {
     sweepStage(workingRoot);
@@ -274,16 +274,16 @@ async function buildDraft(draft: string, name: string, into: string): Promise<Pl
   }
 }
 
-/** What the slot holds: the tree, its source, for a draft its name and scope, and for a plugin of the app's own checkout that folder and its scope; `undefined` when nothing is staged. */
-function staged(workingRoot: string): { tree: string; source: string; draft?: string; checkout?: string; scope?: SettingsScope } | undefined {
+/** What the slot holds: the tree, its source, for a draft its name and scope, and for a plugin of the app's own checkout that it is one (never that folder's path, which only the host names) and its scope; `undefined` when nothing is staged. */
+function staged(workingRoot: string): { tree: string; source: string; draft?: string; offered?: true; scope?: SettingsScope } | undefined {
   const slot = stageSlot(workingRoot);
   const tree = join(slot, TREE);
   if (!existsSync(tree) || !existsSync(join(slot, SOURCE_FILE))) return undefined;
   try {
-    const { source, draft, checkout, scope } = JSON.parse(readFileSync(join(slot, SOURCE_FILE), "utf8")) as { source?: unknown; draft?: unknown; checkout?: unknown; scope?: unknown };
+    const { source, draft, offered, scope } = JSON.parse(readFileSync(join(slot, SOURCE_FILE), "utf8")) as { source?: unknown; draft?: unknown; offered?: unknown; scope?: unknown };
     if (typeof source !== "string") return undefined;
     if (scope !== "user" && scope !== "folder") return { tree, source };
-    return { tree, source, scope, ...(typeof draft === "string" ? { draft } : {}), ...(typeof checkout === "string" ? { checkout } : {}) };
+    return { tree, source, scope, ...(typeof draft === "string" ? { draft } : {}), ...(offered === true ? { offered } : {}) };
   } catch {
     return undefined;
   }
@@ -335,8 +335,8 @@ export async function previewStage(from: ReadFrom, updates?: PluginUpdates): Pro
       ...(shown.scriptsAllowed ? { scriptsAllowed: true as const } : {}),
       safeMode: shown.safeMode,
     };
-    if (slot.checkout !== undefined && updates !== undefined) {
-      const replacesChanges = (await pluginStandings(from, from.principals ?? "single", updates)).get(`${scope}/${manifest.name}`)?.changed === true;
+    if (slot.offered === true && updates !== undefined) {
+      const replacesChanges = (await standingOf(from, from.principals ?? "single", updates.folder, scope, manifest.name))?.changed === true;
       return { ...answer, offered: { scope, replacesChanges } };
     }
     if (slot.draft === undefined || slot.scope === undefined) return answer;
@@ -454,11 +454,11 @@ async function draftChanges(tree: string, files: readonly string[], baseDir: str
  *
  * @throws Error when nothing is staged, the tree changed since its preview, or `addPlugin` refuses.
  */
-export async function applyStage(from: ReadFrom, principals: Principals, hash: string, scope: SettingsScope, dependencies: readonly string[] = [], scripts: readonly string[] = []): Promise<AppliedAnswer> {
+export async function applyStage(from: ReadFrom, principals: Principals, hash: string, scope: SettingsScope, dependencies: readonly string[] = [], scripts: readonly string[] = [], updates?: PluginUpdates): Promise<AppliedAnswer> {
   const slot = staged(from.workingRoot);
   if (slot === undefined) throw new Error(NOTHING_STAGED);
   const planned = stagedPlan(from.workingRoot, scope, dependencies);
-  const added = await addPlugin({ folder: slot.tree, hash, source: slot.source, ...(slot.checkout === undefined ? {} : { checkout: slot.checkout }), dependencies: planned }, { workingRoot: from.workingRoot, scope, principals, allow: () => ({ scripts }) });
+  const added = await addPlugin({ folder: slot.tree, hash, source: slot.source, ...(slot.offered === true && updates !== undefined ? { checkout: updates.folder } : {}), dependencies: planned }, { workingRoot: from.workingRoot, scope, principals, allow: () => ({ scripts }) });
   if (!added.added) throw new Error("The staged plugin wasn't added.");
   sweepStage(from.workingRoot);
   return { ok: true, name: added.name, hash: added.hash, scope };
@@ -500,7 +500,7 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
   }
   let files: readonly string[] = [];
   let workingRootFiles: readonly string[] = [];
-  const undone = updates !== undefined && (await pluginStandings(from, principals, updates)).get(`${scope}/${name}`)?.update?.why === "undone";
+  const undone = updates !== undefined && (await standingOf(from, principals, updates.folder, scope, name))?.update?.why === "undone";
   const added = await addPlugin(
     { folder: dir, hash, ...(undone ? { source: offeredSource(name), checkout: updates.folder } : {}) },
     {

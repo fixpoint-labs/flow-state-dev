@@ -45,13 +45,13 @@ function release(version: string, { name = "notes", flowState = {}, peers = {}, 
 /** Press Install or Update for `name` on the page, and approve it. */
 async function install(name = "notes", dir = folder()): Promise<void> {
   await stageOffered(box.root, dir, name, "folder");
-  await apply();
+  await apply(dir);
 }
 
-async function apply(): Promise<void> {
+async function apply(dir = folder()): Promise<void> {
   const shown = await previewStage(await from());
   if (!shown.ok) throw new Error(shown.reason);
-  await applyStage(await from(), "single", shown.hash, "folder", (shown.dependencies ?? []).map((dependency) => dependency.hash), [shown.name]);
+  await applyStage(await from(), "single", shown.hash, "folder", (shown.dependencies ?? []).map((dependency) => dependency.hash), [shown.name], { ...quiet, folder: dir });
 }
 
 /** Install `name` at `version` from a pack named `file`, as an upload. */

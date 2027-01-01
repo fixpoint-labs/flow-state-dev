@@ -407,7 +407,7 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
         "Install and enable the staged plugin, only while it still hashes to the hash its preview showed. A restart applies it.",
         z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder"), dependencies: z.array(z.string().min(1)).default([]), scripts: z.array(z.string().min(1)).default([]) }).strict(),
         appliedAnswer,
-        ({ hash, scope, dependencies, scripts }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope, dependencies, scripts)),
+        ({ hash, scope, dependencies, scripts }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope, dependencies, scripts, options.pluginUpdates)),
       ),
       [APP_PLUGIN_ON]: action(
         "turn-plugin-on",
