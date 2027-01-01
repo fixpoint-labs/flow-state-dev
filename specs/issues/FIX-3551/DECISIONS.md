@@ -25,9 +25,11 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 | **Because** | The `git pull` that brought the plugin also brought Workstation's own code, which runs with the same rights and asks for no approval. A yes on the plugin alone protects nothing |
 | **Locks in** | This folder is trusted as much as Workstation is. People will expect a pull to be enough, so taking it back later is a visible change |
 
-*Something new* is a key it didn't take before or now sends elsewhere, any change to its libraries (their lockfile included), a library with an install script, even one you allowed before, another plugin it didn't need, or reading your project's files. The pull brings none of these by itself. The answers come from the checks an install makes today, not a second comparison. Any of them, or a version this Workstation can't run, keeps the installed version and says why on its row.
+*Something new* is a key it didn't take before or now sends elsewhere, any change to its libraries (their lockfile included), a library with an install script, even one you allowed before, another plugin that would have to be installed or turned on, or files it loads from your project (`flowState.workingRoot`). The pull brings none of these by itself. The answers come from the checks an install makes today, not a second comparison. Any of them, or a version this Workstation can't run, keeps the installed version and says why on its row.
 
 ![Does a new version from the folder need your yes? No, unless it asks for something new, chosen, beside yes, every time. Decides it: what the yes protects. Price: new plugin code runs unread on that machine. Flips if the folder ever holds code from outside our review](figures/d1-ask.svg)
+
+**These stops read what the plugin declares. They don't contain its code.** A plugin isn't sandboxed: a new version can read your keys or your project's files without declaring either, and it goes in. `security-review` reads project files that way today. So does any code in Workstation from the same pull, which is why D1 trusts both.
 
 It comes down to what a yes protects: the same pull already changed Workstation's own code.
 
@@ -72,7 +74,8 @@ It comes down to a trial build under the same name: matching by name would overw
 - **An update that breaks the start turns that plugin off**, with the reason on its row, as FIX-3515 does for any plugin. The old version isn't restored, which keeps FIX-3227's "Enables, not trees". Off plugins aren't updated by themselves, so a bad version isn't tried twice.
 - **The start that recovers from a failed restart installs no updates.** If that restart had updated plugins, they come back off, even when something else caused the failure. Their rows say so, and *Update all* turns them on again in one approval.
 - **An update that can't be fetched or installed**, such as a library with no network, keeps the old version and never blocks the start.
-- **A plugin that reads your project's files** always asks. That is any whose manifest has `flowState.workingRoot`, such as `agents-skills`, and not a list of names. Its hash covers those files, and they aren't from our folder.
+- **A plugin that needs one you already have on** doesn't ask: you approved that plugin's code when you turned it on.
+- **A plugin that loads files from your project** always asks. That is any whose manifest has `flowState.workingRoot`, such as `agents-skills`, and not a list of names. Its hash covers those files, and they aren't from our folder.
 - **The page names a plugin, never a path.** The server picks the folder. One that can't be installed here is listed with the reason.
 - **Updates need the same trust as installs**: nothing in an untrusted folder, and no one's own folder on a shared server.
 
@@ -109,6 +112,6 @@ It comes down to a trial build under the same name: matching by name would overw
 
 - **Draft** — framed as the folder being both the catalog and the source of updates, over the existing installer and its enable record.
 - **Analysis** — a copy follows one checkout, because all of a person's checkouts share one plugin folder. An update was to be undone when the start fails.
-- **Review** — the undo is dropped: it couldn't work on the restart and load paths we have, and turning the plugin off is already the rule. One module and one record replace several. Any change to a plugin's libraries, an install script, and reading project files always ask. The picture and README are cut.
+- **Review** — the undo is dropped: it couldn't work on the restart and load paths we have, and turning the plugin off is already the rule. One module and one record replace several. Any change to a plugin's libraries, an install script, and loading files from the project always ask. Codex's pass made plain that the stops read declarations and aren't a sandbox. The picture and README are cut.
 
 **Open: none.**

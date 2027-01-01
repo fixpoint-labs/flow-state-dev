@@ -117,7 +117,7 @@ Updates happen at one moment, before any plugin loads. If a new version then sto
 
 **[The debt](#whats-already-here-and-the-debt), up slightly:** one path that enables plugin code without a yes. If wrong: the security model map (#6550) has an exception to explain, and that is where it goes.
 
-1. **[D1](DECISIONS.md#d1) · A new version from the folder goes in without asking, unless it asks for something new.** If wrong: plugin code runs that nobody looked at on that machine.
+1. **[D1](DECISIONS.md#d1) · A new version from the folder goes in without asking, unless it asks for something new.** If wrong: plugin code runs that nobody looked at on that machine, and it can read keys and files it never declared.
 2. **[D2](DECISIONS.md#d2) · Updates go in when Workstation next starts; it never restarts itself.** If wrong: a Workstation left running for a week is a week behind.
 3. **[D3](DECISIONS.md#d3) · A plugin you installed from a file joins with one click, then updates itself.** If wrong: one extra press of *Update all*, once.
 
