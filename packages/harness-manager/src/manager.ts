@@ -113,7 +113,7 @@ import {
   type WorkspaceHost,
   type WorkspacePlace,
 } from "@flow-state-dev/workspace";
-import { commitInPullRequestHead, switchedBranch, uncommittedFiles } from "@flow-state-dev/workspace/internal";
+import { branchHead, commitInPullRequestHead, switchedBranch, uncommittedFiles } from "@flow-state-dev/workspace/internal";
 import { landOnSchema } from "./work-destination";
 import { NETWORK_CALL_TIMEOUT_MS } from "./timeouts";
 import { MAX_TIMER_MS, assertPositiveInt } from "./guards";
@@ -778,6 +778,11 @@ const managerStateSchema = z.object({
       closed: z.boolean().default(false),
       /** Where an accept that named a way to land sent the work. `null` otherwise. */
       landed: landedSchema.nullable().default(null),
+      /**
+       * This round committed nothing, and the branch's earlier commits landed already: there is nothing to review
+       * or land. `false` on a decision stored before this was read, whose review goes on as it was asked.
+       */
+      nothingNew: z.boolean().default(false),
       /** The checks the phase's `isDone` ran (`commandCheck`), for the review's `data`. `null` when it ran none. */
       checks: z.array(commandCheckResultSchema).nullable().default(null),
       /** The screenshots the phase's `isDone` took (`commandCheck`'s `screenshots`), for the review's `data`. `null` when it took none. */
@@ -979,6 +984,7 @@ function reviewPrompt(
 
 /** What the feed says once an accepted run's work landed: where it went, and what comes next. */
 function landedLine(landed: Landed): string {
+  if (landed.kind === "in-base") return `The run's commits are already on ${landed.base}, so nothing was pushed and no pull request was opened.`;
   return landed.kind === "pull-request"
     ? landed.existing === true
       ? `Pushed ${landed.branch} to pull request #${landed.number}, already open into ${landed.base}: ${landed.url}. Next: review and merge it.`
@@ -1076,6 +1082,20 @@ async function workedPullRequests(ctx: ManagerContext, state: ManagerState): Pro
   const recorded = await taskPullRequests(ctx, requestIds);
   const started = hasWork(state.decided?.changes) ? reviewedPullRequest(state.pullRequest) : null;
   return started === null || recorded.some((pr) => pr.key === started.key) ? recorded : [...recorded, started];
+}
+
+/** A pull request read from GitHub that holds the run's work, as the task's landing. */
+function landedOnRead(pr: PullRequestRead, state: ManagerState): z.infer<typeof landedSchema> {
+  return {
+    kind: "pull-request",
+    url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`,
+    number: pr.number,
+    branch: pr.branch ?? state.branch ?? "",
+    base: pr.base ?? baseNameOf(state.baseBranch ?? state.baseRef),
+    remote: `https://${pr.host}/${pr.repository}`,
+    existing: true,
+    ...(pr.state === "open" ? {} : { state: pr.state }),
+  };
 }
 
 /** Record the pull request a run's work goes on, on the session's record. Never throws: a failure is a status note. */
@@ -2436,6 +2456,35 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         return head;
       };
 
+      // FIX-3578.
+      /**
+       * Whether this round added no commit to a branch whose earlier ones already landed (a follow-up on a merged
+       * pull request, a reply on an open one): `head`, the commit the check passed, is where the round started, and
+       * a pull request the task's chain landed on holds it (merged, by any kind of merge, or still open), or the
+       * base does. `landed` is that pull request when it is this task's own, `null` when it is an earlier task's.
+       * `null` when there is something to land, or it can't be told: the landing goes on, and checks again.
+       */
+      const landedBefore = async (head: string | null): Promise<{ landed: z.infer<typeof landedSchema> | null } | null> => {
+        if (head === null || head !== state.roundStart || state.live || state.branch == null || state.landing != null || state.wakeNews !== null) return null;
+        const cwd = state.workspacePath;
+        // A commit left on the run's branch by a run that moved its checkout back off it is still to land.
+        if ((await branchHead(cwd, state.branch)).tip !== head) return null;
+        const prs = await waitedPullRequests(ctx, (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? []);
+        const reads = prs.length === 0 ? { read: [] } : await readTaskPullRequests(ctx, prs);
+        for (const pr of "unreadable" in reads ? [] : [...reads.read].reverse()) {
+          if (pr.state === "closed" || pr.head === null) continue;
+          const holds =
+            pr.head === head ||
+            (await commitInPullRequestHead({ cwd, repository: pr.repository, host: pr.host, head: pr.head, commit: head, timeoutMs: NETWORK_CALL_TIMEOUT_MS })) === true;
+          if (!holds) continue;
+          if (!(await workedPullRequests(ctx, state)).some((own) => own.key === pr.key)) return { landed: null };
+          return { landed: landedOnRead(pr, state) };
+        }
+        // An earlier try of this task may have put its own commits on the base: a person is asked about those.
+        if (state.attempt !== 1) return null;
+        return (await workOnBase(host, cwd, state.baseBranch ?? state.baseRef)) === null ? null : { landed: null };
+      };
+
       /** What this attempt hands back, kept on state for `settle`. */
       const keep = async (
         settle: "asked" | "complete",
@@ -2469,6 +2518,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           diff !== null && state.roundStart != null && state.roundStart !== state.baseCommit
             ? await readRunCommits(state.workspacePath, state.baseRef, await settleCut(), { since: state.roundStart, cut: state.baseCommit, log: true })
             : null;
+        const before =
+          settle === "complete" && (reviewChanges || state.landOn === "pull-request") && commits.verified && commits.count > 0 ? await landedBefore(checked) : null;
+        if (before !== null) {
+          ctx.emit.status("This run committed nothing new, and the branch's earlier commits already landed, so nothing was pushed.", { transient: false });
+          // Only a note, so a tree too large to read says nothing.
+          const left = (await uncommittedFiles(state.workspacePath).catch(() => [])).filter((path) => !TOOL_FOLDERS.test(path));
+          if (left.length > 0) ctx.emit.status(`Uncommitted in ${state.workspacePath}, and left as they are: ${left.join(", ")}.`, { transient: false });
+        }
         // So a file's patch read later reads as the review's files did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
         // A question's run finished nothing, so the last finished run's result stays the task's.
@@ -2477,7 +2534,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           const board = await runBoard(ctx);
           await dropEndedTasksScreenshots(ctx, state.epic!, (id) => readCommittedTask(board, id));
         }
-        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots, checked } });
+        await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: before?.landed ?? null, closed: false, nothingNew: before !== null, checks, screenshots, checked } });
         return null;
       };
       // A run of kept files alone has no branch, so nothing on one to review: a verified none.
@@ -3145,6 +3202,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    * the person, offering that pull request alone. With `awaitPullRequests`,
    * nor is one whose commits the run already pushed to the open pull request
    * the task waits on.
+   * Nor is a run that committed nothing on a branch whose earlier commits landed
+   * already: it finishes with its report, and nothing is pushed.
    *
    * - **accepted**: completes the task. A `land` first lands it through the
    *   host (`pull-request` or `merge`), recorded on the output's `landed`; a
@@ -3192,6 +3251,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       if (state.wakeNews !== null) return null;
       const changes = decision.changes;
       if (changes?.verified === true && changes.count === 0) return null;
+      if (decision.nothingNew) return null;
       // Its work already landed (with no review when it went onto an open pull
       // request unasked): a step run again neither lands it nor says so twice.
       if (decision.landed != null) return null;
@@ -3468,17 +3528,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               transient: false,
             });
             // Shown as the task's landing: merged in that pull request. Nobody answered, so no accept is recorded.
-            const pr = ended.merged;
-            await reviewed(null, {
-              kind: "pull-request",
-              url: pr.url ?? `https://${pr.host}/${pr.repository}/pull/${pr.number}`,
-              number: pr.number,
-              branch: pr.branch ?? state.branch ?? "",
-              base: pr.base ?? baseNameOf(state.baseBranch ?? state.baseRef),
-              remote: `https://${pr.host}/${pr.repository}`,
-              existing: true,
-              state: "merged",
-            });
+            await reviewed(null, landedOnRead(ended.merged, state));
             return null;
           }
           if (ended !== null && "inBase" in ended) {
@@ -3561,6 +3611,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
               }
             }
             // Asked again with the error and a retry; the feed says so through the review's prompt.
+            continue;
+          }
+          // Work on the base before anybody was asked may be the run's own push there, so a person is asked, as
+          // without a landing: a plain accept, since there is nothing left to push. An accept settles on it.
+          if (outcome.landed.kind === "in-base" && !askedPerson) {
+            ctx.emit.status(landedLine(outcome.landed), { transient: false });
+            onPullRequest = null;
+            lands = [];
             continue;
           }
           // Kept on the task's record before the review is written as done, so a
