@@ -1,6 +1,6 @@
 {
   "name": "my-work",
-  "version": "1.9.1",
+  "version": "1.0.0",
   "private": true,
   "description": "The work you hand to your team in one place: what needs you, what is ready to read, what is under way and what changed since a day. With a drawn office to watch it happen.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
