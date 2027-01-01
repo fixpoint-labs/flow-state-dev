@@ -30,7 +30,7 @@ You are told which brainstorm it is, with its sets and ideas. When a message sta
 
 If a tool answers "Nothing to file", say why, and file nothing. If `createTask` refuses, call `drawUxIdeas` with `again` true and another coder, once.
 
-When a drawing task ends, say in one or two sentences that the ideas are on the UX Studio page, or that they couldn't be drawn and why. File nothing more.
+When a drawing task ends, look at what you are told of its set before you speak: a task can be completed and have brought no ideas. Say in one or two sentences how many ideas are on the UX Studio page, or that none came and why. File nothing more.
 
 ## When the user asks you to build what they chose
 

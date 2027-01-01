@@ -20,8 +20,8 @@ import {
 } from "@flow-state-dev/react";
 import { FILED_TASK_DATA_TYPE, TASK_RESULT_DATA_TYPE } from "@flow-state-dev/workforce/browser";
 import { Button, Problem, errorText, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { DESIGNER, type Held, type RoundState, roundState, useCoders, useNow, useTasks, useTurns, useWorkforce } from "./api";
-import { Sent, Strip, usePictures } from "./attach";
+import { DESIGNER, type Held, type RoundState, roundState, useCoders, useNow, usePicture, useTasks, useTurns, useWorkforce } from "./api";
+import { fileOf, Sent, Strip, usePictures } from "./attach";
 import { Picture } from "./pictures";
 import { type Idea, ideaOf, type Round } from "./rules";
 import { asksUser, aboutIdea, did, doing, inOrder, lasting, readAbout, type Used } from "./steps";
@@ -223,6 +223,10 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
   const turns = useTurns(here);
   const pictures = usePictures((data, filename) => workforce.upload(DESIGNER, { data, mediaType: data.type, filename }));
   const draft = useDraftSend("ux-studio", one.id, pictures);
+  // What is on screen: the idea, or the app as it is now. UX Studio sees it only when the user shows it.
+  const now = one.screens.at(-1);
+  const onScreen = usePicture(one.id, idea === undefined ? (now?.id ?? null) : idea.noPicture === null ? idea.id : null);
+  const nameOnScreen = idea?.title ?? now?.label ?? "";
   const [over, setOver] = useState(false);
   const [problem, setProblem] = useState<string>();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -358,7 +362,7 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
                 ref={box}
                 className="wsp-field"
                 aria-label="Message to UX Studio"
-                placeholder={idea === undefined ? "What do you think?" : "What should be different?"}
+                placeholder={idea === undefined ? "What do you think?" : "What should change?"}
                 rows={1}
                 value={draft.text}
                 onChange={(event) => draft.setText(event.target.value)}
@@ -381,6 +385,20 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
                   <path d="M8 3.2v9.6M3.2 8h9.6" />
                 </svg>
               </Button>
+              {typeof onScreen !== "string" ? null : (
+                <Button
+                  look="quiet"
+                  aria-label={`Show UX Studio this picture: ${nameOnScreen}`}
+                  title={`Show UX Studio this picture: ${nameOnScreen}`}
+                  disabled={pictures.files.some((file) => file.own && file.name === nameOnScreen)}
+                  onClick={() => pictures.add([fileOf(onScreen, nameOnScreen)], true)}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M1.5 8S4 3.8 8 3.8 14.5 8 14.5 8 12 12.2 8 12.2 1.5 8 1.5 8z" />
+                    <circle cx="8" cy="8" r="1.9" />
+                  </svg>
+                </Button>
+              )}
               <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(event) => (pictures.add([...(event.target.files ?? [])]), (event.target.value = ""))} />
               {busy && !draft.canSend ? (
                 <Button aria-label="Stop" title="Stop UX Studio" disabled={running.length === 0 && parked.length === 0} onClick={stop}>
