@@ -142,6 +142,7 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
     // unreachable one before dispatching.
     const session = await resolveTaskSessionTarget(name, address, envelope, task, ctx);
     const flowKind = await resolveTaskFlowKind(name, address, task, ctx);
+    const outside = (await address.outside?.(task, ctx)) === true;
 
     // Release before the point of no return (see the file header). `handOverAndWait` reads "no claim
     // on the state" as "handed over".
@@ -155,6 +156,7 @@ export function createTaskDispatch(options: CreateTaskDispatchOptions): TaskWork
       from: name,
       // Stamped on the dispatched request record, so a run can be correlated back to its row.
       provenance: { taskId: claim.taskId },
+      ...(outside ? { outside } : {}),
       // An assignee may name another flow; without `flowKind` the seam resolves on the sender.
       ...(flowKind !== undefined ? { flowKind } : {}),
     });

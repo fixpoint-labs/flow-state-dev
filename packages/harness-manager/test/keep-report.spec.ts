@@ -1,8 +1,8 @@
 // FIX-3019.
 /**
- * How a run's final message is cut into the answer its output and review stop
- * carry. The report the brief asks for sits at the message's
- * end, and every card reads it from the cut answer, so a cut that kept only
+ * How a run's final message is cut for a card that can't draw it whole. The
+ * report the brief asks for sits at the message's end, and the card reads it
+ * from the cut answer, so a cut that kept only
  * the head of a long message, or anchored on a heading the message used
  * earlier, would draw a report-less card for exactly the runs that wrote the
  * most.
@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { keepReport, runReport } from "../src/run-report";
 
-/** The answer's cap, as the manager cuts with it (`MAX_ANSWER_CHARS`). */
+/** A cap to cut at. */
 const MAX = 8_000;
 const REPORT = "## What changed\nThe flag is renamed.\n\n## Checks\n- passed: pnpm test — 12 passing\n\n## Worth knowing\n- The old flag still reads.";
 /** `n` characters of working notes, in whole lines. */

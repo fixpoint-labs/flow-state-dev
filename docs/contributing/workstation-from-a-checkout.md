@@ -79,6 +79,13 @@ page follows the system's light or dark setting. Yellow marks only the user need
   the question), and *Starting…* until its run says. Each card opens the task in a popup, and a
   task's line in the conversation uses the same word and colour as its card. *Routines* lists the
   routines that act through the teammate.
+- **How conversations look** is yours to choose under Settings → Conversations: a task or a message
+  between teammates is a line, a small card or a full-width card, or each kind of entry has its own
+  size. A line opens in place to its details, and in its popup from its words or the open icon. The
+  choice is kept in this browser.
+- **What it is doing** while it answers shows in how the three blue dots move, and in the words
+  beside them: bringing in a teammate, searching, reading, writing a file, running a command, any
+  other tool, trying again after a failed step, or thinking. Each move starts and ends as the same row.
 - **Keys:** ⌘K (Ctrl+K) finds a teammate by its name or role, or opens *Hire a teammate*. Alt+↑
   and Alt+↓ move to the previous or next teammate. `/` puts the cursor in the composer, and `?`
   lists every key. Opening a teammate puts the cursor in its composer. Firing a teammate you hired
@@ -106,18 +113,21 @@ no session list. The design and the decisions behind it are in the
 Workers message each other where you can see it. When Lead messages researcher, a line,
 *Messaged researcher*, shows in Lead's conversation and the message lands in researcher's.
 The line opens researcher's turn on it in a popup: what it read, what it did, and the reply it sent.
-The reply lands in Lead's conversation under researcher's name. A message never interrupts
-the turn you are in: while Lead is answering you, researcher's reply shows as a pending
-line, and Lead reads it right after.
+The reply lands in Lead's conversation. A message and its answer are one line, whichever of the two
+wrote first: it says *replied* or *answered* and opens to both, in order. When the answer comes
+after something else (an answer to you, a line of yours, a new day), a quiet line, *researcher replied*,
+also marks when it came. A message never interrupts the turn you are in: while Lead is answering
+you, researcher's reply shows as a pending line, and Lead reads it right after.
 
 Each worker does real work. researcher reads the working folder's files and searches the web, writer
 drafts from the working folder's files and from pages it fetches, and Lead hands out the
 work. Lead sends a quick ask as a message, and real work as a task: a job that needs the
 folder's files read goes to researcher or writer, and a job in several parts goes out as several
-tasks, in order. Every result lands back in Lead's conversation as one line, *researcher
-finished: Look up the launch date*, that opens the task in a popup, where the whole result is. A task
-that finished without writing a result says so there, in place of the result. Lead's own
-answer on it shows in full below.
+tasks, in order. When a task ends, its own line in Lead's conversation says so and opens to the
+result, so nothing repeats it. Only when something came in between (an answer, a line of yours, other
+steps, a new day) does a quiet line, *researcher finished: Look up the launch date*, also mark when it
+ended. Either opens the task in a popup. A task that finished without writing a result says so, in
+place of the result. Lead's own answer on it shows in full below.
 
 ### Coding tasks
 
@@ -136,8 +146,7 @@ row in Lead's panel show the task, tagged with the agent it runs on (and the mod
 run reports one), and open its run in a popup. Once the run reports what it spent, the line adds its
 tokens and, when the vendor reported a charge, the cost; the popup splits input from output tokens, and
 the panel totals Lead's coding tasks. A run billed by subscription shows tokens and no cost.
-The result lands in Lead's conversation as
-the coding task's line, *Coding task finished: …*. To change a coding task, tell Lead, who starts the next one,
+Its ending shows in Lead's conversation as any task's does. To change a coding task, tell Lead, who starts the next one,
 or use the task's buttons.
 
 A task's popup acts on the task with no turn of Lead's in between. **Stop** ends it, after asking
@@ -293,11 +302,12 @@ only from where the server was started (never from a key file), are read over th
 | `WORKSTATION_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
 | `WORKSTATION_MODELS` | the models offered wherever a model is picked, comma-separated, in place of the ones Workstation ships (the `models` setting) | the shipped list |
 | `WORKSTATION_CODING` | whether the team codes, `true` or `false`: off, the start banner says so and why | `true`, when git runs and a repository holds the folder |
+| `WORKSTATION_ADDRESS` | the app's own web address, such as `https://team.example.com`, where a browser signing in to a connector's service comes back to (the `address` setting) | none: a sign-in comes back only to this machine |
 | `WORKSTATION_USER` | who the page acts as | `you` |
 | `WORKSTATION_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
 | `WORKSTATION_SETUP` | a command each fresh worktree runs before its coding run starts, such as `pnpm install --frozen-lockfile`; no shell | none |
 | `GITHUB_TOKEN` | the token a routine that follows a GitHub pull request reads GitHub with, for the lab's own user alone | what `gh auth token` answers at start; none, and GitHub routines are refused |
-| `GITHUB_REVIEWERS` | the GitHub accounts, comma-separated, a coding run hears on the pull request it opens: their reviews and comments reach the run's session, which answers them in the pull request. List a bot by its login, such as `greptile-apps[bot]`; a person is heard only while they can also push to the repository. It is the default of the trusted-reviewers list until that list is first saved: after that the saved list wins, an empty one included, and Lead changes it on your own word, with your Approve in Inbox. The repository is public and a run acts on what it hears, so no one else is heard. A failed check on that pull request reaches the run whoever ran it, as its name, outcome, commit and link only; a passing one doesn't Renamed from `WORKSTATION_GITHUB_REVIEWERS`, which is no longer read | none: nobody is heard until the list is saved |
+| `GITHUB_REVIEWERS` | the GitHub accounts, comma-separated, a coding run hears on the pull request it opens: their reviews and comments reach the run's session, which answers them in the pull request. List a bot by its login, such as `greptile-apps[bot]`; a person is heard only while they can also push to the repository. It is the default of the trusted-reviewers list until that list is first saved: after that the saved list wins, an empty one included, and Lead changes it on your own word, with your Approve in Inbox. The repository is public and a run acts on what it hears, so no one else is heard. A failed check on that pull request reaches the run whoever ran it, as its name, outcome, commit and link only; a passing one doesn't. So do merge conflicts with its base branch, once for each commit, and the run resolves them and pushes. Renamed from `WORKSTATION_GITHUB_REVIEWERS`, which is no longer read | none: nobody is heard until the list is saved |
 | `WORKSTATION_CHECKS` | the commands a coding run's worktree must pass before its task is done, `;`-separated, such as `pnpm typecheck; pnpm test`; no shell, so a `;` inside one command, even quoted, isn't supported. A red one sends the run back with the command's output | none |
 | `WORKSTATION_PASS` | the server's keys every coding run is handed by name, comma-separated, such as `LINEAR_API_KEY` for a repository skill that calls Linear; every coder (Claude Code, Codex, Cursor) gets them, and a key not named reaches none. The same list as `workstation.pass` in a trusted folder's settings, which this wins over. A name that is not a variable name stops the lab at start, and so does a key for direct model calls (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and the others in Settings under *Direct API*): a coder runs on its own sign-in or its own key | none: each coder gets only its own keys |
 | `WORKSTATION_CODEX_SANDBOX` | `true` sandboxes Codex runs: they read everything but write only their checkout, its git directories and temp folders, with the network open. The same as `workstation.codexSandbox` in the folder's settings (*Sandbox Codex* under Settings → Coding), which this wins over; there, on applies unconfirmed and off once `flow-state init` confirms it; restart to apply it | off: Codex reaches what your account can, as Claude Code does |
@@ -348,8 +358,9 @@ once you are on the trusted-reviewers list.
 The model needs a credential the gateway takes (`AI_GATEWAY_API_KEY`). Each coding agent needs its
 own sign-in or key: Claude Code signed in, or `CLAUDE_CODE_API_KEY`; Codex signed in (`codex login`), or
 `CODEX_API_KEY`; Cursor signed in, or `CURSOR_API_KEY`. Cursor runs on `composer-2.5`. researcher's web
-search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_API_KEY`, or another
-`@flow-state-dev/tools` takes); fetching a page needs none.
+search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_SEARCH_API_KEY`, or another
+`@flow-state-dev/tools` takes) in the shell, in Settings under Accounts (*Web search*), or in the folder's `.flow-state/.env`, not a
+`.env.local`, which only `fsdev` reads; fetching a page needs none. `doctor`'s *Web search* row says whether one is set.
 
 The team works in the git repository holding the folder the server opened. A folder no repository
 holds, or a machine with no git, starts the lab with coding off: the start banner, `init` and
@@ -358,6 +369,17 @@ Each coding run works in a worktree of the repository, under `.flow-state/data/w
 `.flow-state/data/harness-manager/` in its checkout; the host writes the line that keeps them out of
 git into the repository's `info/exclude`, so the checkout needs no `.gitignore` line, and a branch
 that changes `.flow-state/` is refused when the run settles. The checkout's own branch and working tree are never changed.
+
+Each time a coding task ends, the lab looks at that user's worktrees and removes the finished ones.
+A worktree is finished when every task and follow-up in it ended at least a day ago, its branch
+merged or has no commit of its own, nothing in it is uncommitted, and no run or message is working in
+it. Files git ignores there go with it only when something makes them again: `node_modules`, `dist`,
+`.next` and the like, and the run's own files under `.flow-state/data/harness-manager/`. One holding
+any other ignored file, a design mockup in an ignored `ideas/` folder say, stays, and so does one whose
+ignored files can't be read. Everything else stays too: unmerged work,
+a fast-forward merge (it leaves nothing to tell it by) and a worktree whose conversation was deleted.
+The branch and the coding agent's conversation are kept, so a retry, a follow-up or a message makes
+the worktree again in the same place. `fsdev worktrees` lists and removes the rest by hand.
 
 ### The host
 
@@ -404,9 +426,9 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
 - **Routines:** Lead, researcher and writer hold the routine tools, so you can ask one to follow a
   GitHub pull request or to do something on a clock, and to list, pause or delete what it follows.
   A pull request's events are polled (no public URL) on the operator's own GitHub token, for the
-  operator alone (workforce's `operatorGitHub`); `fsdev dev` ticks the polls and the clock routines,
+  operator alone (`@flow-state-dev/github`'s `operatorGitHub`); `fsdev dev` ticks the polls and the clock routines,
   each from a SQLite file of its own beside the store.
-- **Trusted reviewers** are workforce's one stored list (`githubTrustedReviewers`), `GITHUB_REVIEWERS`
+- **Trusted reviewers** are the GitHub package's one stored list (`githubTrustedReviewers`), `GITHUB_REVIEWERS`
   its default until it is first saved. A coding run follows its pull request through the list's
   follow, which hears a listed bot or a listed person who can push, and nobody else; the GitHub
   service trusts no bot of its own. The list's only writer is its `setGitHubReviewers` tool, which

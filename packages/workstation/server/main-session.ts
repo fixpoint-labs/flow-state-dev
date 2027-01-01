@@ -10,6 +10,7 @@ import { defineMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { deriveWorkerSessionId, type SessionResolver, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { sessionTitleMixin } from "./session-title.ts";
+import { waitingCardsMixin } from "./waiting-card.ts";
 
 /** What a main session's name starts with, before the worker's id. */
 const MAIN = "main:";
@@ -50,5 +51,5 @@ const mainSessionMixin = defineMixin({
   },
 });
 
-/** What every teammate has for its sessions with the user: the rule for its main one, and a name for each the user starts. */
-export const sessionMixins = [mainSessionMixin, sessionTitleMixin];
+/** What a teammate has for its sessions with the user: the rule for its main one, a name for each the user starts, and, for one whose file picks it, the tool that shows a waiting task's card. */
+export const sessionMixins = [mainSessionMixin, sessionTitleMixin, waitingCardsMixin];

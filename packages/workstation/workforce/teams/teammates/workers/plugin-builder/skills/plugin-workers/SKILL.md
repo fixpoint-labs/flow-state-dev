@@ -66,7 +66,8 @@ You say the time. Call sayTime and answer with what it returns, in one line.
 - `name` and a one-line `description` are required. `icon` is one of `pip`, `tally`, `bolt`,
   `dot`, `hex`, `sprocket`, `visor`, `dome`, `pod`, `telly`, `chip`, and `color` one of `coral`,
   `amber`, `mint`, `teal`, `iris`, `orchid`, `rose`, `slate`; leave either out for one picked from
-  the id. The description is what the team and the
+  the id. When the plugin has an icon (`plugin-manifest`), its teammates show that in place of the
+  bot; `avatar: bot` keeps the bot for one of them. The description is what the team and the
   coordinator read to decide when to hand this teammate work: say what it does, not who it is.
 - `userSession:` says which of the sidebar's lists it is in, so always state it: `ongoing` for
   *Direct Reports*, a teammate the user talks to all the time, `as-needed` for *Sessions*, one they

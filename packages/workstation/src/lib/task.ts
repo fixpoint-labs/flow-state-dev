@@ -31,7 +31,7 @@ export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "
 /**
  * Its run opened pull requests and waits on them to merge or close: the
  * board's `pullRequests`, filled only while that wait is open and unanswered.
- * The panel, the card and the popup all read *PR open* from this one fact.
+ * The panel, the card and the popup all read *Waiting on PR* from this one fact.
  */
 export const waitsOnPullRequest = (task: Pick<CodingBoardTask, "status" | "pullRequests">): boolean =>
   task.status === "waiting" && task.pullRequests.length > 0;
@@ -75,10 +75,10 @@ export const workerOf = (task: Pick<CodingBoardTask, "assignee">): string => tas
 /** What it waits on you for while something does: its oldest open hold, as the view read it. */
 export const holdOf = (task: Pick<CodingBoardTask, "asks">) => task.asks[0];
 
-/** Its ask's kind as the screen draws it: a question, a review, or another stop. */
-export function waitsFor(task: Pick<CodingBoardTask, "asks">): "question" | "review" | "other" | undefined {
+/** Its ask's kind as the screen draws it: a question, a review, an approval, or another stop. */
+export function waitsFor(task: Pick<CodingBoardTask, "asks">): "question" | "review" | "approval" | "other" | undefined {
   const kind = holdOf(task)?.ask.kind;
-  return kind === undefined ? undefined : kind === "question" || kind === "review" ? kind : "other";
+  return kind === undefined ? undefined : kind === "input" ? "other" : kind;
 }
 
 /** A task no run has started, waiting for your yes to start: a teammate filed it for a wider place than the folder's own. */
@@ -163,8 +163,8 @@ export function waitsOnLine(task: Pick<CodingBoardTask, "status" | "pullRequests
 export const harnessOf = (task: Pick<CodingBoardTask, "harness">): string | undefined => (task.harness == null ? undefined : harnessName(task.harness));
 
 /** The kind of place a task was filed to: what its card and its sheet each put in words. */
-export function placeOf(to: NonNullable<CodingBoardTask["destination"]>): "current-branch" | "pull-request" | "local-branch" | "new-pull-request" {
-  if (to.workIn === "current-branch") return "current-branch";
+export function placeOf(to: NonNullable<CodingBoardTask["destination"]>): "current-branch" | "temp-folder" | "pull-request" | "local-branch" | "new-pull-request" {
+  if (to.workIn !== "worktree") return to.workIn;
   if (to.pullRequest !== null) return "pull-request";
   return to.landOn === "local-branch" ? "local-branch" : "new-pull-request";
 }
@@ -175,6 +175,7 @@ export function destinationLabel(task: Pick<CodingBoardTask, "destination" | "la
   if (to == null || task.landed != null) return undefined;
   const place = placeOf(to);
   if (place === "current-branch") return "current branch";
+  if (place === "temp-folder") return "temp folder";
   if (place === "pull-request") return `for #${to.pullRequest}`;
   if (place === "local-branch") return "local branch";
   // Ended with none opened (it changed nothing, or failed), the card promises none.
@@ -289,10 +290,11 @@ export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | 
 
 /**
  * Your answer to what a task waits on, as the Inbox client's answer: the
- * words to a question, or a review's verdict. An accept's `words` go
+ * words to a question, a yes or a no, or a review's verdict. An accept's `words` go
  * with it, so a failed landing hands them on.
  */
-export function inboxAnswerOf(answer: { text: string } | ReviewAnswer): InboxAnswer {
+export function inboxAnswerOf(answer: { text: string } | { approved: boolean } | ReviewAnswer): InboxAnswer {
+  if ("approved" in answer) return { approved: answer.approved };
   if ("text" in answer) return { text: answer.text };
   if (answer.verdict === "revise") return { value: { verdict: "revise", words: answer.words } };
   return {

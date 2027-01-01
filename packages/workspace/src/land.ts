@@ -1500,6 +1500,7 @@ async function pushAndOpen(
   } catch (error) {
     throw failed("asking GitHub for its open pull request", error);
   }
+  let createFailure: unknown;
   if (url === undefined) {
     try {
       const { stdout } = await run(
@@ -1509,10 +1510,18 @@ async function pushAndOpen(
       );
       url = stdout.trim().split("\n").reverse().find((line) => pullRequestRefFromUrl(line.trim()) !== null)?.trim();
     } catch (error) {
-      throw failed("opening its pull request", error);
+      createFailure = error;
+    }
+    // `gh pr create` can open the pull request and still fail or print no link (a reviewer or label it couldn't
+    // add, a dropped connection). The branch was just pushed, so the one open from it is the landing: reported
+    // failed, nothing would record or follow it, and its reviews and failing checks would reach no task.
+    if (url === undefined || pullRequestRefFromUrl(url) === null) {
+      url = await openPullRequestOf(gh, target.branch, remote.base, left()).then((open) => open?.url, () => undefined);
     }
   }
-  if (url === undefined || pullRequestRefFromUrl(url) === null) throw failed("opening its pull request", new Error("gh printed no pull request link"));
+  if (url === undefined || pullRequestRefFromUrl(url) === null) {
+    throw failed("opening its pull request", createFailure ?? new Error("gh printed no pull request link"));
+  }
   return landedAt(url);
 }
 

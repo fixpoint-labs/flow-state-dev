@@ -757,9 +757,10 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
       // the facts the sender supplied through `provenance` — a channel whose
       // contract is "put a fact here only when the runtime produced it".
       metadata: {
-        // Server-set beside the stamp: a request an outside delivery started passes its origin on.
+        // Server-set beside the stamp: a request an outside delivery started passes its origin on, and a
+        // dispatch for a record that came from outside starts one.
         // A reserved top-level key: sender facts stay nested under `dispatch`, never here.
-        ...deliveryOriginMetadata(inputs.deliveryOrigin),
+        ...deliveryOriginMetadata(inputs.deliveryOrigin ?? (spec.outside === true ? "outside" : undefined)),
         dispatch: {
           // The sender's facts, without any key the seam owns: a provenance
           // never moves the address, the reply route, the approved recipient
@@ -902,6 +903,7 @@ export function createRequestHost(inputs: RequestHostInputs): RequestHostBuild {
         ...(inputs.principal?.resolvedBy !== undefined ? { resolvedBy: inputs.principal.resolvedBy } : {})
       },
       flowId: flow.id,
+      ...(inputs.deliveryOrigin !== undefined ? { origin: inputs.deliveryOrigin } : {}),
       fenceMs: inputs.wakes.fenceMs,
       maxDebtAgeMs: inputs.wakes.maxDebtAgeMs,
       now: nowMs

@@ -8,7 +8,7 @@
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { defineFlow, generator, handler, providerTool } from "@flow-state-dev/core";
+import { defineFlow, generator, handler, providerTool, sequencer } from "@flow-state-dev/core";
 import { wrapAiSdkModel } from "@flow-state-dev/core/models";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { bullmqJobQueue } from "../src/flowstate-adapter";
@@ -27,10 +27,8 @@ const usage = {
   outputTokens: { total: 1, text: 1, reasoning: undefined }
 };
 const finish = (unified: string) => ({ type: "finish", finishReason: { unified, raw: undefined }, usage });
-const callsTheTool = [
-  { type: "tool-call", toolCallId: "c1", toolName: "send-mail", input: "{}" },
-  finish("tool-calls")
-];
+const theCall = { type: "tool-call", toolCallId: "c1", toolName: "send-mail", input: "{}" };
+const callsTheTool = [theCall, finish("tool-calls")];
 /** The provider stops the answer partway. The adapter asks once more, then fails the step. */
 const cutOff = [{ type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "Half an" }, finish("interrupted")];
 
@@ -56,16 +54,19 @@ type Answer = unknown[] | Error;
 /**
  * One queued turn whose provider answers a step by whether the tool's result is
  * in what it was sent. The tool is a block FSD runs, or, with `sdkRuns`, a
- * `providerTools` entry the AI SDK runs inside the model call.
+ * `providerTools` entry the AI SDK runs inside the model call. With `beside`, the
+ * turn has a second branch that waits for the tool to start and then fails, and
+ * the tool ends only after that.
  */
-async function queuedTurn(answers: { first: Answer; afterTheTool: Answer; sdkRuns?: boolean; hidden?: boolean }) {
+async function queuedTurn(answers: { first: Answer; afterTheTool: Answer; sdkRuns?: boolean; hidden?: boolean; beside?: Error }) {
   let mailsSent = 0;
   const tool = {
     description: "Send the mail.",
     inputSchema: z.object({}),
     outputSchema: z.object({ sent: z.boolean() }),
-    execute: () => {
+    execute: async () => {
       mailsSent++;
+      if (answers.beside) await new Promise((resolve) => setTimeout(resolve, 300));
       return { sent: true };
     }
   };
@@ -96,9 +97,21 @@ async function queuedTurn(answers: { first: Answer; afterTheTool: Answer; sdkRun
     ...(answers.sdkRuns ? { providerTools: [providerTool("send-mail", tool)] } : { tools: [handler({ name: "send-mail", ...tool })] }),
     ...(answers.hidden ? {} : { itemVisibility: { client: true, history: true } })
   });
+  let attempts = 0;
+  const failsBeside = handler({
+    name: "fails-beside",
+    inputSchema: z.string(),
+    outputSchema: z.null(),
+    execute: async () => {
+      attempts++;
+      await until(async () => mailsSent === attempts, "the tool to start");
+      throw answers.beside;
+    }
+  });
+  const block = answers.beside ? sequencer({ name: "both", inputSchema: z.string() }).parallel({ reply, failsBeside }) : reply;
   const prefix = isolatedPrefix();
   const kind = `flow-${prefix}`;
-  const flow = defineFlow({ kind, actions: { reply: { inputSchema: z.string(), block: reply } } })({ id: kind });
+  const flow = defineFlow({ kind, actions: { reply: { inputSchema: z.string(), block } } })({ id: kind });
   const jobQueue = bullmqJobQueue({
     connection: REDIS_URL!,
     prefix,
@@ -149,6 +162,24 @@ describeWithRedis("a queued turn whose provider fails", () => {
       mailsSent: 1,
       attempts: 1,
       error: { code: "provider_unavailable_error" }
+    });
+  });
+
+  it.each([
+    ["FSD runs", false],
+    ["the AI SDK runs", true]
+  ])("doesn't run again when another branch fails while a tool %s is still running", async (_name, sdkRuns) => {
+    expect(await queuedTurn({ first: callsTheTool, afterTheTool: cutOff, sdkRuns, beside: overloaded })).toMatchObject({
+      mailsSent: 1,
+      attempts: 1,
+      error: { code: "provider_unavailable_error" }
+    });
+  });
+
+  it("runs again when the answer that called the tool is cut off, as the AI SDK never ran it", async () => {
+    expect(await queuedTurn({ first: [theCall, finish("interrupted")], afterTheTool: cutOff, sdkRuns: true, hidden: true })).toMatchObject({
+      mailsSent: 0,
+      attempts: 3
     });
   });
 

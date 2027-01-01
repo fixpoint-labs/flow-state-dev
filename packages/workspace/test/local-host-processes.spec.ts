@@ -203,4 +203,27 @@ describe("a host's processes", () => {
     expect((refusal as WorkspaceRefusedError).reason).toBe("uncommitted-work");
     expect(await answered(running.port!, "PORT")).toBe(String(running.port));
   });
+
+  it("keeps running when git has the worktree locked: the removal is refused before anything is stopped", async () => {
+    const host = hostWith();
+    const place = await host.provision({ kind: "repo", repo }, { place: ["run-1"], branch: "fsd/run-1" });
+    const running = await host.startProcess!({ place: ["run-1"] }, "dev");
+    started.push(running.pid);
+    git(repo, "worktree", "lock", "--reason", "a run is in it", place.cwd);
+
+    // Twice: a sweep asks again every time, and a refusal of this kind must cost nothing each time.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const refusal = await host.remove!({ place: ["run-1"] }).catch((error: unknown) => error);
+      expect((refusal as WorkspaceRefusedError).reason).toBe("locked");
+      expect(existsSync(place.cwd)).toBe(true);
+      expect(await answered(running.port!, "PORT")).toBe(String(running.port));
+      expect(runningIn(running.pid)).toBeGreaterThan(0);
+    }
+
+    // Unlocked, the same removal goes through and stops it.
+    git(repo, "worktree", "unlock", place.cwd);
+    await host.remove!({ place: ["run-1"] });
+    expect(existsSync(place.cwd)).toBe(false);
+    expect(runningIn(running.pid)).toBe(0);
+  });
 });

@@ -17,6 +17,7 @@ import type { BlockDefinition, ProjectedResourceCollectionRef, ResourceCollectio
 import { z } from "zod";
 import type { WorkerInstallation } from "./installation";
 import { isCopyOf, withFileLocked } from "./copy-settings";
+import { managesRoutines } from "../routines/manages-routines";
 import { userSessionOf, userSessionSchema } from "./user-session";
 import { STANDARD_WORKERS_RESOURCE, WORKERS_RESOURCE } from "./keys";
 
@@ -65,7 +66,13 @@ const rosterEntrySchema = z.object({
    * still opens a session and answers a message. A worker that says nothing is
    * `as-needed`; one whose flow answers only inside a task is always `none`.
    */
-  userSession: userSessionSchema
+  userSession: userSessionSchema,
+  /**
+   * Whether its settings give it the tool that saves a routine, so a screen
+   * can offer routines only where asking for one works. It says nothing of
+   * routines others keep for it: the user's, or the app's own.
+   */
+  managesRoutines: z.boolean()
 });
 
 /** One worker on a user's roster. */
@@ -141,8 +148,8 @@ export async function readRosterEntries(
     const flow = String(data.flow);
     const forkedFrom = isStandard ? null : textOrNull(data.forkedFrom);
     // The user's own value; else the file's, for a standard worker and for the user's copy of one.
-    const own = isStandard ? undefined : recordOf(stored.state.settings).userSession;
-    const file = isStandard || isCopyOf(id, { forkedFrom }) ? installation.standardWorker(id)?.declared.userSession : undefined;
+    const own = isStandard ? {} : recordOf(stored.state.settings);
+    const file = isStandard || isCopyOf(id, { forkedFrom }) ? installation.standardWorker(id)?.declared : undefined;
     return {
       id,
       flow,
@@ -154,7 +161,9 @@ export async function readRosterEntries(
       edited: false,
       settings: recordOf(data.settings),
       shownSettings: [...(flows[flow]?.showSettings ?? [])],
-      userSession: userSessionOf(flows[flow]?.flow, own ?? file)
+      userSession: userSessionOf(flows[flow]?.flow, own.userSession ?? file?.userSession),
+      // What it may call is its file's, for a standard worker and a copy of one.
+      managesRoutines: managesRoutines(file === undefined ? own : withFileLocked(own, file))
     };
   };
   const ownEntries = ownEntriesStored.map((stored) => entryOf(stored, recordOf(project(stored.state)), false));

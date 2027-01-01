@@ -33,7 +33,11 @@ import { createTaskMethodTable, type TaskDecision, type TaskWritten, type TaskBo
 export interface StateBackedOptions extends TaskCapOptions {
   collectionId: string;
   /** The atomic state that holds the tasks — e.g. `ctx.sequencer`. Its state
-   *  schema must include a record at `[stateKey]`, e.g. `tasks: z.record(taskSchema)`. */
+   *  schema must include a record at `[stateKey]`, e.g.
+   *  `tasks: z.record(z.string(), z.unknown()).default({})`. Declare the rows as `z.unknown()`,
+   *  not `taskSchema`, as `taskBoardStateSchema` does: one row under a removed status fails a
+   *  typed map, so a sequencer's state stops checkpointing and the same map kept in session, user
+   *  or org state reads as empty. */
   state: StateRef<Record<string, unknown>>;
   /** Key on the state that holds the `Record<id, Task>`. Default: `"tasks"`. */
   stateKey?: string;
@@ -233,6 +237,18 @@ export function createStateBackedTaskCollection<TInput = unknown, TOutput = unkn
         return next;
       });
       for (const task of rows) inserted(task);
+    },
+
+    async remove(id, refuse) {
+      return withOutcome(casWrite, (tasks): { state: Record<string, Task> | undefined; result: TaskWritten<true> } => {
+        const task = ownTask(tasks, id);
+        if (task === undefined) throw new Error(`[tasks] task "${id}" not found`);
+        const declined = refuse(task);
+        if (declined !== undefined) return { state: undefined, result: { declined, status: task.status } };
+        const next = { ...tasks };
+        delete next[id];
+        return { state: next, result: { committed: true } };
+      });
     },
 
     // This backing enforces, so the resolved budget IS the limit in force.

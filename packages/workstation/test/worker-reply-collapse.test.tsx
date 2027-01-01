@@ -5,20 +5,30 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { FlowProvider } from "@flow-state-dev/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LineContext } from "@flow-state-dev/ui/components/conversation-lines.tsx";
-import { Line, PullRequestStatesProvider, workstationRenderers } from "../src/components/lines";
+import { Line, workstationRenderers } from "../src/components/lines";
+import { PullRequestStatesProvider } from "../src/components/TaskResult";
 import { drawLines, linesOf, message, received, result } from "./lines";
 import { codingTask, stubServer, TestProvider, type StubData } from "./stub-server";
+import { setConversationLook } from "../src/lib/conversation-look";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 
-afterEach(cleanup);
+// The full-size drawings: at the smaller sizes a message is a line that opens (`conversation-entries.test.tsx`).
+beforeEach(() => setConversationLook({ size: "large" }));
+afterEach(() => {
+  cleanup();
+  setConversationLook({ size: "line" });
+});
 
 const WRITER = "teammates.writer";
 const LONG =
   "Here is the research dump.\n\n" +
   "First finding goes into detail about the launch timeline and what depends on the relay module.\n\n" +
   "Second finding covers staffing and who signs off before we ship.";
+
+/** The line's unfolded body, or null while folded: Radix keeps a hidden, empty element for the trigger's `aria-controls`. */
+const shownBody = (line: Element) => line.querySelector<HTMLElement>('[data-part="body"]:not([hidden])');
 
 describe("another worker's reply", () => {
   it("is collapsed by default when long, with a preview and an expand control", async () => {
@@ -110,7 +120,7 @@ describe("a finished task's line", () => {
     const { line } = draw();
     expect(line.getAttribute("data-state")).toBe("closed");
     expect(line.querySelector('[data-part="preview"]')).toBeNull();
-    expect(line.querySelector('[data-part="body"]')).toBeNull();
+    expect(shownBody(line)).toBeNull();
     expect(line.textContent).not.toContain("task_a77ed7ba463f48a38320");
     expect(line.textContent).not.toContain('Task "Plan the PR tab"');
   });
@@ -125,7 +135,7 @@ describe("a finished task's line", () => {
     expect(line.textContent).not.toContain("task_a77ed7ba463f48a38320");
     fireEvent.click(screen.getByRole("button", { name: "Hide Writer's result" }));
     await waitFor(() => expect(line.getAttribute("data-state")).toBe("closed"));
-    expect(line.querySelector('[data-part="body"]')).toBeNull();
+    expect(shownBody(line)).toBeNull();
   });
 
   // A run report's headings in a teammate's reply are its own Markdown; only a coding task's answer is a run's report.
@@ -212,9 +222,6 @@ describe("the assistant's own message", () => {
     expect(document.querySelector('[data-line="received"]')).toBeNull();
   });
 });
-
-/** The line's unfolded body, or null while folded: Radix keeps a hidden, empty element for the trigger's `aria-controls`. */
-const shownBody = (line: Element) => line.querySelector<HTMLElement>('[data-part="body"]:not([hidden])');
 
 describe("a reply to a message this teammate sent", () => {
   // The teammate that asked sums the reply up in its own words, so the reply itself is a quiet line that unfolds.

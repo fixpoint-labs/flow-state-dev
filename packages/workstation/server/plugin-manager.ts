@@ -31,6 +31,7 @@ import { readFolderSource, WorkspaceRefusedError } from "@flow-state-dev/workspa
 import { dirname } from "node:path";
 import { packageRoot } from "./package-root.ts";
 import { z } from "zod";
+import { BOT_AVATAR, isAvatarPicture, MAX_AVATAR_LENGTH } from "./avatar.ts";
 import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft.ts";
 import {
   deleteDraftFile,
@@ -316,14 +317,22 @@ export interface PluginsFlowOptions {
   readonly mixin: MixinRef;
 }
 
-/** A worker's look, as on the `agent` flow: its file may set them, and the roster shows them with its model. */
-const LOOK = { icon: z.string().optional(), color: z.string().optional() };
+/** A worker's look, on this flow and the `agent` flow: its file may set them, and the roster shows them with its model. */
+export const LOOK = {
+  icon: z.string().optional(),
+  color: z.string().optional(),
+  avatar: z
+    .string()
+    .refine((value) => value === BOT_AVATAR || isAvatarPicture(value), `Use "${BOT_AVATAR}", or a PNG, JPEG, WebP or SVG picture as a base64 data: address of at most ${MAX_AVATAR_LENGTH / 1024} KB.`)
+    .nullable()
+    .optional(),
+};
 
 /** The `plugins` worker flow: the agent's turn with only Plugin Manager's mixin, and no memory. */
 export function pluginsFlow(options: PluginsFlowOptions) {
   return workerFlow(
     (installation) =>
       defineAgentWorkerFlow({ installation, workerFlow: PLUGINS_FLOW, model: options.model, maxSteps: 100, settings: LOOK, uses: [options.mixin] }),
-    { showSettings: ["icon", "color", "model"] },
+    { showSettings: ["icon", "color", "avatar", "model"] },
   );
 }
