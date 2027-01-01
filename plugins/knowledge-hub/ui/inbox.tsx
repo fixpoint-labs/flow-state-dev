@@ -111,7 +111,8 @@ export function Inbox({ refresh }: { refresh: () => void }) {
         </label>
       </section>
       <p className="kh-quiet kh-heard">
-        {desk.listen ? `Listening to your conversations and tasks. ${hub.heard === 0 ? "" : `${many(hub.heard, "exchange")} to look at, within the hour or when you file. `}${desk.looked.seen === 0 ? "" : `Looked at ${desk.looked.seen.toLocaleString("en")} today and kept ${desk.looked.kept.toLocaleString("en")}.`}${hub.left === 0 ? " That is all for today. The rest waits until tomorrow." : hub.unheard ? " No model answered last time, so some are tried again." : ""}` : "Listening is off."}{" "}
+        {/* The space before the button is in the sentence: by itself, Chrome leaves it out once the sentence changes. */}
+        {desk.listen ? `Listening to your conversations and tasks. ${hub.heard === 0 ? "" : `${many(hub.heard, "exchange")} to look at, within the hour or when you file. `}${desk.looked.seen === 0 ? "" : `Looked at ${desk.looked.seen.toLocaleString("en")} today and kept ${desk.looked.kept.toLocaleString("en")}.`}${hub.left === 0 ? " That is all for today. The rest waits until tomorrow." : hub.unheard ? " No model answered last time, so some are tried again." : ""} ` : "Listening is off. "}
         <button type="button" className="kh-link" onClick={() => go("more")}>
           Settings
         </button>

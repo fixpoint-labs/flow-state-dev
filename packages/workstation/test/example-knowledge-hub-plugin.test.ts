@@ -284,7 +284,7 @@ describe("knowledge-hub plugin", () => {
 
   it("makes one note of what the user said once, though a teammate passed it on too", async () => {
     const { attach } = evaluation(() => ({ keep: "said", kind: "decision", misuse: false }));
-    // Chief of Staff passes each on in words of its own, which sorted by themselves would be another note.
+    // The lead passes each on in words of its own, which sorted by themselves would be another note.
     const passed = { first: "The user chose a single tier, for the sake of phones.", then: "The user moved to two tiers." };
     const lead = (messages: readonly { role: string; content?: unknown }[]) => {
       const from = messages.map((one) => one.role).lastIndexOf("user");
