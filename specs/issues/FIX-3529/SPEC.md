@@ -24,13 +24,13 @@
 | How we verify | |
 |---|---|
 | **Check** | `packages/workstation/test/settings-screen.test.tsx`: a folder naming one set and one unset variable shows each correctly; the set one's value is nowhere in the page or the folder; a new name saves to `pass`; an empty folder hands none; `OPENAI_API_KEY` is refused by name; `WORKSTATION_PASS` pins the field |
-| **Control that must fail** | Report every name as set (`set: true` in `coding-harnesses.ts`): the first check fails on the unset name |
+| **Control that must fail** | Report every name as set (`set: true` in `passedKeys`): the first check fails on the unset name |
 
 ## What changes
 
 | Piece | Change |
 |---|---|
-| `src/lib/coding-harnesses.ts` · `host.mts` | `codingAgents` already reads the passed names with `harnessEnv` once at start to hand them to runs; it also returns each as `{ name, set }`, and the host puts that in the context view. Coding off: no runs, so none |
+| `src/lib/coding-harnesses.ts` · `host.mts` | `passedKeys` reads each passed name with `harnessEnv`, the read that hands runs their keys, as `{ name, set }`, and the host puts that in the context view. Coding off: the same states, and the row says no run is handed them (amended by FIX-3532) |
 | `flows/lab-context.mts` | The context view carries `pass` |
 | `SettingsScreen.tsx` | A *Keys for coding runs* row in Coding: one name per line, saved to `pass`, with the server's list and each one's state below it |
 | `CLAUDE.md` | "Linear access" points at the new row |
