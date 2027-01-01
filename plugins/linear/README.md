@@ -10,7 +10,7 @@ Ask for anything about your Linear issues, and approve its changes. Linear Assis
 
 1. In Linear, open **Settings**, then **Security & access**, and make a personal API key. You can limit it to some teams, or to reading.
 2. Pack the plugin, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/linear --out /tmp`
-3. In Workstation, open **Plugins**, add `/tmp/linear-2.0.0.fsd-plugin` and approve it. An older Workstation, which has no connectors, refuses the file.
+3. In Workstation, open **Plugins**, add `/tmp/linear-2.1.0.fsd-plugin` and approve it. An older Workstation, which has no connectors, refuses the file.
 4. Open **Plugins**, then **Linear**, add the key, and restart.
 5. Open **Linear Assistant**, on the left under From plugins. Its panel on the right lists your issues. Ask it what's assigned to you.
 
@@ -22,9 +22,13 @@ It finds and reads issues, comments and people without asking. It creates an iss
 
 Three tabs sit beside the conversation:
 
-- **Recent issues**: the 30 that changed last, yours or everyone's. A line opens to the issue in full.
+- **Recent issues**: the 30 that changed last, yours or everyone's.
 - **Pinned issues**: the ones you starred, as they are in Linear now. The star is on each line of the panel, and on an issue opened in a conversation. Pins are yours and stay in Workstation: Linear doesn't see them.
 - **Changes in Linear**: every change teammates made there, who made it, and whether Linear confirmed it. A change that gets no answer isn't sent again. It is marked, so you can look at the issue.
+
+Press an issue in the first two to open it in full in the sheet beside the panel.
+
+A tab opened again shows what it read last, at once. Once that is over a minute old it is read again in the background while you look, and right away after a teammate changes something in Linear. The foot of each tab says when it was read, and its button reads it now.
 
 ## What it shows in a conversation
 
@@ -63,3 +67,5 @@ That lowers the risk and doesn't remove it: it can still message your other team
 ## Remove it
 
 In **Plugins**, open **Linear**, remove the key, then press **Remove**. You can also revoke the key in Linear.
+
+The icon is Linear's own, unchanged, from [its brand page](https://linear.app/brand). Linear and its logo belong to Linear, which didn't make or endorse this plugin.

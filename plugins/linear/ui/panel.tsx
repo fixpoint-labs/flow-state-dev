@@ -1,8 +1,9 @@
 /** What the three tabs in Linear Assistant's panel share: their frame, and how to add the key. */
-import { useEffect, useState, type ReactNode } from "react";
-import { errorText, Loading, Problem, Screen, useRun } from "@flow-state-dev/workstation/plugin-ui";
-import { useShown, type Shown } from "./api";
-import { Again, clock } from "./cards";
+import type { ReactNode } from "react";
+import { Loading, Problem, Screen, type WorkstationPanelTabProps } from "@flow-state-dev/workstation/plugin-ui";
+import { useShown, type Row, type Shown } from "./api";
+import { Again, clock, IssueWords, Pin } from "./cards";
+import { useAsk } from "./use-ask";
 import "./linear.css";
 
 /** A tab, once the plugin's own record is read. `needsKey`: it has nothing to show without one. */
@@ -33,35 +34,30 @@ function AddKey() {
   );
 }
 
-/** What the plugin's action answers, asked when the tab opens, whenever `when` changes, and on request. The last answer stays while the next is on its way. */
-export function useAsked<T extends { readonly at: number }>(action: string, input: Record<string, unknown>, when: unknown) {
-  const run = useRun("linear");
-  const [value, setValue] = useState<T>();
-  const [problem, setProblem] = useState<string>();
-  const [busy, setBusy] = useState(true);
-  const [turn, setTurn] = useState(0);
-  const asked = JSON.stringify(input);
-  useEffect(() => {
-    let left = false;
-    setBusy(true);
-    setProblem(undefined);
-    run<T>(action, JSON.parse(asked) as Record<string, unknown>)
-      .then((found) => left || setValue(found), (error: unknown) => left || setProblem(errorText(error)))
-      .finally(() => left || setBusy(false));
-    return () => void (left = true);
-  }, [run, action, asked, when, turn]);
-  const again = () => setTurn((now) => now + 1);
+/** What the plugin's action answers, with how it is told: nothing read yet, a read that failed, and when it was read. `when`: read again once it changes. */
+export function useAsked<T>(action: string, input: Record<string, unknown>, when?: string) {
+  const { value, failed, busy, at, again } = useAsk<T>("linear", action, input, { when });
   return {
     value,
-    waiting: value === undefined && problem === undefined,
-    problem: problem === undefined ? null : <Problem onRetry={again}>{problem}</Problem>,
-    foot: (
-      <footer>
-        {value === undefined ? null : `Read from Linear at ${clock(value.at)}`}
-        <button type="button" className="lin-tool" data-busy={busy} disabled={busy} onClick={again} aria-label="Read it from Linear again" title="Read it from Linear again">
-          <Again />
-        </button>
-      </footer>
+    waiting: value === undefined && failed === undefined,
+    problem: failed === undefined ? null : <Problem onRetry={again}>{failed}</Problem>,
+    button: (
+      <button type="button" className="lin-tool" data-busy={busy} disabled={busy} onClick={again} aria-label="Read it from Linear again" title="Read it from Linear again">
+        <Again />
+      </button>
     ),
+    read: at === undefined ? null : `Read from Linear at ${clock(at)}`,
   };
+}
+
+/** One issue of a tab's list: a card that opens it in the sheet, with its star over the card's corner. */
+export function IssueItem({ row, without, SheetItem }: { row: Row; without?: "assignee"; SheetItem: WorkstationPanelTabProps["SheetItem"] }) {
+  return (
+    <li className="lin-pinnable">
+      <SheetItem sheet="linear-issue" item={row.id}>
+        <IssueWords row={row} without={without} />
+      </SheetItem>
+      <Pin row={row} />
+    </li>
+  );
 }

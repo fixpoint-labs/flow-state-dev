@@ -1,6 +1,7 @@
 /** The `linear` example plugin's panels and cards, built as the app builds it, over the real host and a stand-in for Linear. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlowProvider } from "@flow-state-dev/react";
 import { callTool, closePlugins, loadScreen, openPlugin, say, scriptedModel } from "./example-plugin-host";
@@ -26,13 +27,21 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
+/** Workstation's own opens the sheet; this one says which it would open. */
+const SheetItem = ({ sheet, item, children }: { sheet: string; item?: string; children: ReactNode }) => (
+  <button type="button" data-opens={`${sheet} ${item}`}>
+    {children}
+  </button>
+);
+type TabOf = { SheetItem: typeof SheetItem };
+
 async function show(panel: string, key = KEY, steps = [say("Hello.")]) {
   vi.stubEnv("LINEAR_API_KEY", key);
-  const [app, Panel] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(steps).resolver }), loadScreen<object>(SLUG, `panel-${panel}.tsx`)]);
+  const [app, Panel] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(steps).resolver }), loadScreen<TabOf>(SLUG, `panel-${panel}.tsx`)]);
   const draw = () =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Panel />
+        <Panel SheetItem={SheetItem} />
       </FlowProvider>,
     );
   draw();
@@ -68,15 +77,67 @@ describe("linear panel", () => {
     await vi.waitFor(() => expect(pin.getAttribute("aria-pressed")).toBe("true"), soon);
     cleanup();
     linear.issues[0]!.title = "Checkout fails on any card";
-    const Pinned = await loadScreen<object>(SLUG, "panel-pinned.tsx");
+    const Pinned = await loadScreen<TabOf>(SLUG, "panel-pinned.tsx");
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Pinned />
+        <Pinned SheetItem={SheetItem} />
       </FlowProvider>,
     );
     expect(await screen.findByText("Checkout fails on any card", undefined, soon)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Pin ENG-1" }));
     expect(await screen.findByText(/Nothing is pinned yet/, undefined, soon)).toBeTruthy();
+  });
+
+  it("shows a tab opened again at once, and reads Linear again only when what it shows is over a minute old", async () => {
+    vi.stubEnv("LINEAR_API_KEY", KEY);
+    const [app, Recent] = await Promise.all([openPlugin(SLUG, { model: scriptedModel([]).resolver }), loadScreen<TabOf>(SLUG, "panel-recent.tsx")]);
+    function Tabs() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <button onClick={() => setOpen(!open)}>Other tab</button>
+          {open ? <Recent SheetItem={SheetItem} /> : null}
+        </>
+      );
+    }
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Tabs />
+      </FlowProvider>,
+    );
+    const awayAndBack = () => [0, 1].forEach(() => fireEvent.click(screen.getByText("Other tab")));
+    await screen.findByText("Checkout fails on an expired card", undefined, soon);
+    linear.issues[0]!.title = "Checkout fails on any card";
+    const asked = linear.calls.length;
+    awayAndBack();
+    expect(screen.getByText("Checkout fails on an expired card")).toBeTruthy();
+    await new Promise((done) => setTimeout(done, 400));
+    expect(linear.calls.length).toBe(asked);
+
+    const now = Date.now;
+    vi.spyOn(Date, "now").mockImplementation(() => now() + 61_000);
+    awayAndBack();
+    expect(screen.getByText("Checkout fails on an expired card")).toBeTruthy(); // Still there while it is read again.
+    expect(await screen.findByText("Checkout fails on any card", undefined, soon)).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it("opens an issue in the sheet, with what Linear says now", async () => {
+    linear.issues[0]!.description = "Pay with **an expired card**.";
+    const { app } = await show("recent");
+    const line = (await screen.findByText("Checkout fails on an expired card", undefined, soon)).closest("button")!;
+    expect(line.dataset.opens).toBe("linear-issue ENG-1");
+    expect(line.querySelector("button")).toBeNull();
+    cleanup();
+    const Sheet = await loadScreen<{ item: string }>(SLUG, "sheet-issue.tsx");
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Sheet item="ENG-1" />
+      </FlowProvider>,
+    );
+    expect((await screen.findByText("an expired card", undefined, soon)).tagName).toBe("B");
+    expect(screen.getByRole("heading", { level: 3 }).textContent).toBe("ENG-1 Checkout fails on an expired card");
+    expect(screen.getByRole("button", { name: "Pin ENG-1" })).toBeTruthy();
   });
 
   it("keeps a pin Linear no longer has, or has under another number, and says so", async () => {

@@ -167,30 +167,36 @@ export function useAgain<T extends { readonly at: number }>(value: T, action: st
   return { now, button, problem: problem === undefined ? null : <Problem onRetry={() => void again()}>{problem}</Problem>, read: `Read from Linear at ${read}`, busy, again };
 }
 
-/** One issue on one line, its status at the end. It opens to the issue in full. `without` leaves out what its group says, and `pin` puts its pin beside it. */
-export function IssueLine({ row, without, note, pin = false }: { row: Row; without?: string; note?: string; pin?: boolean }) {
+/** An issue's number and title, with its status at the end. `without` leaves out what its group says. */
+export const IssueWords = ({ row, without, note }: { row: Row; without?: string; note?: string }) => (
+  <>
+    <span className="lin-id">{row.id}</span>
+    <span className="lin-title">{row.title}</span>
+    <span className="lin-end">
+      {note === undefined ? <Due row={row} /> : <span className="lin-due" data-late>{note}</span>}
+      {without === "assignee" || row.assignee === null ? null : <span className="lin-who">{row.assignee}</span>}
+      {without === "priority" ? null : <Priority priority={row.priority} />}
+      {without === "status" ? null : <Status status={row.status} type={row.type} />}
+    </span>
+  </>
+);
+
+/** One issue on one line of a card. It opens to the issue in full, in place. */
+export function IssueLine({ row, without, note }: { row: Row; without?: string; note?: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <li className="lin-issue" data-pin={pin}>
+    <li className="lin-issue">
       <button type="button" className="lin-line" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="lin-id">{row.id}</span>
-        <span className="lin-title">{row.title}</span>
-        <span className="lin-end">
-          {note === undefined ? <Due row={row} /> : <span className="lin-due" data-late>{note}</span>}
-          {without === "assignee" || row.assignee === null ? null : <span className="lin-who">{row.assignee}</span>}
-          {without === "priority" ? null : <Priority priority={row.priority} />}
-          {without === "status" ? null : <Status status={row.status} type={row.type} />}
-        </span>
+        <IssueWords row={row} without={without} note={note} />
         <Chevron open={open} />
       </button>
-      {pin ? <Pin row={row} /> : null}
-      {open ? <Details row={row} pin={!pin} /> : null}
+      {open ? <Details row={row} /> : null}
     </li>
   );
 }
 
 /** An issue of a list, read in full once it is opened. */
-export function Details({ row: { id }, pin = true }: { row: Row; pin?: boolean }) {
+export function Details({ row: { id } }: { row: Row }) {
   const run = useRun("linear");
   const [asked, setAsked] = useState<{ issue?: IssueValue; problem?: string }>({});
   const ask = useCallback(async () => {
@@ -200,7 +206,7 @@ export function Details({ row: { id }, pin = true }: { row: Row; pin?: boolean }
   useEffect(() => void ask(), [ask]);
   return (
     <div className="lin-details">
-      {asked.issue !== undefined ? <Issue issue={asked.issue} link pin={pin} /> : asked.problem !== undefined ? <Problem onRetry={() => void ask()}>{asked.problem}</Problem> : <p className="lin-soft">Reading {id}…</p>}
+      {asked.issue !== undefined ? <Issue issue={asked.issue} link /> : asked.problem !== undefined ? <Problem onRetry={() => void ask()}>{asked.problem}</Problem> : <p className="lin-soft">Reading {id}…</p>}
     </div>
   );
 }
@@ -262,7 +268,7 @@ function Part({ title, note, children }: { title: string; note?: string; childre
 }
 
 /** An issue in full: its facts, what it says, and what it hangs together with. */
-export function Issue({ issue, link = false, pin = false }: { issue: IssueValue; link?: boolean; pin?: boolean }) {
+export function Issue({ issue, link = false }: { issue: IssueValue; link?: boolean }) {
   const [whole, setWhole] = useState(false);
   const long = issue.description.length > 400 || issue.description.split("\n").length > 8;
   const subs = issue.subs.filter((row) => row.type !== "canceled" && row.type !== "duplicate");
@@ -344,7 +350,7 @@ export function Issue({ issue, link = false, pin = false }: { issue: IssueValue;
       {link ? (
         <div className="lin-soft lin-foot">
           <InLinear url={issue.url}>Open {issue.id} in Linear</InLinear>
-          {pin ? <Pin row={issue} /> : null}
+          <Pin row={issue} />
         </div>
       ) : null}
     </div>

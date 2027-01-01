@@ -5,7 +5,7 @@ import { defineKit } from "@flow-state-dev/core";
 import { createFlow } from "./flow";
 import { linearConnector } from "./tools";
 
-const WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs" } } as const;
+const WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs", sheets: "workstation.sheets" } } as const;
 const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } } as const;
 const CONNECTORS = { kitName: "connectors", slots: { connectors: "connectors.connectors" } } as const;
 const CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } } as const;
@@ -29,6 +29,7 @@ export default defineKit({
         "linear-pinned": { title: "Pinned issues", order: 2, icon: "star", worker, entry: ui("panel-pinned.tsx") },
         "linear-changes": { title: "Changes in Linear", order: 3, icon: "clipboard-list", worker, entry: ui("panel-changes.tsx") },
       },
+      [WORKSTATION.slots.sheets]: { "linear-issue": { title: "Issue", entry: ui("sheet-issue.tsx") } },
       [CARDS.slots.renderers]: Object.fromEntries(["issues", "issue", "progress", "activity", "change"].map((name) => [`data:linear:${name}`, { entry: ui(`card-${name}.tsx`) }])),
     };
   },

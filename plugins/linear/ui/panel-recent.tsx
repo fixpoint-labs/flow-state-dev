@@ -1,9 +1,9 @@
 /** The issues that changed last, in Linear Assistant's panel (`workstation.panelTabs`). */
 import { useState } from "react";
-import { Loading } from "@flow-state-dev/workstation/plugin-ui";
+import { Loading, type WorkstationPanelTabProps } from "@flow-state-dev/workstation/plugin-ui";
 import type { Listed, Row, Shown } from "./api";
-import { day, daysTo, IssueLine } from "./cards";
-import { Panel, useAsked } from "./panel";
+import { day, daysTo } from "./cards";
+import { IssueItem, Panel, useAsked } from "./panel";
 
 const MOST = 30;
 const WHOSE = { mine: "Assigned to me", all: "Everyone's" } as const;
@@ -11,8 +11,8 @@ type Whose = keyof typeof WHOSE;
 /** Which of the two was last chosen in this browser. */
 const CHOSEN = "linear:recent";
 
-export default function RecentPanel() {
-  return <Panel>{(shown) => <Recent shown={shown} />}</Panel>;
+export default function RecentPanel({ SheetItem }: WorkstationPanelTabProps) {
+  return <Panel>{(shown) => <Recent shown={shown} SheetItem={SheetItem} />}</Panel>;
 }
 
 /** The days, newest first, with the issues that last changed on each. */
@@ -27,11 +27,11 @@ function byDay(rows: readonly Row[]): [string, Row[]][] {
   return [...days];
 }
 
-function Recent({ shown }: { shown: Shown }) {
+function Recent({ shown, SheetItem }: { shown: Shown; SheetItem: WorkstationPanelTabProps["SheetItem"] }) {
   const [whose, setWhose] = useState<Whose>(() => (localStorage.getItem(CHOSEN) === "all" ? "all" : "mine"));
   const query = { view: { type: "All" }, orderBy: "updatedAt", ...(whose === "mine" ? { filter: { assignee: { $is: "current" } } } : {}) };
   // A change made here settles first as unsure, then as done: read again at each.
-  const { value, waiting, problem, foot } = useAsked<Listed>("list", { query, first: MOST }, shown.changes.map((one) => one.id + one.outcome).join());
+  const { value, waiting, problem, read, button } = useAsked<Listed>("list", { query, first: MOST }, shown.changes.map((one) => one.id + one.outcome).join());
   return (
     <>
       <label className="lin-by">
@@ -56,14 +56,17 @@ function Recent({ shown }: { shown: Shown }) {
       {byDay(value?.issues ?? []).map(([title, rows]) => (
         <section key={title}>
           <h4>{title}</h4>
-          <ul className="lin-lines">
+          <ul className="lin-items">
             {rows.map((row) => (
-              <IssueLine key={row.id} row={row} pin without={whose === "mine" ? "assignee" : undefined} />
+              <IssueItem key={row.id} row={row} without={whose === "mine" ? "assignee" : undefined} SheetItem={SheetItem} />
             ))}
           </ul>
         </section>
       ))}
-      {foot}
+      <footer>
+        {read}
+        {button}
+      </footer>
     </>
   );
 }

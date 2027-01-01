@@ -414,7 +414,7 @@ var made;
 var linearConnector = () => made ??= connect(keyOf());
 
 // ../../plugins/linear/kit/index.ts
-var WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs" } };
+var WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs", sheets: "workstation.sheets" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var CONNECTORS = { kitName: "connectors", slots: { connectors: "connectors.connectors" } };
 var CARDS2 = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } };
@@ -434,6 +434,7 @@ var index_default = defineKit({
         "linear-pinned": { title: "Pinned issues", order: 2, icon: "star", worker, entry: ui("panel-pinned.tsx") },
         "linear-changes": { title: "Changes in Linear", order: 3, icon: "clipboard-list", worker, entry: ui("panel-changes.tsx") }
       },
+      [WORKSTATION.slots.sheets]: { "linear-issue": { title: "Issue", entry: ui("sheet-issue.tsx") } },
       [CARDS2.slots.renderers]: Object.fromEntries(["issues", "issue", "progress", "activity", "change"].map((name) => [`data:linear:${name}`, { entry: ui(`card-${name}.tsx`) }]))
     };
   },

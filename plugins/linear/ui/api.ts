@@ -1,5 +1,6 @@
 /** The plugin's data as its screens read it. Written again here: a screen can't import `kit/`. */
 import { useLive } from "@flow-state-dev/workstation/plugin-ui";
+import { useLast } from "./use-ask";
 
 export interface Change {
   readonly id: string;
@@ -26,7 +27,11 @@ export const OUTCOME = {
   unsure: "Linear didn't confirm this. Look at the issue to see if it was made.",
 } as const;
 
-export const useShown = () => useLive<Shown>("linear", "show");
+/** The plugin's own record, live. A tab opened again shows the last one until the first read is in. */
+export function useShown() {
+  const live = useLive<Shown>("linear", "show");
+  return { ...live, value: useLast("linear show", live.value) };
+}
 
 /** One issue in a list. */
 export interface Row {

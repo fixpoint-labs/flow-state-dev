@@ -144,23 +144,38 @@
   background: transparent;
   color: var(--blue);
 }
-/* The star ends the line here, and there is no room for both. */
-.lin-issue[data-pin="true"] > .lin-line > .lin-chevron {
-  display: none;
-}
-.lin-issue[data-pin="true"] {
+/* A tab's issues: cards of the panel's own, each with its star over the corner, as a button can't be in a button */
+.lin-items {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0 var(--s1);
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.lin-issue[data-pin="true"] > :first-child {
-  flex: 1 1 0;
-  min-width: 0;
+.lin-pinnable {
+  position: relative;
 }
-.lin-issue[data-pin="true"] > :not(:first-child, .lin-pin) {
-  flex: 1 0 100%;
-  min-width: 0;
+.lin-pinnable > button:first-child {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+}
+.lin-pinnable .lin-end {
+  margin: 0 26px 0 auto;
+}
+.lin-pinnable .lin-title {
+  flex-basis: 100%;
+  order: 1;
+  white-space: normal;
+}
+.lin-pinnable > .lin-plain {
+  padding: var(--s2) 34px var(--s2) var(--s3);
+}
+.lin-pinnable > .lin-pin {
+  position: absolute;
+  top: 6px;
+  right: 6px;
 }
 
 /* One issue on one line */
