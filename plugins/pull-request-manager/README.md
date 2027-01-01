@@ -7,7 +7,7 @@ Shows which open pull requests can be merged and what each of the others still n
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/pull-request-manager --out /tmp`
-2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/pull-request-manager-1.5.0.fsd-plugin`, then **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/pull-request-manager-1.5.1.fsd-plugin`, then **Approve and restart**.
 3. Open **Pull Request Manager** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample, name a GitHub repository, and press **Show its pull requests**. It uses the GitHub sign-in Workstation already has.
 

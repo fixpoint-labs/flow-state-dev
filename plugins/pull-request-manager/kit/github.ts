@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
 import { mapLimit } from "@flow-state-dev/core/helpers";
-import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { readOperatorGitHubToken } from "@flow-state-dev/github";
 import { kindOf, MOST, type Pull, repositoryIn, touchesOf, type Whose } from "../ui/rules";
 import type { Changed } from "./change";
 import { endOf, type Failure } from "./fix";

@@ -356,7 +356,7 @@ import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
 import { mapLimit } from "@flow-state-dev/core/helpers";
-import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { readOperatorGitHubToken } from "@flow-state-dev/github";
 var Unread = class extends Error {
 };
 var TooMuch = class extends Error {
