@@ -748,7 +748,7 @@ import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
 import { mapLimit } from "@flow-state-dev/core/helpers";
-import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { readOperatorGitHubToken } from "@flow-state-dev/github";
 var Unread = class extends Error {
 };
 var SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Workstation.";

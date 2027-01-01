@@ -17,7 +17,7 @@ Last week's report is there when you open the page, and your past reports are in
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/weekly-report --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-2.4.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Plugins** on the left rail and press **Install plugin**. Add `/tmp/weekly-report-2.4.1.fsd-plugin`, approve it and restart.
 3. Press **Weekly Report** on the left rail, then **Show me a sample**. **Remove sample** takes you back.
 4. Check the repository. It is filled in when your project's folder comes from GitHub. Press **Write last week's report**.
 5. Press a number behind a line. It opens the pull request.
@@ -49,4 +49,4 @@ This page stays the home of all your reports, and always shows them as they were
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. Nothing keeps running. The reports stay in the app's own store, and nothing shows them, so copy the ones you want to keep first. What is in Artifacts stays there.
+Open **Plugins** on the left rail, pick Weekly Report and remove it. Nothing keeps running. The reports stay in the app's own store, and nothing shows them, so copy the ones you want to keep first. What is in Artifacts stays there.

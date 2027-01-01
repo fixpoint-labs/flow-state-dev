@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
 import { mapLimit } from "@flow-state-dev/core/helpers";
-import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { readOperatorGitHubToken } from "@flow-state-dev/github";
 import { areaOf, DAY, endOf, firstWords, isRead, kindOf, type Merged, MOST, plainBody, type Pull, type Report, repositoryIn, startOf } from "../ui/rules";
 
 /** GitHub can't be read, in words for the user. */
