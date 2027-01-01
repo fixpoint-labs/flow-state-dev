@@ -92,7 +92,7 @@ Updates happen at one moment, before any plugin loads. If a new version then sto
 | `app-folder-trust` · each enable's hash and source | **Extends.** They already tell an unchanged copy from a changed one. The per-plugin switch joins them |
 | `startPlugins` and the restart's put-back | **Builds on, unchanged.** They turn off a plugin that stops the start. Neither restores files, and this doesn't either |
 | `packPlugin`'s rule for which files ship | **Builds on.** The folder holds more than ships |
-| FIX-3173 and FIX-3227: nothing is enabled until the operator approves its hash | **Amended** by [D1](DECISIONS.md#d1), for this folder's plugins only |
+| FIX-3173, FIX-3227 and the project's PD-6 (#6318): nothing is enabled until the operator approves its hash | **Amended** by [D1](DECISIONS.md#d1), for plugins from Workstation's own checkout only. PD-6 still holds for a project folder's `.flow-state/plugins`. If D1 is signed, PD-6 gets one line saying so |
 | `docs/objectives.md`: no "plugin registry, marketplace or discovery service" | **Kept.** This lists our own folder. The line will say so |
 | Anything else that updates a plugin | **None.** Searched `update`, `newer`, `semver`, `latest` in `packages/app` and `packages/workstation` |
 
@@ -115,7 +115,7 @@ Updates happen at one moment, before any plugin loads. If a new version then sto
 
 **[The goal](#the-goal-and-how-well-know-its-met), at that size:** from a checkout only. If wrong: desktop and npm users see no difference until FIX-3399.
 
-**[The debt](#whats-already-here-and-the-debt), up slightly:** one path that enables plugin code without a yes. If wrong: the security page has an exception to explain.
+**[The debt](#whats-already-here-and-the-debt), up slightly:** one path that enables plugin code without a yes. If wrong: the security model map (#6550) has an exception to explain, and that is where it goes.
 
 1. **[D1](DECISIONS.md#d1) · A new version from the folder goes in without asking, unless it asks for something new.** If wrong: plugin code runs that nobody looked at on that machine.
 2. **[D2](DECISIONS.md#d2) · Updates go in when Workstation next starts; it never restarts itself.** If wrong: a Workstation left running for a week is a week behind.
