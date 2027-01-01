@@ -3,6 +3,7 @@
  * user set for it. A tool the server marks as reading runs by itself, any other asks the user first,
  * and the user can change that for each one, or turn it off.
  */
+import { Validator, type Schema, type SchemaDraft } from "@cfworker/json-schema";
 import { defineMixin, FlowError, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
 import { logicalBlockIdOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
@@ -112,6 +113,24 @@ function callIdOf(ctx: BlockContext): string {
   return id;
 }
 
+/**
+ * What is wrong with `args` by the JSON Schema the model was given, or undefined. The `additionalProperties`
+ * at its top is the MCP client's own, not the service's, so it isn't held against a call. Nor is a `format`, such
+ * as `uuid`, which JSON Schema leaves as a note by default: a connector's own `run` may take a wider one. A schema
+ * that can't be checked refuses nothing: the service has the last word.
+ */
+function misfit(schema: Args | undefined, args: Args): string | undefined {
+  if (schema === undefined) return undefined;
+  const { additionalProperties: _client, ...own } = schema;
+  const draft: SchemaDraft = /draft-0?([47])\b/.exec(String(own.$schema))?.[1] as SchemaDraft | undefined ?? (String(own.$schema).includes("2019-09") ? "2019-09" : "2020-12");
+  try {
+    const { valid, errors } = new Validator(JSON.parse(JSON.stringify(own, (key, value: unknown) => (key === "format" && typeof value === "string" ? undefined : value))) as Schema, draft, false).validate(args);
+    return valid ? undefined : errors.slice(0, 10).map(({ instanceLocation, error }) => `- ${instanceLocation}: ${error}`).join("\n");
+  } catch {
+    return undefined;
+  }
+}
+
 /** How long a failed connection is left alone by the turns that want its tools: each step of a turn asks for them. */
 const RETRY_AFTER_MS = 60_000;
 
@@ -161,6 +180,8 @@ export function defineConnector({ name, title, server, tools: picked, resources:
   const held = (tool: GeneratorTool, own: string, readOnly: boolean): GeneratorTool => {
     const { prompt, run, inputSchema } = optionsOf(own);
     const label = wordsOf(own);
+    const given = tool.inputSchema as unknown as { jsonSchema?: Args };
+    const schema = inputSchema === undefined ? given : { ...given, jsonSchema: inputSchema(given.jsonSchema ?? { type: "object" }) };
     const guard = handler({
       name: tool.name,
       description: `${tool.description ?? label}${readOnly ? "" : " The user may be asked to approve it first."}`,
@@ -176,6 +197,10 @@ export function defineConnector({ name, title, server, tools: picked, resources:
         const asked = Object.hasOwn(record.asked, id);
         if (!asked && permission === "off") throw refusal(`The user turned this tool of ${title} off. Nothing was sent.`);
         const asks = asked || permission === "ask";
+        // Before the user is asked: a yes to a call the service would refuse is worth nothing. A read nobody is asked about
+        // goes as it is, and the service answers for itself.
+        const wrong = asked || (readOnly && !asks) ? undefined : misfit(schema.jsonSchema, args);
+        if (wrong !== undefined) throw refusal(`${title} doesn't take these arguments, so nothing was sent. Correct them and call it again.\n${wrong}`);
         if (asks) {
           const words = prompt === undefined ? `Use ${title}: ${label}?\n\n${shownWhole(JSON.stringify(args, null, 2))}` : await prompt(args, ctx);
           await waitOnUser(ctx, id, askedName(name, own));
@@ -197,8 +222,6 @@ export function defineConnector({ name, title, server, tools: picked, resources:
         return run === undefined ? send(args) : run(args, { ctx, id, approved: asks, send });
       },
     });
-    const given = tool.inputSchema as unknown as { jsonSchema?: Args };
-    const schema = inputSchema === undefined ? given : { ...given, jsonSchema: inputSchema(given.jsonSchema ?? { type: "object" }) };
     return Object.assign(guard, { inputSchema: schema, [MCP_TOOL_META]: getMcpToolMeta(tool) }) as unknown as GeneratorTool;
   };
 
