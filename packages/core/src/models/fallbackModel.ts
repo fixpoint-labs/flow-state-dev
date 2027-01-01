@@ -7,7 +7,7 @@ import type {
 } from "../types";
 import type { ModelGroupDefaults, ModelRetryPolicy } from "./types";
 import { deepMerge } from "../helpers/deep-merge";
-import { NOT_ALLOWED } from "./providerDetection";
+import { NOT_ALLOWED } from "./model-list";
 import { providerAttachmentAccepts } from "./attachment-accepts";
 import { attemptUsageOf, isNoRestart, setAttemptUsage } from "./step-attempt";
 import { isRetryableError, namedRetryWaitMs } from "./retry-rules";

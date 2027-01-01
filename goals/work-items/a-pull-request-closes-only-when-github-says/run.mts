@@ -3,39 +3,21 @@
  * says after every task on it is cancelled, and which only GitHub's merge or close ends. Legs,
  * signal and the controls are in goal.md.
  *
- * Workstation's own host (`host.mts`) over HTTP, with a scripted harness, against a scripted GitHub
+ * Workstation's own host (`goals/lib/pull-requests`) over HTTP, with a scripted harness, against a scripted GitHub
  * (`goals/lib/scripted-github.mts`) it hears by its own poll. The one change to the host is the
  * poll's interval: a minute, not five.
  *
  * Run: pnpm tsx goals/work-items/a-pull-request-closes-only-when-github-says/run.mts
  */
-import { execFileSync, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { PullRequestFacts } from "@flow-state-dev/github/browser";
-import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
-import { taskActionName } from "@flow-state-dev/orchestration/inbox";
 import { lookAtWorkItem, workItemView, type WorkItem } from "@flow-state-dev/work-items/browser";
-import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { goal, here, type LegContext } from "../../lib/goal.mts";
-import { assertPatched, freePort, intentFreeEnv, loadFixture, modulePatchEnv, REPO_ROOT, repoPath, sleep, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
-import { scriptedGitHub, type ScriptedGitHub } from "../../lib/scripted-github.mts";
-import { signedInClient } from "../../workstation-lab/lab.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
+import { loadFixture, sleep, type ModulePatch } from "../../lib/index.mts";
+import { pullRequestHost, QUIET_MS, STEP_MS, word, type PullRequestFixture } from "../../lib/pull-requests/workstation.mts";
+import type { ScriptedGitHub } from "../../lib/scripted-github.mts";
 
-const fixture = loadFixture<{ filer: string; coder: string; owner: string; task: { title: string; goal: string } }>(import.meta.url);
-/** How long a step may take: a run, or a poll and the look it brings. */
-const STEP_MS = 4 * 60_000;
-/** Longer than two polls: what an absence is watched for. */
-const QUIET_MS = 130_000;
-const BOARD = "tasks";
+const fixture = loadFixture<PullRequestFixture>(import.meta.url);
 const PULL_REQUEST = "pull-request";
-
-/** The host's poll runs each minute, not each five; nothing else of it changes. */
-const MINUTE_POLL: ModulePatch[] = [
-  { module: "packages/workforce/src/routines/keys.ts", from: "ROUTINE_CADENCES = \\[5,", to: "ROUTINE_CADENCES = [1, 5," },
-  { module: "packages/workforce/src/routines/routines-options.ts", from: "everyMinutes \\?\\? 5", to: "everyMinutes ?? 1" },
-];
 const ITEM_FOLLOW = "packages/github/src/pull-request-item.ts";
 /** What each control changes in the host, beside the poll. */
 const CONTROLS: Record<string, ModulePatch[]> = {
@@ -51,92 +33,18 @@ const CONTROLS: Record<string, ModulePatch[]> = {
 
 type Json = Record<string, any>;
 type Item = WorkItem<PullRequestFacts>;
-interface Filed {
-  task: string;
-  /** What the task's pull request title ends with. */
-  word: string;
-}
 
-const word = () => randomBytes(4).toString("hex");
 const keyOf = (gh: ScriptedGitHub, n: number) => `github.com/${gh.repo}/${n}`;
 
-async function setup({ scratch, defer, say, until, control }: LegContext) {
-  const checks = [`ci / ${word()}`, `ci / ${word()}`] as const;
-  const mergedAtOnce = `at-once-${word()}`;
-  const gh = await scriptedGitHub(join(scratch, "github"), checks, { "README.md": "# App\n" }, (title) => title.endsWith(mergedAtOnce));
-  defer(() => gh.close());
-  const [home, data, workdir, folder] = [join(scratch, "home"), join(scratch, "data"), join(scratch, "workdir"), join(scratch, "folder")];
-  mkdirSync(home, { recursive: true });
-  mkdirSync(data, { recursive: true });
-  // The coder that runs on the scripted harness: a worker of the folder's own.
-  const worker = join(folder, "workforce", "org", "workers", fixture.coder);
-  mkdirSync(worker, { recursive: true });
-  writeFileSync(join(worker, "WORKER.md"), "---\ndescription: Runs coding tasks on the scripted harness.\nflow: coder\nharness: goal-coder\n---\n\nYou run coding tasks.\n");
-  writeFileSync(join(home, ".gitconfig"), gh.gitconfig);
-  const gitEnv = { ...process.env, HOME: home, GIT_CONFIG_COUNT: "0" };
-  execFileSync("git", ["clone", "-q", `https://github.com/${gh.repo}.git`, workdir], { env: gitEnv, stdio: "pipe" });
-
-  const port = await freePort();
-  const origin = `http://127.0.0.1:${port}`;
-  const mark = join(scratch, "patched.txt");
-  const modelLog = join(scratch, "models.jsonl");
-  const patches = [...MINUTE_POLL, ...CONTROLS[control]!];
-  const env = intentFreeEnv(gitEnv, {
-    GOAL_CONTROL: "", GH_TOKEN: "", PATH: `${gh.bin}:${process.env.PATH ?? ""}`,
-    GITHUB_TOKEN: gh.operatorToken, GOAL_AGENT_GITHUB_TOKEN: gh.agentToken, GITHUB_REVIEWERS: gh.operator, GOAL_GITHUB_API: gh.api, GOAL_PR_REPO: gh.repo,
-    GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_FOLDER: folder, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_MODEL_LOG: modelLog,
-    AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "",
-    ...modulePatchEnv(patches, REPO_ROOT, mark),
-  });
-  let log = "";
-  const child = spawn(repoPath("node_modules", ".bin", "tsx"), [here(import.meta.url, "host.mts")], { cwd: workdir, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-  for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk: Buffer) => {
-    log += chunk.toString();
-    appendFileSync(join(scratch, "host.log"), chunk);
-  });
-  defer(() => stopProcessGroup(child));
-  await until(() => child.exitCode !== null || fetch(`${origin}/api/flows`).then((r) => r.ok, () => false), (up) => up, { ms: 120_000 });
-  if (child.exitCode !== null || !log.includes("ready on")) throw new Error(`setup: the host didn't start; log tail:\n${log.slice(-3000)}`);
-  assertPatched(patches, REPO_ROOT, mark);
-  say(`Workstation on ${origin}, GitHub on ${gh.api}; scratch ${scratch}`);
-
-  const alice = signedInClient(fixture.owner, origin);
-  const conversation = await createWorkforceClient(alice).ensureWorkerSession({ worker: fixture.filer });
-  const flow = conversation.flowId ?? conversation.flowKind;
-  const act = async (action: Parameters<typeof taskActionName>[0], input: unknown): Promise<any> => {
-    const sent = await alice.flow(flow).send(taskActionName(action, BOARD), input as never, { sessionId: conversation.id });
-    const done = (await sent.wait()) as { id?: string };
-    return (await alice.sessions.requests(conversation.id, { limit: 50, includeResultOutput: true })).find((request) => request.id === done.id)?.result?.output;
-  };
-  const task = async (id: string): Promise<Json> => ((await alice.view(codingBoardViewRef(), { sessionId: conversation.id })).value as Json[]).find((entry) => entry.id === id) ?? {};
-  const file = async (plan: "opens" | "again", about: string): Promise<Filed> => {
-    const filed = await act("createTask", { assignee: fixture.coder, title: fixture.task.title, goal: `${fixture.task.goal} [[goal ${plan} ${about}]]` });
-    if (filed?.ok !== true) throw new Error(`createTask refused: ${JSON.stringify(filed)}`);
-    return { task: filed.taskId as string, word: about };
-  };
-  /** Every entry of one of the caller's own resources, through the route a browser reads it by. */
-  const entries = async (path: string): Promise<Json[]> => {
-    const res = await fetch(`${origin}/api/flows/${path}`, { headers: { "x-user": fixture.owner } });
-    if (!res.ok) throw new Error(`${path} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
-    return ((await res.json()) as { items: Array<{ value: Json }> }).items.map((entry) => entry.value);
-  };
-
+async function setup(ctx: LegContext) {
+  const host = await pullRequestHost(ctx, fixture, { patches: CONTROLS[ctx.control]! });
   return {
-    gh, checks, mergedAtOnce, alice, file, task,
-    opens: () => file("opens", word()),
-    cancel: (id: string) => act("updateTask", { id, status: "cancelled" }),
-    /** The number of the pull request `filed` opened, once it's there. */
-    pullOf: async (filed: Filed): Promise<number> => {
-      const found = await until(() => gh.pulls().find((pr) => pr.title.endsWith(filed.word)), (pr) => pr !== undefined, { ms: STEP_MS, every: 1_000 });
-      if (found === undefined) throw new Error(`no pull request "${filed.word}" was opened; host log tail:\n${log.slice(-2000)}`);
-      return found.number;
-    },
+    ...host,
     /** Pull request `n`'s item as a screen reads it, which looks at nothing. */
-    item: async (n: number): Promise<Item | null> => (await alice.view(workItemView<PullRequestFacts>(), { type: PULL_REQUEST, key: keyOf(gh, n) })).value,
+    item: async (n: number): Promise<Item | null> => (await host.alice.view(workItemView<PullRequestFacts>(), { type: PULL_REQUEST, key: keyOf(host.gh, n) })).value,
     /** Whether an item's own follow of pull request `n` is on. */
     followed: async (n: number): Promise<boolean> =>
-      (await entries(`resources/user/${encodeURIComponent("workforce/subscriptions/*")}/entries?limit=100`)).some((entry) => entry.readsSource === true && entry.enabled === true && String(entry.thread).endsWith(`#${n}`)),
-    modelCalls: (): Json[] => (existsSync(modelLog) ? readFileSync(modelLog, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as Json) : []),
+      (await host.entries(`resources/user/${encodeURIComponent("workforce/subscriptions/*")}/entries?limit=100`)).some((entry) => entry.readsSource === true && entry.enabled === true && String(entry.thread).endsWith(`#${n}`)),
     /** What legs a and b leave for c. */
     shared: { n: 0, tasks: [] as string[] },
   };

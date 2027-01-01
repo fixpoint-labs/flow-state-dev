@@ -62,7 +62,7 @@ describe("a message the worker sent", () => {
       openMessage: (m) => void opened.push(m),
     });
     const line = screen.getByRole("button", { name: "Messaged writer: Draft it." });
-    expect(line.querySelector("[data-sent-status]")?.textContent).toBe("replied");
+    expect(line.closest("[data-line=sent]")!.querySelector("[data-task-status]")?.textContent).toBe("replied");
     fireEvent.click(line);
     expect(opened).toEqual([{ to: WRITER, messageId: "msg_1", text: "Draft it." }]);
   });
@@ -70,7 +70,7 @@ describe("a message the worker sent", () => {
   it("says one it couldn't send wasn't sent, and why, and opens nothing", () => {
     drawLines(linesOf([sent("s", "q1", { to: WRITER, text: "Hi.", refused: "no_worker: Nothing was sent." })]), { nameOf: () => "writer", openMessage: () => undefined });
     // Its only button unfolds it in place, to why.
-    const fold = screen.getByRole("button", { name: "Not sent to writer: Hi." });
+    const fold = screen.getByRole("button", { name: "Show details: Not sent to writer: Hi." });
     expect(fold.getAttribute("aria-expanded")).toBe("false");
     const line = document.querySelector("[data-line=sent]")!;
     expect(line.getAttribute("data-state")).toBe("refused");
@@ -83,7 +83,7 @@ describe("a message the worker sent", () => {
     // Neither went to a worker, so neither has an exchange to open: each only unfolds in place.
     const buttons = screen.getAllByRole("button");
     expect(buttons.every((button) => button.hasAttribute("aria-expanded"))).toBe(true);
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Messaged task task_42: Done yet?", "Messaged conversation s_other: FYI"]);
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual(["Show details: Messaged task task_42: Done yet?", "Show details: Messaged conversation s_other: FYI"]);
   });
 });
 
@@ -97,11 +97,13 @@ describe("a message another worker sent", () => {
     expect(line.textContent).toContain("Nov 12");
   });
 
-  it("a reply to one this worker sent is a quiet line saying who replied, the reply folded away", () => {
+  it("a reply to one this worker sent is one quiet line that says who replied, and opens to the words", () => {
     drawLines(linesOf([received("c", "q1", { id: "msg_2", from: WRITER, text: "Nov 12", inReplyTo: "msg_1", budget: 3 })]), { nameOf: () => "writer" });
     const line = screen.getByRole("region", { name: "Reply from writer" });
     expect(line.textContent).toContain("writer replied");
     expect(line.textContent).not.toContain("Nov 12");
+    fireEvent.click(within(line).getByRole("button", { name: "Show writer's reply" }));
+    expect(line.textContent).toContain("Nov 12");
   });
 });
 

@@ -19,11 +19,13 @@ import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
 import { TaskCard } from "../src/components/TaskCard";
+import { setConversationLook } from "../src/lib/conversation-look";
 import { lookOf } from "../src/lib/looks";
 import { scriptedServer } from "./scripted-server";
 import { codingTask, hold, Refused, stubServer, TestProvider, type Posted, POPUP_READ } from "./stub-server";
 
 afterEach(() => {
+  setConversationLook({ size: "line" });
   cleanup();
   window.localStorage.clear();
   window.history.replaceState(null, "", "/");
@@ -343,6 +345,7 @@ describe("accepting a coding task's review says where its work goes", () => {
   }, 20_000);
 
   it("says on its card where a coding task works and goes, until it lands", () => {
+    setConversationLook({ size: "large" });
     const goes = (destination: CodingBoardTask["destination"], more: Partial<CodingBoardTask> = {}) => {
       const task = codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", destination, ...more });
       const { container, unmount } = render(<TaskCard task={task} coding nameOf={(id) => id} onOpen={() => {}} />);
@@ -360,7 +363,8 @@ describe("accepting a coding task's review says where its work goes", () => {
     expect(goes(null)).toBeUndefined();
   });
 
-  it("names where an accepted task's work landed on its line in the thread", () => {
+  it("names where an accepted task's work landed on its card in the thread", () => {
+    setConversationLook({ size: "large" });
     const landed = codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", status: "done", landed: { kind: "pull-request", url: "https://github.com/acme/relay/pull/7", number: 7, branch: BRANCH, base: "main" } });
     const { container } = render(<TaskCard task={landed} coding nameOf={(id) => id} onOpen={() => {}} />);
     expect(container.querySelector("[data-task-landed]")?.textContent).toBe("PR #7");
