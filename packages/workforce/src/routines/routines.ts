@@ -62,7 +62,8 @@ import {
   DECLARED_ROUTINE_KEY_PREFIX,
   EVENT_ROUTINE_PREFIX,
   ROUTINE_CADENCES,
-  ROUTINE_VERBS
+  ROUTINE_VERBS,
+  ROUTINES_MIXIN
 } from "./keys";
 import { listedRoutineSchema, routineMakerSchema, viewedRoutineSchema, type ListedRoutine, type RoutineFollow, type RoutineMaker, type ViewedRoutine } from "./listed-routine";
 import { routineProvidersOf } from "./routines-options";
@@ -844,11 +845,11 @@ function buildRoutinesMixin(installation: WorkerInstallation) {
   const verbs = workerRoutineVerbs(installation);
   const tools = [verbs.listRoutines, verbs.saveRoutine, verbs.pauseRoutine, verbs.deleteRoutine];
   return defineMixin({
-    name: "routines",
+    name: ROUTINES_MIXIN.name,
     resources: verbs.resources,
     presets: {
-      tools: { tools },
-      default: ["tools"]
+      [ROUTINES_MIXIN.preset]: { tools },
+      default: [ROUTINES_MIXIN.preset]
     }
   });
 }

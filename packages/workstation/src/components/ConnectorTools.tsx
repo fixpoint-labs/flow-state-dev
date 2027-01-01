@@ -22,27 +22,33 @@ export function ConnectorTools({ connector, title }: { connector: string; title:
   const read = useView(connectorView, { connector }, { client, pollIntervalMs });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  /** The service's sign-in page was opened. In the desktop app that is another window, so this page looks for its end. */
+  const [signingIn, setSigningIn] = useState(false);
   /** What was just picked, shown until the next read has it. */
   const [picked, setPicked] = useState<{ tool: string; permission: ToolPermission }>();
   const shown = read.value;
   const { refresh } = read;
   // A connection that comes up changes no record, so nothing tells the page to read again.
+  const moving = shown?.status === "connecting" || (signingIn && shown?.status === "signed-out");
   useEffect(() => {
-    if (shown?.status !== "connecting") return;
+    if (!moving) return;
     const timer = setInterval(refresh, 1_000);
     return () => clearInterval(timer);
-  }, [shown?.status, refresh]);
+  }, [moving, refresh]);
 
   useEffect(() => setPicked(undefined), [shown]);
   const permit = useAction({ flowKind: CONNECTORS_FLOW, action: "setPermission", result: true });
   const reconnect = useAction({ flowKind: CONNECTORS_FLOW, action: "connect", result: true });
-  const run = async ({ execute }: typeof permit, input: Record<string, unknown>) => {
+  const start = useAction({ flowKind: CONNECTORS_FLOW, action: "startSignIn", result: true });
+  const end = useAction({ flowKind: CONNECTORS_FLOW, action: "signOut", result: true });
+  const run = async ({ execute }: Pick<typeof permit, "execute">, input: Record<string, unknown>) => {
     setProblem(undefined);
     setBusy(true);
     try {
       const ended = await execute(input, oneOffSessionId());
       if (ended.status !== "completed") throw new Error(ended.error?.message ?? "It wasn't saved.");
       refresh();
+      return ended.output;
     } catch (error) {
       setPicked(undefined);
       setProblem(errorText(error));
@@ -50,6 +56,31 @@ export function ConnectorTools({ connector, title }: { connector: string; title:
       setBusy(false);
     }
   };
+
+  // A view only looks. A connection that works by a sign-in is made by an action, which can renew it.
+  const idle = shown?.status === "connecting" && shown.signsIn;
+  useEffect(() => {
+    if (!idle) return;
+    const connect = () => void run(reconnect, { connector });
+    connect();
+    // A call that never got there leaves it down. Calls that overlap share one try.
+    const timer = setInterval(connect, 5_000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once each time it is found down.
+  }, [idle, connector]);
+
+  const signIn = async () => {
+    setSigningIn(false);
+    const started = (await run(start, { connector, returnTo: `${window.location.origin}${window.location.pathname}` })) as { page: string } | undefined;
+    if (started === undefined) return;
+    setSigningIn(true);
+    window.location.assign(started.page);
+  };
+  const signInButton = (label: string) => (
+    <button type="button" className={plain} disabled={busy} onClick={() => void signIn()}>
+      {label}
+    </button>
+  );
 
   const groups = [
     { heading: "Can change things", tools: (shown?.tools ?? []).filter((tool) => !tool.readOnly) },
@@ -62,6 +93,10 @@ export function ConnectorTools({ connector, title }: { connector: string; title:
         : "Loading…"
       : shown.status === "no-key"
         ? `Save a key for ${title} and restart to see its tools.`
+        : shown.status === "signed-out"
+          ? signingIn
+            ? `Finish signing in to ${title} in your browser.`
+            : `Sign in to ${title} to see its tools. Teammates then work in it as you.`
         : shown.status === "connecting"
           ? `Connecting to ${title}…`
           : shown.status === "failed"
@@ -77,6 +112,8 @@ export function ConnectorTools({ connector, title }: { connector: string; title:
           <p role="status" className="min-w-0 flex-1 text-sm text-text-2">
             {standing}
           </p>
+          {shown?.status === "signed-out" ? signInButton(`Sign in to ${title}`) : null}
+          {shown?.status === "failed" && shown.signsIn ? signInButton("Sign in again") : null}
           {shown?.status === "failed" ? (
             <button type="button" className={plain} disabled={busy} onClick={() => void run(reconnect, { connector })}>
               Try again
@@ -94,6 +131,14 @@ export function ConnectorTools({ connector, title }: { connector: string; title:
           </ul>
         </section>
       ))}
+      {shown?.signsIn === true && (shown.status === "connecting" || shown.status === "connected") ? (
+        <div className="flex items-center gap-3 border-t border-border p-4">
+          <p className="min-w-0 flex-1 text-sm text-text-2">You are signed in to {title}.</p>
+          <button type="button" className={plain} disabled={busy} onClick={() => void run(end, { connector }).then(() => setSigningIn(false))}>
+            Sign out
+          </button>
+        </div>
+      ) : null}
       {problem === undefined ? null : (
         <p role="alert" className="px-4 pb-3 text-sm text-destructive">
           {problem}

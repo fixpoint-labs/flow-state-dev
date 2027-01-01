@@ -11,7 +11,7 @@
  */
 import { realpath } from "node:fs/promises";
 import { join, sep } from "node:path";
-import { DATA_DIR, FLOW_STATE_DIR } from "@flow-state-dev/core/flow-state-dir";
+import { DATA_DIR, FLOW_STATE_DIR, HARNESS_MANAGER_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { isStrictlyInside } from "@flow-state-dev/workspace";
 import { pathsCommittedUnder, type RegularFileRefusal } from "@flow-state-dev/workspace/internal";
 
@@ -21,7 +21,7 @@ import { pathsCommittedUnder, type RegularFileRefusal } from "@flow-state-dev/wo
  * checkout, because a run writes only inside its `cwd`; never the app's own
  * data folder, since a checkout is not the app's.
  */
-export const RUN_FILES_DIR = join(FLOW_STATE_DIR, DATA_DIR, "harness-manager");
+export const RUN_FILES_DIR = join(FLOW_STATE_DIR, DATA_DIR, HARNESS_MANAGER_DIR);
 
 /**
  * The line the host writes into the checkout's common git directory's
