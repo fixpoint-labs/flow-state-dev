@@ -1,6 +1,6 @@
 {
   "name": "time-machine",
-  "version": "1.4.0",
+  "version": "1.0.0",
   "private": true,
   "description": "See what your team decided, finished and failed since any day, find when it happened, and go back to how things stood.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
