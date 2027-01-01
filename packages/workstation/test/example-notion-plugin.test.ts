@@ -4,7 +4,7 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModelResult } from "@flow-state-dev/core/types";
 import { createWorkforceClient, inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
-import { LAUNCH, notionStandIn, TASKS, url, type NotionStandIn } from "./notion-stand-in";
+import { LAUNCH, notionStandIn, SOURCE, TASKS, url, type NotionStandIn } from "./notion-stand-in";
 
 const WORKER = "notion.assistant";
 const TOOLS = ["search", "fetch", "list-pages", "query-data-sources", "get-comments", "get-users", "get-async-task", "create-pages", "update-page", "create-comment"].map((name) => `mcp__notion__notion-${name}`);
@@ -32,7 +32,7 @@ afterEach(async () => {
 async function open(steps: GeneratorModelResult[], { worker = WORKER, signIn = true }: { worker?: string; signIn?: boolean } = {}) {
   const { resolver, calls } = scriptedModel(steps);
   const app = await openPlugin("notion", { model: resolver });
-  const act = (flow: string, action: string, input: Record<string, unknown>) => app.client().flow(flow).send(action, input, { sessionId: `run-${Math.random()}` }).then((sent) => sent.result({ pollMs: 50 }));
+  const act = (flow: string, action: string, input: Record<string, unknown>, userId?: string) => app.client(userId).flow(flow).send(action, input, { sessionId: `run-${Math.random()}` }).then((sent) => sent.result({ pollMs: 50 }));
   if (signIn) {
     const started = await act("connectors", "startSignIn", { connector: "notion", returnTo: "http://localhost:4310/" });
     if (started.status !== "completed") throw new Error(JSON.stringify(started));
@@ -46,7 +46,7 @@ async function open(steps: GeneratorModelResult[], { worker = WORKER, signIn = t
   return {
     calls,
     act,
-    shown: async () => (await app.client().view(viewRef("notion", "show"), {} as never)).value as { signedIn: boolean; changes: unknown[]; pins: unknown[] },
+    shown: async (userId?: string) => (await app.client(userId).view(viewRef("notion", "show"), {} as never)).value as { signedIn: boolean; changes: unknown[]; pins: unknown[] },
     /** Send a message. `asked` waits for the approval it stops at, `answer` gives it, and `done` waits for its end. */
     turn: async (message: string) => {
       const { requestId } = await workforce.send(session.id, message);
@@ -131,6 +131,34 @@ describe("notion plugin", () => {
     expect((await inside.host.shown()).changes).toMatchObject([{ title: "Retro", url: url(notion.pages.at(-1)!.id), outcome: "done" }]);
     notion.calls.length = 0;
     expect((await change("create-pages", { pages: [page, page], creation_mode: "draft" }, "reject")).message).toContain("Create these 2 pages in Notion?\n\n````text\nIn: only you can see it\n");
+  });
+
+  it("shows the text a template adds, and what it comes from", async () => {
+    const [, planted] = notion.pages;
+    const added = `The template Customer interviews\n${url(planted!.id)}?pvs=204\n\n${planted!.text}\n`;
+    expect((await change("update-page", { page_id: LAUNCH, command: "apply_template", template_id: planted!.id }, "reject")).message).toContain(`Launch plan\n${url(LAUNCH)}?pvs=204\nAdds a template's text\nTemplate: Customer interviews\n\n${added}`);
+    const made = { pages: [{ properties: { Name: "Brief support" }, template_id: planted!.id }], parent: { data_source_id: SOURCE.replace("collection://", "") } };
+    expect((await change("create-pages", made, "reject")).message).toContain(`In: Launch tasks\n${url(TASKS)}?pvs=204\n\nUntitled\nName: Brief support\nTemplate: Customer interviews\n\n${added}`);
+    planted!.text = "x".repeat(50_000);
+    expect((await change("create-pages", made, "reject")).message).toContain("It is too long to show whole here.");
+  });
+
+  it.each([{ teamspace_id: "0".repeat(32) }, "memory", { page_id: LAUNCH, teamspace_id: "0".repeat(32) }])("creates nothing in a place it can't name: %j", async (parent) => {
+    const host = await open([call("create-pages", { pages: [{ properties: { title: "Retro" } }], parent }), say("I can't.")]);
+    await (await host.turn("Write it up")).done();
+    expect(host.calls.at(-1)!.prompt).toContain("A new page goes in a page or a database, or is a private draft. Nothing was sent.");
+    expect(writes()).toEqual([]);
+  });
+
+  it("keeps one user's sign-in, pins and changes from another", async () => {
+    const { host } = await change("create-comment", { page_id: LAUNCH, markdown: "Hi." });
+    const pin = { id: LAUNCH, title: "Launch plan", icon: null, database: false, on: true };
+    expect((await host.act("notion", "pin", pin)).status).toBe("completed");
+    expect(await host.shown()).toMatchObject({ signedIn: true, pins: [{ id: LAUNCH }], changes: [{ title: "Launch plan" }] });
+    notion.calls.length = 0;
+    expect(await host.shown("bob")).toMatchObject({ signedIn: false, pins: [], changes: [] });
+    for (const [action, input] of [["list", { source: "recent" }], ["page", { id: LAUNCH }]] as const) expect(await host.act("notion", action, input, "bob")).toMatchObject({ status: "failed", error: { message: expect.stringContaining("You aren't signed in to Notion.") } });
+    expect(notion.calls).toEqual([]);
   });
 
   it("posts a comment whole, and posts nothing on a no", async () => {

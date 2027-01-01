@@ -201,23 +201,35 @@ var COMMANDS = {
   update_verification: "Whether it is verified"
 };
 var rest = (args, known) => Object.entries(args).flatMap(([name, value]) => known.includes(name) ? [] : [`${heading(name)}: ${words(value)}`]);
-function newPage(page) {
+async function templateOf(notion, id, signal) {
+  const page = await pageOf(notion, String(id), signal);
+  return { line: `Template: ${words(page.title)}`, text: `The template ${which(page)}
+${page.cut ? "It is too long to show whole here. Open it in Notion first.\n" : ""}
+${visible(page.text) || "(no text)"}` };
+}
+async function newPage(notion, page, signal) {
   const { title = "Untitled", ...properties } = page.properties ?? {};
-  return { title: words(title), lines: [...rest(properties, []), ...rest(page, ["properties", "content"])], text: page.content };
+  const template = page.template_id === void 0 ? void 0 : await templateOf(notion, page.template_id, signal);
+  const lines = [...rest(properties, []), ...rest(page, ["properties", "content", "template_id"]), ...template === void 0 ? [] : [template.line]];
+  return { title: words(title), lines, texts: [...page.content === void 0 ? [] : [visible(String(page.content))], ...template === void 0 ? [] : [template.text]] };
+}
+function insideOf(notion, parent, signal) {
+  const { type: _type, ...place } = typeof parent === "object" && parent !== null ? parent : {};
+  const [[kind, id] = [], ...others] = Object.entries(place);
+  if (others.length > 0 || typeof id !== "string" || !["page_id", "database_id", "data_source_id"].includes(kind)) throw new Error("A new page goes in a page or a database, or is a private draft. Nothing was sent.");
+  return pageOf(notion, kind === "data_source_id" ? `collection://${id.replace("collection://", "")}` : id, signal);
 }
 async function createCard(notion, args, signal) {
-  const pages = (args.pages ?? []).map(newPage);
-  const parent = args.parent;
-  const inside = parent?.page_id ?? parent?.database_id;
-  const into = inside === void 0 ? void 0 : await pageOf(notion, String(inside), signal);
-  const where = parent === void 0 ? "only you can see it" : into === void 0 ? words(parent) : words(into.title);
+  const into = args.parent === void 0 ? void 0 : await insideOf(notion, args.parent, signal);
+  const pages = await Promise.all((args.pages ?? []).map((page) => newPage(notion, page, signal)));
   const others = rest(args, ["pages", "parent", "creation_mode"]);
-  const lines = [`In: ${where}`, ...others];
-  const body = pages.map((page) => [page.title, ...page.lines, ...page.text === void 0 ? [] : ["", visible(page.text)]].join("\n")).join("\n\n\u2014\u2014\u2014\n\n");
+  const lines = [`In: ${into === void 0 ? "only you can see it" : words(into.title)}`, ...others];
+  const body = pages.map((page) => [page.title, ...page.lines, ...page.texts.flatMap((text) => ["", text])].join("\n")).join("\n\n\u2014\u2014\u2014\n\n");
   const title = pages.length === 1 ? pages[0].title : `${pages[0]?.title ?? "Nothing"} and ${pages.length - 1} more`;
-  return { ask: pages.length === 1 ? "Create this page in Notion?" : `Create these ${pages.length} pages in Notion?`, title, url: null, lines: [...lines, ...pages.length === 1 ? pages[0].lines : []], body: [`In: ${into === void 0 ? where : which(into)}`, ...others, "", body].join("\n") };
+  return { ask: pages.length === 1 ? "Create this page in Notion?" : `Create these ${pages.length} pages in Notion?`, title, url: null, lines: [...lines, ...pages.length === 1 ? pages[0].lines : []], body: [into === void 0 ? lines[0] : `In: ${which(into)}`, ...others, "", body].join("\n") };
 }
-function updateCard(page, args) {
+async function updateCard(notion, page, args, signal) {
+  const template = args.template_id === void 0 ? void 0 : await templateOf(notion, args.template_id, signal);
   const was = new Map(page.properties);
   const properties = Object.entries(args.properties ?? {}).map(([name, value]) => {
     const before = name === "title" ? page.title : was.get(name);
@@ -226,14 +238,15 @@ function updateCard(page, args) {
   const lines = [
     args.command === "replace_content" ? "Replaces all of its text, which is lost" : COMMANDS[args.command] ?? words(args.command),
     ...properties,
-    ...rest(args, ["page_id", "command", "properties", "content_updates", "content", "new_str"])
+    ...rest(args, ["page_id", "command", "properties", "content_updates", "content", "new_str", "template_id"]),
+    ...template === void 0 ? [] : [template.line]
   ];
   const edits = (args.content_updates ?? []).map((one) => `Replace${one.replace_all_matches === true ? " everywhere" : ""}:
 ${visible(String(one.old_str))}
 
 With:
 ${visible(String(one.new_str)) || "(nothing)"}`);
-  const texts = [args.content, args.new_str].flatMap((text) => typeof text === "string" ? [visible(text)] : []);
+  const texts = [...[args.content, args.new_str].flatMap((text) => typeof text === "string" ? [visible(text)] : []), ...template === void 0 ? [] : [template.text]];
   return { ask: "Change this page in Notion?", lines, body: [which(page), ...lines, ...[...edits, ...texts].flatMap((text) => ["", text])].join("\n") };
 }
 function commentCard(page, args) {
@@ -243,7 +256,7 @@ function commentCard(page, args) {
 async function cardOf(notion, tool, args, signal) {
   if (args.allow_deleting_content === true) throw new Error("Deleting the pages inside a page is left to the user, in Notion. Nothing was sent.");
   const page = tool === "notion-create-pages" ? void 0 : await pageOf(notion, String(args.page_id), signal);
-  const { ask: ask2, lines, body, ...made2 } = page === void 0 ? await createCard(notion, args, signal) : tool === "notion-update-page" ? updateCard(page, args) : commentCard(page, args);
+  const { ask: ask2, lines, body, ...made2 } = page === void 0 ? await createCard(notion, args, signal) : tool === "notion-update-page" ? await updateCard(notion, page, args, signal) : commentCard(page, args);
   const fence = "`".repeat(Math.max(2, ...[...body.matchAll(/`+/g)].map((run) => run[0].length)) + 1);
   return { title: page?.title ?? "", url: page?.url ?? null, ...made2, lines: lines.map((line) => line.slice(0, 200)), prompt: `${ask2}
 

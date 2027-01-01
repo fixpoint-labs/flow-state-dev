@@ -17,7 +17,7 @@ export const LAUNCH = id(1);
 const PLANTED = id(2);
 export const TASKS = id(3);
 const TASK = id(4);
-const SOURCE = "collection://00000000-0000-4000-8000-000000000003";
+export const SOURCE = "collection://00000000-0000-4000-8000-000000000003";
 
 const string = { type: "string" };
 const tool = (name: string, properties: Json, required: string[], readOnlyHint = true) => ({ name, description: `${name}.`, annotations: { readOnlyHint }, inputSchema: { type: "object", properties, required } });
@@ -29,8 +29,8 @@ const TOOLS = [
   tool("notion-get-comments", { page_id: string }, ["page_id"]),
   tool("notion-get-users", { query: string }, []),
   tool("notion-get-async-task", { task_id: string }, ["task_id"]),
-  tool("notion-create-pages", { pages: { type: "array", items: { type: "object" } }, parent: { type: "object" }, creation_mode: { type: "string", enum: ["draft"] }, allow_async: { type: "boolean" } }, ["pages"], false),
-  tool("notion-update-page", { page_id: string, command: string, properties: { type: "object" }, content_updates: { type: "array", items: { type: "object" } }, content: string, new_str: string, allow_async: { type: "boolean" }, allow_deleting_content: { type: "boolean" } }, ["page_id", "command"], false),
+  tool("notion-create-pages", { pages: { type: "array", items: { type: "object" } }, parent: {}, creation_mode: { type: "string", enum: ["draft"] }, allow_async: { type: "boolean" } }, ["pages"], false),
+  tool("notion-update-page", { page_id: string, command: string, properties: { type: "object" }, content_updates: { type: "array", items: { type: "object" } }, content: string, new_str: string, template_id: string, allow_async: { type: "boolean" }, allow_deleting_content: { type: "boolean" } }, ["page_id", "command"], false),
   tool("notion-create-comment", { page_id: string, markdown: string }, ["page_id"], false),
   tool("notion-move-pages", { page_or_database_ids: { type: "array", items: string } }, ["page_or_database_ids"], false),
   tool("notion-delete-pages", { page_ids: { type: "array", items: string } }, ["page_ids"], false),
@@ -68,6 +68,7 @@ export async function notionStandIn() {
       case "notion-list-pages":
         return { results: args.source === "recent" ? pages.map(listed) : args.source === "private" ? [listed(pages[4]!)] : [] };
       case "notion-fetch": {
+        if (args.id === SOURCE) return { metadata: { type: "data_source" }, title: "Launch tasks", url: `${url(TASKS)}?pvs=204`, text: `<data-source url="${SOURCE}">\n</data-source>` };
         const page = find(args.id);
         const base = { title: page.title, url: `${url(page.id)}?pvs=204` };
         if (page.id === TASKS) {

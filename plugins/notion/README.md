@@ -7,7 +7,7 @@ Ask about anything in your Notion, and approve what is written there. Notion Ass
 ## Set it up
 
 1. Pack the plugin, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/notion --out /tmp`
-2. In Workstation, open **Plugins**, add `/tmp/notion-1.0.1.fsd-plugin` and approve it. An older Workstation, whose connectors can't sign in, can't run it.
+2. In Workstation, open **Plugins**, add `/tmp/notion-1.0.2.fsd-plugin` and approve it. An older Workstation, whose connectors can't sign in, can't run it.
 3. Open **Plugins**, then **Notion**, and press **Sign in to Notion**. Notion's own page opens, where you pick the workspace. There is no key to make, and it works on every Notion plan.
 4. Open **Notion Assistant**, on the left under From plugins, and ask it to find a page.
 
@@ -29,7 +29,7 @@ A tab opened again shows what it read last, at once. Once that is over a minute 
 
 ## Approving a change
 
-You see the page, and all that is sent: each property from what to what, the text that is replaced and what replaces it, or the whole new page or comment. Answer in the conversation, or on the task's card when the work came as a task.
+You see the page, and all that is sent: each property from what to what, the text that is replaced and what replaces it, or the whole new page or comment. For a template you see the text it adds. A new page goes in a page or a database, or is a private draft: it is never put at the top of a teamspace. Answer in the conversation, or on the task's card when the work came as a task.
 
 To let some changes through, open **Plugins**, then **Notion**, and set a tool to **Use without asking**. It applies from the next call, to every teammate with these tools. Changes made without asking are marked under **Changes in Notion**. With asking off, text planted in a page could lead to a change you didn't ask for.
 
