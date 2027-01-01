@@ -35,6 +35,7 @@ import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { BRANCH_PULL_REQUESTS_TIMEOUT_MS, listBranchPullRequests, type ListedPullRequest } from "./branch-pull-requests";
 import { HOST_REMOTE_PASS } from "./child-env";
+import { handMadeIgnored } from "./hand-made-ignored";
 import { run } from "./exec";
 import { scratchDir } from "./held-work";
 import { isCommit, repoOf } from "./land";
@@ -362,6 +363,17 @@ export interface RemoveMergedOptions {
    * started looks the same.
    */
   readonly takeUnchanged?: boolean;
+  /**
+   * Keep a worktree that holds files git ignores which nothing would rebuild:
+   * a mockup in an ignored `ideas/` folder, a config copied in by hand. Output
+   * a build or an install makes again (`node_modules`, `dist`, `.next` and the
+   * like) still goes with the worktree. A worktree whose ignored files can't be
+   * read is kept too. Asked before removal, and again under the host's locks
+   * with `confirm`. Absent: ignored files go with the worktree, as `remove`
+   * always did. `rebuildable` adds folders (from the worktree's root) the
+   * caller's app writes and makes again, which go too.
+   */
+  readonly keepHandMadeIgnored?: { readonly rebuildable?: readonly string[] };
   /** Handed to each removal: the user's rows, and whether harnesses keep their conversations (`RemoveOptions`). */
   readonly removal?: Pick<RemoveOptions, "worktrees" | "keepHarnessState">;
 }
@@ -372,7 +384,7 @@ export interface SweptWorktree {
   /** `failed`: proven merged, and the removal failed for a reason other than one of `remove`'s refusals. */
   readonly outcome: "removed" | "would-remove" | "kept" | "failed";
   /** What decided it: an {@link UnmergedCode}, a refusal of `remove`'s, or why it was never a candidate. */
-  readonly code: UnmergedCode | "proven" | "excluded" | "still-needed" | "unchanged" | "detached" | "primary-checkout" | "uncommitted-work" | (string & {});
+  readonly code: UnmergedCode | "proven" | "excluded" | "still-needed" | "unchanged" | "hand-made-ignored" | "detached" | "primary-checkout" | "uncommitted-work" | (string & {});
   /** A sentence for a person: the pull request or merge commit that proved it, or why it was kept. */
   readonly reason: string;
   /** The proof, for a worktree that was judged. */
@@ -388,6 +400,11 @@ export interface RemoveMergedReport {
   readonly judgedAgainst: ReadonlyArray<{ readonly repository: string } & MergeTarget>;
   /** How many kept worktrees GitHub was not asked about, whose answer might have proven them. */
   readonly githubUnread: number;
+}
+
+/** The first few of `paths`, for a sentence. */
+function named(paths: readonly string[]): string {
+  return paths.length <= 3 ? paths.join(", ") : `${paths.slice(0, 3).join(", ")} and ${paths.length - 3} more`;
 }
 
 /** What proved a merge, for a person. */
@@ -469,6 +486,17 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
     }
     const why = proof.merged ? provenBy(proof) : proof.reason;
     const code = proof.merged ? "proven" : "unchanged";
+    if (options.keepHandMadeIgnored !== undefined && existsSync(worktree.cwd)) {
+      const held = await handMadeIgnored(worktree.cwd, { ...timing, ...options.keepHandMadeIgnored });
+      if (held === null) {
+        keep("hand-made-ignored", `${why}, but the files git ignores in it couldn't be read, so none are known to be rebuildable`, proof);
+        continue;
+      }
+      if (held.length > 0) {
+        keep("hand-made-ignored", `${why}, but it holds files git ignores that nothing rebuilds: ${named(held)}`, proof);
+        continue;
+      }
+    }
     if (options.dryRun === true) {
       // Two of `remove`'s refusals, read without taking its locks: uncommitted changes and a held in-use lock.
       // A provision running at this moment (`place-busy`) is not checked; the real run's `remove` is the authority.
@@ -484,7 +512,12 @@ export async function removeMergedWorktrees(host: WorkspaceHost, options: Remove
           ...options.removal,
           deleteBranch: false,
           // The proof is of the commit listed: one made since (a message to an ended run) is not proven.
-          confirm: async (now) => now.branch === worktree.branch && now.head === worktree.head && (finished === undefined || (await finished(worktree))),
+          // A file written since the sweep looked (a message to an ended run) is not judged either.
+          confirm: async (now) =>
+            now.branch === worktree.branch &&
+            now.head === worktree.head &&
+            (finished === undefined || (await finished(worktree))) &&
+            (options.keepHandMadeIgnored === undefined || (await handMadeIgnored(worktree.cwd, { ...timing, ...options.keepHandMadeIgnored }))?.length === 0),
         },
       );
       swept.push({ worktree, outcome: "removed", code, reason: why, proof, leftBehind: removed.leftBehind });

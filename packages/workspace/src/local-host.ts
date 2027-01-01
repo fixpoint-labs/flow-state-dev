@@ -677,11 +677,15 @@ export interface WorkspaceHost {
    * removal path, which every cleanup calls. Never loses work:
    *
    * - refused, `uncommitted-work`, while the worktree holds uncommitted or
-   *   untracked changes (ignored files go with it);
+   *   untracked changes (ignored files go with it: a caller that must keep
+   *   some asks through `confirm`, as `removeMergedWorktrees`'s
+   *   `keepHandMadeIgnored` does);
    * - refused, `place-busy`, while a provision of the place holds its lock;
    * - refused, `in-use`, while a run holds the worktree in use
    *   (`occupyWorktree`);
    * - refused, `still-needed`, when `confirm` answers no under both locks;
+   * - refused, `locked`, while `git worktree lock` holds it, before any
+   *   process of it is stopped;
    * - with `deleteBranch`, refused, `unique-commits`, while the branch holds
    *   commits no other branch or remote-tracking ref holds, unless `force`;
    * - refused, `live-checkout`, for a listed repository's own checkout, where
@@ -2562,6 +2566,17 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return await startHostProcess(root, entry, name, declaration);
   }
 
+  /** Whether `git worktree lock` holds the worktree at `cwd` of `repository`, which `git worktree remove` then refuses. */
+  async function lockedByGit(repository: string, cwd: string, timeoutMs: number): Promise<boolean> {
+    const porcelain = await git(repository, ["worktree", "list", "--porcelain"], timeoutMs);
+    const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+    return porcelain.split("\n\n").some((block) => {
+      const lines = block.split("\n");
+      const path = lines.find((line) => line.startsWith("worktree "))?.slice("worktree ".length);
+      return path !== undefined && real(path) === real(cwd) && lines.some((line) => line === "locked" || line.startsWith("locked "));
+    });
+  }
+
   async function remove(target: RemoveTarget, removeOptions: RemoveOptions = {}): Promise<RemovedWorktree> {
     // A listed repository's own checkout is where a live run works, and the user's: never a worktree to remove.
     if ("cwd" in target && [resolve(target.cwd), existsSync(target.cwd) ? realpathSync(target.cwd) : ""].some((path) => localRepositories.has(path))) {
@@ -2638,6 +2653,13 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       }
       if (removeOptions.confirm !== undefined && !(await removeOptions.confirm({ branch, head }))) {
         throw new WorkspaceRefusedError("still-needed", `${entry.cwd} is needed again; nothing was removed.`);
+      }
+      // Git refuses a locked worktree, and by then the processes below would already be stopped.
+      if (await lockedByGit(entry.repository, entry.cwd, left())) {
+        throw new WorkspaceRefusedError(
+          "locked",
+          `${entry.cwd} is locked (\`git worktree lock\`); nothing was removed and no process in it was stopped. Unlock it with \`git worktree unlock\` to remove it.`,
+        );
       }
       // Every check passed: the processes the host runs there stop first (SIGTERM, then
       // SIGKILL), so none is left serving from a directory that is gone.
