@@ -11,6 +11,7 @@ import tseslint from "typescript-eslint";
 import oneCoalescer, { LIVE_READ_SOURCE } from "./scripts/eslint-rules/one-coalescer.mjs";
 import trackerIds, { COPIED_WHOLE, SHIPPED_SOURCE } from "./scripts/eslint-rules/no-tracker-ids.mjs";
 import textSize, { TYPE_SCALE_SOURCE } from "./scripts/eslint-rules/no-hardcoded-text-size.mjs";
+import pluginNames, { PLUGIN_KITS } from "./scripts/eslint-rules/plugin-stored-names.mjs";
 import oneErrorText, { ERROR_TEXT_SOURCE } from "./scripts/eslint-rules/one-error-text.mjs";
 
 /** Selectors that keep a block's ctx passed as it is; shared by every block that sets `no-restricted-syntax`, since a later one replaces it. */
@@ -68,7 +69,7 @@ export default defineConfig(
     plugins: {
       "@typescript-eslint": tseslint.plugin,
       "react-hooks": reactHooks,
-      fsd: { rules: { ...trackerIds.rules, ...oneCoalescer.rules, ...textSize.rules, ...oneErrorText.rules } },
+      fsd: { rules: { ...trackerIds.rules, ...oneCoalescer.rules, ...textSize.rules, ...oneErrorText.rules, ...pluginNames.rules } },
     },
     linterOptions: { reportUnusedDisableDirectives: "off" },
     rules: {
@@ -148,5 +149,11 @@ export default defineConfig(
     // A thrown value's text is `errorText(e)`, never the ternary written out.
     ...ERROR_TEXT_SOURCE,
     rules: { "fsd/one-error-text": "error" },
+  },
+  {
+    // What a plugin stores starts with its name, so no two share a record.
+    // `worker-usage` is Workforce's own record, which a plugin may read.
+    ...PLUGIN_KITS,
+    rules: { "fsd/plugin-stored-names": ["error", { shared: ["worker-usage/**"] }] },
   },
 );

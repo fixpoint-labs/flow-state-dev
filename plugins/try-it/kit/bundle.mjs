@@ -1,13 +1,13 @@
-// plugins/try-it/kit/index.ts
+// ../../plugins/try-it/kit/index.ts
 import { dirname as dirname2, join as join2 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-// plugins/try-it/kit/flow.ts
+// ../../plugins/try-it/kit/flow.ts
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
-// plugins/try-it/ui/rules.ts
+// ../../plugins/try-it/ui/rules.ts
 var Refused = class extends Error {
 };
 var OPERATOR = /&&|\|\||[|;&<>`\n\r]|\$\(/;
@@ -34,7 +34,7 @@ function guess(scripts, names) {
   return { install, start: script === void 0 ? "" : `${tool} run ${script}`, files: [".env", ".env.local"].filter(has) };
 }
 
-// plugins/try-it/kit/project.ts
+// ../../plugins/try-it/kit/project.ts
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
@@ -88,12 +88,12 @@ async function copyOf(folder, sha, files, made) {
 }
 var realpathOfNearest = (path) => realpath(path).catch(() => realpathOfNearest(dirname(path)));
 
-// plugins/try-it/kit/runner.ts
+// ../../plugins/try-it/kit/runner.ts
 import { rm as rm2 } from "node:fs/promises";
 import { createServer } from "node:net";
 import { HARNESS_BASE_PASS, harnessEnv } from "@flow-state-dev/core/harness";
 
-// plugins/try-it/kit/guard.ts
+// ../../plugins/try-it/kit/guard.ts
 import { spawn } from "node:child_process";
 var BETWEEN = `
 const { spawn, execFileSync } = require("node:child_process");
@@ -151,7 +151,7 @@ function guarded(words, cwd, copy, env, heard) {
   return { pid: child.pid ?? -1, ended, stop: async () => (child.stdin.end(), void await ended) };
 }
 
-// plugins/try-it/kit/ports.ts
+// ../../plugins/try-it/kit/ports.ts
 import { execFile as execFile2 } from "node:child_process";
 import { request } from "node:http";
 import { promisify as promisify2 } from "node:util";
@@ -196,7 +196,7 @@ async function pagesOf(root, given) {
   return found.filter((page) => page.on.length > 0).sort((a, b) => rank(a) - rank(b) || a.port - b.port);
 }
 
-// plugins/try-it/kit/runner.ts
+// ../../plugins/try-it/kit/runner.ts
 var LONGEST = 2 * 60 * 6e4;
 var LOG = 6e3;
 var PAGELESS = 15e3;
@@ -278,13 +278,13 @@ async function go(mine, setup) {
   if (!mine.stopped) throw new Refused(was === "running" ? "The app stopped by itself." : `\u201C${setup.start}\u201D ended before the app had a page to open.`);
 }
 
-// plugins/try-it/kit/store.ts
+// ../../plugins/try-it/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 var setupSchema = z.object({ install: z.string().max(500), start: z.string().max(500), files: z.array(z.string().max(300)).max(20) });
 var keptSchema = z.object({ projects: z.record(setupSchema) });
-var resources = { tryIt: defineResource({ scope: "user", flowIsolation: false, stateSchema: keptSchema, default: { projects: {} } }) };
+var resources = { tryIt: defineResource({ ref: "try-it/projects", scope: "user", flowIsolation: false, stateSchema: keptSchema, default: { projects: {} } }) };
 var ref = (ctx) => ctx.resources.tryIt;
 var readSetup = (ctx, folder) => {
   const { projects } = ref(ctx).state;
@@ -292,7 +292,7 @@ var readSetup = (ctx, folder) => {
 };
 var keepSetup = (ctx, folder, setup) => retryOnConflict(() => updateStateWith(ref(ctx), ((now2) => ({ state: { projects: { ...now2.projects, [folder]: setup } }, result: null }))));
 
-// plugins/try-it/kit/flow.ts
+// ../../plugins/try-it/kit/flow.ts
 var commit = z2.object({ sha: z2.string(), subject: z2.string() });
 var run3 = commit.extend({
   taskId: z2.string(),
@@ -385,7 +385,7 @@ var createFlow = () => defineFlow({
   views: { now }
 })({ id: "try-it" });
 
-// plugins/try-it/kit/index.ts
+// ../../plugins/try-it/kit/index.ts
 var WORKSTATION = { kitName: "workstation", slots: { resultSections: "workstation.resultSections" } };
 var index_default = defineKit({
   name: "try-it",
