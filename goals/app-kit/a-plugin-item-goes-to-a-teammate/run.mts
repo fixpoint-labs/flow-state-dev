@@ -31,7 +31,7 @@ import { buildWorkstationPages, openTeammate, sleep, workstationFolder, type Pag
 /** `main` as it was before the page could take an item. */
 const BEFORE = "0306b02a7d";
 const NAME_ONLY: PagePatch[] = [
-  { file: "src/lib/mentions.ts", from: "read: async () => (await ask(client, read, { id })) as { title: string; text: string },", to: "read: async () => ({ title, text: title }),", why: "a picked item goes as its name alone" },
+  { file: "src/lib/mentions.ts", from: "read: async () => readSchema.parse(await ask(client, read, { id })),", to: "read: async () => ({ title, text: title }),", why: "a picked item goes as its name alone" },
 ];
 const USER = "u_goal";
 const TSX = repoPath("node_modules", ".bin", "tsx");
