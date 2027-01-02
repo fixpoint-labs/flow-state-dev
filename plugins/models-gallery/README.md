@@ -19,7 +19,7 @@ An added model is ready at once, or after a restart where Workstation needs one.
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/models-gallery --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/models-gallery-1.1.1.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/models-gallery-1.1.2.fsd-plugin`, approve it and restart.
 3. Press **Models Gallery** on the left rail, and add a model.
 4. Restart from **Settings**, open the model again, and give it to a teammate.
 

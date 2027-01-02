@@ -62,6 +62,13 @@ describe("Workstation's coding agents", () => {
     for (const [coder, env] of Object.entries(await envs(["GH_TOKEN"], account))) expect(env.GH_TOKEN, coder).toBe("the-agents");
   });
 
+  // Which program that is, and when it is the SDK's instead, is each harness's to pin.
+  it("start the user's own Claude Code and Codex when those are newer", async () => {
+    for (const harness of (await codingAgents(undefined, [])).harnesses()) harness.agent(feeds);
+    expect(seen.claude.resolveClaudeAgent).toBeTypeOf("function");
+    expect(seen.codex.resolveCodexClient).toBeTypeOf("function");
+  });
+
   // A model's own effort winning over this default is claude-code's to pin.
   it("run Claude Code at high effort by default", async () => {
     const claude = (await codingAgents(undefined, [])).harnesses().find((harness) => harness.id === "claude-code")!;

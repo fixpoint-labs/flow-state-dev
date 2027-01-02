@@ -26,6 +26,7 @@ See [`../best-practices.md`](../best-practices.md) for the index and universal r
   - Every `defineResource()` call and resource-factory invocation lives in a dedicated resource leaf module — a `*-resource.ts` file, or a shared `resources.ts` when several refs share one home.
   - That module imports only from `@flow-state-dev/core`, `@flow-state-dev/patterns`, `zod`, and other leaf utilities. **Never** from logic files (generators, sequencers, round-robin instances, writers).
   - Mixins and cross-agent consumers import resource refs from the resource module, not from logic files that re-export them.
+  - A plugin's stored names start with the plugin's name: `ref: "<plugin>/<thing>"`, `pattern: "<plugin>/<things>/*"`. `fsd/plugin-stored-names` holds `plugins/` and `examples/plugins/` to it.
 - Why: Resources are pure data — keeping refs in leaf modules prevents mixin ↔ generator ↔ resource import cycles that break at first use.
 
 ### BP-020: Live mode never silently falls back to fixture data

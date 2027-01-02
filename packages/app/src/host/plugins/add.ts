@@ -65,6 +65,8 @@ export interface StagedPlugin {
   readonly hash: string;
   /** Where the tree came from, recorded with its enable; absent records none. */
   readonly source?: string;
+  /** For a plugin of the app's own checkout: its `plugins/` folder, which the copy follows from then on. */
+  readonly checkout?: string;
   /**
    * The plugins it pulls in, as a preview resolved and showed them, each tree (`tree`) staged on
    * this machine too: installed only while each still hashes to its shown hash. Absent: none, and
@@ -211,7 +213,10 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     if (answer === false) return { added: false };
     const { plans, safeMode } = libraries;
     const switched = new Set(answer === true ? [shown, ...shown.dependencies].filter((tree) => tree.scriptsAllowed).map((tree) => tree.name) : answer.scripts);
-    const entries: SetEntry[] = [...resolved.dependencies, { name: manifest.name, scope, tree, files, hash, path, ...(recorded === undefined ? {} : { source: recorded }) }];
+    // The folder's version of a plugin another one pulled in stays that one's: removing it still offers this.
+    const checkout = from === undefined ? (source as StagedPlugin).checkout : undefined;
+    const followed = checkout === undefined ? {} : { checkout, ...(enabled?.pulledInBy === undefined ? {} : { mark: enabled.pulledInBy }) };
+    const entries: SetEntry[] = [...resolved.dependencies, { name: manifest.name, scope, tree, files, hash, path, ...(recorded === undefined ? {} : { source: recorded }), ...followed }];
     // After the yes, never before: each tree with libraries is installed in a copy, scripts per its switch or safe mode,
     // and enabled at the installed tree's hash.
     const installed: SetEntry[] = [];
@@ -321,7 +326,7 @@ export async function installedPlugins(where: Where, scope: "user" | "folder"): 
         manifest = undefined;
       }
       const enabled = Object.hasOwn(enables, name) ? enables[name] : undefined;
-      found.push({ name, scope: entry.scope, path, ...(manifest === undefined ? {} : { manifest }), ...(enabled === undefined ? {} : { enabled }) });
+      found.push({ name, scope: entry.scope, path, ...(manifest === undefined ? {} : { manifest }), ...(enabled === undefined ? {} : { enabled }), ...(enabled?.developer === undefined ? {} : { developer: true as const }) });
     }
   }
   return found;
@@ -360,6 +365,7 @@ interface SetEntry {
   readonly files: readonly string[];
   readonly hash: string;
   readonly source?: string;
+  readonly checkout?: string;
   readonly mark?: readonly string[];
   /** The shown tree's hash its install scripts were allowed for, by the card's switch. */
   readonly scripts?: string;
@@ -412,6 +418,7 @@ async function installPluginSet(entries: readonly SetEntry[], from: { readonly w
         name: entry.name,
         hash: entry.hash,
         ...(entry.source === undefined ? {} : { source: entry.source }),
+        ...(entry.checkout === undefined ? {} : { checkout: entry.checkout }),
         ...(entry.mark === undefined ? {} : { pulledInBy: entry.mark }),
         ...(entry.scripts === undefined ? {} : { scripts: entry.scripts }),
       }));

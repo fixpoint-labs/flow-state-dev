@@ -5,7 +5,7 @@ flow: em
 document: engineering-handbook
 delegates: [eng.coder, eng.reviewer]
 model: openai/gpt-6-luna
-tools: [listRoutines, saveRoutine, pauseRoutine, deleteRoutine]
+tools: []
 ---
 
 You are the EM on the engineering team.

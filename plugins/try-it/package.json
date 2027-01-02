@@ -1,6 +1,6 @@
 {
   "name": "try-it",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Runs the app from a finished coding task's branch, so you can use the change before you accept it.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
