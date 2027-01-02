@@ -125,9 +125,10 @@ type Box = ComponentProps<typeof Composer>;
  * pending line until it lands.
  *
  * Stop, beside Send, stops every turn the worker is answering; so do Esc twice
- * and Cmd/Ctrl+., from anywhere on the page, never one Esc. A stopped turn
- * leaves its line in the conversation, and the newest one says how much
- * background work still runs while nothing came after it.
+ * and Cmd/Ctrl+., from anywhere on the page, never one Esc. With a conversation
+ * open in a sheet over this one, the keys are that one's. A stopped turn leaves
+ * its line in the conversation, and the newest one says how much background
+ * work still runs while nothing came after it.
  */
 export function ConversationBody({
   worker, sessionId, workers, nameOf, lookOf, isCoding, openTask, openMessage, onViewTasks, top, empty, composer, children,
@@ -234,7 +235,8 @@ export function ConversationBody({
     ]).catch((error: unknown) => setStopRefused(errorText(error)));
   }, [calls, workforce, sessionId, onStop, parked]);
   // On the document, so the keys work wherever focus is; a popup's Esc arrives already spent.
-  const keys = useInterruptKeys({ enabled: stoppable && !stopping, onInterrupt: stop, target: "document" });
+  // Every conversation on the page hears them, and only the one in front is meant.
+  const keys = useInterruptKeys({ enabled: stoppable && !stopping, onInterrupt: () => { if (!isCovered(scroller)) stop(); }, target: "document" });
   const workerName = name ?? displayName(worker);
   const backgroundRunning = view?.backgroundRunning ?? undefined;
   const talkKey = answered.map((id) => `${id}:${answerIn(talk, id)}`).join(",");
@@ -401,6 +403,12 @@ export function ConversationBody({
       />
     </>
   );
+}
+
+/** Whether a sheet or window over the page holds a conversation of its own, and this one isn't in it. */
+function isCovered(scroller: HTMLElement | null): boolean {
+  const front = [...document.querySelectorAll("[role=dialog] [data-scroller]")].at(-1)?.closest("[role=dialog]");
+  return front != null && !front.contains(scroller);
 }
 
 /** When a line was written: its item's time, or its first step's; `undefined` when it carries none. */

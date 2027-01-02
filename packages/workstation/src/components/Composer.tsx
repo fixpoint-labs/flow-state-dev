@@ -98,7 +98,7 @@ export function Composer({
   /** What the box is called. */
   label?: string;
   placeholder?: string;
-  /** In a narrow place: less around it, and no words on its keys. */
+  /** Beside or inside something else: less around it, and its *Mention* button and Enter hint only where they fit. */
   compact?: boolean;
   /** Who answers, where several do: an `@` offers them and nothing else. */
   people?: readonly Mentioned[];
@@ -210,7 +210,7 @@ export function Composer({
   };
   return (
     // A plugin's page sets `--accent` to its own color, too loud for what is only pointed at here.
-    <form onSubmit={onSubmit} className={cn("[--accent:var(--wash2)]", compact ? "px-3 pb-3" : "px-7 pb-4")}>
+    <form onSubmit={onSubmit} className={cn("[--accent:var(--wash2)]", compact ? "@container px-4 pb-3" : "px-7 pb-4")}>
       <div data-column className="mx-auto max-w-(--thread-width)">
         <div
           {...attachments.dropTarget}
@@ -247,29 +247,28 @@ export function Composer({
                 className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               />
             ) : null}
-            {/* Beside a plugin's own content the row is narrow and one teammate answers, so there is no button. A typed `@` offers what it does anywhere. */}
-            {compact && people === undefined ? null : (
-              <button
-                type="button"
-                onClick={mention}
-                title={people === undefined ? "Mention a teammate, or something a plugin keeps" : "Name someone in your line"}
-                aria-label="Mention"
-                className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                <AtSignIcon aria-hidden className="size-3.5" />
-                {/* A phone keeps the composer's row on one line: the icons stay, the words go. */}
-                <span className={compact ? "hidden" : "hidden sm:inline"}>Mention</span>
-              </button>
-            )}
+            {/* Where the button doesn't fit, a typed `@` still offers what it does. It stays where several answer. */}
+            <button
+              type="button"
+              onClick={mention}
+              title={people === undefined ? "Mention a teammate, or something a plugin keeps" : "Name someone in your line"}
+              aria-label="Mention"
+              className={cn(
+                "h-8 items-center gap-1 rounded-md px-2 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                compact && people === undefined ? "hidden @lg:flex" : "flex",
+              )}
+            >
+              <AtSignIcon aria-hidden className="size-3.5" />
+              {/* A phone keeps the composer's row on one line: the icons stay, the words go. */}
+              <span className={compact ? "hidden @lg:inline" : "hidden sm:inline"}>Mention</span>
+            </button>
             {tools?.(attachments.add)}
             {sessionMenu}
             <span aria-hidden className="flex-1" />
             {notes === undefined ? null : <span className="mr-2 min-w-0 truncate text-xs text-text-3">{notes}</span>}
-            {compact ? null : (
-              <span className="mr-2 hidden font-mono text-xs text-text-3 sm:inline">
-                <kbd className="rounded-sm border border-border px-1 font-mono">⏎</kbd> send
-              </span>
-            )}
+            <span className={cn("mr-2 hidden font-mono text-xs text-text-3", compact ? "@lg:inline" : "sm:inline")}>
+              <kbd className="rounded-sm border border-border px-1 font-mono">⏎</kbd> send
+            </span>
             {running || stopping ? (
               <button
                 type="button"
