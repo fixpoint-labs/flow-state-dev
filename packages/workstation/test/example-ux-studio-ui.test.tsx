@@ -65,6 +65,10 @@ describe("ux-studio screens", () => {
     // Nothing of a sample can be built.
     expect(screen.queryByRole("button", { name: /build/i })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Harbor Front Desk/ }));
+    // Back at the list, nothing says there is no brainstorm, as its last answer did.
+    fireEvent.click(screen.getByRole("button", { name: "← All brainstorms" }));
+    expect(screen.queryByRole("button", { name: "Show me a sample" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: /Harbor Front Desk/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Remove sample" }));
     expect(await screen.findByRole("button", { name: "Show me a sample" }, { timeout: 10_000 })).toBeTruthy();
   });
