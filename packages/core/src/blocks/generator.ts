@@ -507,7 +507,8 @@ export interface GeneratorConfig<
    * - `{ client: true, history: false }`: observable work, such as a sub-agent.
    * - `{ client: false, history: true }`: private or injected context.
    * - `{ client: false, history: false }`: trace, devtool only.
-   * - unset: no items are emitted. Only the generator's typed output reaches other blocks.
+   * - unset: no message, reasoning, tool-call progress or source items are emitted; a tool call
+   *   still records its `tool_output`. Only the generator's typed output reaches other blocks.
    */
   itemVisibility?: ItemVisibility;
   /**
@@ -538,9 +539,9 @@ export interface GeneratorConfig<
    * and controls, `providerTools` and `search` (named `web_search`, or `google_search` on
    * Google). A mixin can carry one too; a tool stays on only when every one leaves it on.
    *
-   * Read once, when the run starts. A name that matches no tool logs a warning. To let the
-   * person choose per session, keep the list in session state: `disabledTools: (_input, ctx) =>
-   * ctx.session.state.disabledTools ?? []`.
+   * Read once, when the run starts. A name to turn off that matches no tool logs a warning; one
+   * under `except` does not. To let the person choose per session, keep the list in session state:
+   * `disabledTools: (_input, ctx) => ctx.session.state.disabledTools ?? []`.
    */
   disabledTools?: (input: NoInfer<TInput>, ctx: TCtx) => DisabledTools;
   /**
@@ -2379,7 +2380,8 @@ async function finalizeStreamedMessage(
 
 /**
  * Streams one SDK-owned model call, in which the AI SDK runs the tools. Without `itemVisibility`
- * the model still streams, so tools run and the schema is checked, but no items are emitted.
+ * the model still streams, so tools run and record their output and the schema is checked, but the
+ * model's own items are not emitted.
  */
 async function executeStreamingGeneration<TInput, TOutput>(
   model: GeneratorModel,
@@ -3054,7 +3056,8 @@ export function generator<
         };
       }
 
-      // Without `itemVisibility` no items are emitted. `agentName` defaults to the block name.
+      // Without `itemVisibility` the model's own items are not emitted. `agentName` defaults to the
+      // block name.
       const itemVisibility = normalizedConfig.itemVisibility;
       const agentName = itemVisibility !== undefined
         ? (normalizedConfig.agentName ?? blockName)

@@ -25,8 +25,8 @@ export type ItemProvenance = {
 
 export type OutputItemBase = {
   /**
-   * Stable identity for the item: a fresh random id, except for a keyed data item (see {@link
-   * DataItem.key}).
+   * Stable identity for the item: usually a fresh random id. Some are derived, such as a keyed
+   * data item's (see {@link DataItem.key}) or a tool-call progress item's.
    */
   id: string;
   type: string;
@@ -69,8 +69,8 @@ export type OutputItemBase = {
 };
 
 /**
- * How a block's output is recorded. The kind follows from how the block was built, not from
- * comparing values at run time.
+ * How a block's output is recorded. Whether it is `inline` or `structure` follows from how the
+ * block was built, not from comparing values at run time.
  *
  * - `inline`: new content, from generators, handlers and transforms (`.map`, `connectOutput`).
  * - `structure`: a container of nested values, from `.stepAll`, `.parallel` and `.forEach`.
@@ -364,9 +364,9 @@ export type DataItem = OutputItemBase & {
   /** The record. Replaced wholesale, never merged, on a keyed re-emission. */
   value: Record<string, unknown>;
   /**
-   * Stable identity chosen by the caller. Keyed emissions upsert: the persisted record holds
-   * one entry per `(requestId, key)` and `value` is replaced, not merged. The SSE event log
-   * still appends each emission.
+   * Stable identity chosen by the caller; the item's `id` derives from it. Keyed emissions upsert:
+   * the persisted record holds one entry per `(requestId, key)` and `value` is replaced, not
+   * merged. The SSE event log still appends each emission.
    */
   key?: string;
 };

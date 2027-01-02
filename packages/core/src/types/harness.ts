@@ -138,7 +138,7 @@ export const harnessRunEnvelopeSchema = z.object({
 
 /**
  * What a harness hands back after a run it observed to completion. A field the harness reported
- * nothing for is `null`; values are never invented.
+ * nothing for is `null` (`declined` is absent instead); values are never invented.
  */
 export interface HarnessRunHandle extends HarnessRunEnvelope {
   /** How the run ended, or `null` while it is unknown. */
@@ -154,9 +154,9 @@ export interface HarnessRunHandle extends HarnessRunEnvelope {
 }
 
 /**
- * Runtime validator for {@link HarnessRunHandle}. The fields beyond the envelope default to
- * `null`, so a handle stored before a harness reported them still parses. A harness's extended
- * handle parses too.
+ * Runtime validator for {@link HarnessRunHandle}. `outcome`, `finalMessage`, `usage` and `cost`
+ * default to `null`, so a handle stored before a harness reported them still parses. A harness's
+ * extended handle parses too.
  */
 export const harnessRunHandleSchema = harnessRunEnvelopeSchema.extend({
   outcome: harnessRunOutcomeSchema.nullable().default(null),

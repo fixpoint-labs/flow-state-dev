@@ -532,8 +532,10 @@ export interface BlockContext<
      */
     onProviderToolStart?: () => void;
     /**
-     * Fires once per {@link BlockTraceCapturePhase}. Receives the firing block's context
-     * because one hook closure serves nested blocks, which it tells apart by `_blockIdentity`.
+     * Fires at each {@link BlockTraceCapturePhase} the block goes through: `input`, `generator` and
+     * `evaluator` are conditional, so never wait for all of them. Receives the firing block's
+     * context because one hook closure serves nested blocks, which it tells apart by
+     * `_blockIdentity`.
      */
     onBlockTraceCapture?: (payload: BlockTraceCapturePayload, ctx: BlockContext) => void;
   };
@@ -644,7 +646,8 @@ export interface BlockContext<
 
   /**
    * @internal Mark the nearest enclosing sequencer scope as belonging to a task, so every item
-   *   it and its descendants emit afterwards carries the task id. The task-board worker calls
+   *   it emits afterwards carries the task id, as do its descendants' if they were constructed
+   *   after the mark. Mark before building the scopes that do the work. The task-board worker calls
    *   this once per claimed task; marking the scope stays correct under concurrent fan-out and
    *   `loopBack`, where execution paths collide. `null` clears it. Absent in mock contexts.
    */
