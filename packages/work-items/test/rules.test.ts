@@ -42,6 +42,7 @@ describe("somebody in another org", () => {
       ["edit", { goal: "Mine" }],
       ["edit", { criteria: ["Mine"] }],
       ["edit", { request: "Mine" }],
+      ["answerGoal", { text: "Mine", replaces: 0, yes: true }],
       ["press", { press: "takeOver", seen: { goal: before.goal!.version, criteria: 1 } }],
       ["press", { press: "stop" }],
       ["press", { press: "cancel" }],

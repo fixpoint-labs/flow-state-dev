@@ -122,7 +122,7 @@ export type Call = { toolName: string; args: Record<string, unknown> };
 
 /** A model that makes the calls it's given, one a turn, and an evaluator that says what it's told of the message it reads. */
 function scriptedModel(hold?: Promise<void>) {
-  const script = { calls: [] as Call[], turns: [] as string[], results: [] as any[], orchestrator: { calls: [] as Call[], results: [] as any[], heard: [] as string[], tools: [] as string[] }, tools: [] as string[], judged: [] as string[], says: { asked: 0.95, injected: 0.02, stillMet: 0.95, dropped: 0.03, hardToUndo: 0.05, worthTelling: 0.9, serves: 0.95 } as Record<string, number>, /** What a block that writes a shape answers, by the block's name, and each thing it was given. */ writes: {} as Record<string, (given: string) => unknown>, wrote: [] as { block: string; given: string }[] };
+  const script = { calls: [] as Call[], turns: [] as string[], results: [] as any[], orchestrator: { calls: [] as Call[], results: [] as any[], heard: [] as string[], tools: [] as string[] }, tools: [] as string[], judged: [] as string[], /** The questions whose judge is down. */ judgeFails: [] as string[], says: { asked: 0.95, injected: 0.02, stillMet: 0.95, dropped: 0.03, hardToUndo: 0.05, worthTelling: 0.9, serves: 0.95 } as Record<string, number>, /** What a block that writes a shape answers, by the block's name, and each thing it was given. */ writes: {} as Record<string, (given: string) => unknown>, wrote: [] as { block: string; given: string }[] };
   let ids = 0;
   const step = async (block: string | undefined, o: { tools?: { name: string }[]; messages?: { role?: string; content?: unknown }[] }) => {
     const last = o.messages?.at(-1);
@@ -172,6 +172,7 @@ function scriptedModel(hold?: Promise<void>) {
     supportedQuestionTypes: ["choice", "score", "boolean"],
     async doEvaluate(call: { state: unknown; questions?: unknown }) {
       script.judged.push(JSON.stringify(call));
+      if (script.judgeFails.some((name) => name in ((call.questions ?? {}) as object))) throw new Error("the judge is down");
       return { answers: Object.fromEntries(Object.keys((call.questions ?? {}) as object).map((name) => [name, { type: "boolean", probability: script.says[name] ?? 0.02 }])), usage: {}, warnings: [] };
     },
   };

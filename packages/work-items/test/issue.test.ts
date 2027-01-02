@@ -158,11 +158,23 @@ describe("an issue", () => {
     await item.answer("By name");
     expect((await item.wait((now) => now.outcome, "closed")).criteria.items).toEqual(["It says hello", "It says goodbye (By name)"]);
   });
+
+  it("asks it later when nobody could say whether it's unclear", async () => {
+    const working = gate<void>();
+    const { issue, script } = await boot({ hold: working.held });
+    Object.assign(script, { judgeFails: ["c2"] });
+    script.says.c2 = 0.9;
+    const item = await issue();
+    await until(async () => script.turns.length > 0, "its task");
+    script.judgeFails = [];
+    working.release();
+    expect((await item.wait((now) => now.question ?? now.outcome, "a question")).question?.text).toContain("It says goodbye");
+  });
 });
 
 describe("what it waits for", () => {
   it("is every item agreed to under it, whose end it hears, and whose own results are part of the work", async () => {
-    const { issue, mia, calls, script } = await boot({ types: () => ({}) });
+    const { mia, calls, script } = await boot({ types: () => ({}) });
     script.writes["issue-plan-tasks"] = (given) => (given.includes("Write it down") ? planned(["Write it down"]) : planned(["Say both"]));
     const parent = (await mia.act("add", { type: "issue", title: "Greet", goal: "Greets people", fields: { coder: "core.helper" } })).item;
     const ref = { type: "issue", key: parent.key };
@@ -229,8 +241,9 @@ describe("the work it's judged by", () => {
 
 describe("a criterion that can't be met", () => {
   const revised = { criteria: ["It says hello", "It says farewell"], why: "There's no goodbye in this language." };
-  async function impossible(says: Record<string, number> = {}) {
+  async function impossible(says: Record<string, number> = {}, judgeFails: string[] = []) {
     const app = await boot();
+    app.script.judgeFails = judgeFails;
     Object.assign(app.script.says, says);
     app.script.writes["issue-judge"] = (given) => (given.includes("farewell") ? judged("met", "met", "notYet") : judged("met", "cantBeMet"));
     app.script.writes["issue-revise-criteria"] = () => revised;
@@ -251,6 +264,16 @@ describe("a criterion that can't be met", () => {
     expect(asked).toMatchObject({ criteria: { items: ["It says hello", "It says goodbye"] }, question: { options: ["Use the new ones", "Keep the old ones", "Stop"] }, proposedCriteria: { items: revised.criteria } });
     await item.answer("Use the new ones");
     expect((await item.wait((now) => now.outcome, "closed")).criteria.items).toEqual(revised.criteria);
+  });
+
+  it("isn't refused for good because the check couldn't run", async () => {
+    const { item, script } = await impossible({ dropped: 0.9 }, ["dropped"]);
+    const checks = () => script.judged.filter((call) => call.includes('"dropped"')).length;
+    await until(async () => checks() > 0, "a check that fails");
+    script.judgeFails = [];
+    expect((await item.wait((now) => now.question, "a question")).proposedCriteria).toMatchObject({ items: revised.criteria });
+    // The one that failed, and two that found it easier.
+    expect(checks()).toBe(3);
   });
 
   it("is what a later run goes on from, when the one that judged the work ended first", async () => {
