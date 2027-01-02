@@ -838,7 +838,7 @@ const markCallersRequest = handler({
 export function workerRoutineActions(installation: WorkerInstallation): Record<string, ActionConfig> {
   const verbs = workerRoutineVerbs(installation);
   return Object.fromEntries(
-    [verbs.listRoutines, verbs.saveRoutine, verbs.pauseRoutine, verbs.deleteRoutine].map((block) => [
+    ([verbs.listRoutines, verbs.saveRoutine, verbs.pauseRoutine, verbs.deleteRoutine] as BlockDefinition<any, any>[]).map((block) => [
       block.name,
       {
         inputSchema: block.inputSchema,
