@@ -14,7 +14,7 @@ import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { fileForOwner, conversationLedgerAt, conversationLedgerResources, type ForOwner } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { WORK_ITEM_FLOW } from "./names";
-import { committedRecord, itemId, itemSessionId, principalOf, savedRecord, writeRecord, workItemResources, type Filing, type WorkItemRecord, type WorkItemRef } from "./record";
+import { committedRecord, itemId, itemSessionId, principalOf, refOfId, savedRecord, workItemRefSchema, writeRecord, workItemResources, type Filing, type WorkItemRecord, type WorkItemRef } from "./record";
 import { FILED_ENTRY } from "./wake";
 
 /** How a task and an item belong together: it's `for` the item, `opened` it, or `workedOn` it. */
@@ -28,7 +28,18 @@ export type WorkItemTaskLink = z.infer<typeof workItemTaskLinkSchema>;
  */
 export const taskLinkKey = (item: WorkItemRef): string => `${TASK_LINK}${itemId(item)}`;
 /** What every {@link taskLinkKey} starts with. */
-export const TASK_LINK = "workItem:";
+const TASK_LINK = "workItem:";
+/** The item a key of a task's `metadata` links it to; undefined for any other key, and for one that names no item. */
+export function linkedItem(key: string): WorkItemRef | undefined {
+  const id = key.slice(TASK_LINK.length);
+  if (!key.startsWith(TASK_LINK) || !id.includes(":")) return undefined;
+  try {
+    return workItemRefSchema.safeParse(refOfId(id)).data;
+  } catch {
+    // The key holds a `%` that encodes nothing.
+    return undefined;
+  }
+}
 
 /** What a block that files, reads, writes to or cancels an item's tasks declares as its `resources`. */
 export const itemTaskResources = (installation: WorkerInstallation): DeclaredResources =>

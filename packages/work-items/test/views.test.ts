@@ -3,14 +3,25 @@ import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { WorkItemViews } from "../src/views";
 import { namedWorkItemsView, workItemListView, workItemsNeedYouView, workItemConversationView, workItemTasksView } from "../src/browser";
+import { handler } from "@flow-state-dev/core";
+import { z } from "zod";
+import { defineWorkItemType } from "../src/index";
 import { bootApp, changeType, essaySteps, essayType, reportType, until, type EssaySteps } from "./harness";
+
+/** A type with no goal of its own, as `issue` is. */
+const aimless = defineWorkItemType({
+  name: "aimless",
+  description: "Work whose goal is written for each.",
+  outcomes: ["finished"],
+  accept: handler({ name: "accept-aimless", inputSchema: z.any(), outputSchema: z.string().nullable(), execute: () => null }),
+});
 
 const apps: Awaited<ReturnType<typeof bootApp>>[] = [];
 afterEach(async () => {
   for (const app of apps.splice(0)) await app.dispose();
 });
 async function boot(steps: EssaySteps = essaySteps()) {
-  const app = await bootApp({ types: (source, reads) => ({ change: changeType(source, reads), essay: essayType(steps), report: reportType() }) });
+  const app = await bootApp({ types: (source, reads) => ({ change: changeType(source, reads), essay: essayType(steps), report: reportType(), aimless }) });
   apps.push(app);
   return app;
 }
@@ -54,6 +65,13 @@ describe("the list", () => {
     expect((await list(mia, { closed: 2 })).closed).toMatchObject({ items: [{}, {}], more: true });
     expect((await list(mia, { closed: 3 })).closed).toMatchObject({ items: [{}, {}, {}], more: false });
     expect((await list(as("zoe", "other"))).closed.items).toEqual([]);
+  });
+
+  it("gets nothing from one added by hand with no goal, which nobody could start", async () => {
+    const { as } = await boot();
+    const mia = as("mia");
+    for (const start of [true, false]) expect(await mia.act("create", { type: "aimless", title: "Something", start })).toEqual({ item: null, refused: expect.stringContaining("no goal") });
+    expect((await list(mia)).open).toEqual([]);
   });
 });
 

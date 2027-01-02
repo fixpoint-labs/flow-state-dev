@@ -10,12 +10,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CODER_FLOW } from "@flow-state-dev/harness-manager/browser";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
-import type { ListedWorkItem, WorkItem } from "@flow-state-dev/work-items/browser";
+import { MOST_LISTED, type ListedWorkItem, type WorkItem } from "@flow-state-dev/work-items/browser";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 import { ItemWaits } from "../src/components/work/ItemWaits";
 import { WorkPage } from "../src/components/work/WorkPage";
 import { WorkSidebar } from "../src/components/work/WorkSidebar";
-import { groupedByItem } from "../src/lib/work-items";
+import { groupedByItem, LIST_PAGE } from "../src/lib/work-items";
 import { AppProvider } from "../src/app";
 import { rosterEntry } from "./scripted-server";
 import { codingTask, lookById, POPUP_READ, Refused, stubServer, type Posted, type StubData } from "./stub-server";
@@ -72,6 +72,14 @@ describe("the list", () => {
     fireEvent.click(screen.getByText(/A stranger's/));
     expect(links.openPage).toHaveBeenLastCalledWith("work", "pull-request:github.com%2Facme%2Fapp%2F9");
   });
+
+  it("offers more only up to the most one read may ask for", async () => {
+    draw(<WorkSidebar {...links} />, { work: { list: { types: TYPES, closed: { items: [listed({ key: "gone", status: "done", outcome: "done" })], more: true } } } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Done and cancelled/ }, POPUP_READ));
+    for (let asked = LIST_PAGE; asked < MOST_LISTED; asked += LIST_PAGE) fireEvent.click(await screen.findByRole("button", { name: "Show more" }, POPUP_READ));
+    await screen.findByText("Fix the export", {}, POPUP_READ);
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  });
 });
 
 describe("an item's page", () => {
@@ -95,6 +103,21 @@ describe("an item's page", () => {
     expect(sent(server.posts, "press")).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Take over" }));
     await waitFor(() => expect(sent(server.posts, "press")).toEqual([{ type: "issue", key: "a", press: "takeOver", seen: { goal: 1, criteria: 0 } }]), POPUP_READ);
+  });
+
+  it("takes over what was read, whatever changed while the dialog was open", async () => {
+    const theirs = item({ forUser: "maya", holder: "maya" });
+    const records = { a: theirs };
+    const server = await open(theirs, { records });
+    fireEvent.click(screen.getByRole("button", { name: "Take over" }));
+    const dialog = await screen.findByRole("dialog");
+    records.a = item({ forUser: "maya", holder: null, goal: { ...theirs.goal!, text: "Exports open in Numbers.", version: 2 } });
+    await waitFor(() => expect(document.querySelector("[data-item-holder]")!.textContent).toBe("Nobody has it"), POPUP_READ);
+    expect(dialog.textContent).toContain("Take over from maya?");
+    expect(dialog.textContent).toContain("Exports open in Excel.");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Take over" }));
+    // The server refuses a version that isn't the latest.
+    await waitFor(() => expect(sent(server.posts, "press")).toMatchObject([{ press: "takeOver", seen: { goal: 1 } }]), POPUP_READ);
   });
 
   it("says a refusal in the server's words", async () => {
@@ -137,6 +160,18 @@ describe("a card in the lead's chat", () => {
     await waitFor(() => expect(sent(server.posts, "answer")).toEqual([{ type: "issue", key: "a", number: 3, answer: "Comma" }]), POPUP_READ);
     data.work!.needs = [];
     await waitFor(() => expect(screen.queryByRole("region", { name: /waits for you/ })).toBeNull(), POPUP_READ);
+  });
+
+  it("shows a stopped item's new goal and not its old question, and nothing once neither waits", async () => {
+    const proposedGoal = { text: "Say it in one page.", why: null, by: "leo", at: "2027-01-01T00:00:00.000Z", replaces: 1 } as WorkItem["proposedGoal"];
+    const records = { a: item({ question: question(), holder: null, proposedGoal }) };
+    draw(<ItemWaits />, { records, work: { needs: [{ id: "issue:a:goal-1", title: "Fix the export", why: "A new goal", item: "issue:a" }] } });
+    const card = await screen.findByRole("region", { name: "Fix the export waits for you" }, POPUP_READ);
+    expect(card.textContent).toContain("Say it in one page.");
+    expect(card.textContent).not.toContain("Which separator?");
+    // The item is read before the list of what waits is.
+    records.a = item();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Fix the export waits for you" })).toBeNull(), POPUP_READ);
   });
 });
 
@@ -202,6 +237,12 @@ describe("a teammate's panel", () => {
     await waitFor(() => expect(sent(server.posts, "follow")).toEqual([{ type: "pull-request", key: KEY }]), POPUP_READ);
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(sent(server.posts, "follow")).toHaveLength(1);
+  });
+
+  it("says why an open one couldn't be given one", async () => {
+    panel({ answer: () => ({ item: null, refused: "A pull-request isn't at a source." }) });
+    await openTab();
+    expect((await screen.findByRole("alert", {}, POPUP_READ)).textContent).toContain("isn't at a source");
   });
 
   it("reads the open ones again on Refresh, and says why one couldn't be read", async () => {

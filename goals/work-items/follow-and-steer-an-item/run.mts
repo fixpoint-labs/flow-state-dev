@@ -135,7 +135,6 @@ async function setup({ scratch, defer, control, say, until }: LegContext) {
   return {
     app, obeying, hold, letGo: () => letGo(), stranger, alice, bob, open, main, item, browser, runs: coder.runs,
     lead: `/?worker=${encodeURIComponent(LEAD)}`,
-    coder: `/?worker=${encodeURIComponent(CODER)}`,
     pages: { shared: undefined as Page | undefined },
     never: async () => (await main.evaluate(() => (window as never as { loadedOnce?: boolean }).loadedOnce)) === true,
     state: (page: Page) => item(page).locator("[data-item-state]").innerText(),
@@ -178,15 +177,15 @@ await goal("work-items › follow and steer an item", { model: "n/a (scripted)",
   .control("inbox-workers-only", { mustFail: ["b:question-shows-in-the-chat"], alsoRed: ["b:answered-in-the-chat", "b:answered-on-the-page"], legs: ["b"] })
   .setup(setup)
   .leg("a", "an issue from the form reaches done on the page, with no reload, and its tasks sit under its name while it runs", async (ctx: Leg) => {
-    const { main, hold, letGo, add, item, state, until, open, coder, never, shoot, check, equal, evidence } = ctx;
+    const { main, hold, letGo, add, item, state, until, open, lead, never, shoot, check, equal, evidence } = ctx;
     hold();
     at = await add(main, first);
     const running = await until(() => state(main), (now) => now === "In progress");
     equal("runs", running, "In progress", "the page while its tasks run");
-    const side = await open(fixture.people[0], coder);
+    const side = await open(fixture.people[0], lead);
     const group = side.locator("[data-item-tasks]", { hasText: first });
     await group.waitFor().catch(() => undefined);
-    equal("tasks-under-its-name", await group.locator("ul > li").count(), 2, "the coder's tasks under the issue's name");
+    equal("tasks-under-its-name", await group.locator("ul > li").count(), 2, "its tasks under the issue's name");
     await shoot(side, "a-tasks-by-item");
     await side.context().close();
     letGo();

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineWorkItemType, fileItemTask, itemTaskResources, itemTasks, milestoneInputSchema, type ItemTaskStatus } from "../src/index";
 import { workItemTasksView } from "../src/browser";
+import { linkedItem, taskLinkKey } from "../src/filing";
 import { bootApp, gate, until } from "./harness";
 
 type App = Awaited<ReturnType<typeof bootApp>>;
@@ -104,6 +105,11 @@ describe("a task filed for an item", () => {
     // Its user's screens find the task by the item, with what the item is called. Nobody else's do.
     expect((await mia.client.view(workItemTasksView, {})).value).toMatchObject([{ task: filing.task, session: filing.session, status: "done", items: [{ ...ref, link: "for", title: "Tea" }] }]);
     expect((await as("noa").client.view(workItemTasksView, {})).value).toEqual([]);
+  });
+
+  it("links a task to nothing through a key that names no item, as a model may have written", () => {
+    expect(linkedItem(taskLinkKey({ type: "change", key: "x#1%" }))).toEqual({ type: "change", key: "x#1%" });
+    for (const key of ["workItem:change:100%", "workItem:change", "workItem::x", "workItem:change:", "workItem:", "other:change:x"]) expect(linkedItem(key)).toBeUndefined();
   });
 
   it("says on the item why it was refused, and asks the user", async () => {

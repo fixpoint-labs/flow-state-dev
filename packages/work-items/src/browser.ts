@@ -10,7 +10,7 @@ import { ITEM_TASKS_VIEW, LISTED_ITEMS_VIEW, LOOK_ACTION, NAMED_ITEMS_VIEW, NEED
 import type { WorkItem, WorkItemRef } from "./record";
 import type { WorkItemViews } from "./views";
 
-export { ADD_BY_HAND_ACTION, FOLLOW_ACTION, NEEDS_YOU_COUNT_VIEW, WORK_ITEM_FLOW } from "./names";
+export { ADD_BY_HAND_ACTION, FOLLOW_ACTION, MOST_LISTED, NEEDS_YOU_COUNT_VIEW, WORK_ITEM_FLOW } from "./names";
 export type { WorkItem, WorkItemRef } from "./record";
 export type { ListedWorkItem, WorkItemList, WorkItemTask } from "./views";
 

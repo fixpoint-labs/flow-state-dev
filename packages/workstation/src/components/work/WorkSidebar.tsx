@@ -6,7 +6,7 @@
  */
 import { useState } from "react";
 import { PlusIcon } from "lucide-react";
-import type { ListedWorkItem } from "@flow-state-dev/work-items/browser";
+import { MOST_LISTED, type ListedWorkItem } from "@flow-state-dev/work-items/browser";
 import { Loading, Problem } from "../../../plugin-ui/parts";
 import { useAppClient } from "../../app";
 import { groupsOf, holderWords, itemIdOf, LIST_PAGE, placeWords, titleOfItem, typeLabel, useWorkList, WORK_PAGE } from "../../lib/work-items";
@@ -24,7 +24,7 @@ export function WorkSidebar({ openPage, page }: WorkstationSidebarProps) {
   const me = useAppClient().client.userId;
   const opened = page?.key === WORK_PAGE ? page.item : undefined;
   const entries = (items: readonly ListedWorkItem[]) => items.map((item) => <WorkEntry key={itemIdOf(item)} item={item} me={me} open={itemIdOf(item) === opened} onOpen={() => openPage(WORK_PAGE, itemIdOf(item))} />);
-  const fold = (id: string, label: string, held: { items: readonly ListedWorkItem[]; more: boolean }, hint: string, more: () => void) =>
+  const fold = (id: string, label: string, held: { items: readonly ListedWorkItem[]; more: boolean }, hint: string, shown: number, show: (most: number) => void) =>
     held.items.length === 0 ? null : (
       <PanelSection
         id={`work-${id}`}
@@ -38,8 +38,8 @@ export function WorkSidebar({ openPage, page }: WorkstationSidebarProps) {
         <ul id={panelSectionListId(`work-${id}`)} aria-label={label} className="flex flex-col gap-0.5">
           {entries(held.items)}
         </ul>
-        {held.more ? (
-          <button type="button" onClick={more} className="self-start px-2 text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline">
+        {held.more && shown < MOST_LISTED ? (
+          <button type="button" onClick={() => show(Math.min(shown + LIST_PAGE, MOST_LISTED))} className="self-start px-2 text-xs text-text-3 underline-offset-2 hover:text-foreground hover:underline">
             Show more
           </button>
         ) : null}
@@ -65,8 +65,8 @@ export function WorkSidebar({ openPage, page }: WorkstationSidebarProps) {
               <ul className="flex flex-col gap-0.5">{entries(items)}</ul>
             </section>
           ))}
-          {fold("closed", "Done and cancelled", list.closed, "In no special order.", () => setClosedShown((n) => n + LIST_PAGE))}
-          {fold("observed", "Observed", list.observed, "Open at its source, and nobody here has started it.", () => setObservedShown((n) => n + LIST_PAGE))}
+          {fold("closed", "Done and cancelled", list.closed, "In no special order.", closedShown, setClosedShown)}
+          {fold("observed", "Observed", list.observed, "Open at its source, and nobody here has started it.", observedShown, setObservedShown)}
         </>
       )}
     </div>

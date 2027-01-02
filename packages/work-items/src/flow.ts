@@ -330,6 +330,9 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
       },
       [ADD_BY_HAND_ACTION]: byHand(
         write("work-item-create", createInputSchema, async ({ start, ...item }, ctx) => {
+          const type = typeOf(item.type);
+          // Refused before it's added: one with no goal can't be agreed to, and would be left behind.
+          if (type !== undefined && (item.goal ?? type.goal) === undefined) return { refused: "It has no goal. Write one first." };
           const added = await addRecord(ctx, types, user, item);
           // Whoever writes one by hand has agreed to it.
           return "refused" in added ? added : pressItem(ctx, types, user, added.record, start ? "start" : "agree");

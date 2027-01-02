@@ -98,10 +98,13 @@ function usePullRequestsRefresh(tasks: readonly CodingBoardTask[]): { refresh: (
   const followed = useRef(new Set<string>());
   const keys = openRecordKeys(tasks);
   const missing = records === undefined ? "" : keys.filter((key) => !records.some((record) => record.key === key)).join("\n");
+  // Opening the tab is what makes a missing record, and nothing the user does: so an effect sends it, once for each.
   useEffect(() => {
     for (const key of missing.split("\n").filter((each) => each !== "" && !followed.current.has(each))) {
       followed.current.add(key);
-      run(FOLLOW_ACTION, { type: "pull-request", key }).catch((error: unknown) => setFailure(errorText(error)));
+      run<{ refused?: string }>(FOLLOW_ACTION, { type: "pull-request", key })
+        .then(({ refused }) => refused !== undefined && setFailure(refused))
+        .catch((error: unknown) => setFailure(errorText(error)));
     }
   }, [missing, run]);
   const refresh = () => {

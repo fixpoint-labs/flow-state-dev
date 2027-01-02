@@ -11,8 +11,8 @@ import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { WORKER_TASK_BOARD_ID } from "@flow-state-dev/workforce";
 import { conversationLedgerResources } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { TASK_LINK, workItemTaskLinkSchema } from "./filing";
-import { LISTED_ITEMS_VIEW, NAMED_ITEMS_VIEW, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, ITEM_TASKS_VIEW, CONVERSATION_VIEW } from "./names";
+import { linkedItem, workItemTaskLinkSchema } from "./filing";
+import { LISTED_ITEMS_VIEW, MOST_LISTED, NAMED_ITEMS_VIEW, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, ITEM_TASKS_VIEW, CONVERSATION_VIEW } from "./names";
 import { factsOf, firstRecords, isOpen, itemId, openRecordsForSomebody, parentOf, refOfId, savedRecord, statusOf, titleOf, workItemRefSchema, workItemResources, workItemSchema, type WorkItemRecord } from "./record";
 import { runSessionOf, runsResources } from "./runs";
 import { roundsOf } from "./steps";
@@ -41,8 +41,8 @@ export type ListedWorkItem = z.infer<typeof listedItemSchema>;
 const pageSchema = z.object({ items: z.array(listedItemSchema), /** Whether there are more than these. */ more: z.boolean() });
 const listInputSchema = z.object({
   /** How many done and cancelled ones to answer, the most. 0 reads none. */
-  closed: z.number().int().min(0).max(1000).default(0),
-  observed: z.number().int().min(1).max(1000).default(LIST_PAGE),
+  closed: z.number().int().min(0).max(MOST_LISTED).default(0),
+  observed: z.number().int().min(1).max(MOST_LISTED).default(LIST_PAGE),
 });
 const listSchema = z.object({
   /** The types this app has, in the order it lists them, each with what a screen needs to know of it. */
@@ -156,20 +156,21 @@ export function listViews(types: WorkItemTypes) {
         const task = value as unknown as Task;
         const links = Object.entries(task.metadata ?? {}).flatMap(([key, value]) => {
           const link = workItemTaskLinkSchema.safeParse(value);
-          return key.startsWith(TASK_LINK) && link.success ? [{ id: key.slice(TASK_LINK.length), link: link.data }] : [];
+          const item = linkedItem(key);
+          return item !== undefined && link.success ? [{ item, link: link.data }] : [];
         });
         return links.length === 0 ? [] : [{ task, session, links }];
       });
-      const ids = [...new Set(linked.flatMap(({ links }) => links.map((link) => link.id)))];
+      const items = new Map(linked.flatMap(({ links }) => links.map(({ item }) => [itemId(item), item] as const)));
       const titles = new Map(
         await Promise.all(
-          ids.map(async (id) => {
-            const record = await savedRecord(ctx, refOfId(id));
+          [...items].map(async ([id, item]) => {
+            const record = await savedRecord(ctx, item);
             return [id, record === undefined ? null : titleOf(record)] as const;
           }),
         ),
       );
-      return linked.map(({ task, session, links }) => ({ task: task.id, session, title: task.title ?? task.goal, status: task.status, items: links.map(({ id, link }) => ({ ...refOfId(id), link, title: titles.get(id) ?? null })) }));
+      return linked.map(({ task, session, links }) => ({ task: task.id, session, title: task.title ?? task.goal, status: task.status, items: links.map(({ item, link }) => ({ ...item, link, title: titles.get(itemId(item)) ?? null })) }));
     },
   });
 

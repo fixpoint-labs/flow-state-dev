@@ -159,7 +159,8 @@ function Editable({ title, value, item, save, fixed = false, note, children }: {
 /** The title, where it is and who has it, and what can be done with it as a whole. */
 function Top({ item, type, me }: { item: WorkItem; type: ItemType | undefined; me: string }) {
   const { act, busy, problem } = useItemActions();
-  const [confirm, setConfirm] = useState<"start" | "takeOver" | "cancel">();
+  // With the item as it was when the dialog opened: what's agreed to is what was read, whatever has changed since.
+  const [confirm, setConfirm] = useState<{ press: "start" | "takeOver" | "cancel"; item: WorkItem }>();
   const [title, setTitle] = useState<string>();
   const ref = { type: item.type, key: item.key };
   const press = async (what: string, more: Record<string, unknown> = {}) => {
@@ -205,7 +206,7 @@ function Top({ item, type, me }: { item: WorkItem; type: ItemType | undefined; m
             </Button>
           ) : null}
           {open && item.holder === null && !item.blocked ? (
-            <Button size="sm" disabled={busy} onClick={() => (theirs ? setConfirm("start") : void press("start"))}>
+            <Button size="sm" disabled={busy} onClick={() => (theirs ? setConfirm({ press: "start", item }) : void press("start"))}>
               Start
             </Button>
           ) : null}
@@ -215,12 +216,12 @@ function Top({ item, type, me }: { item: WorkItem; type: ItemType | undefined; m
             </Button>
           ) : null}
           {open && item.holder !== null && item.holder !== me ? (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm("takeOver")}>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm({ press: "takeOver", item })}>
               Take over
             </Button>
           ) : null}
           {open ? (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm("cancel")}>
+            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm({ press: "cancel", item })}>
               Cancel
             </Button>
           ) : item.status === "cancelled" || type?.hasSource === false ? (
@@ -258,18 +259,18 @@ function Top({ item, type, me }: { item: WorkItem; type: ItemType | undefined; m
       <Dialog open={confirm !== undefined} onOpenChange={(shown) => !shown && setConfirm(undefined)}>
         {confirm === undefined ? null : (
           <DialogContent className="max-h-[85vh] overflow-y-auto">
-            <DialogTitle>{confirm === "cancel" ? "Cancel this?" : confirm === "start" ? "Start this?" : `Take over from ${item.holder}?`}</DialogTitle>
+            <DialogTitle>{confirm.press === "cancel" ? "Cancel this?" : confirm.press === "start" ? "Start this?" : `Take over from ${confirm.item.holder}?`}</DialogTitle>
             <DialogDescription>
-              {confirm === "cancel"
-                ? `${item.holder === null ? "Nobody is working on it now." : item.holder === me ? "Its work stops." : `${item.holder}'s work on it stops.`} You can open it again later${type?.hasSource === true ? ". Nothing changes at its source" : ""}.`
-                : `${confirm === "takeOver" ? `${item.holder}'s work on it stops. ` : ""}It's for ${item.forUser}. From now on it runs as you, for this goal:`}
+              {confirm.press === "cancel"
+                ? `${confirm.item.holder === null ? "Nobody is working on it now." : confirm.item.holder === me ? "Its work stops." : `${confirm.item.holder}'s work on it stops.`} You can open it again later${type?.hasSource === true ? ". Nothing changes at its source" : ""}.`
+                : `${confirm.press === "takeOver" ? `${confirm.item.holder}'s work on it stops. ` : ""}It's for ${confirm.item.forUser}. From now on it runs as you, for this goal:`}
             </DialogDescription>
-            {confirm === "cancel" ? null : (
+            {confirm.press === "cancel" ? null : (
               <div className="flex flex-col gap-3 text-sm">
-                {item.goal === null ? null : <MarkdownText compact text={item.goal.text} />}
-                {item.criteria === null ? null : (
+                {confirm.item.goal === null ? null : <MarkdownText compact text={confirm.item.goal.text} />}
+                {confirm.item.criteria === null ? null : (
                   <ul className="list-disc pl-5">
-                    {item.criteria.items.map((each) => (
+                    {confirm.item.criteria.items.map((each) => (
                       <li key={each}>{each}</li>
                     ))}
                   </ul>
@@ -283,15 +284,15 @@ function Top({ item, type, me }: { item: WorkItem; type: ItemType | undefined; m
             )}
             <div className="flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => setConfirm(undefined)}>
-                {confirm === "cancel" ? "Keep it" : "Leave it"}
+                {confirm.press === "cancel" ? "Keep it" : "Leave it"}
               </Button>
               <Button
                 size="sm"
-                variant={confirm === "cancel" ? "destructive" : "default"}
+                variant={confirm.press === "cancel" ? "destructive" : "default"}
                 disabled={busy}
-                onClick={() => void press(confirm, confirm === "cancel" ? {} : { seen: { goal: item.goal?.version ?? 0, criteria: item.criteria?.version ?? 0 } })}
+                onClick={() => void press(confirm.press, confirm.press === "cancel" ? {} : { seen: { goal: confirm.item.goal?.version ?? 0, criteria: confirm.item.criteria?.version ?? 0 } })}
               >
-                {confirm === "cancel" ? "Cancel it" : confirm === "start" ? "Start" : "Take over"}
+                {confirm.press === "cancel" ? "Cancel it" : confirm.press === "start" ? "Start" : "Take over"}
               </Button>
             </div>
           </DialogContent>
