@@ -92,7 +92,6 @@ import {
   type SubscriptionCursor,
   type SubscriptionResourceState
 } from "../subscriptions/rows";
-import { appReviewResources, heardAsAppReview, usersOfAppReview } from "../subscriptions/app-reviews";
 import { screenChain } from "../subscriptions/chain";
 import { customScreensRefusal, refusedOnContent, screenRefusal, screenVerdictSchema, screeningSchema, type Screening } from "../subscriptions/screens";
 import { SCREEN_KINDS } from "../subscriptions/rows";
@@ -360,10 +359,9 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     name: "subscription-nominate",
     inputSchema: subscriptionEventSchema,
     outputSchema: screeningSchema,
-    resources: { ...subscriptionResources, ...appReviewResources },
+    resources: subscriptionResources,
     execute: async (event, ctx): Promise<Screening> => {
       const index = subscriptionIndexOf(ctx);
-      const reviewed = await usersOfAppReview(ctx, event);
       const closed = closedThreadOf(event);
       const pending: Screening["pending"] = [];
       const closing: Screening["closing"] = [];
@@ -381,7 +379,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
           if (entry.kinds !== undefined && !entry.kinds.includes(event.kind)) continue;
           // An unmatched subscription hears only the kinds the app forwards.
           if (entry.unmatched === true && !forwardedKinds.includes(event.kind)) continue;
-          pending.push({ subscription, entry, ...heardAsAppReview(reviewed, entry) });
+          pending.push({ subscription, entry });
         }
       }
       return { event, nominated: pending, pending, verdicts: [], closing };
@@ -472,9 +470,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
   // ---- delivery, as the subscriber -----------------------------------------
 
   /** Whether the subscription's user trusts everyone whose words `event` carries: a provider that can't say, or fails, answers no. */
-  const trustsWords = async (event: SubscriptionEvent, entry: SubscriptionResourceState, ctx: BlockContext, appReview: boolean): Promise<boolean> => {
-    // Installing a reviewer trusted it to steer this user's coding tasks.
-    if (appReview) return true;
+  const trustsWords = async (event: SubscriptionEvent, entry: SubscriptionResourceState, ctx: BlockContext): Promise<boolean> => {
     try {
       return (await provider.trusts?.(event, entry, ctx)) === true;
     } catch {
@@ -486,7 +482,6 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
    * Deliver `event` on `row`, past its kinds, its private thread's read check, its cursor and its cap.
    * `check` says what the provider's check found in the event, asked only once it is about to be sent.
    * `closeHeard`: the close of a subscription that hears its close, past its kinds and cap.
-   * `appReview`: the event is a review the app itself posted for it ({@link heardAsAppReview}).
    */
   const deliverToRow = async (
     ctx: BlockContext,
@@ -495,8 +490,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     event: SubscriptionEvent,
     forward: ForwardMark | undefined,
     check: () => Promise<utility.OutsideTextMark | undefined>,
-    closeHeard = false,
-    appReview = false
+    closeHeard = false
   ): Promise<Delivered> => {
     if (!closeHeard && row.kinds !== undefined && !row.kinds.includes(event.kind)) return { act: "refused", reason: "not a kind it hears" };
     // A private thread is read again as this user before anything of it reaches them (ER-4).
@@ -556,7 +550,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       const mark = row.readsSource === true ? undefined : await check();
       const { source, author } = outsideTextOf(event);
       // Asked as each event is sent, so an edit to whom the user trusts applies to the next one. Unanswered is no.
-      const trusted = await trustsWords(event, row, ctx, appReview);
+      const trusted = await trustsWords(event, row, ctx);
       sent = await sendServiceMessage(
         ctx,
         installation,
@@ -621,8 +615,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     resources: {
       ...screenResources,
       ...subscriptionResources,
-      ...workerMessagesResources,
-      ...appReviewResources
+      ...workerMessagesResources
     } as typeof subscriptionResources & typeof workerMessagesResources,
     execute: async ({ subscription, event, endOnly, forward, mark }, ctx): Promise<Delivered> => {
       const identity = ctx.session.identity;
@@ -657,15 +650,13 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
       }
       // The code screens again, on the subscription's own settings: the index entry routing nominated by can be stale.
       // Config and custom screens only: `interest` was judged once, in routing, and isn't asked again per delivery.
-      // A posted review is read from the record again, never taken from the run's input.
-      const appReview = heardAsAppReview(await usersOfAppReview(ctx, event), row).appReview === true;
       if (endOnly !== true && !closeHeard) {
         const refusals = [
           ...SCREEN_KINDS.map((kind) => {
-            const refused = screenRefusal(kind, event, row, { trustedBots: options.trustedBots ?? [] }, appReview);
+            const refused = screenRefusal(kind, event, row, { trustedBots: options.trustedBots ?? [] });
             return refused === undefined ? undefined : `${kind}: ${refused}`;
           }),
-          await customScreensRefusal(provider.screens?.custom ?? {}, event, row, ctx, { appReview })
+          await customScreensRefusal(provider.screens?.custom ?? {}, event, row, ctx)
         ];
         const refused = refusals.find((r) => r !== undefined);
         if (refused !== undefined) {
@@ -678,7 +669,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
         }
       }
       if (endOnly === true && !closes) return { act: "refused", reason: "the event doesn't close this subscription's thread" };
-      const delivered = endOnly === true && !closeHeard ? undefined : await deliverToRow(ctx, subscription, row, event, forward, async () => mark, closeHeard, appReview);
+      const delivered = endOnly === true && !closeHeard ? undefined : await deliverToRow(ctx, subscription, row, event, forward, async () => mark, closeHeard);
       // The thread closed: the subscription ends whatever became of the event,
       // except a send the host lost, which the event's next delivery sends
       // first, and a copy of one still sending, whose own delivery ends it.
@@ -697,7 +688,7 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
     throw new Error(`defineSubscriptionServiceFlow: "${provider.provider}" can't be polled: its provider has no poll.`);
   }
   // The poll schedules ride along untyped: blocks reach them through `pollSchedulesOf`, which reads them as declared or not.
-  const pollResources = { ...subscriptionResources, ...workerMessagesResources, ...appReviewResources, ...(polling?.resources ?? {}) } as typeof subscriptionResources & typeof workerMessagesResources;
+  const pollResources = { ...subscriptionResources, ...workerMessagesResources, ...(polling?.resources ?? {}) } as typeof subscriptionResources & typeof workerMessagesResources;
 
   /** The last reason each user's poll of a thread failed, so a failure that repeats every poll is logged once, and its recovery too. */
   const pollFailures = new Map<string, string>();
@@ -806,13 +797,11 @@ export function defineSubscriptionServiceFlow(options: SubscriptionServiceOption
           const cursor = cursors.get(s.id);
           return s.unmatched !== true && s.readsSource !== true && cursor !== undefined && seenBefore(cursor, event.object);
         });
-        const reviewed = await usersOfAppReview(ctx, event);
         const candidates = subs
           .filter((s) => (s.kinds === undefined || s.kinds.includes(event.kind)) && !judged(cursors.get(s.id), event.object))
           // An unmatched subscription hears only the kinds the app forwards, and only what nobody heard.
           .filter((s) => s.unmatched !== true || (forwardedKinds.includes(event.kind) && !heard))
-          .map(candidateOf)
-          .map((c) => ({ ...c, ...heardAsAppReview(reviewed, c.entry) }));
+          .map(candidateOf);
         const closing = closedThreadOf(event) === thread ? (await Promise.all(subs.map(async (s) => ((await startedSince(ctx, s, event)) ? [] : [candidateOf(s)])))).flat() : [];
         if (candidates.length > 0 || closing.length > 0) screenings.push({ event, nominated: candidates, pending: candidates, verdicts: [], closing });
       }

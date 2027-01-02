@@ -1,8 +1,9 @@
 // FIX-3538.
 /**
  * How a pull request's work item gets from opened to merged: reviewed until only small things are left,
- * its checks passed, and GitHub says it's merged. Only the review does anything. What it finds, the
- * coding task hears from GitHub and fixes, and its next push is reviewed again.
+ * its checks passed, and GitHub says it's merged. What a review finds, the coding task is told, straight
+ * from here, and its next push is reviewed again. The copy on GitHub is for people: the task ignores it,
+ * as the act of its own account.
  *
  * Everything that decides is plain code here, over what GitHub last said and the review on record. A
  * commit that was pushed once its milestone was met takes the item back to it.
@@ -11,13 +12,13 @@ import { handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { actOutputSchema, afterRoundsSchema, fileItemTask, itemTaskResources, itemTasks, judgementSchema, milestoneInputSchema, readWorkItem, workInputSchema, workOutputSchema, type AfterRounds, type DefinedWorkItemType, type Judgement, type MilestoneInput } from "@flow-state-dev/work-items";
 import { subscriptionResources, type WorkerInstallation } from "@flow-state-dev/workforce";
-import { appReviewResources, subscriptionsOf, type AppReview } from "@flow-state-dev/workforce/internal";
+import { sendServiceMessage, subscriptionsOf, workerMessagesResources } from "@flow-state-dev/workforce/internal";
 import { worktreesCollection } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { githubThreadKey } from "./normalize";
+import { GITHUB_PROVIDER, githubThreadKey } from "./normalize";
 import { pullRequestAt, type PullRequestAt, type PullRequestFacts } from "./pull-request-facts";
 import { checksOf } from "./pull-request-checks";
-import { lastAppReview, patientCall, readDiff, reviewedSchema, reviewing, shortSha, type Reviewed, type Reviewers, type ReviewGitHub, type ReviewTarget } from "./pull-request-review";
+import { appReviewResources, lastAppReview, patientCall, readDiff, reviewedSchema, reviewing, shortSha, type AppReview, type Reviewed, type Reviewers, type ReviewGitHub, type ReviewTarget } from "./pull-request-review";
 import { worksIn } from "./watch-repository";
 
 /** How many commits get a review. Then only a P0 or a P1 earns one more, up to {@link SERIOUS_ROUNDS}. */
@@ -77,10 +78,39 @@ async function needsReview(ctx: BlockContext, given: MilestoneInput): Promise<st
   return !current ? "Its latest commit hasn't been reviewed." : last!.findings > 0 ? foundBy(last!) : undefined;
 }
 
-/** Whether a coding task of the running user's still hears this pull request's reviews. A cancelled or failed one hears only its close. */
-async function isHeard(ctx: BlockContext, at: PullRequestAt): Promise<boolean> {
+/** What a block that calls {@link tellTasks} declares. */
+const tellResources = (installation: WorkerInstallation) => ({ ...installation.resources, ...subscriptionResources, ...workerMessagesResources, ...appReviewResources });
+
+/** The kind of the flow this runs in, which a message records as its sender's. */
+const ORCHESTRATOR_FLOW = "orchestrator";
+
+/**
+ * Tell the running user's coding tasks on this pull request what `review` found. A cancelled or failed one
+ * follows only its close, and isn't told. Each is told once, however often this runs, so one that
+ * starts following later hears it too. @returns Whether any was told.
+ */
+async function tellTasks(ctx: BlockContext, installation: WorkerInstallation, at: PullRequestAt, review: AppReview): Promise<boolean> {
   const thread = githubThreadKey(at.repository, at.number).toLowerCase();
-  return (await subscriptionsOf(ctx).list()).some(({ state }) => state.enabled && state.hearsClose === true && state.readsSource !== true && state.thread.toLowerCase() === thread && state.kinds?.length !== 0);
+  let told = false;
+  for (const { state } of await subscriptionsOf(ctx).list()) {
+    if (!state.enabled || state.hearsClose !== true || state.readsSource === true || state.thread.toLowerCase() !== thread || state.kinds?.length === 0) continue;
+    const sent = await sendServiceMessage(
+      ctx,
+      installation,
+      ORCHESTRATOR_FLOW,
+      {
+        sender: `service:${GITHUB_PROVIDER}`,
+        to: { sessionId: state.sessionId, flow: state.flow, worker: state.worker },
+        text: `This app reviewed the pull request you work on, https://github.com/${at.repository}/pull/${at.number}:\n\n${review.text}`,
+        id: `app-review_${review.head}_${review.at}:${state.sessionId}`,
+        // Installing a reviewer trusted it to steer this user's coding tasks.
+        outside: false,
+      },
+      "pull-request-review",
+    );
+    told ||= sent.ok;
+  }
+  return told;
 }
 
 /** What a pull request's milestones are built with. */
@@ -144,7 +174,7 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
       name: "is-pull-request-reviewed",
       inputSchema: milestoneInputSchema,
       outputSchema: judgementSchema,
-      resources: { ...itemTaskResources(installation), ...subscriptionResources, ...appReviewResources, worktrees: worktreesCollection } as never,
+      resources: { ...itemTaskResources(installation), ...tellResources(installation), worktrees: worktreesCollection } as never,
       execute: async (given, ctx): Promise<Judgement> => {
         const { item, lastRound } = given;
         if (item.fields[FIXES] === STOP) return { verdict: "met", reason: "You stopped its reviews." };
@@ -152,9 +182,10 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
         const { last, current } = await reviewOfLatest(ctx, given);
         if (last === undefined || !current) return notYet("Its latest commit hasn't been reviewed.", {});
         if (last.findings === 0) return { verdict: "met", reason: `The review of ${shortSha(last.head)} found nothing to fix.` };
+        const told = await tellTasks(ctx, installation, atOf(given), last);
         // Small things after the last round are left, whoever could have fixed them.
         if (lastRound && !isSerious(last)) return notYet(foundBy(last), {});
-        if (!(await isHeard(ctx, atOf(given)))) return nobodyHears(ctx, installation, given, last);
+        if (!told) return nobodyHears(ctx, installation, given, last);
         return notYet(foundBy(last), { waits: !lastRound });
       },
     });
@@ -173,9 +204,12 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
 
   // ---- what GitHub decides ----------------------------------------------------------
 
-  const resources = appReviewResources;
-  const back = async (ctx: BlockContext, given: MilestoneInput): Promise<Judgement | undefined> => {
-    const why = reviewed ? await needsReview(ctx, given) : undefined;
+  const back = async (ctx: BlockContext, installation: WorkerInstallation, given: MilestoneInput): Promise<Judgement | undefined> => {
+    if (!reviewed) return undefined;
+    // One the user asked for may have found something after the rounds were used up.
+    const { last, current } = await reviewOfLatest(ctx, given);
+    if (current && last!.findings > 0 && given.item.fields[FIXES] !== STOP) await tellTasks(ctx, installation, atOf(given), last!);
+    const why = await needsReview(ctx, given);
     return why === undefined ? undefined : notYet(why, { back: REVIEWED });
   };
   /** What its checks say, or why that isn't a pass. */
@@ -185,35 +219,37 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
     if (facts.checks === "none") return { passed: "Nothing has checked it, and nothing has to." };
     return { missing: facts.checks === "red" ? "A check failed." : facts.checks === "running" ? "Its checks are running." : "Its checks can't all be read." };
   };
-  const checksPassed = handler({
-    name: "pull-request-checks-passed",
-    inputSchema: milestoneInputSchema,
-    outputSchema: judgementSchema,
-    resources,
-    execute: async (given, ctx): Promise<Judgement> => {
-      const again = await back(ctx, given);
-      if (again !== undefined) return again;
-      const say = checksSay(factsOf(given));
-      return "passed" in say ? { verdict: "met", reason: say.passed } : notYet(say.missing);
-    },
-  });
-  const isMerged = handler({
-    name: "is-pull-request-merged",
-    inputSchema: milestoneInputSchema,
-    outputSchema: judgementSchema,
-    resources,
-    // Merged and closed never get here: only the source closes an item.
-    execute: async (given, ctx): Promise<Judgement> => {
-      const again = await back(ctx, given);
-      if (again !== undefined) return again;
-      const facts = factsOf(given);
-      const say = checksSay(facts);
-      if ("missing" in say) return notYet(say.missing, { back: CHECKS });
-      const latest = reviewed ? await reviewOfLatest(ctx, given) : undefined;
-      const unreviewed = latest === undefined ? " Nobody reviewed it: no reviewer is installed." : !latest.current ? " Its latest commit wasn't reviewed." : latest.last!.unread > 0 ? ` Its review couldn't read ${latest.last!.unread} of the changed files.` : "";
-      return notYet(`${facts?.conflicts === true ? "It conflicts with its base branch." : "GitHub hasn't said it's merged."}${unreviewed}`);
-    },
-  });
+  const checksPassed = (installation: WorkerInstallation) =>
+    handler({
+      name: "pull-request-checks-passed",
+      inputSchema: milestoneInputSchema,
+      outputSchema: judgementSchema,
+      resources: tellResources(installation) as never,
+      execute: async (given, ctx): Promise<Judgement> => {
+        const again = await back(ctx, installation, given);
+        if (again !== undefined) return again;
+        const say = checksSay(factsOf(given));
+        return "passed" in say ? { verdict: "met", reason: say.passed } : notYet(say.missing);
+      },
+    });
+  const isMerged = (installation: WorkerInstallation) =>
+    handler({
+      name: "is-pull-request-merged",
+      inputSchema: milestoneInputSchema,
+      outputSchema: judgementSchema,
+      resources: tellResources(installation) as never,
+      // Merged and closed never get here: only the source closes an item.
+      execute: async (given, ctx): Promise<Judgement> => {
+        const again = await back(ctx, installation, given);
+        if (again !== undefined) return again;
+        const facts = factsOf(given);
+        const say = checksSay(facts);
+        if ("missing" in say) return notYet(say.missing, { back: CHECKS });
+        const latest = reviewed ? await reviewOfLatest(ctx, given) : undefined;
+        const unreviewed = latest === undefined ? " Nobody reviewed it: no reviewer is installed." : !latest.current ? " Its latest commit wasn't reviewed." : latest.last!.unread > 0 ? ` Its review couldn't read ${latest.last!.unread} of the changed files.` : "";
+        return notYet(`${facts?.conflicts === true ? "It conflicts with its base branch." : "GitHub hasn't said it's merged."}${unreviewed}`);
+      },
+    });
 
   // ---- asked for by the user ----------------------------------------------------------
 

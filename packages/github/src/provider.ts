@@ -105,7 +105,7 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
             if (event.words === undefined) return false;
             const { writers, node } = event.words;
             const listed = async (writer: { id: string; bot: boolean }) =>
-              (await trusted.screen({ ...event, kind: "comment", sender: { id: writer.id, name: writer.id, role: writer.bot ? "bot" : "unknown" } }, entry, ctx, { appReview: false })) === undefined;
+              (await trusted.screen({ ...event, kind: "comment", sender: { id: writer.id, name: writer.id, role: writer.bot ? "bot" : "unknown" } }, entry, ctx)) === undefined;
             for (const writer of writers) if (!(await listed(writer))) return false;
             if (node === undefined) return true;
             const editor = await lastEditorOf(event, node, ctx);

@@ -9,18 +9,17 @@
  *
  * **{@link reviewing} does the rest**: it reads the commit and its diff, cut by whole files; asks every
  * reviewer, side by side; writes one body with every finding, most urgent first; reads the commit again,
- * and posts nothing when it moved; puts the body on record, so the coding task hears it; and posts it,
+ * and posts nothing when it moved; puts it on record; and posts it,
  * always as a comment, since a model's approval could satisfy a merge rule. One reviewer failing is a
  * failure, whatever the others found: a commit counts as reviewed only by all of them.
  *
  * What a reviewer wrote is untrusted. It goes on one line per finding, with its mentions and HTML
  * defused. The body stays under what an event carries ({@link MAX_SUBSCRIPTION_EVENT_TEXT}), so the
- * text on record is the text the task reads.
+ * coding task is told all of it.
  */
-import { handler, sequencer } from "@flow-state-dev/core";
-import { errorText, mergeRetryPolicy, runWithRetryPolicy, sleep } from "@flow-state-dev/core/helpers";
+import { defineResourceCollection, handler, sequencer } from "@flow-state-dev/core";
+import { collectionAt, errorText, mergeRetryPolicy, readCommitted, retryOnConflict, runWithRetryPolicy } from "@flow-state-dev/core/helpers";
 import { MAX_SUBSCRIPTION_EVENT_TEXT, type BlockContext, type BlockDefinition } from "@flow-state-dev/core/types";
-import { appReviewResources, appReviewsOf, claimAppReview, matchAppReview, type AppReview } from "@flow-state-dev/workforce/internal";
 import { MAX_DIFF_FILES, MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { githubLoginId, githubThreadKey, obj } from "./normalize";
@@ -130,36 +129,78 @@ async function readPullRequest(call: GitHubCall, ctx: BlockContext, at: PullRequ
   return { head: str(obj(pr.head)?.sha), base: obj(pr.base)?.ref as string | undefined, state: pullRequestState(pr), title: str(pr.title), description: str(pr.body), changedFiles: typeof pr.changed_files === "number" ? pr.changed_files : 0 };
 }
 
-/** The last review the app posted of a pull request for the running user, or `undefined`. */
-export async function lastAppReview(ctx: BlockContext, pr: PullRequestAt): Promise<AppReview | undefined> {
-  const { userId } = ctx.session.identity;
-  return (await appReviewsOf(ctx, threadOf(pr))).filter((review) => review.userId === userId && review.object !== null).at(-1);
+/** One review the app posted, or is about to. */
+const appReviewSchema = z.object({
+  /** The commit it reviews. */
+  head: z.string().min(1),
+  /** Its whole text, as the coding task is told it. */
+  text: z.string().min(1),
+  /** How many findings it has, and the most urgent of them, or null without any. */
+  findings: z.number().int().nonnegative(),
+  worst: reviewPrioritySchema.nullable(),
+  /** How many changed files it didn't read. */
+  unread: z.number().int().nonnegative(),
+  at: z.number(),
+  /** Whether it's known to be on GitHub. False while it's posted, and after when GitHub's answer was lost. */
+  posted: z.boolean(),
+});
+/** {@link appReviewSchema}'s type. */
+export type AppReview = z.infer<typeof appReviewSchema>;
+
+/** How many reviews a pull request's record keeps, the oldest forgotten first. */
+const MAX_APP_REVIEWS = 20;
+
+/** The accessor the record is declared under. */
+const APP_REVIEWS = "githubAppReviews";
+const appReviewsSchema = z.object({ reviews: z.array(appReviewSchema).default([]) });
+/** The reviews the app posted for a user, one record for each pull request. The pattern is **pinned**: it's persisted. */
+export const appReviewResources = {
+  [APP_REVIEWS]: defineResourceCollection({ pattern: "github/app-reviews/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: appReviewsSchema }),
+} as const;
+
+const recordsOf = (ctx: BlockContext) =>
+  collectionAt<z.infer<typeof appReviewsSchema>>(ctx, APP_REVIEWS, (accessor) => `The running block doesn't declare "${accessor}". Spread \`appReviewResources\` into its resources.`);
+const recordKey = (pr: PullRequestAt) => encodeURIComponent(threadOf(pr).toLowerCase());
+
+/** The reviews on record of a pull request, oldest first. */
+async function appReviewsOf(ctx: BlockContext, pr: PullRequestAt): Promise<readonly AppReview[]> {
+  const ref = await recordsOf(ctx).getOptional(recordKey(pr));
+  return (ref && (await readCommitted(ref, (s) => s.reviews))) ?? [];
 }
 
+async function changeAppReviews(ctx: BlockContext, pr: PullRequestAt, change: (reviews: readonly AppReview[]) => AppReview[]): Promise<void> {
+  const ref = await recordsOf(ctx).getOrCreate(recordKey(pr));
+  await retryOnConflict(() => ref.updateState((s) => ({ ...s, reviews: change(s.reviews).slice(-MAX_APP_REVIEWS) })));
+}
+const markPosted = (ctx: BlockContext, pr: PullRequestAt, at: number) => changeAppReviews(ctx, pr, (reviews) => reviews.map((r) => (r.at === at ? { ...r, posted: true } : r)));
+
+/** The last review the app posted of a pull request for the running user, or `undefined`. */
+export async function lastAppReview(ctx: BlockContext, pr: PullRequestAt): Promise<AppReview | undefined> {
+  return (await appReviewsOf(ctx, pr)).filter(({ posted }) => posted).at(-1);
+}
+
+const firstLine = (text: string) => text.trim().split(/\r?\n/, 1)[0];
+
 /**
- * Whether the app has reviewed `head` for the running user: on record, and on GitHub. A post whose
- * answer was lost is on record unmatched, and is looked for among the reviews GitHub has.
+ * Whether the app has reviewed `head` for the running user. A review whose post got no answer is looked
+ * for on GitHub: one of that commit, from the user's own account, that opens as it does.
  */
-async function appReviewed(call: GitHubCall, ctx: BlockContext, pr: PullRequestAt, head: string): Promise<boolean> {
-  const { userId } = ctx.session.identity;
-  const its = (await appReviewsOf(ctx, threadOf(pr))).filter((r) => r.userId === userId && r.head === head);
-  if (its.length === 0 || its.some((r) => r.object !== null)) return its.length > 0;
+async function appReviewed(github: ReviewGitHub, ctx: BlockContext, pr: PullRequestAt, head: string): Promise<boolean> {
+  const its = (await appReviewsOf(ctx, pr)).filter((r) => r.head === head);
+  const last = its.at(-1);
+  if (last === undefined || its.some(({ posted }) => posted)) return last !== undefined;
+  const account = await github.self?.(ctx, { sessionId: ctx.session.identity.id });
+  if (account === undefined) throw new Error("GitHub didn't say whose account this is, so a review that may be there can't be looked for");
+  const read = patientCall(github.call);
   for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const got = list(await readJson(call, ctx, `${pathOf(pr)}/reviews?per_page=100&page=${page}`));
-    for (const review of got) {
-      if (review.commit_id !== head || review.state === "PENDING") continue;
-      if (await matches(ctx, pr, head, review)) return true;
+    const got = list(await readJson(read, ctx, `${pathOf(pr)}/reviews?per_page=100&page=${page}`));
+    if (got.some((review) => review.commit_id === head && review.state !== "PENDING" && githubLoginId(str(obj(review.user)?.login)) === account && firstLine(str(review.body)) === firstLine(last.text))) {
+      await markPosted(ctx, pr, last.at);
+      return true;
     }
     if (got.length < 100) break;
   }
   return false;
-}
-
-/** Whether `review`, as GitHub gives it, is the running user's review of `head` on record. */
-async function matches(ctx: BlockContext, pr: PullRequestAt, head: string, review: Record<string, unknown>): Promise<boolean> {
-  const account = githubLoginId(str(obj(review.user)?.login));
-  const found = await matchAppReview(ctx, threadOf(pr), { object: `review:${String(review.id)}`, account, text: str(review.body) });
-  return found.some((r) => r.userId === ctx.session.identity.userId && r.head === head);
 }
 
 /** The most of a pull request's description a reviewer is given. */
@@ -281,9 +322,6 @@ export function reviewBody({ head, reviewers, said, unread, unlisted }: ReviewBo
 /** The most of a failure's reasons its line carries, reviewers' names aside: the user is asked with it, and the history keeps it. */
 const MAX_REASON_CHARS = 300;
 
-/** How long it waits before it looks again at a commit another of the user's sessions is posting a review on. */
-const CLAIMED_WAIT_MS = 2_000;
-
 /** What a review is asked for. */
 const targetSchema = z.object({
   pr: pullRequestAtSchema,
@@ -334,7 +372,7 @@ export function reviewing(name: string, reviewers: Reviewers, github: ReviewGitH
       if (state === "merged" || state === "closed") return { nothing: `it's ${state}` };
       if (target.again) return null;
       if (state === "draft") return { nothing: "it's a draft" };
-      return (await appReviewed(read, ctx, target.pr, head)) ? { nothing: `commit ${shortSha(head)} was already reviewed` } : null;
+      return (await appReviewed(github, ctx, target.pr, head)) ? { nothing: `commit ${shortSha(head)} was already reviewed` } : null;
     },
   });
 
@@ -346,37 +384,24 @@ export function reviewing(name: string, reviewers: Reviewers, github: ReviewGitH
     resources: appReviewResources,
     execute: async (said, ctx): Promise<Reviewed> => {
       const { target, head, began, unread, unlisted } = stateOf(ctx);
-      const { userId } = ctx.session.identity;
-      if (target === null || userId === undefined) throw new Error("there's no pull request to review");
+      if (target === null) throw new Error("there's no pull request to review");
       const { pr, again } = target;
-      const by = ctx.session.identity.id;
-      const body = reviewBody({ head, reviewers: names, said, unread, unlisted });
+      const text = reviewBody({ head, reviewers: names, said, unread, unlisted });
       // Every one counts, shown or not: a finding too long for the body still wakes the task, which reads that it was left out.
       const found = said.flatMap(({ review }) => review.findings.map(({ priority }) => priority));
       const worst = reviewPrioritySchema.options.find((priority) => found.includes(priority)) ?? null;
-      for (;;) {
-        const now = await readPullRequest(read, ctx, pr);
-        if (now.state === "merged" || now.state === "closed") return { nothing: `it's ${now.state}` };
-        if (now.head !== head) return { nothing: `commit ${shortSha(now.head)} came while ${shortSha(head)} was reviewed` };
-        // Run again after a stop, or another session's landed: what was posted before counts.
-        if ((await appReviewed(read, ctx, pr, head)) && (!again || ((await lastAppReview(ctx, pr))?.at ?? 0) >= began)) return { nothing: `commit ${shortSha(head)} was already reviewed` };
-        const account = await runWithRetryPolicy(
-          async () => {
-            const login = await github.self?.(ctx, { sessionId: by });
-            if (login === undefined) throw new NoAnswer("GitHub didn't say whose account posts the review");
-            return login;
-          },
-          RETRY,
-          { signal: ctx.signal },
-        );
-        if (await claimAppReview(ctx, threadOf(pr), { userId, head, account, text: body, findings: found.length, worst, unread: unread.length + unlisted, by }, again)) break;
-        // Another session is posting its own: wait until that one is on GitHub, or its claim lapses.
-        await sleep(CLAIMED_WAIT_MS, ctx.signal, { onAbort: () => new Error("the review was stopped") });
-      }
-      const res = await github.post(ctx, `${pathOf(pr)}/reviews`, { commit_id: head, event: "COMMENT", body });
+      const now = await readPullRequest(read, ctx, pr);
+      if (now.state === "merged" || now.state === "closed") return { nothing: `it's ${now.state}` };
+      if (now.head !== head) return { nothing: `commit ${shortSha(now.head)} came while ${shortSha(head)} was reviewed` };
+      // Run again after a stop: what was posted before counts.
+      if ((await appReviewed(github, ctx, pr, head)) && (!again || ((await lastAppReview(ctx, pr))?.at ?? 0) >= began)) return { nothing: `commit ${shortSha(head)} was already reviewed` };
+      // On record first, so one whose answer is lost is found again. It replaces what was never posted.
+      const at = Date.now();
+      await changeAppReviews(ctx, pr, (reviews) => [...reviews.filter(({ posted }) => posted), { head, text, findings: found.length, worst, unread: unread.length + unlisted, at, posted: false }]);
+      const res = await github.post(ctx, `${pathOf(pr)}/reviews`, { commit_id: head, event: "COMMENT", body: text });
       if (res === undefined) throw new Error("no GitHub account is connected");
       if (!res.ok) throw new Error(`GitHub answered ${res.status} to the review`);
-      if (!(await matches(ctx, pr, head, (await res.json()) as Record<string, unknown>))) throw new Error("GitHub holds the review as another text or account than was posted, so its task can't recognise it");
+      await markPosted(ctx, pr, at);
       return { posted: `reviewed ${shortSha(head)}: ${found.length === 0 ? "no findings" : `${found.length} finding${found.length === 1 ? "" : "s"}, the worst a ${worst}`}` };
     },
   });

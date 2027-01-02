@@ -65,9 +65,11 @@ new try.
 
 **Our own review reaching the task**
 
-- **Known by its exact text,** saved before it's posted, with the account that posted it. An edited one no
-  longer matches, and wakes nobody. This is FIX-3353's design, and it has passed with one account on the
-  scripted GitHub.
+- **Told straight from the app.** The findings go to the task as a message, from our own record of the review. The
+  copy on GitHub is for people, and the task ignores it as its own account's action. So it works with one account,
+  an edit on GitHub changes nothing, and no rule about who may wake a task gets an exception.
+  *Changed while building. It was: known by its exact text when GitHub sent it back, which one changed character
+  would have broken.*
 - **Adding a reviewer is trusting it** to steer your coding tasks. The plugin's own page says so.
 
 **Ours or not**
