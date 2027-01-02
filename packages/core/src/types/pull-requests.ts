@@ -168,6 +168,12 @@ export function pullRequestKey(ref: Pick<PullRequestRef, "host" | "owner" | "nam
     .join("/");
 }
 
+/** The number a {@link pullRequestKey} ends with; `null` when it ends in no positive whole number. */
+export function pullRequestNumberOfKey(key: string): number | null {
+  const number = Number(key.slice(key.lastIndexOf("/") + 1));
+  return Number.isInteger(number) && number > 0 ? number : null;
+}
+
 /**
  * Every value inside `value`, outermost first (breadth-first, at most 8 levels
  * deep). A string that holds a JSON object or array is parsed, at any level,
@@ -433,6 +439,14 @@ export interface FollowingRun {
 export interface PullRequestFollower {
   (ctx: BlockContext, pr: RecordedPullRequest, run?: FollowingRun): void | Promise<void>;
   readonly resources?: Readonly<Record<string, DeclaredResourceEntry>>;
+  /**
+   * Set by a follower whose follow delivers a failed check on the pull request
+   * to the run's task, whoever ran the check (`githubTrustedReviewers().follow`).
+   * A coding run is then told to end its turn with CI pending. Absent: a check
+   * may never reach the task (a plain follow's sender screen drops an
+   * untrusted bot), so the run is promised nothing.
+   */
+  readonly wakesOnFailedCheck?: true;
 }
 
 /** What a writer says about the refs it writes. */

@@ -16,7 +16,10 @@
  * `paused` flag) and `deleteRoutine`. The user reaches them on the roster
  * flow, and reaches every routine of theirs; a worker reaches them as tools
  * (`createRoutinesMixin`), and reaches only the routines that act through it (a clock
- * routine it files, an event routine it hears), else `not_yours`.
+ * routine it files, an event routine it hears), else `not_yours`. A worker saves,
+ * pauses or deletes one only on a turn the user's own message started (the
+ * server-written user-turn mark); on any other turn (a task, a delivery, another
+ * worker's message, a fire) it only lists, else `not_your_turn`.
  *
  * A routine the app declares (`routines.declared`) is seeded into each user's
  * collections when their roster flow runs a request, keyed
@@ -33,6 +36,7 @@ import { z } from "zod";
 import { deriveWorkerSessionId } from "../workers/derive-session-id";
 import type { WorkerInstallation } from "../workers/installation";
 import { ROSTER_FLOW, WORKER_ID_STATE_KEY } from "../workers/keys";
+import { isUserTurn } from "../standing-rules/user-turn-read";
 import { SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER, WORKER_TASK_SCHEDULE_HANDLER } from "../schedules/keys";
 import {
   clockProblem,
@@ -62,7 +66,8 @@ import {
   DECLARED_ROUTINE_KEY_PREFIX,
   EVENT_ROUTINE_PREFIX,
   ROUTINE_CADENCES,
-  ROUTINE_VERBS
+  ROUTINE_VERBS,
+  ROUTINES_MIXIN
 } from "./keys";
 import { listedRoutineSchema, routineMakerSchema, viewedRoutineSchema, type ListedRoutine, type RoutineFollow, type RoutineMaker, type ViewedRoutine } from "./listed-routine";
 import { routineProvidersOf } from "./routines-options";
@@ -717,11 +722,15 @@ function withoutUndefined<T extends Record<string, unknown>>(value: T): Partial<
 // ---- the two surfaces ------------------------------------------------------------
 
 
-/** The four verbs as handlers, run by `callerOf`. */
+/**
+ * The four verbs as handlers: the list run by `callerOf`, and save, pause and
+ * delete by `changerOf`, which may refuse where a list is still allowed.
+ */
 function verbBlocks(
   resources: RoutineResources,
   deps: VerbDeps,
   callerOf: (ctx: BlockContext) => Caller | { refused: string },
+  changerOf: (ctx: BlockContext) => Caller | { refused: string },
   describe: { list: string; save: string; pause: string; delete: string }
 ) {
   const list = handler({
@@ -742,7 +751,7 @@ function verbBlocks(
     outputSchema: routineOutcomeSchema,
     resources,
     execute: async (input, ctx) => {
-      const caller = callerOf(ctx);
+      const caller = changerOf(ctx);
       return "refused" in caller ? refused(caller.refused) : saveRoutine(ctx, caller, deps, input);
     }
   });
@@ -753,7 +762,7 @@ function verbBlocks(
     outputSchema: routineOutcomeSchema,
     resources,
     execute: async (input, ctx) => {
-      const caller = callerOf(ctx);
+      const caller = changerOf(ctx);
       return "refused" in caller ? refused(caller.refused) : pauseRoutine(ctx, caller, deps, input);
     }
   });
@@ -764,7 +773,7 @@ function verbBlocks(
     outputSchema: deletedSchema,
     resources,
     execute: async (input, ctx) => {
-      const caller = callerOf(ctx);
+      const caller = changerOf(ctx);
       return "refused" in caller ? refused(caller.refused) : deleteRoutine(ctx, caller, input);
     }
   });
@@ -775,6 +784,23 @@ function verbBlocks(
 function workerCaller(ctx: BlockContext): Caller | { refused: string } {
   const worker = ctx.session.state[WORKER_ID_STATE_KEY];
   return typeof worker === "string" && worker.length > 0 ? { by: "worker", worker } : { refused: "not_a_worker: this session runs no worker, so it keeps no routines." };
+}
+
+// FIX-3540.
+/**
+ * The worker a turn runs, when it may change a routine: only on a turn the
+ * user's own message started, read off the request state the server writes on
+ * the worker's door. A task, a delivery, another worker's message and a fire
+ * carry no mark, so each is refused: fail closed.
+ */
+function workerChanger(ctx: BlockContext): Caller | { refused: string } {
+  if (!isUserTurn(ctx)) {
+    return {
+      refused:
+        "not_your_turn: a routine is saved, paused or deleted only on a turn the user's own message started in their conversation with you, not in a task, a delivery or another worker's message. Nothing changed. This turn can list routines; tell the user to ask for the change in your conversation with them."
+    };
+  }
+  return workerCaller(ctx);
 }
 
 /**
@@ -792,10 +818,38 @@ export function workerRoutineVerbs(installation: WorkerInstallation) {
   return built;
 }
 
+// FIX-3540.
+/**
+ * The four worker verbs as a flow's public actions, keyed by verb, with the
+ * resources they declare: a request to one is the caller's own, so its save,
+ * pause and delete run with no user-turn mark, still only on the routines that
+ * act through the session's worker. Only a caller-facing transport (HTTP, MCP,
+ * the CLI) reaches a flow's public `actions`; a task, an internal dispatch, a
+ * fire and a webhook each arrive through an entry of their own. Put these
+ * nowhere else.
+ */
+export function workerRoutineActions(installation: WorkerInstallation): { actions: Record<string, ActionConfig>; resources: RoutineResources } {
+  const known = actionsByInstallation.get(installation);
+  if (known !== undefined) return known;
+  const verbs = buildWorkerRoutineVerbs(installation, workerCaller);
+  const built = {
+    actions: Object.fromEntries(
+      ([verbs.listRoutines, verbs.saveRoutine, verbs.pauseRoutine, verbs.deleteRoutine] as BlockDefinition<any, any>[]).map((block) => [
+        block.name,
+        { inputSchema: block.inputSchema, description: block.description, block }
+      ])
+    ),
+    resources: verbs.resources
+  };
+  actionsByInstallation.set(installation, built);
+  return built;
+}
+
 const workerVerbsByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof buildWorkerRoutineVerbs>>();
+const actionsByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof workerRoutineActions>>();
 const mixinByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof buildRoutinesMixin>>();
 
-function buildWorkerRoutineVerbs(installation: WorkerInstallation) {
+function buildWorkerRoutineVerbs(installation: WorkerInstallation, changer: (ctx: BlockContext) => Caller | { refused: string } = workerChanger) {
   // The poll schedules are declared whether or not the app polls: a worker flow is built before `hireWorkforce` says.
   // The installation's own definitions, so a flow that declares these and `installation.resources` declares one of each.
   const resources = routineResourcesOf(installation);
@@ -807,7 +861,7 @@ function buildWorkerRoutineVerbs(installation: WorkerInstallation) {
       return pollingOn(installation);
     }
   };
-  return verbBlocks(resources, deps, workerCaller, {
+  return verbBlocks(resources, deps, workerCaller, changer, {
     list: "List the routines that act through you, for this user: each with its id, its trigger (a clock or an event), and whether it is paused.",
     save:
       "Save a routine that runs as this user on its own. A clock routine ({ clock: { cron, timezone } }, a name, and a task) files the task on your board each time it is due. " +
@@ -821,9 +875,12 @@ function buildWorkerRoutineVerbs(installation: WorkerInstallation) {
 /**
  * Routines on a worker's turn, for a worker flow that names it in `uses`:
  * the four routine tools, which list, save, pause and delete the routines that
- * act through this worker. A clock routine it saves files on its own board; an
- * event routine it saves is heard in this conversation, and by this task when
- * it is a task's. Each lists the worker as its maker. `hireWorkforce` adds it
+ * act through this worker. They are controls, so every worker on the flow holds
+ * them whatever its `tools:` line or `mixins:` picks say. Save, pause and delete
+ * are offered, and run, only on a turn the user's own message started; any
+ * other turn gets the list alone. A clock routine it saves files on its own board; an
+ * event routine it saves is heard in this conversation. Each lists the worker
+ * as its maker. `hireWorkforce` adds it
  * to no worker on its own.
  *
  * Configured once: the providers an event routine follows a thread on and the
@@ -844,11 +901,14 @@ function buildRoutinesMixin(installation: WorkerInstallation) {
   const verbs = workerRoutineVerbs(installation);
   const tools = [verbs.listRoutines, verbs.saveRoutine, verbs.pauseRoutine, verbs.deleteRoutine];
   return defineMixin({
-    name: "routines",
+    name: ROUTINES_MIXIN.name,
     resources: verbs.resources,
     presets: {
-      tools: { tools },
-      default: ["tools"]
+      // FIX-3540, FIX-2539 D2: controls, so every worker on the flow holds them whatever its `tools:` line
+      // or `mixins:` picks say. A host wanting fewer turns the preset off where it installs the mixin.
+      // On a turn the user didn't start only the list is offered; the writes refuse there too, if named.
+      [ROUTINES_MIXIN.preset]: { controlTools: (ctx: BlockContext) => (isUserTurn(ctx) ? tools : [verbs.listRoutines]) },
+      default: [ROUTINES_MIXIN.preset]
     }
   });
 }
@@ -859,7 +919,8 @@ function buildRoutinesMixin(installation: WorkerInstallation) {
  */
 export function defineRoutineActions(installation: WorkerInstallation, options: RoutinesOptions) {
   const { resources } = installation;
-  const blocks = verbBlocks(resources, { providers: options.providers ?? [], installation, ...pollingWrite(pollingOn(installation)) }, () => ({ by: "user" }), {
+  const user = (): Caller => ({ by: "user" });
+  const blocks = verbBlocks(resources, { providers: options.providers ?? [], installation, ...pollingWrite(pollingOn(installation)) }, user, user, {
     list: "The user's routines, clock and event, each with who made it, its trigger, whether it is paused, and a clock routine's next run.",
     save:
       "Save a routine: a clock trigger that files a task each time it is due, or an event trigger a worker's conversation hears. Saving a clock routine's name again replaces it." +

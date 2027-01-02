@@ -4,9 +4,10 @@
  * inspected (files, bytes, hash, `package.json`, a kit's bundle) before anything shows it.
  * A leaf of `add`, so `dependency-fetchers` reads it without importing `add` back.
  */
-import { lstat, mkdir, readdir, rm, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { isIP } from "node:net";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { extract, list } from "tar";
 import { PLUGIN_KIT_DIR, PLUGIN_MANIFEST, PLUGIN_MAX_BYTES } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -99,6 +100,17 @@ export async function readPluginTree(
     return { files, workingRootFiles: read.workingRootFiles, hash: read.hash, manifest: read.manifest };
   } catch (error) {
     throw new Error(`${label}: ${errorText(error)}`, { cause: error });
+  }
+}
+
+/** Copy `from` to `to` (its folders made), refusing a link at `from`'s end: the listing refused links, and this holds while it is copied. */
+export async function copyNoFollow(from: string, to: string): Promise<void> {
+  const handle = await open(from, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    await mkdir(dirname(to), { recursive: true });
+    await writeFile(to, await handle.readFile());
+  } finally {
+    await handle.close();
   }
 }
 

@@ -985,7 +985,7 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
     coderWorker: options.coderWorkerId,
     resources,
     catalog: {},
-    // The EM is a worker you talk to, so it manages its routines too: its file names the four tools.
+    // The EM is a worker you talk to, so it manages its routines too: every worker on the flow holds the four tools.
     uses: [createRoutinesMixin(installation)],
     ...(options.fileBeforeAsking === true ? { fileBeforeAsking: true } : {}),
   });
@@ -1039,8 +1039,8 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
         roster: { workers: installation.standardWorkers() },
         inventory: { workers: "workerInventory" },
       }),
-      // List, save, pause and delete routines, on the `agent` flow and the coordinator's turn alike: a
-      // worker names the four tools in its `tools:` line (each conversation worker here does).
+      // List, save, pause and delete routines, on the `agent` flow and the coordinator's turn alike: every
+      // worker holds the four tools, whatever its `tools:` line names.
       createRoutinesMixin(installation),
       // Hire and fire (a fire on the user's Approve): only the Shift Coordinator's line names them.
       hireWorkersMixin(installation),

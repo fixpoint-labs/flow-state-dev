@@ -192,18 +192,20 @@ function nodeBuiltins(): NodeBuiltins | null {
  * layout the walk can't see" (Yarn PnP, a custom loader): only
  * `MODULE_NOT_FOUND` is absent, anything else is unreadable, which the gate
  * refuses rather than let an unchecked SDK through.
+ *
+ * `field` is the manifest's field to read, for an SDK that names the version
+ * of the program it carries beside its own.
  */
-export function readInstalledSdkVersion(sdk: string, from: string): InstalledSdkVersion {
+export function readInstalledSdkVersion(sdk: string, from: string, field = "version"): InstalledSdkVersion {
   const node = nodeBuiltins();
   if (node === null) return { kind: "unreadable", reason: "this runtime has no file system to read it from" };
   let dir = node.path.dirname(node.url.fileURLToPath(from));
   const { root } = node.path.parse(dir);
   for (;;) {
     try {
-      const manifest = JSON.parse(node.fs.readFileSync(node.path.join(dir, "node_modules", ...sdk.split("/"), "package.json"), "utf8")) as {
-        version?: unknown;
-      };
-      if (typeof manifest.version === "string") return { kind: "version", version: manifest.version };
+      const manifest = JSON.parse(node.fs.readFileSync(node.path.join(dir, "node_modules", ...sdk.split("/"), "package.json"), "utf8")) as Record<string, unknown>;
+      const version = manifest[field];
+      if (typeof version === "string") return { kind: "version", version };
     } catch {
       // Not installed at this level, or an unreadable manifest: keep walking.
     }

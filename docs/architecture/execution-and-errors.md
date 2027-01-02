@@ -132,7 +132,7 @@ A list of models (an array, an intent, or the routes and `backupModels` of a res
 
 A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with ordered routing on, which setting any of `routeOrder`, `routeFirst`, `backupModels` or `allow` does. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves. An evaluator's failed call isn't moved; it rests what failed for the next call, and one that ran past its `timeout` rests its model there, not the account.
 
-`routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked.
+`routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked. A version only OpenRouter names (`google/gemma-4-31b-it:free`, `:nitro`) is asked of OpenRouter alone.
 
 `allow` is the only place a model is refused for not being allowed, before a call is made: a direct string, an `openrouter:` string, an evaluator's model and a backup all pass through it. A list or an intent passes over a model that isn't allowed and fails when no other is left; an intent with only refused models doesn't fall back to the default. `MODEL_LIST` in `core/src/models/model-list.ts` is the list the framework ships. An app that sets no `allow` calls any model.
 
@@ -286,7 +286,7 @@ runAttempts                     ← retry loop, outside any attempt's scope;
 - At the limit the attempt's `ctx.signal` aborts and the call fails with `tool "<name>" timed out after <n>` (`1s`, `1.5s`, `60s`, `5m`). The error is named `TimeoutError`, so it is retryable and not abort-like; a person's stop still rejects with its own reason, abort-like, and starts no retry.
 - A retry starts only after the attempt before it was aborted. A result that arrives after its attempt timed out is dropped; it never answers the call.
 - A `.sideChain()` the tool started keeps `_requestSideChainSignal`, so a tool limit does not abort background work. Only an explicit cancellation of the request does.
-- `withDeadline` (`core/helpers/with-timeout.ts`) is the one helper: it joins the caller's signal with the deadline, races work that ignores its signal, and clears its timer and listener on every path. `false`, `undefined`, `Infinity` or `<= 0` sets no deadline and passes the signal through. `onTimeout` lets a caller throw its own error type. `withTimeout` stays for a wait that has nothing to abort.
+- `withDeadline` (`core/helpers/with-timeout.ts`) is the one helper: it joins the caller's signal with the deadline, races work that ignores its signal, and clears its timer and listener on every path. `false`, `undefined`, `Infinity` or `<= 0` sets no deadline and passes the signal through. `onTimeout` lets a caller throw its own error type. `withTimeout` stays for a wait that has nothing to abort. `untilAborted` (same file, internal) has no deadline: it stops waiting for work that ignores its signal.
 - Tools that talk to the outside set their own limit inside the tool, and the shorter of the two fires first: MCP tool calls (60s, per server `timeoutMs`; the connect and listing are bounded by the same value, and a server that misses it is marked errored while the others' tools are kept), `fetch` (30s) and `search` (60s). Each passes the signal to its HTTP call, so a stop or a limit cancels the request on the wire.
 
 ## Generator Repair

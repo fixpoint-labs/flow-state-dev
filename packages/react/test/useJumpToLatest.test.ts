@@ -394,6 +394,19 @@ describe("sending a line", () => {
     expect(space(screen.getByTestId("feed"))).toBeGreaterThan(0);
   });
 
+  it("says how much space it keeps, for what sticks to the bottom of the view, until it is dropped", async () => {
+    const { rerender } = await opened(20, { resetKey: "a" });
+    act(() => feed.sent());
+    rerender(feedElement({ lines: 21, mine: [20], resetKey: "a" }));
+    await settle();
+    const node = screen.getByTestId("feed");
+    expect(space(node)).toBeGreaterThan(0);
+    expect(node.style.getPropertyValue("--feed-space")).toBe(`${space(node)}px`);
+    rerender(feedElement({ lines: 30, resetKey: "b" }));
+    await settle();
+    expect(node.style.getPropertyValue("--feed-space")).toBe("");
+  });
+
   it("keeps the rise of the first line of a conversation the send creates, though the line lands before the key", async () => {
     // A line drawn as it goes out, then the conversation's id from the reply.
     const { rerender } = await opened(20, { resetKey: null });

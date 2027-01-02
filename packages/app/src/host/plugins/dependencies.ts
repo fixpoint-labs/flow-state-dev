@@ -71,6 +71,8 @@ export interface InstalledPlugin {
   readonly manifest?: PluginManifest;
   /** Its enable there; absent when it is off. */
   readonly enabled?: { readonly hash: string; readonly source?: string; readonly pulledInBy?: readonly string[] };
+  /** Linked in developer mode: it runs from its author's source folder, `path`. */
+  readonly developer?: true;
 }
 
 /** A tree a fetcher wrote, inspected as `add` shows it. */

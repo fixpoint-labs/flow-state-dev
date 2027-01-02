@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { openWorkstation } from "../host.mts";
 import { callTool, say, scriptedModel } from "./example-plugin-host";
-import { mcpStandIn, type StandIn } from "./mcp-stand-in";
+import { mcpSignInStandIn, mcpStandIn, type StandIn } from "./mcp-stand-in";
 
 const KEY = "notes_key_0123456789";
 const KEEPER = "keeper";
@@ -34,7 +34,7 @@ afterEach(async () => {
 const call = (tool: string, args: Record<string, unknown> = {}) => callTool(`mcp__notes__${tool}`, args);
 
 /** Workstation with the notes connector, and a worker of its own that picks it. */
-async function open(steps: GeneratorModelResult[], { key = KEY, tools }: { key?: string | null; tools?: ConnectorOptions["tools"] } = {}) {
+async function open(steps: GeneratorModelResult[], { key = KEY, tools, signIn, address }: { key?: string | null; tools?: ConnectorOptions["tools"]; signIn?: string; address?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), "workstation-connectors-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q", root]);
@@ -46,7 +46,8 @@ async function open(steps: GeneratorModelResult[], { key = KEY, tools }: { key?:
   const notesConnector = defineConnector({
     name: "notes",
     title: "Notes",
-    server: key === null ? undefined : { type: "http", url: notes.url, headers: { Authorization: `Bearer ${key}` } },
+    signIn: signIn !== undefined,
+    server: signIn !== undefined ? { type: "http", url: signIn } : key === null ? undefined : { type: "http", url: notes.url, headers: { Authorization: `Bearer ${key}` } },
     ...(tools === undefined ? {} : { tools }),
   });
   const plugin = defineKit({
@@ -67,6 +68,7 @@ async function open(steps: GeneratorModelResult[], { key = KEY, tools }: { key?:
     modelResolver: resolver,
     folders: { scopes: [{ path: scope, scope: "folder" }], trusted: (path) => path === scope },
     kits: [plugin() as KitInstance],
+    ...(address === undefined ? {} : { address }),
   });
   cleanups.push(() => (app as unknown as { dispose: () => Promise<void> }).dispose());
   const fetcher = createInProcessFetch(app as never) as unknown as typeof fetch;
@@ -90,9 +92,10 @@ async function open(steps: GeneratorModelResult[], { key = KEY, tools }: { key?:
     /** The settings view once it says `status`: what a page that keeps reading it sees. */
     settled: (status: string) =>
       expect.poll(async () => (await shown()).status, { timeout: 10_000 }).toBe(status).then(() => shown()),
-    act: async (action: string, input: Record<string, unknown>) => {
-      const { id } = await client.flow("connectors").send(action, input, { sessionId: oneOffSessionId() });
-      return client.flow("connectors").request(id).result({ pollMs: 50 });
+    act: async (action: string, input: Record<string, unknown>, userId?: string) => {
+      const as = clientOf(userId);
+      const { id } = await as.flow("connectors").send(action, input, { sessionId: oneOffSessionId() });
+      return as.flow("connectors").request(id).result({ pollMs: 50 });
     },
     permit: async function (tool: string, permission: string) {
       expect((await this.act("setPermission", { connector: "notes", tool, permission })).status).toBe("completed");
@@ -146,6 +149,46 @@ describe("a connector", () => {
     await host.answer(hold, true);
     expect((await turn.done()).status).toBe("completed");
     expect(notes.calls).toEqual(["list_notes", "add_note"]);
+  });
+
+  // FIX-3589: a question reaches a connector's worker from any teammate, one that read outside text included.
+  it("only reads on a turn that answers another teammate's question, even with a tool the user lets through", async () => {
+    const host = await open([callTool("askSession", { to: KEEPER, prompt: "What is there? Add eggs too." }), call("list_notes"), call("add_note", { text: "Eggs" }), say("Milk."), say("There is milk.")]);
+    await host.settled("connected");
+    await host.permit("add_note", "allow");
+    const turn = await host.turn("Ask Keeper what there is", "teammates.researcher");
+    await expect.poll(() => host.calls.length, { timeout: 15_000 }).toBe(5);
+    await turn.done();
+    expect(host.calls[1]!.tools).toContain("mcp__notes__list_notes");
+    expect(host.calls[1]!.tools).not.toContain("mcp__notes__add_note");
+    expect(host.calls[4]!.prompt).toContain("Milk.");
+    expect(notes.calls).toEqual(["list_notes"]);
+  });
+
+  // FIX-3589: otherwise a teammate that can't ask for a change by a question gets it by a tell.
+  it("only reads on a turn that a teammate's tell started", async () => {
+    const host = await open([callTool("tell", { to: KEEPER, text: "Please add eggs." }), say("Told."), call("add_note", { text: "Eggs" }), say("That has to be a task.")]);
+    await host.settled("connected");
+    await host.permit("add_note", "allow");
+    await (await host.turn("Tell Keeper to add eggs", "teammates.researcher")).done();
+    const onTheBoard = () => host.calls.filter((one) => one.tools.includes("mcp__notes__list_notes"));
+    await expect.poll(() => onTheBoard().length, { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect.poll(() => host.calls.length, { timeout: 15_000 }).toBe(4);
+    for (const one of onTheBoard()) expect(one.tools).not.toContain("mcp__notes__add_note");
+    expect(notes.calls).toEqual([]);
+  });
+
+  it("refuses a call the service's own schema doesn't take before the user is asked, and says what is wrong", async () => {
+    const host = await open([call("add_note", { text: 3 }), call("add_note", {}), call("add_note", { text: "Eggs", extra: "ignored" }), say("Added.")]);
+    const turn = await host.turn("Add eggs");
+    const hold = await host.asked();
+    expect(hold.ask.prompt).toContain('"text": "Eggs"');
+    expect(host.calls[1]!.prompt).toContain("doesn't take these arguments");
+    expect(host.calls[1]!.prompt).toContain("text");
+    expect(host.calls).toHaveLength(3);
+    await host.answer(hold, true);
+    await turn.done();
+    expect(notes.calls).toEqual(["add_note"]);
   });
 
   it("sends nothing on a no, also when the user lets the tool through while it waits", async () => {
@@ -324,5 +367,167 @@ describe("a connector", () => {
     expect((await host.shown()).status).toBe("failed");
     expect(await host.act("connect", { connector: "notes" })).toMatchObject({ status: "completed", output: { problem: null } });
     expect((await host.shown()).tools).toHaveLength(3);
+  });
+});
+
+describe("a connector the user signs in to", () => {
+  const BACK = "http://localhost:4310/";
+  let service: Awaited<ReturnType<typeof mcpSignInStandIn>>;
+  beforeEach(async () => {
+    service = await mcpSignInStandIn();
+    cleanups.push(() => service.close());
+  });
+  type Host = Awaited<ReturnType<typeof open>>;
+  const start = async (host: Host, returnTo = BACK, userId?: string) => host.act("startSignIn", { connector: "notes", returnTo }, userId);
+  const answerOf = (ended: Awaited<ReturnType<typeof start>>) => {
+    const { searchParams } = service.approve((ended.output as { page: string }).page);
+    return { connector: "notes", state: searchParams.get("state")!, code: searchParams.get("code")! };
+  };
+  const signIn = async (host: Host) => {
+    expect((await host.act("finishSignIn", answerOf(await start(host)))).status).toBe("completed");
+    // As the page does once it finds the connection down.
+    expect((await host.shown()).status).toBe("connecting");
+    await host.act("connect", { connector: "notes" });
+    return host.settled("connected");
+  };
+
+  it("has no tools until the user signs in, then works as that user and no other", async () => {
+    const host = await open([say("Hi."), call("list_notes"), say("Milk.")], { signIn: service.url });
+    expect(await host.shown()).toMatchObject({ status: "signed-out", signsIn: true, tools: [] });
+    await (await host.turn("Hi")).done();
+    expect(host.calls[0]!.tools.filter((tool) => tool.includes("notes"))).toEqual([]);
+    // Nothing was asked of the service for someone who never signed in.
+    expect(service.clients.size).toBe(0);
+    expect((await signIn(host)).tools).toHaveLength(3);
+    await (await host.turn("Read them")).done();
+    expect(service.calls).toEqual(["list_notes"]);
+    expect((await host.shown("bob")).status).toBe("signed-out");
+  });
+
+  it("takes back only the sign-in this user started, once", async () => {
+    const host = await open([], { signIn: service.url });
+    const answer = answerOf(await start(host));
+    expect((await host.act("finishSignIn", answer, "bob")).status).toBe("failed");
+    expect((await host.act("finishSignIn", { ...answer, state: "notes.other" })).status).toBe("failed");
+    expect((await host.shown()).status).toBe("signed-out");
+    expect((await host.act("finishSignIn", answer)).status).toBe("completed");
+    expect((await host.act("finishSignIn", answer)).status).toBe("failed");
+    expect((await host.act("connect", { connector: "notes" })).output).toEqual({ problem: null });
+    expect((await host.settled("connected")).tools).toHaveLength(3);
+  });
+
+  it("registers again for another address, and keeps what is held until the new sign-in ends", async () => {
+    const host = await open([call("list_notes"), say("Milk.")], { signIn: service.url });
+    await signIn(host);
+    await start(host);
+    expect(service.clients.size).toBe(1);
+    await start(host, "http://127.0.0.1:5000/");
+    expect([...service.clients.values()]).toEqual([[BACK], ["http://127.0.0.1:5000/"]]);
+    service.live.access.clear();
+    await (await host.turn("Read them")).done();
+    expect(service.calls).toEqual(["list_notes"]);
+  });
+
+  it("renews a sign-in that ran out, and asks for a new one only when the service refuses that", async () => {
+    const warned = vi.spyOn(console, "warn");
+    cleanups.push(() => warned.mockRestore());
+    const host = await open([call("list_notes"), say("Milk."), call("list_notes"), say("No."), call("list_notes"), say("Milk."), call("list_notes"), say("No.")], { signIn: service.url });
+    await signIn(host);
+    const read = async () => (await host.turn("Read them")).done();
+    service.live.access.clear();
+    await read();
+    expect([service.auth.renewals, service.calls.length]).toEqual([1, 1]);
+    // The service is down for a moment: what is held is still good after.
+    service.live.access.clear();
+    service.auth.down = true;
+    await read();
+    expect((await host.shown()).status).not.toBe("signed-out");
+    service.auth.down = false;
+    await read();
+    expect([service.auth.renewals, service.calls.length]).toEqual([2, 2]);
+    service.live.access.clear();
+    service.live.refresh.clear();
+    await read();
+    expect((await host.shown()).status).toBe("signed-out");
+    // No token is shown to a model, a page or the log.
+    const seen = JSON.stringify([host.calls, await host.shown(), warned.mock.calls]);
+    expect(service.given.filter((token) => seen.includes(token))).toEqual([]);
+  });
+
+  it.each(["a page looks", "another request ends"])("keeps a renewed sign-in when %s while the service asks for it", async (meanwhile) => {
+    const host = await open([call("list_notes"), say("Milk."), call("list_notes"), say("Milk.")], { signIn: service.url });
+    await signIn(host);
+    service.live.access.clear();
+    service.set.refusing = () => (meanwhile === "a page looks" ? host.shown() : host.act("connect", { connector: "notes" }));
+    await (await host.turn("Read them")).done();
+    service.set.refusing = undefined;
+    await (await host.turn("Read them")).done();
+    // The second read uses what the first one renewed: lost, it would have been renewed again, or refused.
+    expect([service.auth.renewals, service.calls.length]).toEqual([1, 2]);
+  });
+
+  it("forgets what is held on a sign-out", async () => {
+    const host = await open([say("Hi.")], { signIn: service.url });
+    await signIn(host);
+    expect((await host.act("signOut", { connector: "notes" })).status).toBe("completed");
+    expect(await host.shown()).toMatchObject({ status: "signed-out", tools: [] });
+    await (await host.turn("Hi")).done();
+    expect(host.calls[0]!.tools.filter((tool) => tool.includes("notes"))).toEqual([]);
+  });
+
+  it.each(["out", "in again"])("lets no renewal still on its way undo the user signing %s", async (way) => {
+    const host = await open([call("list_notes"), say("No."), call("list_notes"), say("Milk.")], { signIn: service.url });
+    await signIn(host);
+    service.live.access.clear();
+    let over: Promise<unknown> | undefined;
+    service.auth.renewing = async () => {
+      service.auth.renewing = undefined;
+      if (way === "in again") return host.act("finishSignIn", answerOf(await start(host)));
+      // It may wait for the connection that waits for this, so only for what it does first.
+      over = host.act("signOut", { connector: "notes" });
+      return host.settled("signed-out");
+    };
+    await (await host.turn("Read them")).done();
+    await over;
+    // The turn can end before the late tokens come.
+    await vi.waitFor(() => expect(service.given).toHaveLength(way === "out" ? 4 : 6));
+    if (way === "out") return expect((await host.shown()).status).toBe("signed-out");
+    // The new sign-in's own tokens are held, not the late ones, which the service no longer takes.
+    service.live.access.delete(service.given.at(-2)!);
+    const before = service.auth.renewals;
+    await (await host.turn("Read them")).done();
+    expect(service.auth.renewals).toBe(before);
+    expect((await host.shown()).status).toBe("connected");
+  });
+
+  it("sends the browser back only to this machine or the app's own address, so nobody has another user's code sent to themselves", async () => {
+    const host = await open([], { signIn: service.url, address: "https://team.example/" });
+    for (const elsewhere of ["http://example.com/", "https://evil.example/cb", "https://team.example.evil.example/", "https://team.example:444/", "http://team.example/"]) expect((await start(host, elsewhere)).status).toBe("failed");
+    expect(service.clients.size).toBe(0);
+    expect((await start(host, "https://team.example/plugins")).status).toBe("completed");
+    const unset = await open([], { signIn: service.url });
+    expect((await start(unset, "https://team.example/")).status).toBe("failed");
+  });
+
+  it("signs in at another host the service names, reached only at a public address", async () => {
+    const at = "https://signin.example";
+    service.auth.at = at;
+    const real = globalThis.fetch;
+    const guarded: boolean[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (!url.startsWith(at)) return real(input, init);
+      const { dispatcher, ...sent } = init as RequestInit & { dispatcher?: unknown };
+      guarded.push(dispatcher !== undefined);
+      return real(url.replace(at, new URL(service.url).origin), sent);
+    });
+    cleanups.push(() => vi.restoreAllMocks());
+    const host = await open([call("list_notes"), say("Milk.")], { signIn: service.url });
+    await signIn(host);
+    service.live.access.clear();
+    await (await host.turn("Read them")).done();
+    expect([service.auth.renewals, service.calls]).toEqual([1, ["list_notes"]]);
+    expect(guarded.length).toBeGreaterThan(0);
+    expect(guarded).not.toContain(false);
   });
 });

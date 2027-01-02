@@ -83,3 +83,58 @@ describe("runStops: a cap on run time", () => {
     expect(stops.takeFired("req-1")).toEqual({ kind: "cap", message: "Claude Code ran for 3 mins, its cap on run time; stopped." });
   });
 });
+
+// FIX-3569.
+describe("runStops: what a silence stop says the run was on", () => {
+  // Told only "No output", a run's retry waits on the same thing again. The
+  // stop names the command and the words that show what the run waited on.
+  it("names the run's last step and the last thing it said, each kept apart", () => {
+    const stops = runStops(WINDOW, "Claude Code");
+    stops.arm(ctx);
+    stops.heard(ctx);
+    stops.did(ctx, { kind: "tool", name: "Bash", arguments: JSON.stringify({ command: "gh pr checks 7229", run_in_background: true }) });
+    stops.did(ctx, { kind: "message", text: "Pushed the fix.\n\nPolling CI in the background. I'll report once the checks settle." });
+    stops.did(ctx, { kind: "thinking" });
+    vi.advanceTimersByTime(WINDOW);
+    stops.clear(ctx, "threw");
+    expect(stops.takeFired("req-1")?.message).toBe(
+      "No output from Claude Code for 1 min; stopped. Its last step: Running gh pr checks 7229. " +
+        "It last said: Pushed the fix. Polling CI in the background. I'll report once the checks settle.",
+    );
+  });
+
+  it("names the command a run went quiet in when it said nothing", () => {
+    const stops = runStops(WINDOW, "Claude Code");
+    stops.arm(ctx);
+    stops.heard(ctx);
+    stops.did(ctx, { kind: "tool", name: "Bash", arguments: JSON.stringify({ command: "pnpm test" }) });
+    vi.advanceTimersByTime(WINDOW);
+    stops.clear(ctx, "threw");
+    expect(stops.takeFired("req-1")?.message).toBe("No output from Claude Code for 1 min; stopped. Its last step: Running pnpm test.");
+  });
+
+  it("caps a long message", () => {
+    const stops = runStops(WINDOW, "Claude Code");
+    stops.arm(ctx);
+    stops.heard(ctx);
+    stops.did(ctx, { kind: "message", text: "x".repeat(5_000) });
+    vi.advanceTimersByTime(WINDOW);
+    stops.clear(ctx, "threw");
+    const said = stops.takeFired("req-1")!.message.split("It last said: ")[1]!;
+    expect(said).toHaveLength(280);
+    expect(said.endsWith("…")).toBe(true);
+  });
+
+  it("starts each step without the last one's words", () => {
+    const stops = runStops(WINDOW, "Claude Code");
+    stops.arm(ctx);
+    stops.heard(ctx);
+    stops.did(ctx, { kind: "message", text: "From the step before." });
+    stops.clear(ctx, "returned");
+    stops.arm(ctx);
+    stops.heard(ctx);
+    vi.advanceTimersByTime(WINDOW);
+    stops.clear(ctx, "threw");
+    expect(stops.takeFired("req-1")?.message).toBe("No output from Claude Code for 1 min; stopped.");
+  });
+});

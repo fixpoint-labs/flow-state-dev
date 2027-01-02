@@ -23,7 +23,7 @@ export const modelSchema = z.object({
 export const catalogSchema = z.object({ at: z.number(), vercelRead: z.boolean(), models: z.array(modelSchema) });
 
 export const resources = {
-  modelsGalleryCatalog: defineResource({ scope: "user", flowIsolation: false, stateSchema: z.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } }),
+  modelsGalleryCatalog: defineResource({ ref: "models-gallery/catalog", scope: "user", flowIsolation: false, stateSchema: z.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } }),
 } as const;
 
 // A block's context isn't typed by the resources it declares, so the cast is here once.

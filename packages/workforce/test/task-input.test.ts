@@ -37,7 +37,7 @@ import { workerMessagesResources } from "../src/messages/message-log";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { resolveWorkerFlows } from "../src/hire";
-import { workerRoutineVerbs } from "../src/routines/routines";
+import { workerRoutineActions } from "../src/routines/routines";
 import { ROSTER_FLOW } from "../src/workers/keys";
 import { FILLED_FOR } from "../src/task-input/filing-check";
 import { changeDelegates } from "../src/delegates/delegate-list";
@@ -47,7 +47,7 @@ type Host = ReturnType<typeof bootBoardHost>;
 type Output = { ok: boolean; taskId?: string; error?: string };
 
 /** What a test makes the triage flow's hooks do. */
-const behaviour: { check?: "rewrite" | "nested" | "date" | "swap" } = {};
+const behaviour: { check?: "rewrite" | "nested" | "date" | "swap"; fill?: "refuse-at-claim" } = {};
 /** What each call of the triage filler was handed: the filer's fields, and the task a follow-up names, read off the board it was handed. */
 const fills: Array<{ input: Record<string, unknown> }> = [];
 /** Each run of a declared flow's block: the task and the input it was handed. */
@@ -72,6 +72,7 @@ const triage = taskInputSchema(triageSchema, {
   serverOwned: ["requestedBy", "audit", "doneWhen"],
   fill: ({ ctx, at, input }) => {
     fills.push({ input });
+    if (behaviour.fill === "refuse-at-claim" && at === "claim") throw new TaskWriteRefusedError("directory_down", "the directory can't be read now.");
     return { requestedBy: `u_${userOf(ctx)}`, audit: { by: at } };
   },
   refuse: (sent) => {
@@ -262,8 +263,8 @@ function filerFlow(installation: WorkerInstallation) {
       respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (i: { message: string }) => i.message },
       batch: { inputSchema: z.object({ tasks: z.array(z.record(z.unknown())) }), block: batch },
       routed: { inputSchema: z.object({ id: z.string(), assignee: z.string(), input: z.record(z.unknown()) }), block: routed },
-      // The verb a worker's model calls as a tool, run as the worker.
-      schedule: { inputSchema: z.unknown(), block: workerRoutineVerbs(installation).saveRoutine },
+      // The verb a worker's model calls as a tool, run as the worker on a request of its user's own.
+      schedule: workerRoutineActions(installation).actions.saveRoutine!,
       ...board.actions,
       ...board.delegates.actions
     },
@@ -304,6 +305,7 @@ function boot(): Host {
 let host: Host | undefined;
 afterEach(async () => {
   behaviour.check = undefined;
+  behaviour.fill = undefined;
   fills.length = 0;
   seen.length = 0;
   raw.writes.length = 0;
@@ -491,7 +493,7 @@ describe("the claim", () => {
   /** File a held stored, rewrite it as a test needs, release it, and wait for the board. */
   async function claimAfter(h: Host, rewrite: (stored: any) => any, input: Record<string, unknown> = { ticket: "ENG-9" }) {
     const { id, partition } = await conversation(h);
-    const filed = await file(h, id, { assignee: "ops.triager", goal: "g", input, held: true });
+    const filed = await file(h, id, { assignee: "ops.triager", goal: "g", input, held: true, maxAttempts: 2 });
     const stored = (await h.row("jane", partition, filed.taskId!))!;
     await h.writeRow("jane", partition, rewrite(stored));
     expect(await update(h, id, { id: filed.taskId, status: "queued" })).toMatchObject({ ok: true });
@@ -515,12 +517,28 @@ describe("the claim", () => {
     expect(seen).toEqual([{ flow: "triage", taskId, input: { ticket: "ENG-9", severity: "low", requestedBy: "u_jane", audit: { by: "claim" } } }]);
   });
 
-  it("fails the attempt of a task that no longer fits, naming the field, and never runs the block", async () => {
+  // Every attempt reads the same stored row, so a retry would be refused the same way.
+  it("ends a task that no longer fits on its first attempt, naming the field and how to carry on, and never runs the block", async () => {
     host = boot();
     const { stored } = await claimAfter(host, (filed) => ({ ...filed, input: { ...filed.input, ticket: 9 } }));
     expect(seen).toEqual([]);
     expect(stored?.status).toBe("failed");
-    expect(JSON.stringify(stored?.error)).toContain('input_refused: this task\'s input no longer fits what flow \\"triage\\" takes: at \\"ticket\\", expected string, received number. Nothing ran.');
+    expect(stored?.attempts).toBe(1);
+    expect(JSON.stringify(stored?.error)).toContain(
+      'input_refused: this task\'s input no longer fits what flow \\"triage\\" takes: at \\"ticket\\", expected string, received number. ' +
+        "To carry on its work, file a follow-up of it with input that fits. Nothing ran."
+    );
+  });
+
+  // A hook's refusal may read something outside the row, which a later attempt can find changed.
+  it("keeps a refusal from the flow's filler at claim an ordinary failure, which spends a retry", async () => {
+    host = boot();
+    behaviour.fill = "refuse-at-claim";
+    const { stored } = await claimAfter(host, (filed) => ({ ...filed, metadata: { ...filed.metadata, [FILLED_FOR]: { flow: "triage", declaration: "an-older-one" } } }));
+    expect(seen).toEqual([]);
+    expect(stored?.status).toBe("failed");
+    expect(stored?.attempts).toBe(2);
+    expect(JSON.stringify(stored?.error)).toContain("directory_down: the directory can't be read now.");
   });
 });
 

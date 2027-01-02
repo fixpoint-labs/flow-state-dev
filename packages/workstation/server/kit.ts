@@ -42,6 +42,7 @@ export function openWorkstationFolder(workingRoot: string = process.cwd()) {
 /** The variable each setting is pinned by. */
 const SETTING_VARIABLES = {
   name: "WORKSTATION_NAME",
+  address: "WORKSTATION_ADDRESS",
   model: "WORKSTATION_MODEL",
   models: "WORKSTATION_MODELS",
   coding: "WORKSTATION_CODING",
@@ -50,6 +51,7 @@ const SETTING_VARIABLES = {
   pass: "WORKSTATION_PASS",
   claudeUserSettings: "WORKSTATION_CLAUDE_USER_SETTINGS",
   codexSandbox: "WORKSTATION_CODEX_SANDBOX",
+  githubReads: "WORKSTATION_GITHUB_READS",
   codingWorkIn: "WORKSTATION_CODING_WORK_IN",
   codingLandOn: "WORKSTATION_CODING_LAND_ON",
   runTimeoutMs: "WORKSTATION_RUN_TIMEOUT_MS",
@@ -68,6 +70,8 @@ export interface PinnedSetting {
 /** The settings the server is built from: the kit's, the variables over them, the defaults under both. */
 export interface ResolvedSettings {
   readonly name: string;
+  /** The app's own web address, when it is opened from another machine. */
+  readonly address: string | undefined;
   readonly model: string;
   /** The only models Workstation calls (`enabledModels`). */
   readonly models: readonly string[];
@@ -89,6 +93,8 @@ export interface ResolvedSettings {
   readonly claudeUserSettings: boolean;
   /** Whether Codex runs are sandboxed to their checkout. */
   readonly codexSandbox: boolean;
+  /** Whether Claude Code's read-only runs can read GitHub through a GET-only tool. */
+  readonly githubReads: boolean;
   /** Where a coding task works, and where its commits go, when it doesn't say. */
   readonly codingWorkIn: WorkDestination["workIn"];
   readonly codingLandOn: LandOn;
@@ -102,6 +108,10 @@ export interface ResolvedSettings {
   readonly pluginManager: boolean;
   readonly pinned: readonly PinnedSetting[];
 }
+
+/** Why `WORKSTATION_GITHUB_REVIEWERS` stops the start: a reviewer it lists is never heard. */
+const REVIEWERS_VARIABLE_NOT_READ =
+  "is not read, so no reviewer it lists would reach a coding run: the trusted reviewers' default is GITHUB_REVIEWERS. Rename it.";
 
 /** A `WORKSTATION_*` variable that doesn't read as its setting's value. */
 class VariableError extends Error {
@@ -126,10 +136,12 @@ export async function keepFolderSandbox(settings: WorkstationConfig, from: ReadF
  * `settings` (as `kitSettings(workstation).read` answers them) with each `WORKSTATION_*` variable set in
  * `launchEnv` over them, then the defaults.
  *
- * @throws VariableError naming each variable whose value isn't valid for its setting, or `WORKSTATION_HARNESS`, which is gone.
+ * @throws VariableError naming each variable whose value isn't valid for its setting, `WORKSTATION_HARNESS`, which is gone,
+ *   or `WORKSTATION_GITHUB_REVIEWERS`, which was never read: set alone, no reviewer a coding run should hear reaches it.
  */
 export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly<Record<string, string | undefined>>): ResolvedSettings {
   if ((launchEnv.WORKSTATION_HARNESS ?? "").trim() !== "") throw new VariableError([`WORKSTATION_HARNESS ${HARNESS_SETTING_GONE}`]);
+  if ((launchEnv.WORKSTATION_GITHUB_REVIEWERS ?? "").trim() !== "") throw new VariableError([`WORKSTATION_GITHUB_REVIEWERS ${REVIEWERS_VARIABLE_NOT_READ}`]);
   const overrides: Record<string, unknown> = {};
   for (const [setting, variable] of Object.entries(SETTING_VARIABLES) as [keyof typeof SETTING_VARIABLES, string][]) {
     const value = launchEnv[variable]?.trim();
@@ -146,6 +158,7 @@ export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly
   const model = s.model ?? DEFAULT_MODEL;
   return {
     name: s.name ?? "Workstation",
+    address: s.address,
     model,
     models: enabledModels({ model, models: s.models, off: s.modelsOff, added: s.modelsAdded }),
     routeFirst: s.routeFirst ?? {},
@@ -163,6 +176,7 @@ export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly
     pass: s.pass ?? [],
     claudeUserSettings: s.claudeUserSettings ?? false,
     codexSandbox: s.codexSandbox ?? false,
+    githubReads: s.githubReads ?? false,
     codingWorkIn: s.codingWorkIn ?? "worktree",
     codingLandOn: s.codingLandOn ?? "pull-request",
     codingModels: s.codingModels ?? {},
@@ -188,6 +202,7 @@ function variableValue(setting: keyof WorkstationConfig, value: string): unknown
     case "coding":
     case "claudeUserSettings":
     case "codexSandbox":
+    case "githubReads":
     case "devtool":
       return value === "true" ? true : value === "false" ? false : value;
     default:

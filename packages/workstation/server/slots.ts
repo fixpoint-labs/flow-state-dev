@@ -16,12 +16,22 @@ const placed = { title: z.string().min(1), order: z.number().optional() };
 /** What a tab or a reply's button, drawn as an icon alone, takes: one of Workstation's own icons, by name; without one, the title's first letter. */
 const icon = z.enum(TAB_ICONS).optional();
 
+/** The name of a view of the plugin's own, as the page calls it. */
+const view = z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'name a view as "<flow>/<view>"');
+
+/**
+ * What a plugin offers to mention: what its items are called together, the page that opens one (its `itemId`), and two
+ * user views. `find` takes `{ words }`, empty for the most recent, and answers a few `{ id, title }`; `read` takes `{ id }`
+ * and answers `{ title, text }`. Their flow holds only resources marked `userVisible` (`mentions.ts`).
+ */
+export const mentionSchema = z.object({ title: z.string().min(1), page: z.string().min(1), find: view, read: view });
+
 /** What a page and a sidebar share: each has a tab on the left rail. */
 const tab = {
   ...placed,
   icon,
   /** What the tab counts as waiting on the user: a view of the plugin's own, `<flow>/<view>`, that takes no input and answers a number. */
-  waiting: z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'name a view as "<flow>/<view>"').optional(),
+  waiting: view.optional(),
 };
 
 /** The kit's slots, by name. */
@@ -45,6 +55,8 @@ export const slots = {
   replyButtons: slot.keyed(uiSlotValueWith({ icon })),
   /** A tab of the right panel, every teammate's or one `worker`'s. */
   panelTabs: slot.keyed(uiSlotValueWith({ ...placed, icon, worker: z.string().min(1).optional() })),
+  /** A kind of item the user can mention in a conversation with @, and find in ⌘K. It draws nothing. */
+  mentions: slot.keyed(mentionSchema),
   /** A section of a task's sheet, between its result and its steps. */
   resultSections: slot.keyed(uiSlotValueWith(placed)),
   /** A part of the *Hire a teammate* and *Edit teammate* forms, for a teammate's setting. */

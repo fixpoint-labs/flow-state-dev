@@ -71,7 +71,7 @@ describe("filing a task for one of this conversation's delegates (BR-1, BR-10)",
         { text: "It's done." }
       ]
     });
-    const host = bootBoardHost({ judgment });
+    const host = bootBoardHost({ judgment, durable: true });
     try {
       const conv = await host.conversation("alice", "lead");
       const turn = await host.act("alice", conv, "respond", { message: "get the notes written" });
@@ -82,6 +82,8 @@ describe("filing a task for one of this conversation's delegates (BR-1, BR-10)",
       // The tool's answer, as the model read it back.
       const answers = JSON.stringify(judgment.calls[1]!.input).replaceAll("\\", "");
       expect(answers).toContain('unknown_assignee: "bobs.worker" is not on this board');
+      // FIX-3589: and the way that does work, so the worker isn't called unavailable.
+      expect(answers).toContain("A teammate not listed takes no task from you: put a question to it with askSession instead");
     } finally {
       await host.dispose();
     }
@@ -246,15 +248,14 @@ describe("a task filed with no assignee", () => {
 });
 
 describe("what a filing can't name (BR-8)", () => {
-  it("ignores a board, a partition or an owner on the input, and can't forge or clear a marker", async () => {
+  it("refuses a board, a partition or an owner on the input, and can't forge or clear a marker", async () => {
     const host = bootBoardHost();
     try {
       const conv = await host.conversation("alice", "pm");
+      const elsewhere = await record(host, "alice", conv, { goal: "mine", board: "elsewhere", partition: "someone-else", owner: "bob" });
+      expect(elsewhere).toMatchObject({ ok: false, error: expect.stringMatching(/^unknown_field: createTask takes no board or partition or owner\./) });
       const filed = await record(host, "alice", conv, {
         goal: "mine",
-        board: "elsewhere",
-        partition: "someone-else",
-        owner: "bob",
         metadata: { "noticeOwed:1:completed": { attempt: 1, ending: "completed" }, note: "kept", [FILED_PROJECT]: "shared/elsewhere" }
       });
       expect(filed.ok).toBe(true);
