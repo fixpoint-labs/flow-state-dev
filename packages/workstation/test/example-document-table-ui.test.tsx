@@ -220,4 +220,39 @@ describe("document-table screens", () => {
     rerender(page("gone"));
     expect(await screen.findByText("This table was deleted", {}, SLOW)).toBeTruthy();
   });
+
+  it("doesn't show a table as it was before its first documents or questions when it is opened again", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
+    const opened: (string | undefined)[] = [];
+    const page = (item?: string) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Page item={item} openPage={(_key, next) => opened.push(next)} />
+      </FlowProvider>
+    );
+    const { rerender } = render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "New table" }));
+    await waitFor(() => expect(opened).toHaveLength(1), SLOW);
+    const table = opened[0]!;
+    rerender(page(table));
+    await screen.findByText("Drop your documents here", {}, SLOW);
+
+    // Another window fills it while this one shows the list.
+    rerender(page());
+    const client = app.client();
+    const file = await client.upload({ data: new TextEncoder().encode("The fee is GBP 500 a year."), mediaType: "text/plain", filename: "one.txt" });
+    const sent = await client.flow(SLUG).send("add" as never, { table, name: "one.txt" } as never, { sessionId: "elsewhere", attachments: [file] } as never);
+    expect((await sent.result({ pollMs: 20 })).status).toBe("completed");
+    rerender(page(table));
+    expect(screen.queryByText("Drop your documents here")).toBeNull();
+    expect(await screen.findByText("one.txt", {}, SLOW)).toBeTruthy();
+
+    // With documents and no questions yet, it would look for questions that were asked meanwhile.
+    rerender(page());
+    const asked = await client.flow(SLUG).send("ask" as never, { table, questions: [{ text: "What is the fee?", kind: "amount" }] } as never, { sessionId: "elsewhere-2" } as never);
+    expect((await asked.result({ pollMs: 20 })).status).toBe("completed");
+    rerender(page(table));
+    expect(screen.queryByText("What do you want to know?")).toBeNull();
+    expect(await screen.findByRole("grid", {}, SLOW)).toBeTruthy();
+    expect(screen.queryByText("What do you want to know?")).toBeNull();
+  });
 });

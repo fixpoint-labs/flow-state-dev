@@ -114,7 +114,9 @@ const refusalOf = (error: unknown): string => {
 
 /** One table, live, with the user's checks drawn before they are stored. */
 export function useTable(id: string) {
-  const { value, failed, refresh } = useLive<{ table: Table | null; documents: readonly Document[] }>(FLOW, "table", { table: id });
+  const { value: last, answered, failed, refresh } = useLive<{ table: Table | null; documents: readonly Document[] }>(FLOW, "table", { table: id });
+  // Opened again, it starts from what it showed last. A full table can, but one with something missing may have been filled since, and would offer the wrong first step.
+  const value = answered || (last?.table?.questions.length && last.documents.length) ? last : undefined;
   const client = useClient();
   const send = useSend();
   const [problem, setProblem] = useState<string>();
