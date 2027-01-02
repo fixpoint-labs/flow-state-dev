@@ -373,7 +373,7 @@ export async function writeRecord(ctx: BlockContext, item: WorkItemRef, by: stri
 export type LookResult = { readonly facts: JsonValue; readonly outcome: string | null } | { readonly failed: string };
 
 /** What an item drops as it closes: its holder, so a run left over is refused at once, and a question nobody has to answer now. */
-export const LET_GO = { holder: null, question: null, about: null, goesOn: false } as const;
+export const LET_GO = { holder: null, question: null, about: null, proposedCriteria: null, goesOn: false } as const;
 /** What starts over when a user changes what the work is for: every count, and what was moved on from, so the change is looked at like the first of it. */
 export const ROUNDS_AGAIN = { rounds: {}, extraRounds: {}, movedOn: {}, returns: 0 } as const;
 /** What an item that opens again starts over with. Its history stays. */
