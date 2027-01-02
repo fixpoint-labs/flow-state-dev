@@ -76,6 +76,7 @@ const settings = (over: Partial<AppSettings> = {}): AppSettings => ({
   folderSettingsFile: "/w/.flow-state/settings.json",
   failure: undefined,
   canStageGit: false,
+  canDiscover: false,
   folderTrusted: true,
   refresh: vi.fn(),
   ...over,

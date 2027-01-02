@@ -28,6 +28,7 @@ import {
 } from "@flow-state-dev/engine";
 import { createClient } from "@flow-state-dev/client";
 import { workerMessagesResources } from "../src/messages/message-log";
+import { ROUTINES_MARK } from "../src/routines/keys";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import { createWorkforceClient } from "../src/workers/client";
 import { createWorkerHireBlocks } from "../src/workers/hire-blocks";
@@ -132,7 +133,7 @@ const tools = z.array(z.string()).optional();
 
 const doorInput = z.object({ message: z.string() }).strict();
 
-function workerFlow(flow: string, installation: WorkerInstallation, withoutTone = false, taskSessionsOnly = false) {
+function workerFlow(flow: string, installation: WorkerInstallation, withoutTone = false, taskSessionsOnly = false, keepsRoutines = false) {
   const door = handler({
     name: `${flow}-run`,
     inputSchema: doorInput,
@@ -193,7 +194,8 @@ function workerFlow(flow: string, installation: WorkerInstallation, withoutTone 
     resources: { ...installation.resources, handbook, ledger, teamNotes, ...(taskSessionsOnly ? workerMessagesResources : {}) },
     ...(taskSessionsOnly ? { internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: flow, hears: "task-sessions" }) } } } : {}),
     actions: {
-      respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message }
+      // `keepsRoutines`: the mark a worker flow whose turn carries the routines preset puts on its door.
+      respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message, ...(keepsRoutines ? { [ROUTINES_MARK]: true } : {}) }
     },
     // The gate lets every task through: what is under test is the child's
     // birth, which happens before any gate runs.
@@ -234,7 +236,8 @@ export function bootHost(stores: StoreRegistry, options: HostOptions = {}) {
     documents: { handbook, ledger },
     ...(options.skills !== undefined ? { skills: options.skills } : {})
   });
-  const fixture = workerFlow(FIXTURE, installation, options.withoutTone === true);
+  // The fixture flow keeps routines, as a flow with the routines mixin does; the other doesn't.
+  const fixture = workerFlow(FIXTURE, installation, options.withoutTone === true, false, true);
   const other = workerFlow(OTHER, installation, false, options.taskSessionsOnly === true);
   flows = {
     [FIXTURE]:

@@ -1,0 +1,8 @@
+{
+  "name": "crate",
+  "version": "1.0.0",
+  "private": true,
+  "files": ["kit"],
+  "peerDependencies": { "@flow-state-dev/core": ">=0.0.0" },
+  "flowState": {}
+}

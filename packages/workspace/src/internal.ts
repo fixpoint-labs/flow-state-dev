@@ -77,3 +77,6 @@ export { fetchValidated, publicHostFetch, ResponseTooLargeError, type FetchValid
 
 // FIX-3453: the hook Codex and Cursor start after each tool, and the run's line from it to this server.
 export { openToolHook, TOOL_HOOK_COMMAND, TOOL_HOOK_TIMEOUT_S, type ToolHook, type ToolHookFired } from "./tool-hook";
+
+// The user's own newer Claude Code or Codex, which their harnesses run in place of the copy their SDKs carry.
+export { newerInstalledProgram } from "./installed-program";

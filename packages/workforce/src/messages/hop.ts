@@ -33,6 +33,7 @@
  *
  * Messages never touch the task chain, and the task chain never touches this.
  */
+import { READS_ONLY_TURN_STATE } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 
@@ -119,6 +120,7 @@ export const messageTurnStateSchema = z.object({
   [RECEIVED_LANDED_STATE]: z.boolean().optional(),
   [RECEIVED_FORWARD_STATE]: z.object({ as: z.enum(["addressed", "inferred"]), url: z.string() }).optional(),
   [RECEIVED_OUTSIDE_STATE]: z.boolean().optional(),
+  [READS_ONLY_TURN_STATE]: z.boolean().optional(),
   [RECEIVED_TURNLESS_STATE]: z.boolean().optional(),
   [RECEIVED_MESSAGE_ID_STATE]: z.string().optional(),
   [TURN_POSTED_ON_BOARD_STATE]: z.boolean().optional()

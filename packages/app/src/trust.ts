@@ -76,6 +76,26 @@ export interface PluginEnableWrite {
   readonly pulledInBy?: readonly string[];
   readonly scripts?: string;
   readonly developer?: string;
+  /** For a copy of a plugin the app's own checkout offers: that checkout's `plugins/` folder, which the copy follows. */
+  readonly checkout?: string;
+}
+
+/**
+ * What is kept of an installed plugin beside its enable, through turning it off and on, updates and a
+ * failed restart, until it is removed. An install that says where its tree came from writes `source`,
+ * `hash` and `checkout` anew; turning a plugin on keeps them, so files edited since still differ from `hash`.
+ */
+export interface PluginRecord {
+  /** Where its installed tree came from, as {@link PluginEnable.source} was then. */
+  readonly source?: string;
+  /** The tree hash that install enabled. */
+  readonly hash?: string;
+  /** The `plugins/` folder of the checkout it was installed from: only that folder's versions update it. Absent: a file, a git address or a draft. */
+  readonly checkout?: string;
+  /** `false` once the operator turned its automatic updates off. Absent: on. */
+  readonly updates?: false;
+  /** Why the app couldn't start with it, when a start turned it off, until it is enabled again. */
+  readonly broken?: string;
 }
 
 const entrySchema = z.object({
@@ -83,8 +103,8 @@ const entrySchema = z.object({
   grantedAt: z.string().optional(),
   trustedOnlyHash: z.record(z.string()).optional(),
   plugins: z.record(z.object({ hash: z.string(), enabledAt: z.string(), source: z.string().optional(), pulledInBy: z.array(z.string()).optional(), scripts: z.string().optional(), developer: z.string().optional() })).default({}),
-  /** Plugins a start turned off because the app couldn't start with them, each with why, until it is enabled again or removed. */
-  broken: z.record(z.string()).optional(),
+  /** What is kept of each installed plugin beside its enable ({@link PluginRecord}). */
+  pluginRecords: z.record(z.object({ source: z.string().optional(), hash: z.string().optional(), checkout: z.string().optional(), updates: z.literal(false).optional(), broken: z.string().optional() })).optional(),
 });
 const fileSchema = z.record(entrySchema);
 type TrustRecord = z.infer<typeof fileSchema>;
@@ -291,7 +311,9 @@ export async function enablePlugins(from: ReadFrom, writes: readonly PluginEnabl
         ...(write.scripts === undefined ? {} : { scripts: write.scripts }),
         ...(write.developer === undefined ? {} : { developer: write.developer }),
       };
-      record[key] = { ...withoutBroken(entry, write.name), plugins: { ...entry.plugins, [write.name]: enable } };
+      const { broken: _started, ...kept } = entry.pluginRecords?.[write.name] ?? {};
+      const installed = write.source === undefined ? kept : { ...(kept.updates === undefined ? {} : { updates: kept.updates }), source: write.source, hash: write.hash, ...(write.checkout === undefined ? {} : { checkout: write.checkout }) };
+      record[key] = { ...withRecord(entry, write.name, installed), plugins: { ...entry.plugins, [write.name]: enable } };
     }
   });
 }
@@ -299,33 +321,52 @@ export async function enablePlugins(from: ReadFrom, writes: readonly PluginEnabl
 // FIX-3227: the drop writer, for off and remove.
 /**
  * Drop plugin `name`'s enable in `scope` of the read `from`, under the same lock as
- * {@link enablePlugin}; its files stay. `broken`, why the app couldn't start with it, is kept for
- * {@link readBroken}; without it, an earlier reason goes too.
+ * {@link enablePlugin}; its files and its {@link PluginRecord} stay. `broken`, why the app couldn't
+ * start with it, is kept in that record; without it, an earlier reason goes too.
  *
  * @throws Error as {@link enablePlugin} does: a `"folder"` scope in an untrusted folder, a name
  *   that is no legal segment, or a `"user"` scope the read has none of.
  */
 export async function disablePlugin(from: ReadFrom, scope: SettingsScope, name: string, broken?: string): Promise<void> {
+  await dropEnable(from, scope, name, ({ broken: _earlier, ...kept }) => ({ ...kept, ...(broken === undefined ? {} : { broken }) }));
+}
+
+/** Drop plugin `name`'s enable and its {@link PluginRecord}, for a remove. @throws Error as {@link disablePlugin} does. */
+export async function forgetPlugin(from: ReadFrom, scope: SettingsScope, name: string): Promise<void> {
+  await dropEnable(from, scope, name, () => ({}));
+}
+
+async function dropEnable(from: ReadFrom, scope: SettingsScope, name: string, keep: (kept: PluginRecord) => PluginRecord): Promise<void> {
   const { key } = enableTarget(from, scope, name, "changed");
   await updateRecord((record) => {
     const entry = record[key];
     if (entry === undefined) return;
     const { [name]: _dropped, ...plugins } = entry.plugins;
-    const rest = withoutBroken(entry, name);
-    record[key] = { ...rest, plugins, ...(broken === undefined ? {} : { broken: { ...rest.broken, [name]: broken } }) };
+    record[key] = { ...withRecord(entry, name, keep(entry.pluginRecords?.[name] ?? {})), plugins };
   });
 }
 
-/** `entry` with no reason kept for plugin `name`. */
-function withoutBroken(entry: TrustRecord[string], name: string): TrustRecord[string] {
-  const { broken = {}, ...rest } = entry;
-  const { [name]: _forgotten, ...others } = broken;
-  return Object.keys(others).length === 0 ? rest : { ...rest, broken: others };
+/** Turn plugin `name`'s automatic updates on or off in `scope`. @throws Error as {@link disablePlugin} does. */
+export async function setPluginUpdates(from: ReadFrom, scope: SettingsScope, name: string, on: boolean): Promise<void> {
+  const { key } = enableTarget(from, scope, name, "changed");
+  await updateRecord((record) => {
+    const entry = record[key] ?? { plugins: {} };
+    const { updates: _was, ...kept } = entry.pluginRecords?.[name] ?? {};
+    record[key] = withRecord(entry, name, on ? kept : { ...kept, updates: false });
+  });
 }
 
-/** The plugins of the scope at `scopePath` that a start turned off because the app couldn't start with them, each with why. */
-export async function readBroken(scopePath: string): Promise<Readonly<Record<string, string>>> {
-  return readRecord()[recordKey(scopePath)]?.broken ?? {};
+/** `entry` with `kept` as plugin `name`'s record; an empty one is left out. */
+function withRecord(entry: TrustRecord[string], name: string, kept: PluginRecord): TrustRecord[string] {
+  const { pluginRecords = {}, ...rest } = entry;
+  const { [name]: _was, ...others } = pluginRecords;
+  const next = Object.keys(kept).length === 0 ? others : { ...others, [name]: kept };
+  return Object.keys(next).length === 0 ? rest : { ...rest, pluginRecords: next };
+}
+
+/** What is kept of each plugin installed in the scope at `scopePath`, by name. */
+export async function readPluginRecords(scopePath: string): Promise<Readonly<Record<string, PluginRecord>>> {
+  return readRecord()[recordKey(scopePath)]?.pluginRecords ?? {};
 }
 
 /** The record key an enable of `name` in `scope` is written under, once the name, the scope and its trust allow the write. */

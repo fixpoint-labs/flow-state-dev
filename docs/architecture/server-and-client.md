@@ -220,6 +220,12 @@ await fsd.flow("hello-chat").send("chat", { message: text }, { sessionId, attach
 // React: sendAction("chat", { message: text }, { userMessage: text, attachments: [file] })
 ```
 
+A file an app made from one of its own items can say which: its optional `source` is
+`{ page, item, title }`, the page that opens the item, the item's id there, and its title.
+It stays on the stored line and on a task the file goes with, so a screen can open the
+item again. The framework doesn't read it, checks only its shape, and never sends it to a
+model.
+
 The action route's parse step checks the files once, for every flow, before it
 claims them: the action must have a `userMessage`, since files go on the
 person's line (`attachments_not_accepted` otherwise), each file must name the

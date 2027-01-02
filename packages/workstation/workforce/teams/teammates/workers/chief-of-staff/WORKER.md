@@ -9,7 +9,6 @@ instructionSlots:
   workers: Workers and tools your kits and plugins add, and when to use them
 mixins:
   consultSessions: [consult]
-  routines: [tools]
   githubReviewers: [tool]
   hireWorkers: [tools]
   workItems: [tools]

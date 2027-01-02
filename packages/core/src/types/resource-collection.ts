@@ -132,6 +132,13 @@ export type ResourceCollectionConfig<TState extends JsonObject = JsonObject> = {
   client?: CollectionClientConfig<TState>;
 
   /**
+   * Users may be offered this collection's instances, in a list or a search an app draws. Default
+   * `false`: they are internal, such as memory, an index or a log. It grants
+   * nothing: `client` decides what a screen can read, `llmReadable` what a
+   * model can.
+   */
+  userVisible?: boolean;
+  /**
    * Expose this collection's instance content to the LLM via the generic content
    * tools (`readResourceContentTool`), content search (`grepResourceContent` /
    * `searchResources`), and instance state via `resourceTools()`'s

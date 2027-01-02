@@ -14,10 +14,9 @@
  */
 import { useState, type ReactNode } from "react";
 import type { DataItem } from "@flow-state-dev/core/items";
-import { PluginApproval, useAppSettings, usePluginChanges, type PluginChange } from "@flow-state-dev/app/react";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { PluginApproval, useAppSettings, type PluginChange } from "@flow-state-dev/app/react";
 import { useRestart } from "./AppScreen";
-import { readApplied, ShownOutcome, ShownSteps } from "./PluginDraftCard";
+import { CARD, readApplied, readKept, RestartButton, ShownOutcome, ShownSteps, useApproveThenRestart } from "./PluginDraftCard";
 
 /** A turn-off or a remove a card asks for, read from its item: approved as it is, with no code to show. */
 type OfferedChange = PluginChange & { kind: "off" | "remove" };
@@ -27,18 +26,6 @@ type DoneRecord = Pick<OfferedChange, "kind" | "name" | "scope">;
 
 /** Where the card keeps its made change for this page's session: one per card, by its item. */
 const doneKey = (item: DataItem) => `workstation.pluginChangeDone:${item.requestId}:${item.id}`;
-
-function readDone(item: DataItem): DoneRecord | undefined {
-  try {
-    const kept = window.sessionStorage.getItem(doneKey(item));
-    return kept === null ? undefined : (JSON.parse(kept) as DoneRecord);
-  } catch {
-    return undefined;
-  }
-}
-
-/** The card's look: a bordered card in the conversation's width, as the draft card's. */
-const CARD = "w-full overflow-hidden rounded-lg border border-border bg-card px-4 py-3 text-sm shadow-(--shadow-card)";
 
 /** A plugin a card adds or turns on, read from its item: shown before it is approved. */
 type OfferedCode = { readonly kind: "add"; readonly git: string } | { readonly kind: "on"; readonly name: string; readonly scope: "user" | "folder" };
@@ -58,7 +45,7 @@ function changeOf(item: DataItem): OfferedChange | OfferedCode | undefined {
  */
 export function PluginChangeCard({ item, offers }: { item: DataItem; offers: boolean }): ReactNode {
   const change = changeOf(item);
-  const [done, setDone] = useState(() => readDone(item));
+  const [done, setDone] = useState(() => readKept<DoneRecord>(doneKey(item)));
   if (change === undefined) return null;
   if (change.kind === "add" || change.kind === "on") return <CodeCard item={item} change={change} offers={offers} />;
   const verb = change.kind === "off" ? "Turn off" : "Remove";
@@ -112,11 +99,7 @@ function CodeCard({ item, change, offers }: { item: DataItem; change: OfferedCod
 /** The approve view for the one change, then the restart. */
 function ChangeSteps({ item, change, onDone }: { item: DataItem; change: OfferedChange; onDone: (record: DoneRecord) => void }) {
   const restart = useRestart();
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
   const [discarded, setDiscarded] = useState(false);
-  // Made, but its restart failed: the card offers the restart alone, since a second Approve finds nothing to change.
-  const [restartOnly, setRestartOnly] = useState(false);
   const record: DoneRecord = { kind: change.kind, name: change.name, scope: change.scope };
   const finish = async () => {
     // Kept before the restart reloads the page: the card reads how it went after it.
@@ -124,31 +107,7 @@ function ChangeSteps({ item, change, onDone }: { item: DataItem; change: Offered
     await restart();
     onDone(record);
   };
-  const steps = usePluginChanges(finish);
-
-  const approve = async () => {
-    setProblem(undefined);
-    setBusy(true);
-    try {
-      const ended = await steps.approve([change]);
-      setProblem(ended.problem);
-      setRestartOnly(ended.left.length === 0 && ended.restartNeeded);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const retryRestart = async () => {
-    setProblem(undefined);
-    setBusy(true);
-    try {
-      await finish();
-    } catch (error) {
-      setProblem(`The change is made, but the restart failed: ${errorText(error)}.`);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { busy, problem, restartOnly, approve, retryRestart } = useApproveThenRestart(finish, "made");
 
   if (discarded) return <p className="mt-1 text-text-2">Not approved. Nothing changed.</p>;
   if (restartOnly) {
@@ -159,17 +118,13 @@ function ChangeSteps({ item, change, onDone }: { item: DataItem; change: Offered
             {problem}
           </p>
         )}
-        <div>
-          <button type="button" data-restart="" disabled={busy} onClick={() => void retryRestart()} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-surface-raised disabled:opacity-60">
-            {busy ? "Restarting…" : "Restart Workstation"}
-          </button>
-        </div>
+        <RestartButton busy={busy} onPress={retryRestart} />
       </div>
     );
   }
   return (
     <div className="mt-2 flex flex-col gap-3">
-      <PluginApproval changes={[change]} busy={busy} problem={problem} restarts appName="Workstation" onApprove={() => void approve()} onDiscard={() => setDiscarded(true)} />
+      <PluginApproval changes={[change]} busy={busy} problem={problem} restarts appName="Workstation" onApprove={() => void approve(change)} onDiscard={() => setDiscarded(true)} />
     </div>
   );
 }

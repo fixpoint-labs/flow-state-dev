@@ -124,7 +124,7 @@ import { OUTSIDE_TEXT_METADATA, taskFromOutside, turnFromOutside } from "../mess
 import type { BlockContext, BlockDefinition, DispatchAddress } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { WORKER_TASK_ENTRY } from "../worker-task-entry";
-import { FILED_TASK_DATA_TYPE } from "../messages/keys";
+import { FILED_TASK_DATA_TYPE, SESSION_QUESTION_TOOL } from "../messages/keys";
 import { callLineKey, type FiledTaskValue } from "../messages/line-values";
 import { soleTaskDelegate, type TaskDelegates } from "../delegates/worker-delegates";
 import { delegateKey } from "../delegates/delegate-list";
@@ -179,7 +179,7 @@ import { checkedPatch, checkFiledInput, withRootWorker, type InputLookup } from 
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
 import { MAX_TASK_PAGE, taskTitle } from "@flow-state-dev/orchestration/tasks";
 import { boardSessionAddress, boardSessionState, isWorkgroupMessageBoard, messageBoardWorkers, onPairMessageBoard, workgroupOfSession } from "../messages/message-board";
-import { answersWaitedQuestion } from "../messages/message-log";
+import { answersWaitedQuestion, offersQuestions } from "../messages/message-log";
 
 /**
  * How many attempts a filed task gets: a failure with one left runs the task
@@ -449,13 +449,17 @@ function ownProjectIn(input: unknown, own: ProjectAddressRef | undefined): unkno
   return { ...input, project: own };
 }
 
-/** A roster over the session's task-taking delegates, naming why each other one can't take a task. */
-function rosterOf(delegates: TaskDelegates): AssigneeRoster {
+/**
+ * A roster over the session's task-taking delegates, naming why each other one can't take a task. With
+ * `questions`, it says that a worker not on it can still be asked.
+ */
+function rosterOf(delegates: TaskDelegates, questions: boolean): AssigneeRoster {
   return {
     has: (name) => delegates.available.has(name),
     describe: () => {
       const available = [...delegates.available.keys()];
-      const listed = available.length > 0 ? available.join(", ") : "(no delegate in this conversation takes a task)";
+      const named = available.length > 0 ? available.join(", ") : "(no delegate in this conversation takes a task)";
+      const listed = questions ? `${named}. A teammate not listed takes no task from you: put a question to it with ${SESSION_QUESTION_TOOL} instead` : named;
       if (delegates.unavailable.size === 0) return listed;
       const why = [...delegates.unavailable].map(([worker, reason]) => `${worker}: ${reason}`).join("; ");
       return `${listed}. Not taking tasks now: ${why}`;
@@ -1026,7 +1030,7 @@ const passStateSchema = z.object({
 export function defineConversationTaskBoard(options: ConversationBoardOptions) {
   const heldAsTurnSays = <T extends TaskInit>(ctx: BlockContext, init: T): T => heldAs(options.holdsFiling, ctx, init);
   /** The roster the task tools and actions check an assignee against: the delegates. */
-  const roster: AssigneeRosterSource = async (ctx) => rosterOf(await options.delegates(ctx));
+  const roster: AssigneeRosterSource = async (ctx) => rosterOf(await options.delegates(ctx), await offersQuestions(ctx));
 
   // FIX-1802 D1.
   /**
