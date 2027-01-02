@@ -42,8 +42,8 @@ export const judgementSchema = z.object({
   waits: z.boolean().optional(),
   /** With `notYet`: an earlier milestone that isn't met any more, and has to be again before this one. Its rounds aren't given back. */
   back: z.string().optional(),
-  /** With `notYet`: something only the user can say. What they pick is kept in the item's `field`, and then this judge runs again. */
-  question: z.object({ text: z.string().min(1), options: z.array(z.string().min(1)).min(1), field: z.string() }).optional(),
+  /** With `notYet`: something only the user can say. What they pick is kept in the item's `field`, in place of what was there, and then this judge runs again. `also` are fields to set as it's asked, such as what it was asked about. */
+  question: z.object({ text: z.string().min(1), options: z.array(z.string().min(1)).min(1), field: z.string(), also: z.record(z.string()).optional() }).optional(),
 });
 /** {@link judgementSchema}'s type. */
 export type Judgement = z.infer<typeof judgementSchema>;

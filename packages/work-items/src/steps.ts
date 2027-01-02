@@ -126,9 +126,9 @@ export const needsWorker = (record: WorkItemRecord, field: string, gone: string 
   what: "has a question",
 });
 
-/** Ask what only the user can say, for a judge. What they pick is kept in `field`. */
-export const needsChoice = (record: WorkItemRecord, { text, options, field }: NonNullable<Judgement["question"]>, now: string): Change => ({
-  next: withQuestion(record, text, options, now, { why: "worker", milestone: null, line: field }),
+/** Ask what only the user can say, for a judge. What they pick is kept in `field`, and what they said there before is gone. */
+export const needsChoice = (record: WorkItemRecord, { text, options, field, also }: NonNullable<Judgement["question"]>, now: string): Change => ({
+  next: withQuestion({ ...record, fields: { ...Object.fromEntries(Object.entries(record.fields).filter(([name]) => name !== field)), ...also } }, text, options, now, { why: "worker", milestone: null, line: field }),
   what: "has a question",
 });
 

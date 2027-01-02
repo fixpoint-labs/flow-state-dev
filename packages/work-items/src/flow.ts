@@ -220,8 +220,8 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
       if (turned) {
         const record = (await committedRecord(ctx, looking))!;
         await tellDependents(ctx, record);
-        // Opened again: its own session goes on with it.
-        if (isOpen(record)) await tellItem(ctx, record, OPEN_ENTRY);
+        // Opened again: its own session goes on with it, at the end of this turn when that's the one running.
+        if (isOpen(record) && ctx.session.identity.id !== looking.session) await tellItem(ctx, record, OPEN_ENTRY);
       }
       return { ...looking, reads, done: saved || reads > READS_AGAIN };
     },

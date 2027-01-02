@@ -82,8 +82,8 @@ priority from P0 to P3, a file and a line.
 
 ## What stays as it is
 
-- A coding task hears reviews and checks from GitHub, and pushes its own fixes.
-- Only accounts you trust can wake a coding task, with the one exception for the reviews we post.
+- A coding task hears reviews and checks from GitHub, and pushes its own fixes. Our own review it hears from the app.
+- Only accounts you trust can wake a coding task from GitHub.
 - We never approve, and never merge.
 
 ## What's already here, and the debt

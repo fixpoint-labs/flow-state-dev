@@ -33,7 +33,7 @@ import type { GitHubSubscriptionProvider } from "./provider";
 const GITHUB_WATCH_FLOW = "github-watch";
 const WATCH_ENTRY = "watch";
 
-/** How many items for other people's pull requests one repository may add in an hour, so a flood of them can't fill the list. */
+/** How many items for other people's pull requests one repository may add, or read again for a new title, in an hour, so a flood of them can't fill the list or use up GitHub's limit. */
 const NEW_AN_HOUR = 30;
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -45,8 +45,8 @@ const repositorySchema = z.string().regex(/^[\w.-]+\/[\w.-]+$/);
 const watchStateSchema = z.object({
   repository: repositorySchema.nullable().default(null).readonly(),
   /** Each listed pull request as it was last acted on, by number. Null before the first read. */
-  seen: z.record(z.object({ state: z.string(), rest: z.string() })).nullable().default(null),
-  /** When each item for somebody else's pull request was made, within the last hour. */
+  seen: z.record(z.object({ state: z.string(), title: z.string() })).nullable().default(null),
+  /** When each item for somebody else's pull request was made, or read again for a new title, within the last hour. */
   made: z.array(z.number()).default([]),
 });
 type WatchState = z.infer<typeof watchStateSchema>;
@@ -239,6 +239,11 @@ export function githubWatchFlow(provider: GitHubSubscriptionProvider, installati
       if (waited && open) await follow(ctx, repository, pr.number);
       // An item that's for somebody follows its own pull request, until it closes.
       const stale = item.forUser === null || (item.forUser === principalOf(ctx).userId && item.facts?.state !== pr.state);
+      if (item.forUser === null && !turned) {
+        // Only its title changed. Anybody may do that, as often as they like.
+        if (made.length >= NEW_AN_HOUR) return false;
+        made.push(now);
+      }
       if (stale || (waited && turned)) await noticeWorkItem(ctx, ref, item.forUser === null ? namedIn(`${pr.title}\n${pr.body}`, repository) : []);
       return true;
     };
@@ -246,10 +251,10 @@ export function githubWatchFlow(provider: GitHubSubscriptionProvider, installati
     const seen: NonNullable<WatchState["seen"]> = {};
     for (const pr of listed) {
       const before = state.seen?.[pr.number];
-      const is = { state: pr.state, rest: `${pr.head} ${pr.title}` };
+      const is = { state: pr.state, title: pr.title };
       const turned = before?.state !== is.state;
       const done =
-        (!turned && before?.rest === is.rest) ||
+        (!turned && before?.title === is.title) ||
         (await act(pr, turned).catch((error: unknown) => {
           console.warn(`[github] ${repository}#${pr.number} changed, and its work item wasn't told: ${errorText(error)}`);
           return false;
