@@ -29,7 +29,7 @@ export const HandOverProvider = Over.Provider;
 const ITEM = "flex min-h-8 cursor-default items-center gap-3 rounded-sm px-2 py-1 text-sm outline-none select-none data-highlighted:bg-accent";
 const LABEL = "px-2 pt-1.5 pb-0.5 text-xs text-text-3";
 
-export function UseInConversation({ mention, item, title }: UseInConversationProps) {
+export function UseItemButton({ mention, item, title }: UseInConversationProps) {
   const client = useClient();
   const offer = useOffered()?.[mention];
   const { recent, teammates, give } = useContext(Over);
