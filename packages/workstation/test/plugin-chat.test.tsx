@@ -1,6 +1,6 @@
 /** The chat and the layout Workstation gives plugins' screens, over the real host with a scripted model. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorkforceClient, ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
@@ -176,6 +176,22 @@ describe("a plugin's chat", () => {
     await waitFor(() => expect(box().value).toBe("Ask @Costs "));
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(onStop).toHaveBeenCalledOnce();
+  }, 60_000);
+
+  it("in a sheet over another conversation, is the only one the stop keys stop", async () => {
+    const behind = vi.fn(() => Promise.resolve());
+    const front = vi.fn(() => Promise.resolve());
+    const { rerender } = await draw({ busy: true, onStop: behind });
+    const press = () => fireEvent.keyDown(document.body, { key: ".", ctrlKey: true });
+    const over = (children: ReactNode) => rerender({ busy: true, onStop: behind, children: <div role="dialog">{children}</div> });
+    over(<Chat worker={WRITER} sessionId={undefined} draftId="front" busy onStop={front} onSend={async () => undefined} />);
+    expect(screen.getAllByRole("log")).toHaveLength(2);
+    press();
+    expect([front.mock.calls.length, behind.mock.calls.length]).toEqual([1, 0]);
+    // A sheet with no conversation in it leaves the keys to the one behind.
+    over(<p>A task</p>);
+    press();
+    expect([front.mock.calls.length, behind.mock.calls.length]).toEqual([1, 1]);
   }, 60_000);
 });
 
