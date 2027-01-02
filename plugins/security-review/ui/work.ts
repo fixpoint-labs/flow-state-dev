@@ -35,13 +35,14 @@ export function useCoder(): Coder | undefined {
 type Row = { readonly id: string; readonly status: string; readonly ownerSessionId: string };
 /** `waits`: it needs the user, for an answer or a look at the finished change. */
 export type Task = Row & { readonly waits: boolean };
-/** The tasks of the team, by id. */
-export function useTasks(on: boolean): ReadonlyMap<string, Task> {
-  const { value } = useLive<{ tasks: Row[]; items: { task: { taskId: string } | null }[] }>("workforce-roster", "inbox", { done: true }, { enabled: on });
-  return useMemo(() => {
+/** The tasks of the team, by id. Until they are `read`, they can be from the last time a finding was open. */
+export function useTasks(on: boolean): { readonly tasks: ReadonlyMap<string, Task>; readonly read: boolean } {
+  const { value, answered } = useLive<{ tasks: Row[]; items: { task: { taskId: string } | null }[] }>("workforce-roster", "inbox", { done: true }, { enabled: on });
+  const tasks = useMemo(() => {
     const waiting = new Set((value?.items ?? []).map((item) => item.task?.taskId));
     return new Map((value?.tasks ?? []).map((task) => [task.id, { ...task, waits: waiting.has(task.id) }]));
   }, [value]);
+  return { tasks, read: answered };
 }
 
 /** File `task` for `coder`. Resolves with its id. */
