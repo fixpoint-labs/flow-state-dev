@@ -16,7 +16,7 @@ export const MOST = {
   making: 3,
   undo: 12,
   title: 80,
-  brief: 2_000,
+  brief: 10_000,
   style: 400,
   name: 40,
   chords: 300,
@@ -121,6 +121,10 @@ export interface Line {
   /** Takes that came and weren't played yet. */
   readonly unheard: number;
   readonly sample: boolean;
+  /** How long and how full each section is: what the song looks like. A line from before 1.1.0 has neither this nor `play`. */
+  readonly shape?: readonly (readonly [seconds: number, energy: number])[];
+  /** The take to play from the list: the favorite, or the newest. */
+  readonly play?: string | null;
 }
 export const lineOf = (song: Song): Line => ({
   id: song.id,
@@ -132,6 +136,8 @@ export const lineOf = (song: Song): Line => ({
   making: song.takes.some((take) => take.state === "making"),
   unheard: song.takes.filter((take) => take.state === "ready" && !take.heard).length,
   sample: song.sample,
+  shape: song.plan === null ? [] : song.plan.sections.map((section) => [secondsOf(song.plan!, section), section.energy] as const),
+  play: song.best ?? song.takes.filter((take) => take.state === "ready").at(-1)?.id ?? null,
 });
 
 /** `text` on one line, and no longer than `most`. */

@@ -3,7 +3,7 @@ import { harnessReadinessViewRef, refreshPullRequests } from "@flow-state-dev/ha
 import { useView } from "@flow-state-dev/react";
 import type { HireWorkerInput, ListedWorkerSession, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { appContextView } from "../../flows/lab-context-ref.mts";
-import { pluginIconsView } from "../../server/plugin-adds-ref.ts";
+import { pluginAddsView, pluginIconsView } from "../../server/plugin-adds-ref.ts";
 import { ConversationFollower, useAppClient, useConversationCalls } from "../app";
 import { Conversation } from "./Conversation";
 import { KeysSheet } from "@flow-state-dev/ui/components/keys-sheet.tsx";
@@ -31,6 +31,7 @@ import type { OpenPage, WorkstationLinks, WorkstationSidebarProps } from "./fill
 import { FillLinksProvider } from "./fill-links";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { lookOf as lookOfRow } from "../lib/looks";
+import { hiddenTeammates } from "../lib/hidden-teammates";
 import { displayName, isTeammate, LEAD_WORKER, leadFirst, listOf, settingOf, takesTasks, teammateLists, useWorkforce } from "../lib/roster";
 import { sessionName, useSessionCalls, WorkerSessionsFollower } from "../lib/sessions";
 import { unreadIn, useSeen } from "../lib/unread";
@@ -259,6 +260,7 @@ export function App() {
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
   // Set at the server's start, so no timer: the restart that changes one loads the page again.
   const pluginIcons = useView(pluginIconsView, {}, { client, pollIntervalMs: null }).value;
+  const pluginAdds = useView(pluginAddsView, {}, { client, pollIntervalMs: null }).value;
   // Coding off: the harness kit serves no readiness view, so nothing reads it and there are no chips.
   const codingOff = context?.coding.on === false;
   const readiness = useView(READINESS_VIEW, {}, { client, pollIntervalMs, enabled: !codingOff });
@@ -299,6 +301,7 @@ export function App() {
     return lookOfRow(found === undefined ? { id, name: id, logo } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color"), avatar: settingOf(found, "avatar"), logo });
   }, [workers, context?.plugins, pluginIcons]);
   const teammates = workers.filter(isTeammate);
+  const hidden = useMemo(() => hiddenTeammates(workers, context?.plugins, pluginAdds), [workers, context?.plugins, pluginAdds]);
   const lists = useMemo(() => teammateLists(teammates, context?.plugins), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
   // A user's pick, of a teammate or one of its sessions: a step Back returns from, and it opens with the cursor in its composer.
@@ -486,12 +489,16 @@ export function App() {
   // Stable, as the panel's sheet context reads it.
   const openFromPanel = useMemo(() => fromPanel(togglePopup), [fromPanel, togglePopup]);
   // What a plugin's screens open things with. What opens shows: the sheet the click was in closes, and so
-  // does a panel over the conversation. An id the list doesn't show opens nothing.
+  // does a panel over the conversation. A plugin's teammate on no list opens its plugin's page; any other id the list doesn't show opens nothing.
   const links = useMemo<WorkstationLinks>(
     () => ({
       openSheet: (sheet, item) => openPopup({ kind: "sheet", sheet, ...(item === undefined ? {} : { item }) }),
       openTeammate: (id, at) => {
-        if (!landedTalking.current.some((w) => w.id === id)) return;
+        if (!landedTalking.current.some((w) => w.id === id)) {
+          const page = hidden.find((each) => each.worker.id === id)?.page;
+          if (page !== undefined) fromPanel(openPage)(page);
+          return;
+        }
         setPopup(undefined);
         if (at !== undefined) openTab(id, at.tab, at.item);
         fromPanel(selectWorker)(id);
@@ -499,7 +506,7 @@ export function App() {
       openTask: fromPanel((task) => openPopup({ kind: "task", ...task })),
       openPage: fromPanel(openPage),
     }),
-    [openPopup, fromPanel, selectWorker, openPage, openTab],
+    [openPopup, fromPanel, selectWorker, openPage, openTab, hidden],
   );
   const page = typeof screen === "object" ? screen : undefined;
   // The left side opens what the main area holds, and marks the page that is open there.
@@ -566,6 +573,9 @@ export function App() {
       fromPanel(openWith)(id, to, "", item);
     },
   };
+  // What a teammate's model is picked from, wherever one is hired or edited, and the lab's own.
+  const choices = { models: context?.models };
+  const defaults = { model: context?.model };
   // Who ⌘K's `>` writes to: the lead, in its main conversation.
   const lead = teammates.find((w) => w.id === LEAD_WORKER);
   const leadSession = mains[LEAD_WORKER];
@@ -605,6 +615,7 @@ export function App() {
           ))}
           <WorkersList
             workers={teammates}
+            hidden={hidden}
             mains={mains}
             open={open.beside}
             seen={seen}
@@ -620,8 +631,8 @@ export function App() {
             hiring={hiring}
             onHiring={setHiring}
             lists={lists}
-            choices={{ models: context?.models }}
-            defaults={{ model: context?.model }}
+            choices={choices}
+            defaults={defaults}
             collapsed={sidebar.collapsed}
             overlay={sidebar.narrow && !sidebar.collapsed}
             onToggle={sidebar.toggle}
@@ -640,7 +651,7 @@ export function App() {
             {screen === "settings" ? (
               <SettingsScreen onOpenPlugins={() => openScreen("plugins")} />
             ) : screen === "plugins" ? (
-              <PluginsScreen nameOf={nameOf} lookOf={lookOf} />
+              <PluginsScreen nameOf={nameOf} lookOf={lookOf} workers={workers} choices={choices} defaults={defaults} />
             ) : page !== undefined ? (
               <PageScreen page={page} />
             ) : worker && sessionId ? (
