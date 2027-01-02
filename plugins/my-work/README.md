@@ -1,6 +1,6 @@
 # My Work
 
-One place for the work you hand to your team. It shows what needs you, what is under way and what was completed, whichever conversation it is in. Finished work moves out of the way by itself.
+One place for the work you hand to your team. It shows what needs you, what is under way and what was completed, whichever conversation it is in. Finished work moves out of the way by itself, and **History** tells what changed since yesterday, last week or last month.
 
 ![An answer that asks for a decision, with its buttons under it, beside a short list of work that was completed](screenshot.png)
 
@@ -31,6 +31,19 @@ A change you ask for, and a failed piece you ask to have sorted out, stay on the
 Leave the page and come back, and the list is as you left it: the same cards open, as far down as you were. It reads again only what changed. That lasts while the app stays open in the tab; a reload reads the list anew.
 
 A request counts as finished once all its pieces are through and the answer is written. It covers the past week and the twelve conversations with the latest work, and reads back up to 3,000 entries in each. What is older is left out.
+
+## The history
+
+Press **History** to see what your team decided, finished, stopped and failed since **Yesterday**, in the last **7 days** or in the last **30 days**.
+
+- **For a stand-up or a weekly review,** press **Copy as an update** and paste it into a message or a document. The copy also lists what is under way and what waits on you.
+- **"When did we decide that?"** Type a word or two. The search covers your messages, your answers, open questions and tasks of the last 30 days, and a teammate's name works too.
+- **"Why did this fail?"** Each failed task shows what was said in it before it failed, up to three things. The record can't tell which of them mattered, so none is picked.
+- Press a task's title to open it.
+
+It is put together from what your conversations recorded, so it goes back to before you added My Work. A deleted conversation takes its part with it. "Decided" means a question was settled: your answers, a yes or a no, a review's verdict, and a teammate's answer to a question that was for you, under that teammate's name. What you told a teammate about a task is listed apart. If a conversation can't be read, the page says so, and so does the copied update. The first time you open it in a while it reads every conversation of the past month, up to 5,000, and says how far it is.
+
+It took over these parts from the Time Machine plugin. You can remove that one, or keep both: they read the same conversations and don't get in each other's way. The slider, a past day as it stood, and the links you made between a failure and its cause are only in Time Machine.
 
 ## Put something in it from your plugin
 
@@ -70,4 +83,4 @@ Everything here comes from your team, its tasks and its conversations as they ar
 
 ## Remove it
 
-On the **Plugins** screen, open My Work and remove it. On the server My Work keeps only the summaries, the newest 400, for you alone. The long texts it sent to the helper model are also in Workstation's own log, as with any model call. Your browser keeps what you marked as done, kept in sight, opened or set aside, the requests you made here, words you hadn't sent, and the view and size you last used. It also keeps the list as you last saw it, with the answers in it, so that My Work opens on that and reads the newest behind it. Only the last user's is kept there, and a list more than 8 days old isn't used. Another browser therefore shows again what you were done with. An answer that needed no tasks shows only in the browser you asked from, as it may as well be a chat. One that couldn't be answered shows everywhere for a day.
+On the **Plugins** screen, open My Work and remove it. On the server My Work keeps only the summaries, the newest 400, for you alone. The long texts it sent to the helper model are also in Workstation's own log, as with any model call. Your browser keeps what you marked as done, kept in sight, opened or set aside, the requests you made here, words you hadn't sent, and the view and size you last used. It also keeps the list as you last saw it, with the answers in it, and what History last read, so that My Work opens on those and reads the newest behind them. Only the last user's is kept there, and a list more than 8 days old isn't used. Another browser therefore shows again what you were done with. An answer that needed no tasks shows only in the browser you asked from, as it may as well be a chat. One that couldn't be answered shows everywhere for a day.

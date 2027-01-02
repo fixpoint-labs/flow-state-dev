@@ -44,11 +44,15 @@ type Board = { readonly tasks: Task[]; readonly items: Waiting[] };
  */
 const BOARD_EVERY = 2_000;
 
+export const teamOf = (client: Client) => viewOf<Listed[]>(client, TEAM, "roster");
+/** Every task your conversations hold, ended ones too, and what waits on you. */
+export const boardOf = (client: Client) => viewOf<Board>(client, TEAM, "inbox", { done: true }, { minIntervalMs: BOARD_EVERY });
+
 /** `everyone`: what each teammate is doing matters, not only what Chief of Staff is. */
 export function useOffice(everyone: boolean): Office {
   const client = useClient();
-  const listed = viewOf<Listed[]>(client, TEAM, "roster");
-  const tasks = viewOf<Board>(client, TEAM, "inbox", { done: true }, { minIntervalMs: BOARD_EVERY });
+  const listed = teamOf(client);
+  const tasks = boardOf(client);
   const roster = useSource(listed);
   const board = useSource(tasks);
   const workers = useMemo(() => (roster.value ?? []).flatMap(({ id }) => (everyone || id === LEAD ? [id] : [])), [roster.value, everyone]);

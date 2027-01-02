@@ -355,6 +355,74 @@
   font-size: 12.5px;
   font-weight: 400;
 }
+/* History: what changed since a day, and what a search found. */
+.of-history {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+.of-history-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.of-history-bar > input {
+  flex: 1 1 240px;
+  min-height: 36px;
+}
+.of-history-sum {
+  margin: 0;
+  color: var(--ink2);
+}
+.of-by-hand {
+  flex: 1 0 100%;
+  color: var(--ink2);
+  font-size: 13px;
+}
+.of-by-hand > textarea {
+  display: block;
+  width: 100%;
+  margin-top: var(--s1);
+}
+.of-entry p,
+.of-before {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.of-entry > p:first-child {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  font-size: 13.5px;
+}
+.of-entry strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 500;
+}
+.of-entry .of-link {
+  color: inherit;
+}
+.of-entry > p:not(:first-child, .of-lost) {
+  color: var(--ink3);
+}
+.of-entry > p:not(:first-child) .of-link {
+  color: var(--ink2);
+  font-weight: 400;
+}
+.of-entry time {
+  flex: none;
+  color: var(--ink3);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+.of-section .of-before {
+  margin-top: var(--s1);
+  color: var(--ink2);
+}
 .of-card[data-tone="read"] {
   background: none;
 }

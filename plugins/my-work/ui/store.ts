@@ -38,7 +38,8 @@ type Put<T> = (next: Partial<Omit<Read<T>, "at">>) => void;
 /** How long a source goes on listening with nobody on the page. */
 const REST = 30 * 60_000;
 
-function source<T>(run: (put: Put<T>) => Running, first?: { readonly value: T; readonly at: number }): Source<T> {
+/** What `run` puts, for as long as something looks at it. `rest` and `wake` are called as the page is left and come back to. */
+export function source<T>(run: (put: Put<T>) => Running, first?: { readonly value: T; readonly at: number }): Source<T> {
   let now: Read<T> = { value: undefined, at: 0, ...first, failed: undefined, current: false };
   let running: Running | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
