@@ -116,14 +116,14 @@ export function SaveTemplate({ artifact, version, madeWith, onSaved, onClose }: 
 
 /** The page of one template. */
 export function TemplateView({ id, back, onUse, onGone }: { id: string; back: ReactNode; onUse: () => void; onGone: () => void }) {
-  const { templates, failed, refresh } = useTemplates();
+  const { templates, answered, failed, refresh } = useTemplates();
   const template = templates?.find((one) => one.id === id);
   return (
     <>
       {back}
       {template !== undefined ? (
         <Opened template={template} onUse={onUse} onGone={onGone} onChanged={refresh} />
-      ) : templates !== undefined ? (
+      ) : templates !== undefined && answered && failed === undefined ? (
         <p className="af-quiet">This template was deleted.</p>
       ) : failed === undefined ? (
         <Loading />
