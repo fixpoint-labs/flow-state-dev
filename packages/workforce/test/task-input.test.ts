@@ -37,7 +37,7 @@ import { workerMessagesResources } from "../src/messages/message-log";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import type { WorkerInstallation } from "../src/workers/installation";
 import { resolveWorkerFlows } from "../src/hire";
-import { workerRoutineVerbs } from "../src/routines/routines";
+import { workerRoutineActions } from "../src/routines/routines";
 import { ROSTER_FLOW } from "../src/workers/keys";
 import { FILLED_FOR } from "../src/task-input/filing-check";
 import { changeDelegates } from "../src/delegates/delegate-list";
@@ -263,8 +263,8 @@ function filerFlow(installation: WorkerInstallation) {
       respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (i: { message: string }) => i.message },
       batch: { inputSchema: z.object({ tasks: z.array(z.record(z.unknown())) }), block: batch },
       routed: { inputSchema: z.object({ id: z.string(), assignee: z.string(), input: z.record(z.unknown()) }), block: routed },
-      // The verb a worker's model calls as a tool, run as the worker.
-      schedule: { inputSchema: z.unknown(), block: workerRoutineVerbs(installation).saveRoutine },
+      // The verb a worker's model calls as a tool, run as the worker on a request of its user's own.
+      schedule: workerRoutineActions(installation).actions.saveRoutine!,
       ...board.actions,
       ...board.delegates.actions
     },
