@@ -24,7 +24,7 @@ import { worksIn } from "./watch-repository";
 const ROUNDS = 3;
 const SERIOUS_ROUNDS = 5;
 
-export const REVIEWED = "reviewed";
+const REVIEWED = "reviewed";
 const CHECKS = "checks";
 
 /** What an item leads to when nobody wrote its goal. */
