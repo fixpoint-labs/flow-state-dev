@@ -566,7 +566,8 @@ export interface RequestStore extends DeltaStoreOps<RequestRecord> {
 
   /**
    * Queue the current items of an in-progress request for writing. Returns at
-   * once; the backend flushes asynchronously. The write that settles a request
+   * once; the backend flushes asynchronously, and flushed items are readable
+   * through `get` while the request still runs. The write that settles a request
    * carries its own items (see {@link RequestStore.set}).
    *
    * Items are merged into the stored set by `id`, last write winning: existing
@@ -613,8 +614,10 @@ export interface RequestStore extends DeltaStoreOps<RequestRecord> {
    * the returned `status` is the one found before the move. An empty
    * `allowedStatuses` and an absent record never match.
    * @param expectedIncarnation - Fences the write to the request the caller
-   *   read: pass its `resolveRequestIncarnation(record)`. Adapters check it in the
-   *   same atomic step; a record that differs is reported as absent.
+   *   read: pass its `resolveRequestIncarnation(record)`. Adapters compare it
+   *   with the stored record resolved the same way, never with the raw
+   *   `incarnation` field, in the same atomic step; a record that differs is
+   *   reported as absent.
    */
   setFieldsIfStatus(
     id: string,
@@ -994,11 +997,11 @@ export interface ResourceStateStore {
   ): Promise<VersionedResourceState | undefined>;
 
   /**
-   * Write a resource's state if `expectedVersion` still holds: a positive number
+   * Write a resource's state if `expectedVersion` still holds: a positive integer
    * equals the live version, `0` means no live row, `"absent"` means no row, not
-   * even a tombstone, `"any"` always writes. Any other number (negative, fractional)
-   * throws. Implementations copy `state` before their first `await`, so a later
-   * caller mutation is never what commits.
+   * even a tombstone, `"any"` always writes. Any other number (negative,
+   * fractional, `NaN`, `Infinity`) throws. Implementations copy `state` before
+   * their first `await`, so a later caller mutation is never what commits.
    *
    * On conflict `currentValue` is `undefined` when the row is tombstoned: treat
    * that as deleted and stop. Retry through the resource CAS driver, not
@@ -1016,7 +1019,8 @@ export interface ResourceStateStore {
   /**
    * Tombstone a resource's state if `expectedVersion` still holds. Deleting an
    * absent or tombstoned key succeeds; an absent key reports `version: 0`, which
-   * is never a basis for a later write.
+   * is never a basis for a later write. Throws a `TypeError` on `"absent"`: use
+   * `0` for "no live row". Any other number that `set` refuses throws here too.
    *
    * If a live row appears after the delete found none, `"any"` still succeeds
    * with `version: 0`, never the new row's version, and a positive version
@@ -1300,7 +1304,7 @@ export type WakeRecord = WakeInput & {
  * {@link owe} keeps one wake per key, coalescing to the earlier due time, the
  * later `landBy` and the first `origin`, and bumps the version. {@link move} and
  * {@link clear} apply only at the version a pass read, so a wake written during
- * the pass survives it.
+ * the pass survives it. Neither bumps the version.
  */
 export interface WakeStore {
   /** Write the wake, or coalesce into the one already kept under its key. */
@@ -1339,8 +1343,9 @@ export type StoreRegistry = {
    */
   bus?: ChangeBus;
   /**
-   * Where attachment bytes live. `createFlowState` always fills it. Optional on
-   * a registry you build yourself; without it the upload and read routes answer
+   * Where attachment bytes live. `createFlowState` always fills it: on disk when
+   * the sessions persist, in memory when they don't. Optional on a registry you
+   * build yourself; without it the upload and read routes answer
    * `attachments_not_configured`.
    */
   blobs?: BlobStore;
