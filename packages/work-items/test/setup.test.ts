@@ -18,7 +18,7 @@ describe("a work item type", () => {
   });
   it("refuses no outcomes, and one named `cancelled`", () => {
     expect(() => defineWorkItemType({ ...change, outcomes: [] as never })).toThrow(/no outcomes/);
-    expect(() => defineWorkItemType({ ...change, outcomes: ["merged", "cancelled"] })).toThrow(/built in/);
+    expect(() => defineWorkItemType({ ...change, outcomes: ["merged", "cancelled"] } as never)).toThrow(/built in/);
   });
   const act = handler({ name: "setup-act", inputSchema: z.any(), outputSchema: z.any(), execute: () => null });
   it.each([

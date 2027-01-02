@@ -15,7 +15,7 @@ import { TASK_LINK, taskLinkKey, type WorkItemTaskLink } from "./filing";
 import { workItemFlow } from "./flow";
 import { WORK_ITEM_FLOW } from "./names";
 import { orchestratorFlow } from "./orchestrator";
-import { makeOrFind, principalOf, refOfId, workItemRefSchema, workItemResources, type WorkItemRef } from "./record";
+import { isOpen, itemsWaitingOn, makeOrFind, principalOf, refOfId, workItemRefSchema, workItemResources, type WorkItemRef } from "./record";
 import { ORCHESTRATOR_FLOW } from "./runs";
 import { workItemTools } from "./tools";
 import { ISSUE, issueType, type CodingOptions } from "./issue";
@@ -89,6 +89,8 @@ export const workItems = defineKit({
 /** The task a run works, for {@link openWorkItem} to link to the item. */
 export interface OpeningTask {
   readonly id: string;
+  /** What the task's `metadata` holds now. The item it's `for`, when it names one, goes above the one it opens. */
+  readonly metadata?: () => Promise<Readonly<Record<string, unknown>> | undefined>;
   /** Add to the task's `metadata`, on its own board. */
   readonly patchMetadata: (patch: Record<string, unknown>) => Promise<unknown>;
 }
@@ -100,14 +102,16 @@ export interface OpeningTask {
  *
  * With a `task`, that task then says it opened the item, or worked on it when something else did.
  *
- * Another user's item is only found. Their session already listens for it.
+ * Another user's item is only found. Their session already listens for it. One that was for nobody becomes this user's.
+ *
+ * With `start`, its orchestrator starts by itself, unless it ever ran before: for work that this user's own task began.
  *
  * The block declares `resources: workItemResources`.
  *
  * @throws Error when the record or its session can't be made, such as in an app without the
  *   work items kit, or for a type it doesn't have.
  */
-export async function openWorkItem(ctx: BlockContext, item: WorkItemRef, task?: OpeningTask): Promise<void> {
+export async function openWorkItem(ctx: BlockContext, item: WorkItemRef, task?: OpeningTask, { start = false }: { readonly start?: boolean } = {}): Promise<void> {
   const { type, key } = workItemRefSchema.parse(item);
   const principal = principalOf(ctx);
   const record = await makeOrFind(ctx, { type, key }, principal.userId, task?.id ?? null);
@@ -116,5 +120,34 @@ export async function openWorkItem(ctx: BlockContext, item: WorkItemRef, task?: 
     console.warn(`[work-items] task ${task.id} doesn't say which ${type} it's about: ${errorText(error)}`);
   });
   if (record.forUser !== principal.userId) return;
-  await enterItem(ctx, { type, key }, OPEN_ENTRY, {}, "open-work-item");
+  await enterItem(ctx, { type, key }, OPEN_ENTRY, { start, under: await itemAbove(task, { type, key }) }, "open-work-item");
+}
+
+/** The item a task says it's `for`, when it says one. It points and proves nothing, so what's done with it is checked there. */
+async function itemAbove(task: OpeningTask | undefined, opened: WorkItemRef): Promise<WorkItemRef | null> {
+  const metadata = (await task?.metadata?.().catch(() => undefined)) ?? {};
+  const named = Object.entries(metadata).filter(([key, link]) => key.startsWith(TASK_LINK) && key !== taskLinkKey(opened) && link === ("for" satisfies WorkItemTaskLink));
+  return named.length === 1 ? (workItemRefSchema.safeParse(refOfId(named[0]![0].slice(TASK_LINK.length))).data ?? null) : null;
+}
+
+/**
+ * Something happened at the source of a piece of work, seen from outside it, such as by a session that
+ * watches everything in one place. The item is made for nobody when there's none, which starts nothing and calls no
+ * model, and its source is looked at again. This user's items that are above it or wait on it then hear that.
+ * While it's for nobody, it's also linked to each of this user's items that `names` lists.
+ *
+ * The block declares `resources: workItemResources`.
+ *
+ * @throws Error as {@link openWorkItem} does.
+ */
+export async function noticeWorkItem(ctx: BlockContext, item: WorkItemRef, names: readonly WorkItemRef[] = []): Promise<void> {
+  const { type, key } = workItemRefSchema.parse(item);
+  await makeOrFind(ctx, { type, key }, null, null);
+  await enterItem(ctx, { type, key }, OPEN_ENTRY, { moved: true, names }, "notice-work-item");
+}
+
+/** Whether one of the running user's own open items waits on this one. The block declares `resources: workItemResources`. */
+export async function isWaitedOn(ctx: BlockContext, item: WorkItemRef): Promise<boolean> {
+  const { userId } = principalOf(ctx);
+  return (await itemsWaitingOn(ctx, item)).some((other) => isOpen(other) && other.forUser === userId);
 }

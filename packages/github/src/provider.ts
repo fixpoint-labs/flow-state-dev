@@ -33,7 +33,12 @@ export interface GitHubSubscriptionProviderOptions {
 export type GitHubSubscriptionProvider = SubscriptionProvider & {
   /** One GET of GitHub's REST API as the running request's user, on that user's token; `undefined` when they have none. */
   readonly call: GitHubCall;
+  /** One POST of a JSON body to it, as the account the running user's own actions carry; `undefined` when they have none. */
+  readonly post: GitHubPost;
 };
+
+/** One POST of a JSON body as the running user: the response, or `undefined` when there is no token. */
+export type GitHubPost = (ctx: BlockContext, path: string, body: unknown) => Promise<Response | undefined>;
 
 /** `owner/repo` from a GitHub thread key (`github:owner/repo` or `…#412`), or `undefined`. */
 export function githubRepositoryOf(thread: string): string | undefined {
@@ -72,6 +77,7 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
   const trusted = options.screens?.custom?.[GITHUB_REVIEWERS_SCREEN];
   return {
     call,
+    post: (ctx, path, body) => ask(ctx, `${api}${path}`, { "content-type": "application/json" }, body),
     ...(trusted === undefined
       ? {}
       : {

@@ -31,7 +31,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { followPullRequest, GITHUB_REVIEWERS_DOC, githubLoginsListed, githubReviewersDocument, githubTrustedReviewers, normalizeGitHubEvent, operatorGitHub, type GitHubTrustedReviewers } from "../src";
 import { bootSubscriptionsHost, event, github } from "../../workforce/test/subscriptions-harness";
 import { ORG } from "../../workforce/test/conversation-board-harness";
-import { SUBSCRIPTION_INDEX_PATTERN, SUBSCRIPTIONS_PATTERN } from "@flow-state-dev/workforce";
+import { deriveWorkerSessionId, SUBSCRIPTION_INDEX_PATTERN, SUBSCRIPTIONS_PATTERN } from "@flow-state-dev/workforce";
 
 /** A planted regression a control runs the wiring with. */
 type Plant = "empty-falls-back" | "provider-wide-bots";
@@ -72,7 +72,7 @@ function reviewersOf(setting: string, plant?: Plant): GitHubTrustedReviewers {
 }
 
 /** A host on Workstation's wiring: the follow, the provider's list screen, and the service with no `trustedBots` from the list. */
-function workstationHost(reviewers: GitHubTrustedReviewers, plant?: Plant) {
+function workstationHost(reviewers: GitHubTrustedReviewers, plant?: Plant, unlisted?: string) {
   const operator = operatorGitHub({ operator: "alice", token: "operator-token", apiUrl, reviewers });
   // The harness's provider (read access, `self`) with the screens `operatorGitHub` declares.
   const provider = { ...github, screens: operator.screens! };
@@ -81,7 +81,7 @@ function workstationHost(reviewers: GitHubTrustedReviewers, plant?: Plant) {
     .map((login) => login.replace(/\[bot\]$/, ""));
   return bootSubscriptionsHost({
     screens: operator.screens!,
-    follower: reviewers.follow(provider),
+    follower: reviewers.follow(provider, unlisted === undefined ? {} : { unlisted }),
     // The harness's service trusts `codex` only; the control feeds the list's bots to it, service-wide.
     ...(plant === "provider-wide-bots" ? { service: { trustedBots: ["codex", ...bots] } } : {})
   });
@@ -168,6 +168,77 @@ describe("one stored list, on Workstation's wiring", () => {
       const heard = (await host.heard(run)).join("\n");
       expect(heard).toContain("by outsider alice");
       expect(heard).not.toContain("mallory");
+    } finally {
+      await host.dispose();
+    }
+  });
+});
+
+// A stranger's review is worth reading and never worth obeying: somebody tells the user about it, and the
+// coding task, which would act on it with a push, hears nothing.
+describe("reviewers the list doesn't name", () => {
+  const WATCHER = "eng.watcher";
+  const review = (id: string, role: "member" | "outsider" | "bot", text: string) => event({ kind: "review", threads: ["github:acme/api", "github:acme/api#412"], object: { id: `review:${id}-${text}`, version: 1 }, text, sender: { id, name: id, role } });
+
+  it("are heard by the named worker as a stranger's words, and never by the coding task. A listed one is the other way round", async () => {
+    const host = workstationHost(reviewersOf(SETTING), undefined, WATCHER);
+    try {
+      const run = await host.follower("alice");
+      await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
+      const main = await deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "follower", criteria: { worker: WATCHER } });
+      await host.route(review("mallory", "outsider", "Use a map here"));
+      await host.route(review("coderabbit", "bot", "This leaks a handle"));
+      await host.route(review("alice", "member", "Rename it back"));
+      const [told, task] = [(await host.heard(main)).join("\n"), (await host.heard(run)).join("\n")];
+      expect(told).toContain("Use a map here");
+      expect(told).toContain("This leaks a handle");
+      expect(told).not.toContain("Rename it back");
+      expect(task).toContain("Rename it back");
+      expect(task).not.toMatch(/Use a map here|This leaks a handle/);
+      const messages = Object.values(await (await host.state.getRuntime()).stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, "workforce/messages/")).map(({ state }) => state as { text: string; outside?: boolean });
+      expect(messages.filter(({ text }) => text.includes("Use a map here")).map(({ outside }) => outside)).toEqual([true]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("are heard again once a closed pull request is reopened and worked on", async () => {
+    const host = workstationHost(reviewersOf(SETTING), undefined, WATCHER);
+    try {
+      const open = async () => host.act("alice", await host.follower("alice"), "respond", { message: "opened it [follow-pr:412]" }, "follower");
+      await open();
+      const theirs = async () => (await host.subscriptionRows("alice")).find(({ worker }) => worker === WATCHER)!;
+      await host.route(event({ kind: "pull_request", threads: ["github:acme/api", "github:acme/api#412"], object: { id: "pr:412", version: 1 }, text: "", closes: true, outcome: "closed", sender: { id: "alice", name: "alice", role: "member" } }));
+      expect(await theirs()).toMatchObject({ enabled: false, endedReason: "thread_closed" });
+      // Another task, since a session that heard the close doesn't follow again.
+      await open();
+      await host.route(review("mallory", "outsider", "Use a map here"));
+      const main = await deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "follower", criteria: { worker: WATCHER } });
+      expect((await host.heard(main)).join("\n")).toContain("Use a map here");
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("wake nobody with a preview bot's comment or an empty review, and stop for good once the user stops them", async () => {
+    const host = workstationHost(reviewersOf(SETTING), undefined, WATCHER);
+    try {
+      const run = await host.follower("alice");
+      const open = () => host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
+      await open();
+      const main = await deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "follower", criteria: { worker: WATCHER } });
+      await host.route(event({ kind: "comment", threads: ["github:acme/api", "github:acme/api#412"], object: { id: "issue_comment:1", version: 1 }, text: "Preview ready", sender: { id: "vercel", name: "vercel", role: "bot" } }));
+      await host.route(review("mallory", "outsider", ""));
+      await host.route(review("mallory", "outsider", "Try a set"));
+      const theirs = (await host.subscriptionRows("alice")).find(({ worker }) => worker === WATCHER)!;
+      await host.unsubscribe("alice", main, theirs.id);
+      // A later run of the task follows the pull request again.
+      await open();
+      await host.route(review("mallory", "outsider", "Use a map here"));
+      const heard = await host.heard(main);
+      expect(heard).toHaveLength(1);
+      expect(heard[0]).toContain("Try a set");
+      expect((await host.subscriptionRows("alice")).find(({ worker }) => worker === WATCHER)!.enabled).toBe(false);
     } finally {
       await host.dispose();
     }

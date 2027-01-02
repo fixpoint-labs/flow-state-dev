@@ -4,7 +4,8 @@
  * place, the counts and the question behind for whoever starts the item again.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { isOpen, principalOf, writeRecord, type Change, type WorkItemRecord, type WorkItemRef, type Written } from "./record";
+import { isOpen, itemId, principalOf, writeRecord, type Change, type WorkItemRecord, type WorkItemRef, type Written } from "./record";
+import type { Judgement } from "./milestone";
 import { DEFAULT_ROUNDS, PLAN, readsSource, type DefinedWorkItemType } from "./type";
 import { replan, typeNamed, withCriteria, withQuestion, type WorkItemTypes } from "./writes";
 
@@ -72,6 +73,12 @@ export const goTo = (type: DefinedWorkItemType, record: WorkItemRecord, mileston
   return { next: at(record, milestone), what: `milestone: ${milestone}` };
 };
 
+/** Go back to an earlier milestone that isn't met any more, with every count kept. */
+export function backTo(type: DefinedWorkItemType, record: WorkItemRecord, milestone: string, reason: string): Change {
+  if (!namesOf(type).includes(milestone)) throw new Error(`a ${type.name} has no milestone "${milestone}" to go back to`);
+  return { next: at(record, milestone), what: `back to ${milestone}: ${reason}` };
+}
+
 /** Add a round of a milestone to what its type allows. */
 export const oneMore = (record: WorkItemRecord, milestone: string): WorkItemRecord => ({ ...record, extraRounds: { ...record.extraRounds, [milestone]: (record.extraRounds[milestone] ?? 0) + 1 } });
 
@@ -119,6 +126,12 @@ export const needsWorker = (record: WorkItemRecord, field: string, gone: string 
   what: "has a question",
 });
 
+/** Ask what only the user can say, for a judge. What they pick is kept in `field`, and what they said there before is gone. */
+export const needsChoice = (record: WorkItemRecord, { text, options, field, also }: NonNullable<Judgement["question"]>, now: string): Change => ({
+  next: withQuestion({ ...record, fields: { ...Object.fromEntries(Object.entries(record.fields).filter(([name]) => name !== field)), ...also } }, text, options, now, { why: "worker", milestone: null, line: field }),
+  what: "has a question",
+});
+
 /** Ask what an unclear criterion means. */
 export const needsMeaning = (record: WorkItemRecord, criterion: string, now: string): Change => ({
   next: { ...withQuestion(record, `"${criterion}" can be read in more than one way. What has to be true for it?`, [AS_WRITTEN], now, { why: "unclear", milestone: null, line: criterion }), unclear: record.unclear.filter((each) => each !== criterion) },
@@ -135,6 +148,18 @@ export function needsYes(record: WorkItemRecord, items: readonly string[], why: 
 /** Ask about a task the user cancelled: it's never filed again by itself. */
 export const wasCancelled = (record: WorkItemRecord, line: string, now: string): Change => ({
   next: withQuestion(record, `The task for "${line}" was cancelled. What now?`, [PLAN_IT_AGAIN, GO_ON_WITHOUT, STOP], now, { why: "cancelled", milestone: null, line }),
+  what: "has a question",
+});
+
+/** Ask about something it waited on that ended without giving it what it waited for. */
+export const blockerFellShort = (type: DefinedWorkItemType, record: WorkItemRecord, blocker: WorkItemRecord, now: string): Change => ({
+  next: withQuestion(
+    record,
+    `It waited on the ${blocker.type} "${blocker.title ?? blocker.key}", which was ${blocker.outcome ?? "cancelled"}. What now?`,
+    [...(type.plan === undefined ? [] : [PLAN_IT_AGAIN]), GO_ON_WITHOUT, STOP],
+    now,
+    { why: "blocker", milestone: null, line: itemId(blocker) },
+  ),
   what: "has a question",
 });
 
@@ -165,6 +190,10 @@ function answered(type: DefinedWorkItemType | undefined, record: WorkItemRecord,
     const open = { ...rest, proposedCriteria: null };
     if (answer === USE_NEW) return seen(withCriteria(open, wanted!.items, { by, at: now, from: "user", why: wanted!.why }));
     return open.finished ? { ...sentBack(type, open, `The criteria stay as they are. ${open.judged?.reason ?? wanted!.why}`, now), returns: open.returns + 1 } : open;
+  }
+  if (about.why === "blocker") {
+    const without = { ...record, edges: record.edges.map((edge) => (edge.validUntil === null && edge.type === "blockedBy" && edge.to === line ? { ...edge, validUntil: now } : edge)) };
+    return answer === PLAN_IT_AGAIN ? sentBack(type, without, `The ${line} it waited on won't come, and you said to plan it again.`, now) : without;
   }
   if (about.why === "cancelled") {
     if (answer === PLAN_IT_AGAIN) return sentBack(type, record, `The task for "${line}" was cancelled, and you said to plan it again.`, now);

@@ -15,51 +15,21 @@ import { subscribe, subscriptionResources, unsubscribe, type WorkerInstallation 
 import { installationPolling, pollingOn, subscriptionsOf } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { GITHUB_PROVIDER, githubThreadKey, obj } from "./normalize";
+import { PULL_REQUEST_ITEM, pullRequestAt, pullRequestFactsSchema, pullRequestState, reviewWordSchema, type PullRequestFacts, type PullRequestReviewer } from "./pull-request-facts";
 import type { GitHubCall } from "./poll";
 import type { GitHubSubscriptionProvider } from "./provider";
 import { checksOf, everyPage } from "./pull-request-checks";
-
-/** The type's name, part of every item's stored id. **Pinned.** */
-export const PULL_REQUEST_ITEM = "pull-request";
-
-const reviewWordSchema = z.enum(["changes-requested", "approved", "commented"]);
-
-const pullRequestReviewerSchema = z.object({
-  login: z.string(),
-  /** What they last said. */
-  said: reviewWordSchema,
-  /** Whether they said it about the latest commit. */
-  onHead: z.boolean(),
-});
-
-/** One reviewer of a pull request, and what they last said. */
-export type PullRequestReviewer = z.infer<typeof pullRequestReviewerSchema>;
-
-const pullRequestFactsSchema = z.object({
-  title: z.string(),
-  url: z.string(),
-  /** The latest commit. */
-  head: z.string(),
-  state: z.enum(["open", "draft", "merged", "closed"]),
-  /**
-   * The latest commit's checks as a whole: `none` when nothing is required and nothing has reported,
-   * `unknown` when they can't be read whole. Null once it's merged or closed.
-   */
-  checks: z.enum(["green", "running", "red", "none", "unknown"]).nullable(),
-  /** Whether it conflicts with its base branch. Null while GitHub hasn't worked it out, and once it's merged or closed. */
-  conflicts: z.boolean().nullable().default(null),
-  reviews: z.object({
-    /** One word for all of them: anyone asking for changes, else anyone approving, else anyone commenting. Not whether GitHub would let it merge. */
-    said: z.enum([...reviewWordSchema.options, "none", "unknown"]),
-    by: z.array(pullRequestReviewerSchema),
-  }),
-});
-
-/** What a pull request's work item keeps, all of it from GitHub. */
-export type PullRequestFacts = z.infer<typeof pullRequestFactsSchema>;
+import { PULL_REQUEST_GOAL, pullRequestFields, pullRequestSteps, type CodingWorkers } from "./pull-request-steps";
+import type { Reviewers } from "./pull-request-review";
+import { watchRepository, watchRepositoryResources } from "./watch-repository";
 
 /** How long a look waits for GitHub to work out conflicts, which it starts on when asked: the wait before each further read. */
 const MERGEABLE_WAITS_MS = [500, 1_500, 3_000];
+
+const INSTRUCTIONS = `This item is a GitHub pull request. Each commit is reviewed by the reviewers this app has, and the coding task that opened it hears what they found, and pushes the fix. Then its checks have to pass, and somebody merges it on GitHub.
+
+- You can't merge it, approve it or close it. Only GitHub says that it's merged or closed.
+- When the user wants something changed in it, keep that as a \`request\`, in their own words, and tell the task that works on it.`;
 
 const NO_ACCOUNT = "No GitHub account is connected.";
 const NOT_SEEN = "This GitHub account can't see that pull request.";
@@ -79,12 +49,6 @@ const answering =
     if (res.status >= 500) throw new Unread(NO_ANSWER);
     return res;
   };
-
-/** Which pull request an item's key names (core's `pullRequestKey`), or `undefined` when it isn't one on github.com. */
-function pullRequestAt(key: string): { repository: string; number: number } | undefined {
-  const at = /^github\.com\/([\w.-]+\/[\w.-]+)\/(\d+)$/.exec(key);
-  return at === null ? undefined : { repository: at[1]!, number: Number(at[2]) };
-}
 
 /** What each reviewer last said, from the reviews GitHub lists oldest first. A comment takes no verdict back, and a dismissed verdict is no verdict. */
 function reviewersOf(reviews: readonly Record<string, unknown>[], author: unknown, head: string): PullRequestReviewer[] {
@@ -108,22 +72,35 @@ async function readPull(call: GitHubCall, ctx: BlockContext, repo: string, numbe
   const res = await call(ctx, `${repo}/pulls/${number}`);
   if (res?.ok !== true) throw new Unread(NOT_SEEN);
   const pr = obj(await res.json()) ?? {};
-  const merged = pr.merged === true || typeof pr.merged_at === "string";
-  const state: PullRequestFacts["state"] = merged ? "merged" : pr.state === "closed" ? "closed" : pr.draft === true ? "draft" : "open";
+  const state = pullRequestState(pr);
+  const ended = state === "merged" || state === "closed";
+  // GitHub says null once the fork is deleted.
+  const from = obj(pr.head)?.repo;
   return {
     title: String(pr.title),
     url: String(pr.html_url),
     head: String(obj(pr.head)?.sha),
     state,
-    ended: merged || state === "closed",
-    conflicts: merged || state === "closed" || typeof pr.mergeable !== "boolean" ? null : !pr.mergeable,
+    ended,
+    conflicts: ended || typeof pr.mergeable !== "boolean" ? null : !pr.mergeable,
+    fork: from === null || (obj(from) !== undefined && `/repos/${String(obj(from)!.full_name)}`.toLowerCase() !== repo.toLowerCase()),
     author: obj(pr.user)?.login,
     base: obj(pr.base)?.ref as string | undefined,
   };
 }
 
-/** The type, reading GitHub through `provider` as whoever is looking. */
-export function pullRequestType(provider: GitHubSubscriptionProvider): DefinedWorkItemType<typeof pullRequestFactsSchema, "merged" | "closed"> {
+/** What {@link pullRequestType} is built with. */
+export interface PullRequestTypeOptions {
+  /** GitHub, read as whoever is looking, and posted to as the user whose item is reviewed. */
+  readonly provider: GitHubSubscriptionProvider;
+  /** Who reviews each commit, by name. With none, the item goes straight to its checks. */
+  readonly reviewers?: Reviewers;
+  /** How the app's coders are found, for a finding that no coding task is left to fix. */
+  readonly coding?: CodingWorkers;
+}
+
+/** The type. */
+export function pullRequestType({ provider, reviewers = {}, coding }: PullRequestTypeOptions): DefinedWorkItemType<typeof pullRequestFactsSchema, "merged" | "closed"> {
   const call = answering(provider.call);
 
   /** Follow the pull request for the item's `session`, or stop once it has `ended`. @returns Whether it started now. */
@@ -142,7 +119,7 @@ export function pullRequestType(provider: GitHubSubscriptionProvider): DefinedWo
     const outcome = await subscribe(
       ctx,
       [provider],
-      { provider: GITHUB_PROVIDER, thread, kinds: ["review", "check", "push"], interest: "What changed on the pull request, for its work item." },
+      { provider: GITHUB_PROVIDER, thread, kinds: ["review", "check", "push", "pull_request"], interest: "What changed on the pull request, for its work item." },
       { sessionId: session, flow: "work-item", worker: "work-item", ...(tenantId === undefined ? {} : { tenantId }) },
       { id, hearsClose: true, readsSource: true, ...(polling === undefined ? {} : { polling }) },
     );
@@ -182,7 +159,7 @@ export function pullRequestType(provider: GitHubSubscriptionProvider): DefinedWo
           const checks = pr.ended ? null : await checksOf(call, ctx, repo, pr.head, pr.base);
           // Last: a look that fails keeps the open facts, so it must keep hearing the pull request too.
           if (pr.ended) await follow(true);
-          return { facts: { title: pr.title, url: pr.url, head: pr.head, state: pr.state, checks, conflicts: pr.conflicts, reviews: { said, by } } };
+          return { facts: { title: pr.title, url: pr.url, head: pr.head, state: pr.state, checks, conflicts: pr.conflicts, fork: pr.fork, reviews: { said, by } } };
         } catch (error) {
           if (error instanceof Unread) return { failed: error.message };
           console.warn(`[github] a look at ${key} failed: ${errorText(error)}`);
@@ -191,9 +168,27 @@ export function pullRequestType(provider: GitHubSubscriptionProvider): DefinedWo
       },
     });
 
-  return defineWorkItemType({
+  const { milestones, work, tools } = pullRequestSteps({ github: provider, reviewers, type: () => type, ...(coding === undefined ? {} : { coding }) });
+  const type = defineWorkItemType({
     name: PULL_REQUEST_ITEM,
-    description: "A GitHub pull request a task opened. It closes when GitHub says it's merged or closed.",
+    description: "A GitHub pull request. It closes when GitHub says it's merged or closed.",
+    goal: PULL_REQUEST_GOAL,
+    fields: pullRequestFields,
+    // Anybody else's `Stop reviews` would let a pull request past unreviewed.
+    userOnly: Object.keys(pullRequestFields),
+    instructions: INSTRUCTIONS,
+    milestones,
+    work,
+    tools,
+    endsShort: ["closed"],
+    // Somebody else's closes unheard, unless this user follows it.
+    onWaited: {
+      run: async (ctx, key) => {
+        const at = pullRequestAt(key);
+        if (at !== undefined) await watchRepository(ctx, at.repository, at.number);
+      },
+      resources: watchRepositoryResources,
+    },
     facts: pullRequestFactsSchema,
     outcomes: ["merged", "closed"],
     look,
@@ -204,4 +199,5 @@ export function pullRequestType(provider: GitHubSubscriptionProvider): DefinedWo
       execute: ({ state }) => (state === "merged" || state === "closed" ? state : null),
     }),
   });
+  return type;
 }

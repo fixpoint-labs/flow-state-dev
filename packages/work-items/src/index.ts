@@ -8,7 +8,7 @@
  */
 export { changeItemTask, fileItemTask, itemTaskResources, itemTasks, type ItemTask, type ItemTaskStatus } from "./filing";
 export { finishedTaskSchema, taskChangesSchema, type CodingOptions } from "./issue";
-export { openWorkItem, workItems, type OpeningTask } from "./kit";
+export { isWaitedOn, noticeWorkItem, openWorkItem, workItems, type OpeningTask } from "./kit";
 export { actOutputSchema, afterRoundsSchema, judgementSchema, milestoneInputSchema, planOutputSchema, type Accepted, type AfterRounds, type Judgement, type MilestoneInput } from "./milestone";
 export { readWorkItem, workItemResources, type WorkItem, type WorkItemRef } from "./record";
 export { workItemTools, type WorkItemLimit, type WorkItemToolsOptions } from "./tools";

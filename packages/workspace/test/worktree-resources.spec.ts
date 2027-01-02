@@ -106,6 +106,8 @@ describe("a provision given the list", () => {
     expect(worktrees.writes.map((w) => w.state)).toEqual(["provisioning", "ready"]);
     const row = worktrees.all.get(key)!;
     expect(row).toMatchObject({ key, state: "ready", path: place.cwd, branch: "fsd/s-1", owner, attached: [] });
+    // Cut from a folder on this machine, whose path says nothing of where its pull requests are.
+    expect(row).toMatchObject({ repo, pullRequestsIn: "github.com/o/r" });
     expect(row.baseCommit).toBe(git(repo, "merge-base", "main", "fsd/s-1"));
     expect(row.name).toMatch(/^fix-the-safari-export-button-[0-9a-f]{6}$/);
   });

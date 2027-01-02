@@ -1396,9 +1396,15 @@ const EXEMPTIONS = [
   },
   {
     path: /^packages\/github\/src\/poll\.ts$/,
-    line: /^const TIMELINE_ACTIONS = new Set\(\[/,
+    line: /^const (TIMELINE|REPOSITORY)_ACTIONS = new Set\(\[/,
     rules: ["reopened-shape"],
     why: "FIX-2536: GitHub's own `reopened` timeline event, which the poll rebuilds by name; not a task's reopened shape",
+  },
+  {
+    path: /^packages\/github\/test\/poll\.test\.ts$/,
+    line: /step\("reopened", |stringContaining\("reopened"\)/,
+    rules: ["reopened-shape"],
+    why: "FIX-3538: the same event, in what the poll's test has GitHub answer and what it then hears",
   },
   {
     path: /^packages\/orchestration\/README\.md$/,

@@ -6,7 +6,8 @@
 import { handler } from "@flow-state-dev/core";
 import { afterEach, expect, describe, it } from "vitest";
 import { z } from "zod";
-import { bootApp, essaySteps, essayType, gate, reportType, until, type EssaySteps } from "./harness";
+import { noticeWorkItem, workItemResources } from "../src";
+import { bootApp, changeType, essaySteps, essayType, gate, reportType, until, type EssaySteps } from "./harness";
 
 type App = Awaited<ReturnType<typeof bootApp>>;
 const apps: App[] = [];
@@ -284,5 +285,134 @@ describe("hearing", () => {
     steps.accept = () => "published";
     await mia.act("edit", { ...item.ref, title: "Done elsewhere" });
     expect(await item.until((now) => now.outcome, "published")).toMatchObject({ question: null, holder: null });
+  });
+});
+
+describe("waiting on somebody else's work", () => {
+  /** An essay that waits on a change nobody here runs, and what its source says. */
+  async function waiting() {
+    const steps = essaySteps();
+    const waited: string[] = [];
+    const notice = handler({
+      name: "notice",
+      inputSchema: z.object({ key: z.string(), names: z.array(z.string()).default([]) }),
+      outputSchema: z.object({}),
+      resources: workItemResources,
+      execute: async ({ key, names }, ctx) => (await noticeWorkItem(ctx, { type: "change", key }, names.map((name) => ({ type: "essay", key: name }))), {}),
+    });
+    const app = await bootApp({ types: (source, reads) => ({ essay: essayType(steps), change: changeType(source, reads, undefined, waited) }), also: [notice] });
+    apps.push(app);
+    let state = "open";
+    app.source.current = () => ({ facts: { state } });
+    const mia = app.as("mia");
+    const session = await mia.session();
+    /** The change becomes `now` at its source, and a session that watches there notices. */
+    const turns = async (now: string) => {
+      state = now;
+      await mia.run(session, "notice", { key: "c1" });
+      const status = { open: "inProgress" }[now] ?? "done";
+      await until(async () => (await mia.see("c1"))?.facts?.state === now && (await mia.see("c1"))?.status === status, `the change is ${now}`);
+    };
+    await turns("open");
+    const item = await essay(mia);
+    await mia.act("link", { ...item.ref, link: "blockedBy", to: { type: "change", key: "c1" } });
+    await start(mia, item.ref);
+    await until(async () => waited.length > 0, "it waits");
+    return { ...app, mia, item, steps, turns, session };
+  }
+
+  it("starts nothing, and goes on by itself once it has what it waited for", async () => {
+    const { item, steps, turns, as } = await waiting();
+    expect(await item.see()).toMatchObject({ blocked: true, holder: "mia", question: null });
+    expect(steps.ran.filter((each) => each !== "accept")).toEqual([]);
+    // Somebody else looked first, so the record said merged before mia's watch noticed: her item is told all the same.
+    await as("noah").look("c1");
+    await turns("merged");
+    await item.until((now) => now.outcome === "published", "published");
+  });
+
+  it("asks when that ended without giving it, and goes on without it only when the user says so", async () => {
+    const { item, steps, turns, mia } = await waiting();
+    await turns("closed");
+    const { question } = await item.until((now) => now.question, "a question");
+    expect(question).toMatchObject({ text: expect.stringContaining("closed"), options: ["Plan it again", "Go on without it", "Stop"] });
+    expect(steps.ran.filter((each) => each !== "accept")).toEqual([]);
+    await mia.act("answer", { ...item.ref, number: question!.number, answer: "Go on without it" });
+    expect(await item.until((now) => now.outcome === "published", "published")).toMatchObject({ links: [] });
+  });
+
+  it("takes the question back when that opens again", async () => {
+    const { item, turns } = await waiting();
+    await turns("closed");
+    await item.until((now) => now.question, "a question");
+    await turns("open");
+    expect(await item.until((now) => now.question === null, "no question")).toMatchObject({ blocked: true, holder: "mia", links: [{ link: "blockedBy" }] });
+  });
+
+  it("is for nobody, and links only what its source names and this user has", async () => {
+    const { item, mia, session } = await waiting();
+    await mia.run(session, "notice", { key: "c2", names: [item.ref.key, "nothing"] });
+    const other = await until(async () => { const now = await mia.see("c2"); return (now?.links.length ?? 0) > 0 && now; }, "a link");
+    expect(other).toMatchObject({ forUser: null, holder: null, links: [{ link: "relates", key: item.ref.key }] });
+  });
+});
+
+describe("a judge", () => {
+  it("sends it back to an earlier milestone, whose rounds aren't given back", async () => {
+    const steps = essaySteps();
+    let moved = true;
+    steps.sources = () => {
+      const was = moved;
+      moved = false;
+      return was ? { verdict: "notYet", reason: "The draft changed.", back: "draft" } : { verdict: "met", reason: "All there." };
+    };
+    const { as } = await boot(steps);
+    const item = await essay(as("mia"));
+    await start(as("mia"), item.ref);
+    expect((await item.until((now) => now.outcome, "published")).rounds).toEqual({ plan: 1, draft: 2 });
+  });
+
+  it("has the user say what only they can, and runs again with what they picked", async () => {
+    const steps = essaySteps();
+    steps.sources = ({ item }) => (item.fields.tone === undefined ? { verdict: "notYet", reason: "Nobody said how it should sound.", question: { text: "How should it sound?", options: ["Plain", "Warm"], field: "tone" } } : { verdict: "met", reason: "Settled." });
+    const { as } = await boot(steps);
+    const mia = as("mia");
+    const item = await essay(mia);
+    await start(mia, item.ref);
+    const { question } = await item.until((now) => now.question, "a question");
+    await mia.act("answer", { ...item.ref, number: question!.number, answer: "Warm" });
+    expect(await item.until((now) => now.outcome, "published")).toMatchObject({ fields: { tone: "Warm" } });
+  });
+});
+
+describe("an act that couldn't do its work", () => {
+  it("asks with the reason, and uses up no round", async () => {
+    const steps = essaySteps();
+    let down = true;
+    steps.draft = () => (down ? { failed: "The printer is out of paper." } : "draft");
+    const { as } = await boot(steps);
+    const mia = as("mia");
+    const item = await essay(mia);
+    await start(mia, item.ref);
+    const { question, rounds } = await item.until((now) => now.question, "a question");
+    expect(question!.text).toBe("The printer is out of paper.");
+    expect(rounds).toEqual({ plan: 1 });
+    down = false;
+    await mia.act("answer", { ...item.ref, number: question!.number, answer: "Try again" });
+    await item.until((now) => now.outcome === "published", "published");
+  });
+});
+
+describe("a goal", () => {
+  it("is the one of the item above, while an item has none of its own", async () => {
+    const { as } = await boot();
+    const mia = as("mia");
+    const above = await essay(mia, "On lakes");
+    await mia.act("edit", { ...above.ref, goal: "Explain why lakes freeze from the top" });
+    const { item } = await mia.act("add", { type: "essay", title: "On ice", parent: above.ref });
+    const see = () => mia.see(item.key, "essay");
+    expect((await see())!.goal).toMatchObject({ text: "Explain why lakes freeze from the top", version: 0 });
+    await mia.act("edit", { type: "essay", key: item.key, goal: "Say how ice floats" });
+    expect((await see())!.goal).toMatchObject({ text: "Say how ice floats", version: 1 });
   });
 });

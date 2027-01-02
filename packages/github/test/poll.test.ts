@@ -69,7 +69,7 @@ function fakeGitHub(extra: Record<string, unknown> = {}) {
     const path = new URL(url).pathname;
     asked.push({ path, ifNoneMatch: init.headers["if-none-match"] ?? null });
     if (init.headers["if-none-match"] === `"${path}"`) return new Response(null, { status: 304 });
-    if (!(path in api)) return new Response("{}", { status: 404 });
+    if (!(path in api)) return path.endsWith("/issues/events") ? new Response("[]") : new Response("{}", { status: 404 });
     if (api[path] === FORBIDDEN) return new Response("{}", { status: 403 });
     if (api[path] === RATE_LIMITED) return new Response("{}", { status: 403, headers: { "x-ratelimit-remaining": "0" } });
     return new Response(JSON.stringify(api[path]), { status: 200, headers: { etag: `"${path}"` } });
@@ -342,6 +342,22 @@ describe("GitHub's poll", () => {
     // The review before the mark (id 80) is not delivered again.
     expect(named(polled)).toEqual(named(pushed));
     expect(polled.every((e) => e.threads.includes(REPO) && e.threads.includes(PR))).toBe(true);
+  });
+
+  // Nothing else a repository's poll reads says these happened, so an item that waits on one would never hear it.
+  it("hears on a repo-wide thread what was reopened, marked ready or turned back into a draft, and nothing else of the event list", async () => {
+    const pr = API["/repos/acme/api/issues/412"];
+    const step = (event: string, minutes: number, id: number) => ({ id, event, created_at: at(minutes), actor: user("bob"), issue: pr });
+    const { provider } = fakeGitHub({
+      ...REPO_API,
+      "/repos/acme/api/issues": [],
+      "/repos/acme/api/issues/events": [step("convert_to_draft", 5, 5), step("ready_for_review", 4, 4), step("labeled", 3, 3), step("reopened", 2, 2), step("reopened", -2, 1)],
+    });
+    const result = await provider.poll!(REPO, { since: SINCE }, ctx);
+    if ("unchanged" in result) throw new Error("expected events");
+    const heard = result.events.filter((e) => e.kind === "pull_request");
+    expect(heard.map((e) => e.title).sort()).toEqual([expect.stringContaining("ready for review"), expect.stringContaining("reopened"), expect.stringContaining("turned back into a draft")]);
+    expect(heard.every((e) => e.threads.includes(REPO) && e.threads.includes(PR))).toBe(true);
   });
 
   // A fine-grained token can read issues and not pull requests: the repository poll still hears its issues.

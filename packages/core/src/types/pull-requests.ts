@@ -427,6 +427,10 @@ export interface FollowingRun {
   readonly taskId?: string;
   /** Add to that task's `metadata`, on its own board. Present with `taskId`. */
   readonly patchMetadata?: (patch: Record<string, unknown>) => Promise<unknown>;
+  /** What that task's `metadata` holds now. Present with `taskId`. */
+  readonly metadata?: () => Promise<Readonly<Record<string, unknown>> | undefined>;
+  /** The open pull request the run was started on, so one that somebody else may have opened. */
+  readonly startedOn?: number;
 }
 
 // FIX-2535 D2.
@@ -440,6 +444,8 @@ export interface FollowingRun {
  */
 export interface PullRequestFollower {
   (ctx: BlockContext, pr: RecordedPullRequest, run?: FollowingRun): void | Promise<void>;
+  /** A run got its checkout of a repository whose pull requests are in `repository` (`github.com/owner/name`), before its agent starts. Called at each run; what it throws is a status note. */
+  readonly started?: (ctx: BlockContext, repository: string) => void | Promise<void>;
   readonly resources?: Readonly<Record<string, DeclaredResourceEntry>>;
   /**
    * Set by a follower whose follow delivers a failed check on the pull request

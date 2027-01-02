@@ -25,5 +25,6 @@ export { sha256Hex } from "./sha256-hex";
 // FIX-3536: a hired worker's task filed for something that outlives the filing, such as a work item,
 // and a message to a worker from a flow that runs none.
 export { fileForOwner, ownersAnswerSchema, type ForOwner } from "./conversation-board/task-for-owner";
-export { messageWorkerAsService } from "./messages/send-message";
+// FIX-3538: what the app itself has to say to a session that follows something.
+export { messageWorkerAsService, sendServiceMessage } from "./messages/send-message";
 export { newMessageId, workerMessagesResources } from "./messages/message-log";

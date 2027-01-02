@@ -24,7 +24,7 @@ import { GITHUB_REVIEWERS_SCREEN } from "@flow-state-dev/workforce/internal";
 import { githubSubscriptionProvider, type GitHubSubscriptionProvider } from "./provider";
 import type { GitHubCall } from "./poll";
 import { reviewReplies, type ReviewReplies } from "./review-replies";
-import { githubTrustedReviewersScreen, type GitHubTrustedReviewers } from "./trusted-reviewers";
+import { GITHUB_UNLISTED_SCREEN, githubTrustedReviewersScreen, githubUnlistedReviewersScreen, type GitHubTrustedReviewers } from "./trusted-reviewers";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How long `gh auth token` may take before the host starts with no token. */
@@ -120,7 +120,7 @@ export interface OperatorGitHubOptions {
    * have their own. A subscription's self is then that account, asked of
    * GitHub with this token, so the own screen drops the agents' comments and
    * hears the operator's, and review replies are written with it, so their
-   * echo is dropped too. Everything else still reads GitHub with `token`.
+   * echo is dropped too. So are reviews. Everything else still reads GitHub with `token`.
    * Absent: self is the operator's own account.
    */
   agentToken?: string;
@@ -147,20 +147,19 @@ export type OperatorGitHub = GitHubSubscriptionProvider & {
 export function operatorGitHub(options: OperatorGitHubOptions): OperatorGitHub {
   const { operator, token, apiUrl, reviewers, interestModel, agentToken, outsideText } = options;
   const reads = (ctx: BlockContext) => ctx.session.identity.userId === operator;
-  const custom =
+  const trusted =
     reviewers === undefined
       ? undefined
-      : {
+      : githubTrustedReviewersScreen({
           // Who may steer a run through its pull request, read from the list for each event. A user is asked
           // of GitHub with the operator's token, lent only to the operator's own subscriptions: decided on the
           // subscription's owner, since routing runs as the service. Declared first: a later screen goes after it.
-          [GITHUB_REVIEWERS_SCREEN]: githubTrustedReviewersScreen({
-            reviewers: reviewers.read,
-            token: (_ctx, entry) => (entry.userId === operator ? token : undefined),
-            ...(apiUrl === undefined ? {} : { apiUrl }),
-            resources: reviewers.resources
-          })
-        };
+          reviewers: reviewers.read,
+          token: (_ctx, entry) => (entry.userId === operator ? token : undefined),
+          ...(apiUrl === undefined ? {} : { apiUrl }),
+          resources: reviewers.resources
+        });
+  const custom = trusted === undefined ? undefined : { [GITHUB_REVIEWERS_SCREEN]: trusted, [GITHUB_UNLISTED_SCREEN]: githubUnlistedReviewersScreen(trusted) };
   const screens =
     custom === undefined && interestModel === undefined
       ? undefined
@@ -175,7 +174,7 @@ export function operatorGitHub(options: OperatorGitHubOptions): OperatorGitHub {
     agentToken === undefined ? undefined : githubSubscriptionProvider({ token: (ctx) => (reads(ctx) ? agentToken : undefined), ...(apiUrl === undefined ? {} : { apiUrl }) });
   return {
     ...github,
-    ...(agents === undefined ? {} : { self: agents.self }),
+    ...(agents === undefined ? {} : { self: agents.self, post: agents.post }),
     ...(outsideText === undefined ? {} : { outsideText }),
     reviewReplies: reviewReplies({
       operator,

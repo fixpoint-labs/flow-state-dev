@@ -15,6 +15,8 @@ export const milestoneInputSchema = z.object({
   round: z.number().int(),
   /** Why it runs again: what the last judge said was missing, or why the finished work went back to the plan. Null the first time. */
   reason: z.string().nullable(),
+  /** Whether its rounds are used up with this one, so a "not yet" that waits for nothing goes to its `afterRounds`. */
+  lastRound: z.boolean(),
 });
 /** {@link milestoneInputSchema}'s type. */
 export type MilestoneInput = z.infer<typeof milestoneInputSchema>;
@@ -22,9 +24,10 @@ export type MilestoneInput = z.infer<typeof milestoneInputSchema>;
 /**
  * What an act answers: what it did, in a line for the item's history, or null when there's nothing
  * to do until something changes. Null uses up no round. An act can run twice for one round after a
- * crash, so one that posts or files something has to be safe to repeat.
+ * crash, so one that posts or files something has to be safe to repeat. `failed` is work that couldn't
+ * be done: the user is asked with that reason, and it uses up no round either.
  */
-export const actOutputSchema = z.string().min(1).nullable();
+export const actOutputSchema = z.string().min(1).or(z.object({ failed: z.string().min(1) })).nullable();
 
 /** What a plan's act answers: the plan, a line for each step (with the lines it waits for, when it waits for any), or null when there's nothing to plan until something changes. */
 export const planOutputSchema = z.array(z.string().min(1).or(z.object({ line: z.string().min(1), after: z.array(z.string()) }))).min(1).nullable();
@@ -37,6 +40,10 @@ export const judgementSchema = z.object({
   reason: z.string().min(1),
   /** With `notYet`: what's missing is on its way, such as a task that's still open, so nothing runs until something changes, and then this judge goes first. */
   waits: z.boolean().optional(),
+  /** With `notYet`: an earlier milestone that isn't met any more, and has to be again before this one. Its rounds aren't given back. */
+  back: z.string().optional(),
+  /** With `notYet`: something only the user can say. What they pick is kept in the item's `field`, in place of what was there, and then this judge runs again. `also` are fields to set as it's asked, such as what it was asked about. */
+  question: z.object({ text: z.string().min(1), options: z.array(z.string().min(1)).min(1), field: z.string(), also: z.record(z.string()).optional() }).optional(),
 });
 /** {@link judgementSchema}'s type. */
 export type Judgement = z.infer<typeof judgementSchema>;

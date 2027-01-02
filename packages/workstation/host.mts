@@ -171,7 +171,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       hire: { models, routeOrder, routeFirst: options.routeFirst }, messages: { resolveSession: mainSessionResolver(() => installation) },
     }),
     workItems({ judgeModel: options.judgeModel ?? JUDGE_MODEL, contact: LEAD_WORKER, ...(coding.on ? { coding: { flow: CODER_FLOW, changes: codingTaskChanges() } } : {}) }),
-    gitHubKit({ provider: github, poll: true }),
+    gitHubKit({ provider: github, poll: true, ...(coding.on ? { coding: { flow: CODER_FLOW } } : {}) }),
     harnesses({
       ...(coding.on ? { workspace } : {}),
       review: true,
@@ -184,7 +184,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       removeWorktrees: { afterMs: 24 * 60 * 60_000 }, // A day: a plugin reads a task's files as it ends, and you may still open them.
       logReadiness: coding.on,
       exposeAccount: options.user === undefined,
-      onPullRequestRecorded: reviewers.follow(github),
+      onPullRequestRecorded: reviewers.follow(github, { unlisted: LEAD_WORKER }),
     }),
     workstation(), options.sidebar ?? workstationSidebar(), options.coder ?? coder(),
     itemRenderers(), connectors(options.address === undefined ? {} : { address: options.address }), // a plugin's card for its own data type (`PluginCards`), and its outside service's tools

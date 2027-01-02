@@ -75,11 +75,12 @@ const noteSchema = z.object({ text: z.string(), at: z.string() });
 const aboutSchema = z.object({
   /**
    * `step`: this milestone can't go on by itself. `returned`: the finished work keeps being judged not finished. `lost`: a filed task is gone. `milestone`: this app no longer has the one it's at.
-   * `worker`: nobody is named to do the work. `unclear`: a criterion can be read in more than one way. `criteria`: new criteria need a yes. `cancelled`: a user cancelled one of its tasks.
+   * `worker`: one of its fields is missing, such as who does the work, and the answer is kept there. `unclear`: a criterion can be read in more than one way. `criteria`: new criteria need a yes. `cancelled`: a user cancelled one of its tasks.
+   * `blocker`: what it waited on ended without giving it that.
    */
-  why: z.enum(["step", "returned", "lost", "milestone", "worker", "unclear", "criteria", "cancelled"]),
+  why: z.enum(["step", "returned", "lost", "milestone", "worker", "unclear", "criteria", "cancelled", "blocker"]),
   milestone: z.string().nullable(),
-  /** The line of the plan a lost or cancelled task was for, or the criterion that's unclear. */
+  /** The line of the plan a lost or cancelled task was for, the criterion that's unclear, the field that's missing, or the id of what it waited on. */
   line: z.string().nullable(),
 });
 /** What the holder asks, under a number of its own, so an answer to an older one can be told. */
@@ -162,6 +163,8 @@ const recordSchema = workItemRefSchema.extend({
   holder: z.string().nullable().default(null),
   /** How many times it was started or taken over. A run's write names the number it started under. */
   starts: z.number().int().nonnegative().default(0),
+  /** Whether somebody was running it when its source closed it, so it goes on by itself once its source opens it again. */
+  goesOn: z.boolean().default(false),
   /** What people wanted changed, in their own words. */
   requests: z.array(goalSchema).default([]),
   /** Who added it: a user or their task, and the item whose orchestrator did, when one did. */
@@ -290,13 +293,17 @@ export const newRecord = (item: WorkItemRef, over: Partial<WorkItemRecord>): Wor
   recordSchema.parse({ ...item, status: "proposed", outcome: null, cancelled: null, forUser: null, facts: null, lookedAt: null, lookFailed: null, saves: 0, ...over });
 
 /**
- * Make the record of work that's already under way at its source, for `userId`, or find the one
- * that's there. When two callers race, one record is made and both get it.
+ * Make the record of work that's already under way at its source, for `forUser` or for nobody, or find the one
+ * that's there. When two callers race, one record is made and both get it. One that was for nobody becomes `forUser`'s.
  */
-export async function makeOrFind(ctx: BlockContext, item: WorkItemRef, userId: string, task: string | null): Promise<WorkItemRecord> {
-  const added = { by: userId, at: new Date().toISOString(), item: null, task };
-  const ref = await recordsOf(ctx).getOrCreate(itemId(item), newRecord(item, { status: "inProgress", forUser: userId, added }));
-  return recordOf(ref.state);
+export async function makeOrFind(ctx: BlockContext, item: WorkItemRef, forUser: string | null, task: string | null): Promise<WorkItemRecord> {
+  const { userId: by } = principalOf(ctx);
+  const added = { by, at: new Date().toISOString(), item: null, task };
+  const ref = await recordsOf(ctx).getOrCreate(itemId(item), newRecord(item, { status: "inProgress", forUser, added }));
+  const found = recordOf(ref.state);
+  if (forUser === null || found.forUser !== null) return found;
+  const written = await writeRecord(ctx, item, by, (record) => (record.forUser === null ? { next: { ...record, forUser }, what: `is for ${forUser}` } : null));
+  return "record" in written ? written.record : found;
 }
 
 /** Save a new item. @throws when one with its key is there. */
@@ -333,6 +340,10 @@ export const itemsUnder = async (ctx: BlockContext, item: WorkItemRef): Promise<
 export const itemsWaitingOn = async (ctx: BlockContext, item: WorkItemRef): Promise<WorkItemRecord[]> =>
   (await foundBy(ctx, "linksTo", itemId(item))).filter((other) => linksOf(other).some(({ link, to }) => link === "blockedBy" && to === itemId(item)));
 
+/** What an item waits on, as each is now. One that's gone isn't waited on. */
+export const blockersOf = async (ctx: BlockContext, record: WorkItemRecord): Promise<WorkItemRecord[]> =>
+  (await Promise.all(linksOf(record).flatMap(({ link, to }) => (link === "blockedBy" ? [committedRecord(ctx, refOfId(to))] : [])))).filter((other) => other !== undefined);
+
 /** A change inside a write: the next record and a line for its history, null for nothing to change, or why it's refused. */
 export type Change = { readonly next: WorkItemRecord; readonly what: string } | { readonly refused: string } | null;
 
@@ -362,11 +373,11 @@ export async function writeRecord(ctx: BlockContext, item: WorkItemRef, by: stri
 export type LookResult = { readonly facts: JsonValue; readonly outcome: string | null } | { readonly failed: string };
 
 /** What an item drops as it closes: its holder, so a run left over is refused at once, and a question nobody has to answer now. */
-export const LET_GO = { holder: null, question: null, about: null, proposedCriteria: null } as const;
-/** What starts over when a user changes what the work is for: every count, so the change is looked at like the first of it. */
-export const ROUNDS_AGAIN = { rounds: {}, extraRounds: {}, returns: 0 } as const;
+export const LET_GO = { holder: null, question: null, about: null, proposedCriteria: null, goesOn: false } as const;
+/** What starts over when a user changes what the work is for: every count, and what was moved on from, so the change is looked at like the first of it. */
+export const ROUNDS_AGAIN = { rounds: {}, extraRounds: {}, movedOn: {}, returns: 0 } as const;
 /** What an item that opens again starts over with. Its history stays. */
-export const OPEN_AGAIN = { ...ROUNDS_AGAIN, outcome: null, cancelled: null, milestone: null, finished: false, movedOn: {}, judged: null } as const;
+export const OPEN_AGAIN = { ...ROUNDS_AGAIN, outcome: null, cancelled: null, milestone: null, finished: false, judged: null } as const;
 
 /**
  * Save a look, unless a newer one has saved since it began: `saves` is the count it noted then.
@@ -388,7 +399,7 @@ export async function saveLook(ctx: BlockContext, item: WorkItemRef, saves: numb
     const outcome = look.outcome ?? (hasSource ? null : record.outcome);
     const looked = { ...record, facts: look.facts, outcome, lookedAt: at, lookFailed: null, saves: saves + 1 };
     if (outcome === record.outcome) return { state: looked, result: { saved: true, turned: false } };
-    const turned = outcome === null ? { ...looked, ...OPEN_AGAIN, cancelled: record.cancelled } : { ...looked, ...LET_GO };
+    const turned = outcome === null ? { ...looked, ...OPEN_AGAIN, cancelled: record.cancelled } : { ...looked, ...LET_GO, goesOn: record.holder !== null };
     return { state: withLine(turned, { by: null, at, what: outcome === null ? "opened again" : `closed: ${outcome}` }), result: { saved: true, turned: true } };
   });
   return saved ?? { saved: false, turned: false };
@@ -423,7 +434,10 @@ export async function itemOf(ctx: BlockContext, record: WorkItemRecord, type: De
   ).flat();
   const id = itemId(record);
   const linkedFrom = (await foundBy(ctx, "linksTo", id)).flatMap((other) => linksOf(other).flatMap(({ link, to }) => (to === id ? [end(link, other)] : [])));
-  const [goal, criteria] = [record.goals.at(-1), record.criteria.at(-1)];
+  const [own, criteria] = [record.goals.at(-1), record.criteria.at(-1)];
+  // With none of its own, it's for what the item above it is for.
+  const above = parentOf(record);
+  const inherited = own !== undefined || above === null ? undefined : (await savedRecord(ctx, refOfId(above)))?.goals.at(-1);
   return {
     type: record.type,
     key: record.key,
@@ -434,7 +448,7 @@ export async function itemOf(ctx: BlockContext, record: WorkItemRecord, type: De
     lookedAt: record.lookedAt,
     lookFailed: record.lookFailed,
     title: record.title,
-    goal: goal !== undefined ? { ...goal, version: record.goals.length } : type?.goal === undefined ? null : { text: type.goal, by: null, at: null, version: 0 },
+    goal: own !== undefined ? { ...own, version: record.goals.length } : inherited !== undefined ? { ...inherited, version: 0 } : type?.goal === undefined ? null : { text: type.goal, by: null, at: null, version: 0 },
     proposedGoal: record.proposedGoal,
     criteria: criteria === undefined ? null : { ...criteria, version: record.criteria.length },
     proposedCriteria: record.proposedCriteria,
