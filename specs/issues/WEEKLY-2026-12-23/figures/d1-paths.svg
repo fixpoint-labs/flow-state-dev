@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="300" viewBox="0 0 940 300" role="img" aria-label="Two options for the stale Goal check paths. Chosen: rewrite the rows the gate reads. Rejected: teach the gate a rename map. Decides it: the next rename. Price: retained specs change.">
+  <style>
+    .bg { fill: #f7f4ee; }
+    .card { fill: #fff; stroke: #2b2b2b; stroke-width: 1.5; }
+    .pick { fill: #d7ead8; stroke: #1f6b3a; }
+    .drop { fill: #eee; stroke: #666; }
+    .t { font: 13px ui-sans-serif, system-ui, sans-serif; fill: #1a1a1a; }
+    .h { font: 15px ui-sans-serif, system-ui, sans-serif; font-weight: 700; fill: #1a1a1a; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #1b1b1b; }
+      .card { fill: #2a2a2a; stroke: #ddd; }
+      .pick { fill: #1e3d2a; stroke: #9ad4ad; }
+      .drop { fill: #333; stroke: #aaa; }
+      .t, .h { fill: #f2f2f2; }
+    }
+  </style>
+  <rect class="bg" width="940" height="300"/>
+  <text class="h" x="24" y="28">D1 · which side moves</text>
+  <rect class="pick" x="24" y="48" width="430" height="230" rx="8"/>
+  <text class="h" x="44" y="78">Chosen · rewrite the rows</text>
+  <text class="t" x="44" y="110">Goal check names the path on disk</text>
+  <text class="t" x="44" y="134">Sweep reads those rows</text>
+  <text class="t" x="44" y="158">Next rename fails until the row moves</text>
+  <text class="t" x="44" y="190">Price: retained Goal check rows change</text>
+  <text class="t" x="44" y="214">The rest of each spec stays</text>
+  <rect class="drop" x="486" y="48" width="430" height="230" rx="8"/>
+  <text class="h" x="506" y="78">Rejected · a rename map in the gate</text>
+  <text class="t" x="506" y="110">Rows keep the old folder names</text>
+  <text class="t" x="506" y="134">Gate translates teammates-lab</text>
+  <text class="t" x="506" y="158">The next reader copies the old path</text>
+  <text class="t" x="506" y="190">Price: two names for one check</text>
+  <text class="t" x="506" y="214">The map is a second source of truth</text>
+</svg>
