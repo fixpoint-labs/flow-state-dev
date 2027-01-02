@@ -32,14 +32,14 @@ describe("what a teammate is told", () => {
 
   const used = (source: string, inputTokens: number, over: Partial<Source> = {}): Source => ({ source, kind: "model", billing: null, costUsd: null, runs: 0, unreported: 0, inputTokens, outputTokens: 0, provider: "openai", ...over });
   const on = (day: string, worker: string, ...bySource: Source[]): DayUsage => ({ day, worker, bySource });
-  const names: Readonly<Record<string, string>> = { [WRITER]: "Writer", chief: "Chief\n\nof Staff" };
+  const names: Readonly<Record<string, string>> = { [WRITER]: "Writer", ann: "Ann\n\nLee" };
   const tell = (days: readonly DayUsage[], question = "", budget: number | null = null) =>
     spendInWords({ days, span: spanMeant(question, now), now, prices: pricesOf({}, { on: "2026-12-23", prices: { [DEAR]: [2, 10], [CHEAP]: [0.1, 0.5] }, long: {} }), pricesOn: "2026-12-23", budget, nameOf: (worker) => names[worker] });
 
   it("says who spent what, through what, and how the budget stands", () => {
     const days = [
       on("2027-01-03", WRITER, used(DEAR, 1_000_000, { provider: "vercel" })),
-      on("2027-01-04", "chief", used(DEAR, 3_000_000), used("lab/secret-1", 5_000)),
+      on("2027-01-04", "ann", used(DEAR, 3_000_000), used("lab/secret-1", 5_000)),
       on("2027-01-04", "teammates.left", used(CHEAP, 1_000_000, { provider: "openrouter" })),
       on("2027-01-05", WRITER, used("claude-code", 10, { kind: "harness", billing: "subscription", runs: 1, provider: null })),
       on("2027-01-05", ELSEWHERE, used(CHEAP, 1_000_000)),
@@ -49,7 +49,7 @@ describe("what a teammate is told", () => {
     const said = tell(days, "", 10);
     expect(said).toContain("This month so far (January 1, 2027 to January 20, 2027, in UTC days): at least $8.30 on models");
     expect(said).toContain("The monthly budget of $10 has $1.70 left.");
-    expect(said).toMatch(/- Chief of Staff: \$6 or more, 7\d%, 3M tokens\. GPT 6 Sol \$6, Secret 1 5K tokens, no known price\./);
+    expect(said).toMatch(/- Ann Lee: \$6 or more, 7\d%, 3M tokens\. GPT 6 Sol \$6, Secret 1 5K tokens, no known price\./);
     expect(said).toContain("Claude Code on the user's subscription");
     expect(said).toContain("- teammates.left (no longer on the team): $0.10");
     expect(said).toContain("- Comparing models: $0.10");
@@ -109,7 +109,7 @@ it("tells a teammate who asks what was spent, and changes nothing for anyone who
   await expect.poll(() => ask("What did we spend, and who?"), { timeout: 15_000 }).toMatch(/- Writer: .*tokens/);
   const said = heard.at(-1)!;
   expect(said).toContain("This month so far");
-  expect(said).toContain("- Chief of Staff: ");
+  expect(said.match(/- [^:]+: \$/g)).toHaveLength(2); // Who asked, and the writer.
   expect(said).toContain("The monthly budget of $50 has ");
 
   const session = await talk("alice", "teammates.chief-of-staff", "ASK TASK");
