@@ -119,7 +119,7 @@ const follower = workerFlow(
       resources: { ...installation.resources, ...workerMessagesResources, ...subscriptionResources },
       actions: {
         respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message },
-        ...workerRoutineActions(installation)
+        ...workerRoutineActions(installation).actions
       },
       // No turn: a message lands as its items and nothing runs.
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },

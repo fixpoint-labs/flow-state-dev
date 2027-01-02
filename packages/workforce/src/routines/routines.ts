@@ -19,7 +19,7 @@
  * routine it files, an event routine it hears), else `not_yours`. A worker saves,
  * pauses or deletes one only on a turn the user's own message started (the
  * server-written user-turn mark); on any other turn (a task, a delivery, another
- * worker's message, a direct action) it only lists, else `not_your_turn`.
+ * worker's message, a fire) it only lists, else `not_your_turn`.
  *
  * A routine the app declares (`routines.declared`) is seeded into each user's
  * collections when their roster flow runs a request, keyed
@@ -27,7 +27,7 @@
  * or changed. The config owns its settings: the user may pause it, and save and
  * delete refuse naming why. A seed keeps a pause.
  */
-import { defineMixin, defineView, handler, sequencer, type ViewDefinition } from "@flow-state-dev/core";
+import { defineMixin, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { deepEqual, updateStateWith, type UpdateStateRunner } from "@flow-state-dev/core/helpers";
 import { retryOnConflict } from "@flow-state-dev/core/helpers";
 import type { ActionConfig, BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
@@ -36,7 +36,7 @@ import { z } from "zod";
 import { deriveWorkerSessionId } from "../workers/derive-session-id";
 import type { WorkerInstallation } from "../workers/installation";
 import { ROSTER_FLOW, WORKER_ID_STATE_KEY } from "../workers/keys";
-import { isUserTurn, USER_TURN_STATE } from "../standing-rules/user-turn-read";
+import { isUserTurn } from "../standing-rules/user-turn-read";
 import { SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER, WORKER_TASK_SCHEDULE_HANDLER } from "../schedules/keys";
 import {
   clockProblem,
@@ -790,12 +790,15 @@ function workerCaller(ctx: BlockContext): Caller | { refused: string } {
 /**
  * The worker a turn runs, when it may change a routine: only on a turn the
  * user's own message started, read off the request state the server writes on
- * the worker's door. A task, a delivery, another worker's message, a fire and
- * a direct action carry no mark, so each is refused: fail closed.
+ * the worker's door. A task, a delivery, another worker's message and a fire
+ * carry no mark, so each is refused: fail closed.
  */
 function workerChanger(ctx: BlockContext): Caller | { refused: string } {
   if (!isUserTurn(ctx)) {
-    return { refused: "not_your_turn: routines change only on a turn the user's own message started; this one can list them, not save, pause or delete one. Nothing changed." };
+    return {
+      refused:
+        "not_your_turn: a routine is saved, paused or deleted only on a turn the user's own message started in their conversation with you, not in a task, a delivery or another worker's message. Nothing changed. This turn can list routines; tell the user to ask for the change in your conversation with them."
+    };
   }
   return workerCaller(ctx);
 }
@@ -816,43 +819,37 @@ export function workerRoutineVerbs(installation: WorkerInstallation) {
 }
 
 // FIX-3540.
-/** Marks this request as the caller's own: run only ahead of a verb in a flow's public `actions`. */
-const markCallersRequest = handler({
-  name: "workforce-routine-callers-request",
-  inputSchema: z.unknown(),
-  outputSchema: z.object({}),
-  requestStateSchema: z.object({ [USER_TURN_STATE]: z.boolean().optional() }),
-  execute: async (_input, ctx) => {
-    await ctx.request.patchState({ [USER_TURN_STATE]: true });
-    return {};
-  }
-});
-
 /**
- * The four worker verbs as a flow's public actions, keyed by verb: a request
- * to one is the caller's own, so its save, pause and delete run, as on a turn
- * the user started. Only a caller-facing transport (HTTP, MCP, the CLI) reaches
- * a flow's public `actions`; a task, an internal dispatch, a fire and a webhook
- * each arrive through an entry of their own. Put these nowhere else.
+ * The four worker verbs as a flow's public actions, keyed by verb, with the
+ * resources they declare: a request to one is the caller's own, so its save,
+ * pause and delete run with no user-turn mark, still only on the routines that
+ * act through the session's worker. Only a caller-facing transport (HTTP, MCP,
+ * the CLI) reaches a flow's public `actions`; a task, an internal dispatch, a
+ * fire and a webhook each arrive through an entry of their own. Put these
+ * nowhere else.
  */
-export function workerRoutineActions(installation: WorkerInstallation): Record<string, ActionConfig> {
-  const verbs = workerRoutineVerbs(installation);
-  return Object.fromEntries(
-    ([verbs.listRoutines, verbs.saveRoutine, verbs.pauseRoutine, verbs.deleteRoutine] as BlockDefinition<any, any>[]).map((block) => [
-      block.name,
-      {
-        inputSchema: block.inputSchema,
-        description: block.description,
-        block: sequencer({ name: `${block.name}-request`, inputSchema: block.inputSchema }).tap(markCallersRequest).step(block)
-      }
-    ])
-  );
+export function workerRoutineActions(installation: WorkerInstallation): { actions: Record<string, ActionConfig>; resources: RoutineResources } {
+  const known = actionsByInstallation.get(installation);
+  if (known !== undefined) return known;
+  const verbs = buildWorkerRoutineVerbs(installation, workerCaller);
+  const built = {
+    actions: Object.fromEntries(
+      ([verbs.listRoutines, verbs.saveRoutine, verbs.pauseRoutine, verbs.deleteRoutine] as BlockDefinition<any, any>[]).map((block) => [
+        block.name,
+        { inputSchema: block.inputSchema, description: block.description, block }
+      ])
+    ),
+    resources: verbs.resources
+  };
+  actionsByInstallation.set(installation, built);
+  return built;
 }
 
 const workerVerbsByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof buildWorkerRoutineVerbs>>();
+const actionsByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof workerRoutineActions>>();
 const mixinByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof buildRoutinesMixin>>();
 
-function buildWorkerRoutineVerbs(installation: WorkerInstallation) {
+function buildWorkerRoutineVerbs(installation: WorkerInstallation, changer: (ctx: BlockContext) => Caller | { refused: string } = workerChanger) {
   // The poll schedules are declared whether or not the app polls: a worker flow is built before `hireWorkforce` says.
   // The installation's own definitions, so a flow that declares these and `installation.resources` declares one of each.
   const resources = routineResourcesOf(installation);
@@ -864,7 +861,7 @@ function buildWorkerRoutineVerbs(installation: WorkerInstallation) {
       return pollingOn(installation);
     }
   };
-  return verbBlocks(resources, deps, workerCaller, workerChanger, {
+  return verbBlocks(resources, deps, workerCaller, changer, {
     list: "List the routines that act through you, for this user: each with its id, its trigger (a clock or an event), and whether it is paused.",
     save:
       "Save a routine that runs as this user on its own. A clock routine ({ clock: { cron, timezone } }, a name, and a task) files the task on your board each time it is due. " +
@@ -882,8 +879,8 @@ function buildWorkerRoutineVerbs(installation: WorkerInstallation) {
  * them whatever its `tools:` line or `mixins:` picks say. Save, pause and delete
  * are offered, and run, only on a turn the user's own message started; any
  * other turn gets the list alone. A clock routine it saves files on its own board; an
- * event routine it saves is heard in this conversation, and by this task when
- * it is a task's. Each lists the worker as its maker. `hireWorkforce` adds it
+ * event routine it saves is heard in this conversation. Each lists the worker
+ * as its maker. `hireWorkforce` adds it
  * to no worker on its own.
  *
  * Configured once: the providers an event routine follows a thread on and the

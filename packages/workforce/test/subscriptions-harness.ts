@@ -255,7 +255,7 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
       chatPlain: { inputSchema: doorInput, block: chatPlain },
       ...(publish === undefined ? {} : { publish: { inputSchema: z.unknown(), block: publish } }),
       ...(publishTwice === undefined ? {} : { publishTwice: { inputSchema: z.unknown(), block: publishTwice } }),
-      ...workerRoutineActions(installation)
+      ...workerRoutineActions(installation).actions
     },
     // No turn: a message lands as its items and nothing runs, so no model is asked. With a relay, the turn passes it on.
     internal: {

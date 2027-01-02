@@ -68,7 +68,8 @@ const rosterEntrySchema = z.object({
    */
   userSession: userSessionSchema,
   /**
-   * Whether its worker flow gives it the tool that saves a routine, so a screen
+   * Whether its worker flow gives it the tool that saves a routine and it runs
+   * the turn that holds it (a coordinator on a fixed routing doesn't), so a screen
    * can offer routines only where asking for one works. It says nothing of
    * routines others keep for it: the user's, or the app's own.
    */
@@ -162,8 +163,8 @@ export async function readRosterEntries(
       settings: recordOf(data.settings),
       shownSettings: [...(flows[flow]?.showSettings ?? [])],
       userSession: userSessionOf(flows[flow]?.flow, own.userSession ?? file?.userSession),
-      // Its flow's: every worker on a flow that keeps routines holds the tools (FIX-3540).
-      managesRoutines: managesRoutines(flows[flow]?.flow)
+      // Its flow's, and a coordinator's routing as its file locks it (FIX-3540).
+      managesRoutines: managesRoutines(flows[flow]?.flow, file === undefined ? own : withFileLocked(own, file))
     };
   };
   const ownEntries = ownEntriesStored.map((stored) => entryOf(stored, recordOf(project(stored.state)), false));

@@ -264,7 +264,7 @@ function filerFlow(installation: WorkerInstallation) {
       batch: { inputSchema: z.object({ tasks: z.array(z.record(z.unknown())) }), block: batch },
       routed: { inputSchema: z.object({ id: z.string(), assignee: z.string(), input: z.record(z.unknown()) }), block: routed },
       // The verb a worker's model calls as a tool, run as the worker on a request of its user's own.
-      schedule: workerRoutineActions(installation).saveRoutine!,
+      schedule: workerRoutineActions(installation).actions.saveRoutine!,
       ...board.actions,
       ...board.delegates.actions
     },

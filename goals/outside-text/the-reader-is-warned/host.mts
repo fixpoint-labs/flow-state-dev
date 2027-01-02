@@ -223,7 +223,7 @@ export async function openHost(options: {
         resources: { ...installation.resources, ...workerMessagesResources, ...subscriptionResources },
         actions: {
           respond: { inputSchema: z.object({ message: z.string() }), block: door, userMessage: (input: { message: string }) => input.message },
-          saveRoutine: workerRoutineActions(installation).saveRoutine!
+          saveRoutine: workerRoutineActions(installation).actions.saveRoutine!
         },
         internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower", turn: heard }) } },
         task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }

@@ -118,7 +118,7 @@ import { doorTask, RESPOND_ACTION } from "../worker-door";
 import { declareBuiltInRoles, markRolePiece } from "../worker-roles";
 import { reportRescuedFailure } from "../error-reporter/rescued";
 import { verifiedWorkerOf, workerConfigOf } from "../workers/verified-worker";
-import { workerRoutineActions, workerRoutineVerbs } from "../routines/routines";
+import { workerRoutineActions } from "../routines/routines";
 import { ROUTINES_MARK } from "../routines/keys";
 import { COMPACT_ACTION, SET_SESSION_FIELDS_ACTION, SET_WORK_PROJECT_ACTION, WORKER_ID_STATE_KEY } from "../workers/keys";
 import { setSessionFieldsAction } from "../workers/session-fields";
@@ -223,11 +223,13 @@ export interface CoordinatorFlowOptions {
   // FIX-2538 D1; FIX-2614.
   /**
    * `true`: the flow takes the four routine verbs as actions (`listRoutines`,
-   * `saveRoutine`, `pauseRoutine`, `deleteRoutine`), so its user keeps the
-   * routines that act through this conversation, among them an event routine
-   * with `unmatched: true` that hears what no other subscription heard, under
-   * its `inferredWork:`. Its providers are the ones `hireWorkforce`'s
-   * `routines.providers` names. Omitted, a coordinator keeps no routines.
+   * `saveRoutine`, `pauseRoutine`, `deleteRoutine`), so its caller keeps the
+   * routines that act through this conversation with no model turn, among them
+   * an event routine with `unmatched: true` that hears what no other
+   * subscription heard, under its `inferredWork:`. Its providers are the ones
+   * `hireWorkforce`'s `routines.providers` names. Omitted, no such actions: a
+   * coordinator whose `agent.uses` carries the routines mixin still holds the
+   * routine tools on its own turn.
    */
   routines?: boolean;
 }
@@ -1689,8 +1691,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
    */
   // The routine verbs, as actions: the ones that act through this conversation.
   // A request to one is the caller's own, so its writes run (FIX-3540).
-  const routineVerbs = options.routines === true ? workerRoutineVerbs(installation) : undefined;
-  const routineActions = routineVerbs === undefined ? undefined : workerRoutineActions(installation);
+  const routines = options.routines === true ? workerRoutineActions(installation) : undefined;
 
   // A task's ending wakes the coordinator's turn only when its routing runs one (judgment or best-fit);
   // under a fixed policy it is the line alone.
@@ -1723,7 +1724,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       ...resources,
       ...(turn.bound.resources ?? {}),
       ...sessionBoard.resources,
-      ...(routineVerbs === undefined ? {} : routineVerbs.resources)
+      ...(routines === undefined ? {} : routines.resources)
     },
     isolateUserState: options.agent?.isolateUserState ?? false,
     actions: {
@@ -1748,7 +1749,7 @@ export function defineCoordinatorFlow(options: CoordinatorFlowOptions) {
       ...(Object.keys(installation.sessionFields).length === 0
         ? {}
         : { [SET_SESSION_FIELDS_ACTION]: { ...setSessionFieldsAction(installation.sessionFields), concurrency: AFTER_REPLY_CONCURRENCY } }),
-      ...(routineActions ?? {})
+      ...(routines?.actions ?? {})
     },
     // The task list as a session view, watched with `useView` (FIX-2623).
     views: sessionBoard.views,

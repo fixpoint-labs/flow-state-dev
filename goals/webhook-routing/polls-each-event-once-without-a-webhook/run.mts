@@ -259,7 +259,7 @@ async function boot(options: BootOptions) {
         resources: { ...installation.resources, ...workerMessagesResources, ...subscriptionResources },
         actions: {
           respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message },
-          ...workerRoutineActions(installation)
+          ...workerRoutineActions(installation).actions
         },
         internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },
         task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }

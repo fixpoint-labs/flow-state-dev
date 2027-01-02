@@ -155,7 +155,7 @@ const followerFlow = workerFlow(
       resources: { ...installation.resources, ...workerMessagesResources, ...subscriptionResources },
       actions: {
         respond: { inputSchema: doorInput, block: doer, userMessage: (i: { message: string }) => i.message },
-        saveRoutine: workerRoutineActions(installation).saveRoutine!
+        saveRoutine: workerRoutineActions(installation).actions.saveRoutine!
       },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },
       task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: doer }) } }

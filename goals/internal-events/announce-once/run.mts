@@ -140,7 +140,7 @@ const followerFlow = workerFlow(
       actions: {
         respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message },
         announce: { inputSchema: z.unknown(), block: publish },
-        ...workerRoutineActions(installation)
+        ...workerRoutineActions(installation).actions
       },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower", turn: relay }) } },
       task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }

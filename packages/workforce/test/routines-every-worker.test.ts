@@ -21,6 +21,8 @@ import { createRoutinesMixin } from "../src/routines";
 import { ROUTINE_VERBS } from "../src/routines/keys";
 import { workerRoutineVerbs } from "../src/routines/routines";
 import { createWorkerInstallation } from "../src/workers/installation";
+import { hireWorkforce } from "../src/workers/register";
+import { defineAgentWorkerFlow } from "../src/agent-worker-flow";
 
 const VERBS = Object.values(ROUTINE_VERBS).sort();
 
@@ -122,6 +124,17 @@ describe("every conversation worker holds the routine tools", () => {
     expect(await routinesOf(h, "bob")).toEqual([]);
     const paused = await h.act("alice", "roster-alice", "pauseRoutine", { id: "clock:nightly", paused: true }, "roster");
     expect(paused.output).toMatchObject({ ok: true, routine: { paused: true } });
+  });
+
+  // The tools are controls, not catalog entries: a file still naming one would read as a grant it isn't.
+  it("refuses, at the mint, a tools: line that names a routine tool", () => {
+    let flows: Record<string, unknown> = {};
+    const installation = createWorkerInstallation({
+      standardWorkers: [{ id: "desk.names", declared: { tools: [ROUTINE_VERBS.save] }, body: "" }],
+      workerFlows: () => flows as never
+    });
+    flows = { agent: defineAgentWorkerFlow({ installation, uses: [createRoutinesMixin(installation)] }) };
+    expect(() => hireWorkforce(installation)).toThrow(/worker "desk\.names"[\s\S]*names tool "saveRoutine", which nothing registers/);
   });
 
   it("still gives a worker only its own routines: another worker's is not yours", async () => {
