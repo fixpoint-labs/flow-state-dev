@@ -5,6 +5,9 @@ import { codingIn, useAct, useCoding, useHidden, useNames, useRecentTalks, useTu
 import { exactly, when } from "./bits";
 import { inTalk, type Listed, type Making } from "./rules";
 
+/** The most one request holds, in characters. */
+const MOST = 20_000;
+
 export interface MakerFormProps {
   readonly label: string;
   readonly hint: string;
@@ -36,7 +39,8 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
   }, [start]);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const ready = (enough || text.trim() !== "") && !busy && !sending;
+  const over = text.trim().length - MOST;
+  const ready = over <= 0 && (enough || text.trim() !== "") && !busy && !sending;
   const send = async () => {
     if (!ready) return;
     setSending(true);
@@ -69,7 +73,6 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
           value={text}
           placeholder={hint}
           autoFocus={autoFocus}
-          maxLength={4_000}
           onChange={(event) => onText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -90,6 +93,7 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
           {button}
         </Button>
       ) : null}
+      {over > 0 ? <Problem>{`That is ${over.toLocaleString()} ${over === 1 ? "character" : "characters"} too long. Maker takes up to ${MOST.toLocaleString()} at a time.`}</Problem> : null}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
     </form>
   );
@@ -158,7 +162,7 @@ export function Tasks({ artifacts, making, openTask, onOpen, onChanged }: { arti
   const act = useAct();
   const { work: all, answered } = useWork();
   const work = all.filter((one) => !hidden.has(one.taskId));
-  const talks = useRecentTalks(artifacts);
+  const talks = useRecentTalks(artifacts, making);
   const { work: coding } = useCoding();
   const id = useId();
   return (
@@ -168,8 +172,8 @@ export function Tasks({ artifacts, making, openTask, onOpen, onChanged }: { arti
         {[...making].reverse().map((one) => (
           <TalkLine key={one.session} session={one.session} title={one.text} at={one.at} hidden={NONE} coding={codingIn(coding, one.session)} answered={answered} onOpen={() => onOpen(inTalk(one.session))} onHide={hide} onDrop={() => void act("dropTalk", { session: one.session }).then(onChanged, () => undefined)} />
         ))}
-        {talks.map(({ session, artifact }) => (
-          <TalkLine key={session} session={session} title={artifact.title} hidden={hidden} coding={codingIn(coding, session)} answered={answered} onOpen={() => onOpen(artifact.id)} onHide={hide} />
+        {talks.map(({ session, title, artifact }) => (
+          <TalkLine key={session} session={session} title={title} hidden={hidden} coding={codingIn(coding, session)} answered={answered} onOpen={() => onOpen(artifact?.id ?? inTalk(session))} onHide={hide} />
         ))}
         {work.map(({ taskId, sessionId, ...one }) => (
           <WorkLine key={sessionId + taskId} line={{ ...one, answered, key: taskId, said: one.state === "waiting" ? `Needs your answer. ${one.said}` : one.said, open: () => openTask({ sessionId, taskId }), ...(one.state === "failed" ? { drop: () => hide(taskId) } : {}) }} />

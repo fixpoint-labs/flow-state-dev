@@ -8,6 +8,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { callTool, closePlugins, loadScreen, openPlugin, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
 
 // Several wait for the screen's own two-second look at how Maker is doing.
@@ -524,6 +525,52 @@ describe("artifacts screens", () => {
     const list = async () => ((await app.client().view(viewRef(SLUG, "list"))).value as { artifacts: { title: string; chat?: string }[]; making: unknown[] });
     await waitFor(async () => expect((await list()).artifacts).toHaveLength(1), { timeout: 10_000 });
     expect([(await list()).artifacts[0]!.chat, (await list()).making]).toEqual([expect.any(String), []]);
+  });
+
+  it("says how much too long a request is, and keeps every word of it", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    render(over(app, <Page />));
+    const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "What should Maker make?" });
+    const button = () => screen.getByRole<HTMLButtonElement>("button", { name: "Ask Maker" });
+    const long = "a".repeat(20_001);
+    fireEvent.change(box, { target: { value: long } });
+    expect(box.maxLength).toBe(-1);
+    expect(screen.getByRole("alert").textContent).toContain("1 character too long");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect([button().disabled, box.value]).toEqual([true, long]);
+    fireEvent.change(box, { target: { value: long.slice(1) } });
+    expect([screen.queryByRole("alert"), button().disabled]).toEqual([null, false]);
+  });
+
+  it("opens a question Maker asked where nothing was ever kept, since no list of Workstation's does", async () => {
+    const { resolver } = scriptedModel([callTool("askUser", { questions: [{ kind: "question", prompt: "Which year?" }] }), say("Thanks.")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
+    const workforce = createWorkforceClient(app.client());
+    const { id } = await workforce.startSession("artifacts.maker");
+    await workforce.send(id, "Write up the year");
+    render(over(app, <Page />));
+    const work = await screen.findByRole("region", { name: "Maker’s work" });
+    fireEvent.click(await within(work).findByRole("button", { name: /Needs your answer/ }, { timeout: 10_000 }));
+    expect(await screen.findByText("Which year?", {}, { timeout: 5_000 })).toBeTruthy();
+    await press("Skip");
+    await screen.findByText("Thanks.", {}, { timeout: 10_000 });
+    await press(/All artifacts/);
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Maker’s work" })).queryAllByRole("listitem")).toEqual([]), { timeout: 10_000 });
+  });
+
+  it("links a version to the teammate who made it, but not to Maker, who talks with you right here", async () => {
+    const app = await openPlugin(SLUG);
+    const Page = await loadScreen<{ item?: string; openPage: () => void; openTeammate: (id: string) => void }>(SLUG, "main-page.tsx");
+    const went: string[] = [];
+    for (const by of ["teammates.writer", "artifacts.maker"]) {
+      const { id } = await saved(app, { title: "Plan", content: "# Plan", by });
+      render(over(app, <Page item={id} openPage={() => undefined} openTeammate={(one) => went.push(one)} />));
+      const line = await screen.findByText(/^Document by/);
+      const link = within(line).queryByRole("button");
+      if (link !== null) fireEvent.click(link);
+      cleanup();
+    }
+    expect(went).toEqual(["teammates.writer"]);
   });
 
   it("never says that a template made since the list was last read was deleted", async () => {
