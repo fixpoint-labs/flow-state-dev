@@ -1,5 +1,198 @@
 # @flow-state-dev/core
 
+## 0.9.0
+
+### Minor Changes
+
+- 71c47a9: A tool's `timeoutMs` now stops the tool, not only the wait for it (FIX-3432). At the limit the attempt's `ctx.signal` aborts and the call fails with `tool "<name>" timed out after <n>` (such as `30s`), where it said `tool:<name> timed out after <n>ms`. A retry starts only once the attempt before it was aborted, a late result is dropped, and a person's stop still reads as a stop and runs no retry. `withDeadline` is exported from core for a block that bounds its own work the same way.
+
+  MCP tool calls, and each server's connect and tool listing, give up after 60 seconds; a server that misses it is marked errored and the other servers' tools are kept. Set `timeoutMs` on `MCPServerConfig`, or on a project's `ProjectMcpServerConfig`, to change it, or `false` for none. `fetch` gives up after 30 seconds and `search` after 60, each with a `timeoutMs` option (`false` for none), and both pass the stop to the provider's request. `fetchValidated` accepts `timeoutMs: false`.
+
+  Docs: reference/tools.md, catalog/tools/fetch.md, catalog/tools/search.md, catalog/tools/mcp.md, reference/generators.md
+
+- acb70ec: A resource's content can be a file (FIX-367). Save one with `ref.writeFile({ bytes, mediaType, filename })` and read it back with `ref.readFile()`; a page gets it as a `Blob` with `client.resources.getCollectionResourceFile(sessionId, ref, topic)` or `getResourceFile(sessionId, ref)`. Whoever can read the resource can read its file, and the file goes when the resource, its entry or its session is deleted. An agent's content tools say that a resource is a file, and refuse to write text over one.
+
+  `ResourceContentResponse.content` is typed `string | null`: it is `null` for a file, whose type, name and size are in `file`. An attachment that is not a PNG, JPEG, WebP or GIF now downloads instead of opening in the browser. On a host that loses its disk, a block that keeps a file on that disk is refused with `attachments_unavailable`, as an upload already was. Pass `resourceContentOf(stores)` from `@flow-state-dev/engine/host` to `clearShadowedReferences` in place of `stores.content`, so a reference stored as a file is deleted with its bytes. A run that outlives its session's delete can no longer change that session's resource content: the write is refused with `session_not_found`.
+
+  Docs: `concepts/resources.md`, `build/send-files-with-a-message.md`, `reference/resources.md`, `reference/client.md`, `reference/http-api.md`.
+
+- d68c099: A generator's model call now gives up when the model sends nothing for 4 minutes, before its first output or between outputs (or before an unstreamed call returns), and fails the turn with a `timeout_error` that names the limit; a fallback list moves to the next model when the stalled one had sent nothing. Set `timeout: { firstChunkMs, chunkMs, stepMs }` on a generator to change a limit, or `timeout: false` for none; a limit past 5 minutes also needs a provider built with its own `fetch` (FIX-861).
+
+  Docs: generators reference (Options: the `timeout` option and its defaults); models concept page (When a model fails: a stall moves a fallback list on before output, and fails the turn after).
+
+- 9a1b278: Plugins can read named files from the folder they are added to (FIX-3174). A new `plugin.json` field, `workingRoot`, maps plugin paths to paths in that folder, for example `{ "workforce/org/skills/": ".agents/skills/" }`. Only `.agents/skills/`, `.claude/skills/` (or paths under them) and `AGENTS.md` may be named; any other path refuses the whole plugin, naming the path, at `add` and at start. The named files are hashed with the plugin's own files under its one enable, so a changed file turns the plugin off ("its files changed since it was added") until it is added again with a yes on a terminal, or turned on from the Plugins screen. `add` with no terminal and `init --trust` never re-enable it. A link on the way is refused and never followed. Such a plugin is added to a folder's `.flow-state/` only, never the user scope. `add` and the Plugins screen show the working-root files beside the plugin's own (`PluginShown.workingRootFiles`, and `workingRootFiles` on the preview and Turn on answers). A plugin with no `workingRoot` keeps the hash it had.
+
+  The repository's `plugins/` folder holds two such plugins, one folder each: `agents-skills` (skills from `.agents/skills/`, and `AGENTS.md` as the org reference `agents`) and `claude-skills` (skills from `.claude/skills/` only). Pack the folder, then add the archive. A plugin that hires no worker now lends to every worker in the app the org skills its `workingRoot` reads; a plugin's own skill files never lend, so a skills-only plugin you enabled before keeps reaching no one. A skill name that then reaches a worker twice fails the start, naming both copies; when two plugins lend it, the message says to turn one of them off. A reader can tell such a file by `SlotFile.workingRoot`, its path from the working root. A `references/` file read through a plugin's `workingRoot` with no frontmatter (such as `AGENTS.md`) is read under the description "The <name> reference"; a hand-written `references/` or `resources/` file still needs its own.
+
+  `@flow-state-dev/engine/folder` exports `readPluginTree` (the gate's read and enable hash, shared by `add` and the restart put-back), `workingRootRefusal` (the allow-list) and `PluginRefused`.
+
+- 41c8dc7: An evaluator's model call now gives up after 4 minutes and fails the turn with a `timeout_error` that names the limit, instead of waiting on a provider that never answers. Set `timeout: { stepMs }` on an evaluator to change the limit, or `timeout: false` for none (FIX-861).
+
+  Docs: evaluators reference (Options: the `timeout` option and its default).
+
+- 853c6bc: An app can say which models it runs, and which account to try first for one of them (FIX-3430). `createFlowState`'s `models` and `createModelResolver` take `allow`, a list of `maker/model` names: a call for any other model is refused by name before it is made, whoever asks, backup models and `openrouter:…` names included. `allow` can also be a function, asked at each call, for a list that changes while the app runs. `routeFirst` gives a model its own first account, then the rest of `routeOrder`. Set neither and nothing changes.
+
+  `MODEL_LIST` is the list of current models the framework ships, for `allow` or a picker, and `modelKey` compares two spellings of a model's name.
+
+  Workforce's `hire` checks take the app's `routeFirst`, and match a model in either spelling. A `retiredSettings` entry can be `{ name, drops }`, to retire only some of a setting's values.
+
+  Docs: models guide (`allow`, `routeFirst`, `MODEL_LIST`); `createFlowState` reference (`models.allow`, `models.routeFirst`); workforce kit reference (`retiredSettings` entries).
+
+- 4cda6f5: A coding task on Codex or Cursor now starts with one line saying nothing checks what the run reads from outside by itself, such as a pull request comment read with `gh` (FIX-3452). A harness that can't warn its model beside such text lists what in `readsUnchecked` on its harness value (`["the web", "MCP tools"]`), and the harness manager adds the line. Docs: the Codex and Cursor pages.
+- 54f0930: A flow's `tools: { defaults: { retry, timeoutMs } }` now applies to every tool call in the flow, where it used to reach only a generator that was itself an action's or another entry's block (FIX-1584). If your flow sets these defaults, tool calls in a generator inside a sequencer, a router or another generator's tool now retry and time out too. Setting `tools` also no longer sends a mixin's `context` entries to the model twice or drops a generator's `.connectOutput()` mapper.
+
+  Docs: the Flows reference's `tools` row lists the entry blocks the defaults reach; it is every generator that runs in the flow. The Generators (`flowTools`) and Webhooks (action policy) references say the defaults merge into a generator; the merge happens at the tool call.
+
+- cf8632d: A coding agent never runs on a key you keep for direct model calls (FIX-3430). Claude Code, Codex and Cursor each run on their own sign-in or their own key, and the direct keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `OPENROUTER_API_KEY`, `AI_GATEWAY_API_KEY` and the other providers') are left out of the process they start in, also when your `env` names one.
+
+  **If Claude Code ran on `ANTHROPIC_API_KEY`, act once:** sign in with `claude`, or set the new `CLAUDE_CODE_API_KEY`. A key set there is used ahead of a sign-in. `FSD_CLAUDE_CODE_AUTH` is gone, and a server that still sets it is told to remove it.
+
+  Removed from `@flow-state-dev/claude-code`: the `defaultAuth` option and the exports that read `FSD_CLAUDE_CODE_AUTH`. Added to `@flow-state-dev/core/harness`: `DIRECT_API_KEY_NAMES` and `withoutDirectApiKeys`, and `parseHarnessPass` also returns the direct keys it was given, in `direct`.
+
+  A `cursorAgent` given no `env` runs inside your server's own process, so nothing can be left out there: set `env`.
+
+  Docs: Claude Code harness page (Sign-in: `CLAUDE_CODE_API_KEY`, no `defaultAuth` or `FSD_CLAUDE_CODE_AUTH`); environment reference (add `CLAUDE_CODE_API_KEY`, remove `FSD_CLAUDE_CODE_AUTH`); harness runs reference (which keys a run gets).
+
+- 354c6ec: `createModelResolver` and `createFlowState`'s `models` take `routeOrder` (who is asked to serve a model: your own key, OpenRouter, Vercel) and `backupModels`, so a call whose account is out of budget moves to the next one, and the answer's `fellBackFrom` says what it moved on from (FIX-3430). A list of models now moves on only when a provider is spent, unavailable, unreachable, doesn't have the model or rejects the key; a bad request or a policy block stops at once instead of going to the next model.
+- 7c58d74: A comment, review or issue from someone the user hasn't listed as trusted can have the team read the project, file tasks, tell a teammate, ask the user and report progress, and nothing else (FIX-2686). Every other tool is off on the turn it wakes, web lookups and a plugin's tools included, by webhook or poll. The limit follows the work: a task it files, a teammate it tells, the turn that hears the task end, and a restart. The user's own reply is an ordinary turn, with every tool.
+
+  - **Coding tasks.** A task filed from such a turn for a worker whose tools nothing limits, such as a coding agent, waits for the user's yes, on an approval that shows the whole task. Such a turn can't message a coding agent.
+  - **Trusted reviewers.** On GitHub, a comment isn't limited when everyone who wrote or last edited it is on the trusted reviewers list. It arrives without the pull request's title, which someone else may have written. Hiring, firing and changing the list still wait for the user. A check result, or anything GitHub can't confirm, is limited.
+  - **Memory.** Nothing is remembered from a limited turn, then or on the user's next one.
+  - **Your own worker flows.** The limit comes with the shared worker tools (`workerTurnTools`). A flow whose model step doesn't use them runs no turn on such a message: it lands as a line in the conversation.
+
+  A provider passed to `defineSubscriptionServiceFlow` says whom the user trusts with the new `trusts(event, entry, ctx)`. Without it, everything it delivers is limited. `SubscriptionEvent` gains `words`, which names who wrote a text. The internal events provider trusts its own.
+
+  A generator's `disabledTools` also takes `{ except: [names] }`, which turns off every tool but those, and a mixin's preset can carry `disabledTools`.
+
+  A task filed on a turn a webhook started now runs. Before, it never did.
+
+  The `wakes` table of the SQLite and Postgres stores gains an `origin` column. A database made before this is refused at start, naming the column: start with a new one.
+
+  Docs: the _Outside text_ page (what a turn woken by outside text can do), the generator page (`disabledTools`' `except`), `packages/workforce/README.md` (`trusts`, the short list of tools), `packages/memory/README.md` (turns it leaves out).
+
+- 4cda6f5: Text from outside can be checked for attempts to misuse the agent that reads it (FIX-3452). Build one check with `utility.outsideTextCheck({ model: "typesafe-ai/jev" })` and pass it as `outsideText` to `operatorGitHub`, `fetch`, `search`, `crawl`, `createBashTool`, `createMcpManager`, `claudeCodeAgent` or `claudeCodeHarness`. A flagged text still arrives, with a warning beside it, and the conversation gets an `outside-text` line naming its source, author and score. When no model can answer, the text arrives marked as not checked. Without the option nothing is checked and nothing is said. Workstation turns it on for everyone. It is a warning, not a limit on what an agent may do: files in a checkout, output a command saved to a file, a command Claude Code leaves in the background or watches, and provider-run web search are not checked. Docs: new page `build/outside-text`, after Human in the loop; the fetch, search, crawl, bash and MCP tool pages; the Claude Code page; the core, tools and workforce READMEs.
+- 31b8225: `.race()` now stops the blocks that lost (FIX-3400): once a block wins, `ctx.signal` aborts in every other block of the race and in the blocks and background work it started, so a losing model call or fetch that takes the signal ends early. The winner's own `.sideChain()` work goes on. A loser that throws on the abort shows as failed in the trace; the race still returns the winner's output.
+
+  Docs: the Sequencer methods reference's `.race()` entry: what stops when a block wins, and that the step still waits for every started block to settle.
+
+- f18e0de: `settleHarnessToolItem` from `@flow-state-dev/core/harness` takes `isError` instead of `error`, and uses the result's `output` as the error message (FIX-3400). `harnessToolErrorText` is that text, for an item you build yourself.
+- 3efc5a5: `sessionTitleGenerator` takes `once: true`, for a session whose user can name it too (FIX-3168). It titles an untitled session with its topic, such as "Trip Planning", and then leaves it alone: a session with a title costs no call, a name the user gives while one is being written stands, and messages that don't say what the session is about, such as a greeting, leave it untitled for the next turn. Without it, every run may improve the title, as before.
+
+  Docs: utility blocks reference (`sessionTitleGenerator`'s `once`).
+
+- 1f57d63: Settings in Workstation says beside each key how many tokens you used of it in the last 30 days (FIX-3430). Each call counts to the provider and key that served it, a failed call that reported tokens included, and so do calls no teammate made: a helper's, or a plugin's. A replaced key starts a count of its own. Only the last four characters of a key are stored. Tokens used before this version are shown as not placed on a key.
+
+  Workforce's `workerUsage` view now answers `accounts` beside `workers`: tokens per provider and key, and per harness. `readWorkerUsage` returns `{ workers, accounts }`, not the workers' list alone. With the workforce kit installed, the flows of every kit in the app count what they use; a flow you pass in the app's own `flows` is counted only when its session holds the hook, as before.
+
+  A model result and a stream's last chunk carry `account`, the provider and key ending that served them. A kit's installation can hold `everyFlow`, a change made to each flow the app's kits install. The admin kit's keys view gives each set key's `ending`.
+
+  Docs: Workstation settings page (tokens beside each key); workforce usage guide (`accounts`, `readWorkerUsage`'s new shape); kits guide (`everyFlow`); models guide (`account` on a result).
+
+### Patch Changes
+
+- da6920a: A coding run's pull request now stacks on the open pull request its work builds on, and says what it did (FIX-3541).
+
+  - **Stacked pull requests.** A run's branch may hold an open pull request's head commit that its base lacks, or a tip of that pull request's branch the run fetched before it moved on. Then the pull request opens into that pull request's branch, into whatever base that one asks for, and the nearest one wins when several are stacked. Its description adds "Stacked on #N: merge it after #N." When GitHub can't be asked which pull requests are open, it opens into the base, and its description says so.
+  - **Landing again.** A later landing pushes to the run's own stacked pull request (`LandTarget.ownPullRequests`) in preference to one into the base, even after the pull request below has closed. Just before opening one, a pull request already open from the run's branch, into any base, is used instead of opening a second.
+  - **Titles.** An accepted run's pull request is titled by the `Title:` line the run opens its last message with, else its one commit's subject, else the task's title, else the goal's first line. A title that has to be shortened is cut at a word and ends with `…`.
+  - **The task's issue.** The issue a task names (its checked `issue`) is kept at the end of the title, as `(ENG-142)`, when the title doesn't already name it, so a cut never drops it. The description refers to it as `Refs ENG-142` (`Refs #12` for a bare number), which links it without closing it. An issue the goal only mentions is never named.
+  - **The repository's format.** When the run's checkout has a pull request template (`pull_request_template.md` in `.github/`, the root or `docs/`), the run's report goes under the template's headings: what changed under a summary heading, the task under a why heading, its checks under a testing heading, and the issue under an issues heading. A section nothing answers keeps the template's text, and a checklist stays unticked. With no template, the report goes under plain headings. With no report, the description is the task as asked, as before. A template is never read through a link.
+  - **What a run is told.** A worktree run is told its commits are pushed for it: to the task's pull request while it is open, otherwise into a new one. Its report must say that, never that nothing is pushed. The note that wakes it with news on its pull request no longer tells it to push.
+  - **`pullRequestNumberOfKey(key)`** (`@flow-state-dev/core/harness`) reads the number back from a `pullRequestKey`, or `null` when the key ends in no positive whole number.
+  - **Workstation:** `WORKSTATION_GITHUB_REVIEWERS` stops the start, naming `GITHUB_REVIEWERS`. Nothing reads that name, so a reviewer listed only there was never heard on a coding run's pull request.
+
+- de92161: A streamed reply the provider cut off (the AI SDK's finish reason `interrupted`: the stream ended with no completion signal) no longer completes as if it were whole (FIX-3436). A generator's step clears the half answer and asks once more; a fallback list applies its own retry rules; otherwise the turn fails with `provider_unavailable_error`, its message naming the cut-off. A reply that stopped at `maxTokens` or at the provider's content filter still completes, and its `message` item now carries `finishReason: "length"` or `"content-filter"`. The field is absent on a normal reply and never sent to a model.
+
+  A provider error reported while a reply streams is now classified by its cause: a 5xx or 529 is `provider_unavailable_error`, a 429 `rate_limit_error`, a timeout `timeout_error`, each retryable, where it was `execution_error`. A fallback list that failed on every model this way gets the same code.
+
+  Docs: reference/generators.md (A model call that fails partway; the `maxTokens` row), reference/items.md (the `message` item's `finishReason`), reference/errors.md
+
+- 383b010: In a fallback list (an intent, a generator's model array, or a model named while `routeOrder` is set, which is a list of its routes), `retryPolicy.maxAttemptsPerModel` is now the whole number of calls a failing model gets (FIX-3379). That holds on `generate` and on a stream before output, and mid-answer on the step-by-step path a generator drives. The AI SDK's own retries and the one mid-answer retry no longer run under the list's, so the default of 2 means 2 calls, not 6. A streamed retry clears the half answer first. The list's wait honours the provider's retry-after; one that asks for longer than `maxDelayMs` moves to the next model at once. A list of one model fails after `maxAttemptsPerModel` calls, so raise it if you relied on the hidden retries. A model that is not in a list keeps its retries as before.
+
+  Docs: reference/models.md (Fallback and retry, Lookups), reference/errors.md, reference/generators.md
+
+- f6c8a58: A model id that names a version only OpenRouter has, such as `google/gemma-4-31b-it:free`, is now asked of OpenRouter alone when an app sets `routeOrder` (FIX-3559). Before, a maker's key was asked first, and a refused call went on to the other accounts, which don't have that model. With no OpenRouter account in the order, no call is made.
+- aa6d125: A generator turn on Claude Fable 5.1 or 5.2, Opus 5.5 or 5.6, or Sonnet 5.5 or 5.6 no longer fails when its prompt, context or tools change between tool-loop steps (FIX-3437). After such a change the model thinks again, which can use more output tokens.
+- eec6b94: A question a worker asked can now end without an answer, and a finished task no longer makes a worker repeat itself (FIX-3459).
+
+  - A question asked with `askUser` outside a task has a Skip button. The worker is told it was skipped, and goes on without the answer. In your own blocks, `ctx.suspendForUser({ kind: "input", optional: true, ... })` does the same and returns `{ cancelled: false, skipped: true }` when the user skips.
+  - Tell a worker that its question is no longer needed and it withdraws it, with a new tool, `cancelQuestion`. The tool is offered only on a turn your own message started, while a question in that conversation waits, and reaches no other conversation's questions.
+  - When a task's ending starts a worker's turn, the result now says that you sent nothing new, so the worker reports the result instead of answering your earlier message again.
+
+- 6f10f68: The queue no longer runs a turn again once it called a tool (FIX-3476, FIX-3497). A job that failed with a retryable error ran the whole turn again from its start, up to `retry.attempts` times, so a tool that had finished ran again too. Such a job now fails at once, with the same error code and message, and goes to the dead-letter queue if there is one. A tool from `providerTools` counts too, from the moment it starts. A tool the provider runs itself counts only once its result came back, in a generator that shows its items. A turn that called no tool still gets its attempts. It applies to every retryable error, one you throw yourself included. A step that does its work outside a tool still runs again: guard it with `ctx.runOnce`.
+
+  Docs: reference/background-work.md (Retry and dead letter, the Retried and Not retried rows), build/background-jobs-bullmq.md (A retry while the client reconnects), reference/errors.md (Which errors are retried, the BullMQ row)
+
+- af4fbf4: A turn whose provider refused every try now fails with the documented code: `rate_limit_error`, `timeout_error` or `provider_unavailable_error`, each `retryable` (FIX-3466). It was `execution_error`, not retryable, once the AI SDK had used up its own retries, which is how most rate limits and outages end a turn. A provider that can't be reached, or a connection lost mid-answer, is `provider_unavailable_error` too. A turn on the BullMQ queue that fails this way now gets the job's remaining attempts, unless it called a tool. An account out of budget is `execution_error`, not retryable, also where its 429 was called `rate_limit_error` before.
+
+  `isRetryableError` agrees with the rule a model list moves on by: an error with only a 408 or any 5xx status, a dropped connection or an unknown host is retryable, and an account out of budget is not, even when its 429 says so.
+
+  Docs: reference/errors.md (Models and tools), reference/models.md (What is retryable)
+
+- 98336be: A provider's `retry-after` given as an HTTP date is now read as the time left until that date (FIX-3456), alongside the seconds and `retry-after-ms` forms. A fallback list waits that long before calling the model again, or moves on at once when it is longer than `maxDelayMs`. A date already past means no wait. Docs: reference/models.md (Fallback and retry).
+- 664355e: A coding run that stops because Claude Code refused one of its calls with no one to ask now waits for a go-ahead instead of showing as done (FIX-3531). Claude Code's refusal text tells the model "the user doesn't want to take this action" and to stop, though a permission mode decided. The run's handle lists such calls in `declined`, with what refused each, and a harness manager holds the task on a question that names the call and the decider. Answering resumes the same session. Permission rules are unchanged.
+- ee0f09a: A worker whose own model was turned off, or that no key reaches, now answers on its flow's default model instead of failing (FIX-3495). This happens when the app's resolver orders routes, which an `allow` list needs. The worker's saved setting stays as it is. In Workstation, the line under the reply names the model that was passed over and says where to change it: turn it on in Settings under _Enabled models_, or pick another model in _Edit teammate_.
+
+  A worker with the `hire` tool is told, on each turn, which models a hire can name now: the ones the app lists that a key or gateway reaches. A refused hire offers those, not the whole list. Workstation's lead teammate names a model on a hire only when the user asks for one.
+
+  `NOT_ALLOWED`, the reason a call for a model the app doesn't allow is passed over with, is exported from `@flow-state-dev/core/helpers`.
+
+- 42dfbfa: A coding run stopped for silence now says what it was on, in the task's error and in the next attempt's "Why the last attempt stopped": its last step and the last thing it said, each when it has one, as in `No output from Claude Code for 20 mins; stopped. Its last step: Running gh pr checks 7229. It last said: Polling CI in the background…`. A session turn stopped for silence ends the same way (FIX-3569).
+
+  A coding run whose pull request's failed checks reach its task is told not to wait on CI: end its turn with GitHub's checks reported as pending. A follower says so with the new `PullRequestFollower.wakesOnFailedCheck`, which `githubTrustedReviewers().follow` sets, since its screen passes every failed check. A plain `followPullRequest` doesn't set it: its sender screen drops a check from a bot the service doesn't trust, such as `github-actions`, so its runs are promised nothing. `PromptRunContext.wakesOnFailedCheck` carries it to a mode's own instructions.
+
+  Docs: the harness runs reference, where it gives the silence stop's words; the kits and harness runs references on `onPullRequestRecorded`, for which follower turns the line on.
+
+- da7293a: An evaluator that runs past its time limit no longer moves every other call off its account for five minutes (FIX-3430). Only the evaluator's own model is passed over there.
+- aa20a8e: A worker that needs what a teammate holds, such as an issue in Linear, puts a question to that teammate. Before, a worker with no `delegates:` tried to file a task, was refused, and told the user the teammate wasn't available. Its prompt, the `askSession` tool and the refusal of such a task now all say to use `askSession`. A worker whose teammates all take its tasks is told nothing new, and still files lookups as tasks.
+
+  A worker answering a question, or told something with `tell` on the board it shares with the sender, can no longer change anything in a connected service. That turn is given only the connector's tools that read, even when the user lets a changing tool run without asking. A change has to be filed as a task. Which tools read is what the service itself says (`readOnlyHint`), so this is as good as the service's own marks; a tool the user turned off or wants to approve stays that way. Tools a plugin gives its worker without `defineConnector` aren't held to this. FIX-3589
+
+- 3ac22ee: An Anthropic model named with a dot, as the gateways list it (`anthropic/claude-sonnet-5.6`), now reaches Anthropic in its own spelling (`claude-sonnet-5-6`) when the app sets no `routeOrder` (FIX-3468). It worked only with an order set. The rewrite now changes the version alone, so a Bedrock id such as `us.anthropic.claude-…` on a provider registered as `anthropic` keeps its other dots. A pinned name (`anthropic:…`) is still sent as typed.
+
+  Docs: reference/models.md (Model strings: "The id reaches the provider or gateway exactly as written" no longer holds for the version in an Anthropic name), concepts/models.md (the paragraph on `model`)
+
+- 141389c: A block with two or more `.connectOutput()` calls raises `blockCompleted` once, with the output its `execute` returned (FIX-3400). It raised the point once per `.connectOutput()`, so its fills ran again on a mapped value they were not written for.
+
+  Docs: none.
+
+- 9624bf3: A pull request link with a broken host is no longer read as a pull request (FIX-3464). `pullRequestRefFromUrl("https://www./example.com/repo/pull/7")` returned a `url` that a browser opens at `example.com`; it is now `null`.
+- 36f1eb1: A user can close a session with a worker without losing it (FIX-3168): `closeSession(sessionId)` on the workforce client marks it, each entry of `workerSessionsViewRef()` says whether it is `closed`, and `send` opens a closed one again. The view's `waiting` is removed: read what waits on the user in each session from `inboxViewRef()`.
+- 56bd242: Workstation runs your own Claude Code and Codex when they are newer than the ones it carries (FIX-3571), so Settings → Coding lists new models, and tasks can run on them, as soon as those apps update. It looks for `claude` and `codex` on your PATH and in `~/.local/bin`, and keeps its own copy when yours is older, is a prerelease, has another major version, or can't say its version. A version newer than ours is one we haven't tested. In an app of your own, turn it on with `claudeCodeHarness({ preferInstalled: true })` and `codexHarness({ preferInstalled: true })`; it is off by default.
+
+  Docs: `preferInstalled` on the Claude Code and Codex harness pages; which copy runs, on the Workstation settings page (Coding: Models).
+
+- af9dcfb: Removing finished worktrees in bulk no longer takes files you made by hand that git ignores (FIX-3505). Workstation's automatic removal and `fsdev worktrees --remove-merged` both keep a worktree that holds one, such as a design mockup in an ignored `ideas/` folder, and the sweep's report names the file. Only known rebuildable output (`node_modules`, `dist`, `build`, `.next`, `.turbo` and similar) goes with a worktree; an ignored file it can't place, or one it can't read, keeps it. This makes the released `--remove-merged` sweep more cautious: a worktree it used to remove with such a file in it is now kept. A deliberate `fsdev worktrees --remove <dir>` still takes the ignored files with the worktree.
+
+  `removeMergedWorktrees` takes `rebuildable`, folders your app writes and makes again that may go too (`--remove-merged` passes a run's own files, `.flow-state/data/harness-manager`, spelled by core's new `HARNESS_MANAGER_DIR`), and checks again under the host's locks just before removing, reporting the file it found as `hand-made-ignored`.
+
+  A host's `remove` now refuses a worktree `git worktree lock` holds, as `locked`, before it stops any process running in it. Before, the processes were stopped and then git refused the removal, on every sweep. `ListedWorktree` has a new `locked` field, and a dry run reports a locked worktree as kept.
+
+- 97d5158: In every conversation in Workstation, an `@` now offers teammates and the things your plugins hold, such as notes (FIX-3580). Pick one, and its text goes to the teammate with your message, and the message keeps a link that opens it. ⌘K finds the same things by name. A plugin offers its items with the new `mentions` slot: a title, the page that opens one, and two views, one to find them and one to read one. Those views need a flow that holds only resources marked `userVisible`; otherwise Workstation turns the plugin off at its start and says why. `UseInConversation` from `@flow-state-dev/workstation/plugin-ui` puts _Use in a conversation_ on an item's own page.
+
+  A message's file can carry a `source` (`FileSource`: `page`, `item`, `title`) that says which of an app's own items it was made from. The DevTool marks a session's resources that aren't `userVisible` as internal.
+
+  Docs: apps/docs/docs/catalog/starters/teammates-plugins.md lists the `mentions` slot and `UseInConversation`, with one example of the two views in a flow of their own.
+
+- e2af370: A tool with a `mapModelOutput` mapper now reads the same to the model on later turns as it did when it ran, where history sent the tool's raw output before (FIX-3400).
+
+  Docs: the Generators reference's `mapModelOutput(mapper)` row can say the model reads the mapped string on later turns too.
+
+- c339072: A plugin's own model call can run on the model the team uses (FIX-3418). In Workstation, a flow's `model: "intent/chat"` is the model chosen in Settings, or by `WORKSTATION_MODEL`, and `"intent/utility"` is the small model for helper calls. Settings can now choose the model for helper calls and for `"intent/plan"`, `"intent/synthesize"`, `"intent/code"` and `"intent/reason"`; one left empty uses the team's model. Before, both failed with "No model is configured", and so did a teammate reading another teammate's conversation. A Google key now reaches Google's models directly. When no key reaches a model, the error names the key that is not set.
+- 2e1b3ec: `defineResource`, `defineResourceCollection` and `defineProjectedResourceCollection` take `userVisible: true`, which says that users may be offered the resource in a list or a search (FIX-3580). Without it a resource is internal, such as memory or an index. It changes no permission. The debug list of stored resources reports it as `userVisible`. Docs: the resources reference.
+- ed7e95c: Adding a link that's already there keeps one (FIX-3534). On a resource with `edges`, `edges.add` with the same `from`, `to` and `type` as an active edge returns that edge unchanged and stores nothing, even when two requests add it at once. To change its `confidence`, `validFrom` or `source`, supersede it and add it again. Docs: the resources guide (`edges`).
+- a006454: A tool's `mapModelOutput` runs once per call (FIX-3465). It ran a second time to build the model's next step, so a mapper whose answer changes, such as one that includes the time, told the model one thing in the turn that called the tool and another on every later turn. The model now reads the text recorded on the call's `tool_output` item. A model that runs its own tool loop still asks for the text again.
+- 244d8f9: A generator's `block_trace` row now always says what the call spent and which model answered (FIX-869). Before, `modelUsage` or `model` was missing for a generator that ran in a sequencer or a router, was called as a tool, or failed after its model had answered. The DevTool's usage totals now include those calls.
+- Updated dependencies [3786ce5]
+- Updated dependencies [de92161]
+- Updated dependencies [6d7af91]
+- Updated dependencies [97d5158]
+- Updated dependencies [354c6ec]
+- Updated dependencies [7c58d74]
+- Updated dependencies [2e1b3ec]
+  - @flow-state-dev/contracts@0.7.0
+
 ## 0.8.0
 
 ### Minor Changes

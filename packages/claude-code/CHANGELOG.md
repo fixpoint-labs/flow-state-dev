@@ -1,5 +1,98 @@
 # @flow-state-dev/claude-code
 
+## 0.7.0
+
+### Minor Changes
+
+- d0bb753: Settings → Coding lists each coding agent's current models again (FIX-3570). Claude Code and Codex list only the models their installed version knows, so both move up: `@flow-state-dev/claude-code` now needs `@anthropic-ai/claude-agent-sdk` `>=0.3.358 <0.4.0`, and `@flow-state-dev/codex` needs `@openai/codex-sdk` exactly `0.180.0`. An app that installs either itself must update it, or the block refuses to start and says which version to install. Cursor's whole list now shows: a list over 64 KB was cut short and lost, which left only Composer 2.5. A Codex run that takes several turns reports the tokens of all of them, not of the last alone. A Codex run still refuses a request to leave its sandbox unless the host sets `thread.approvalPolicy`: Codex 0.180 stopped refusing by itself, so the block now asks for it. The first choice in each menu reads "Its own default (Opus 5.6)", so it no longer looks like a second copy of that model.
+
+  Docs: the two version numbers in `packages/codex/README.md`, `apps/docs/docs/catalog/harnesses/codex.md` and `apps/docs/docs/reference/harness-runs.md`.
+
+- 56bd242: Workstation runs your own Claude Code and Codex when they are newer than the ones it carries (FIX-3571), so Settings → Coding lists new models, and tasks can run on them, as soon as those apps update. It looks for `claude` and `codex` on your PATH and in `~/.local/bin`, and keeps its own copy when yours is older, is a prerelease, has another major version, or can't say its version. A version newer than ours is one we haven't tested. In an app of your own, turn it on with `claudeCodeHarness({ preferInstalled: true })` and `codexHarness({ preferInstalled: true })`; it is off by default.
+
+  Docs: `preferInstalled` on the Claude Code and Codex harness pages; which copy runs, on the Workstation settings page (Coding: Models).
+
+- cf8632d: A coding agent never runs on a key you keep for direct model calls (FIX-3430). Claude Code, Codex and Cursor each run on their own sign-in or their own key, and the direct keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `OPENROUTER_API_KEY`, `AI_GATEWAY_API_KEY` and the other providers') are left out of the process they start in, also when your `env` names one.
+
+  **If Claude Code ran on `ANTHROPIC_API_KEY`, act once:** sign in with `claude`, or set the new `CLAUDE_CODE_API_KEY`. A key set there is used ahead of a sign-in. `FSD_CLAUDE_CODE_AUTH` is gone, and a server that still sets it is told to remove it.
+
+  Removed from `@flow-state-dev/claude-code`: the `defaultAuth` option and the exports that read `FSD_CLAUDE_CODE_AUTH`. Added to `@flow-state-dev/core/harness`: `DIRECT_API_KEY_NAMES` and `withoutDirectApiKeys`, and `parseHarnessPass` also returns the direct keys it was given, in `direct`.
+
+  A `cursorAgent` given no `env` runs inside your server's own process, so nothing can be left out there: set `env`.
+
+  Docs: Claude Code harness page (Sign-in: `CLAUDE_CODE_API_KEY`, no `defaultAuth` or `FSD_CLAUDE_CODE_AUTH`); environment reference (add `CLAUDE_CODE_API_KEY`, remove `FSD_CLAUDE_CODE_AUTH`); harness runs reference (which keys a run gets).
+
+- 4cda6f5: Text from outside can be checked for attempts to misuse the agent that reads it (FIX-3452). Build one check with `utility.outsideTextCheck({ model: "typesafe-ai/jev" })` and pass it as `outsideText` to `operatorGitHub`, `fetch`, `search`, `crawl`, `createBashTool`, `createMcpManager`, `claudeCodeAgent` or `claudeCodeHarness`. A flagged text still arrives, with a warning beside it, and the conversation gets an `outside-text` line naming its source, author and score. When no model can answer, the text arrives marked as not checked. Without the option nothing is checked and nothing is said. Workstation turns it on for everyone. It is a warning, not a limit on what an agent may do: files in a checkout, output a command saved to a file, a command Claude Code leaves in the background or watches, and provider-run web search are not checked. Docs: new page `build/outside-text`, after Human in the loop; the fetch, search, crawl, bash and MCP tool pages; the Claude Code page; the core, tools and workforce READMEs.
+- 1f57d63: Settings in Workstation says beside each key how many tokens you used of it in the last 30 days (FIX-3430). Each call counts to the provider and key that served it, a failed call that reported tokens included, and so do calls no teammate made: a helper's, or a plugin's. A replaced key starts a count of its own. Only the last four characters of a key are stored. Tokens used before this version are shown as not placed on a key.
+
+  Workforce's `workerUsage` view now answers `accounts` beside `workers`: tokens per provider and key, and per harness. `readWorkerUsage` returns `{ workers, accounts }`, not the workers' list alone. With the workforce kit installed, the flows of every kit in the app count what they use; a flow you pass in the app's own `flows` is counted only when its session holds the hook, as before.
+
+  A model result and a stream's last chunk carry `account`, the provider and key ending that served them. A kit's installation can hold `everyFlow`, a change made to each flow the app's kits install. The admin kit's keys view gives each set key's `ending`.
+
+  Docs: Workstation settings page (tokens beside each key); workforce usage guide (`accounts`, `readWorkerUsage`'s new shape); kits guide (`everyFlow`); models guide (`account` on a result).
+
+### Patch Changes
+
+- d526240: `claudeCodeAgent` and `claudeCodeHarness` take `readTools` (FIX-3549): tools the host vouches change nothing outside the run, served to a `read-only` run, which otherwise has no shell and no network. The host is the judge of "reads only". A run at any other level is handed `mcpTools` alone, as before.
+- 664355e: A coding run that stops because Claude Code refused one of its calls with no one to ask now waits for a go-ahead instead of showing as done (FIX-3531). Claude Code's refusal text tells the model "the user doesn't want to take this action" and to stop, though a permission mode decided. The run's handle lists such calls in `declined`, with what refused each, and a harness manager holds the task on a question that names the call and the decider. Answering resumes the same session. Permission rules are unchanged.
+- f18e0de: A Claude Code tool or sub-agent that fails with content blocks keeps those blocks as its item's error message, instead of `[object Object]` (FIX-3400). That message is what the UI shows and what a later model turn reads.
+- Updated dependencies [da6920a]
+- Updated dependencies [fa896c5]
+- Updated dependencies [2189e5d]
+- Updated dependencies [a83d72e]
+- Updated dependencies [bd1d6dc]
+- Updated dependencies [de92161]
+- Updated dependencies [383b010]
+- Updated dependencies [f6c8a58]
+- Updated dependencies [71c47a9]
+- Updated dependencies [aa6d125]
+- Updated dependencies [4a09c9a]
+- Updated dependencies [eec6b94]
+- Updated dependencies [6f10f68]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [98336be]
+- Updated dependencies [664355e]
+- Updated dependencies [216d15e]
+- Updated dependencies [ee0f09a]
+- Updated dependencies [42dfbfa]
+- Updated dependencies [da7293a]
+- Updated dependencies [d68c099]
+- Updated dependencies [0521a20]
+- Updated dependencies [aa20a8e]
+- Updated dependencies [9a1b278]
+- Updated dependencies [3ac22ee]
+- Updated dependencies [41c8dc7]
+- Updated dependencies [853c6bc]
+- Updated dependencies [141389c]
+- Updated dependencies [9624bf3]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [6aa1e8f]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [56bd242]
+- Updated dependencies [195771b]
+- Updated dependencies [af9dcfb]
+- Updated dependencies [54f0930]
+- Updated dependencies [cf8632d]
+- Updated dependencies [51fadb2]
+- Updated dependencies [97d5158]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [7c58d74]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [c339072]
+- Updated dependencies [31b8225]
+- Updated dependencies [a31e9ce]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [f18e0de]
+- Updated dependencies [ed7e95c]
+- Updated dependencies [3efc5a5]
+- Updated dependencies [1f57d63]
+- Updated dependencies [a006454]
+- Updated dependencies [244d8f9]
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/workspace@0.8.0
+
 ## 0.6.0
 
 ### Minor Changes

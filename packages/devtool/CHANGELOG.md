@@ -1,5 +1,93 @@
 # @flow-state-dev/devtool
 
+## 0.6.0
+
+### Minor Changes
+
+- d174e8d: The DevTool's action form shows only what it sends (FIX-3477). It opens on the fields an action requires and lists the optional ones by name: pick one to add it, and take it off again with its ×. A field that isn't on the form isn't sent, so the server's own default applies. Text boxes grow as you type, Enter sends and Shift+Enter starts a new line. The forms on the Tasks tab work the same way.
+
+  Docs: build/debug-a-run.md (sending an action from the DevTool: required fields first, adding an optional one, the JSON view)
+
+- d724a93: The DevTool has a Coordination tab: how a session worked with others, request by request (FIX-3474). Each request is a band with a lane per worker. Opening one shows what it handed over, the messages it sent and got, and the results that came back, in order. It reads every session this one started, however many there are, and the user's message log where the flow lets a browser read it. What can't be tied to a request is shown as such.
+
+  A dispatched request's `metadata.dispatch.from` now also carries `requestId`, the request that sent it. Requests stored before this have none.
+
+  Docs: build/debug-a-run.md (a Coordination section: bands, lanes, the filters, opening the other session, and that it reads when opened, when the session moves on and on Refresh), reference/background-work.md (the `metadata.dispatch` table's `from` row: add `requestId`)
+
+### Patch Changes
+
+- 14d24a2: A failed call says what the server said (FIX-3400).
+
+  `ClientHttpError.message` is now the server's own words: the answer's `message`, else its `error`. It says "Request failed (409)" only when the answer has neither. Screens that show a failed read used to show the bare code, such as `not_readable`, even when the server also sent a sentence. `status` and `body` are unchanged, so code that branches on them keeps working; code that matches on the old message text should read `status` instead. A refused stream's `body` is now parsed JSON, like every other call's.
+
+- 97d5158: In every conversation in Workstation, an `@` now offers teammates and the things your plugins hold, such as notes (FIX-3580). Pick one, and its text goes to the teammate with your message, and the message keeps a link that opens it. ⌘K finds the same things by name. A plugin offers its items with the new `mentions` slot: a title, the page that opens one, and two views, one to find them and one to read one. Those views need a flow that holds only resources marked `userVisible`; otherwise Workstation turns the plugin off at its start and says why. `UseInConversation` from `@flow-state-dev/workstation/plugin-ui` puts _Use in a conversation_ on an item's own page.
+
+  A message's file can carry a `source` (`FileSource`: `page`, `item`, `title`) that says which of an app's own items it was made from. The DevTool marks a session's resources that aren't `userVisible` as internal.
+
+  Docs: apps/docs/docs/catalog/starters/teammates-plugins.md lists the `mentions` slot and `UseInConversation`, with one example of the two views in a flow of their own.
+
+- Workstation can show the DevTool (FIX-3449). Turn on _Show the DevTool_ under Settings, Developer (`workstation.devtool`, or `WORKSTATION_DEVTOOL`), and restart: it has a tab of its own on the left, and `openPage("devtool", sessionId)` opens it on one session. Off by default. Its Resources and Suspensions views read everything the server holds, so they work only on a loopback server with no sign-in and no proxy.
+
+  An app's `start` hook can read `opened.local`, true on such a server. `fsdev dev --watch` serves another `.html` page at an app's root, as built pages do. `DevToolPanel` takes `defaultTheme`, the theme it opens in until the viewer picks one, and opens with a narrower detail column where the page is too narrow for the full one.
+
+- Updated dependencies [3786ce5]
+- Updated dependencies [da6920a]
+- Updated dependencies [de92161]
+- Updated dependencies [383b010]
+- Updated dependencies [f6c8a58]
+- Updated dependencies [71c47a9]
+- Updated dependencies [226bb84]
+- Updated dependencies [aa6d125]
+- Updated dependencies [eec6b94]
+- Updated dependencies [6f10f68]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [98336be]
+- Updated dependencies [664355e]
+- Updated dependencies [54ece8e]
+- Updated dependencies [ee0f09a]
+- Updated dependencies [42dfbfa]
+- Updated dependencies [da7293a]
+- Updated dependencies [d68c099]
+- Updated dependencies [aa20a8e]
+- Updated dependencies [9a1b278]
+- Updated dependencies [3ac22ee]
+- Updated dependencies [41c8dc7]
+- Updated dependencies [853c6bc]
+- Updated dependencies [141389c]
+- Updated dependencies [9624bf3]
+- Updated dependencies [14d24a2]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [56bd242]
+- Updated dependencies [6d7af91]
+- Updated dependencies [c57fced]
+- Updated dependencies [af9dcfb]
+- Updated dependencies [54f0930]
+- Updated dependencies [cf8632d]
+- Updated dependencies [1cc5e5a]
+- Updated dependencies [6fe9aa3]
+- Updated dependencies [97d5158]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [7c58d74]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [c339072]
+- Updated dependencies [31b8225]
+- Updated dependencies [a31e9ce]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [f18e0de]
+- Updated dependencies [ed7e95c]
+- Updated dependencies [3efc5a5]
+- Updated dependencies [1f57d63]
+- Updated dependencies [a006454]
+- Updated dependencies [244d8f9]
+- Updated dependencies [ad2ea49]
+  - @flow-state-dev/contracts@0.7.0
+  - @flow-state-dev/client@0.8.0
+  - @flow-state-dev/react@0.8.1
+  - @flow-state-dev/core@0.9.0
+
 ## 0.5.1
 
 ### Patch Changes

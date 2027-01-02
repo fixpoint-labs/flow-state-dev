@@ -1,5 +1,164 @@
 # @flow-state-dev/app
 
+## 0.2.0
+
+### Minor Changes
+
+- a6bf6fe: A plugin Workstation can't start with is turned off, and everything else starts. Before, one such plugin, built against an older FSD for instance, stopped the app. Its files, settings and data are kept. The page says which plugins were turned off, and the Plugins screen says why, with **Review and turn on** to try again; installing an updated version turns it on too. A start that fails on anything else still fails, and turns nothing off. FIX-3515
+
+  `startPlugins(from, start)` (`@flow-state-dev/app/host`) gives any app on the app kit the same: wrap the start hook's build in it, and make each plugin's kit through the `instance` it hands over.
+
+- 70d36d9: A model turned on or added under **Enabled models** in Settings can be given to a teammate at once, with no restart (FIX-3440). A restart is still asked for when the same save changes anything else, when the settings file is edited by hand, or when the page wasn't opened from the address Workstation printed at start.
+
+  - `appAdmin` and `opened.admin` take `live: { settings, apply }`: the app's own settings that apply as soon as they are saved through the guarded admin flow (`app-admin-guarded`, action `saveSettings`), which needs the start secret as a restart does. `apply` gets the merged settings after a save that changed only those. A save through `app-admin` still waits for a restart.
+  - The workforce kit's `hire.models`, and `openWorkstation`'s `models`, take a function as well as a list, asked each time.
+
+- 864e0c3: A plugin can name the keys it needs. Under `flowState` in its `package.json`, `keys` lists each one as `{ "name": "NOTES_API_KEY", "title": "Notes", "sentTo": "https://api.notes.example" }`. The install view and `add` say which keys a plugin asks for and where it says it sends them, before anything is turned on. Once it is on, its page under Plugins and the Settings screen both have a place to add, replace and remove the key. The key is kept in the folder's `.flow-state/.env` with the app's other keys, never in `settings.json`, and the plugin reads it from `process.env` after a restart. A name must be in capitals and end in `_KEY`, `_TOKEN` or `_SECRET`, and can't be one the host uses for itself, such as `CRON_SECRET`. The variable is always shown; the title is shown beside it, as what the plugin calls the key. (FIX-3266)
+- 9a1b278: Plugins can read named files from the folder they are added to (FIX-3174). A new `plugin.json` field, `workingRoot`, maps plugin paths to paths in that folder, for example `{ "workforce/org/skills/": ".agents/skills/" }`. Only `.agents/skills/`, `.claude/skills/` (or paths under them) and `AGENTS.md` may be named; any other path refuses the whole plugin, naming the path, at `add` and at start. The named files are hashed with the plugin's own files under its one enable, so a changed file turns the plugin off ("its files changed since it was added") until it is added again with a yes on a terminal, or turned on from the Plugins screen. `add` with no terminal and `init --trust` never re-enable it. A link on the way is refused and never followed. Such a plugin is added to a folder's `.flow-state/` only, never the user scope. `add` and the Plugins screen show the working-root files beside the plugin's own (`PluginShown.workingRootFiles`, and `workingRootFiles` on the preview and Turn on answers). A plugin with no `workingRoot` keeps the hash it had.
+
+  The repository's `plugins/` folder holds two such plugins, one folder each: `agents-skills` (skills from `.agents/skills/`, and `AGENTS.md` as the org reference `agents`) and `claude-skills` (skills from `.claude/skills/` only). Pack the folder, then add the archive. A plugin that hires no worker now lends to every worker in the app the org skills its `workingRoot` reads; a plugin's own skill files never lend, so a skills-only plugin you enabled before keeps reaching no one. A skill name that then reaches a worker twice fails the start, naming both copies; when two plugins lend it, the message says to turn one of them off. A reader can tell such a file by `SlotFile.workingRoot`, its path from the working root. A `references/` file read through a plugin's `workingRoot` with no frontmatter (such as `AGENTS.md`) is read under the description "The <name> reference"; a hand-written `references/` or `resources/` file still needs its own.
+
+  `@flow-state-dev/engine/folder` exports `readPluginTree` (the gate's read and enable hash, shared by `add` and the restart put-back), `workingRootRefusal` (the allow-list) and `PluginRefused`.
+
+- 2694471: Plugin Manager can add a plugin that already exists, from its git address, and turn an installed one on. Ask it, and it puts a card in the conversation: _Show the change_ fetches the plugin or reads its files and lists them, and _Approve and restart_ adds it or turns it on by the hash shown. Nothing is fetched or changed before you press. A git plugin is added to the current folder, and only where the Plugins screen offers a git address too: a server on your own machine that serves you alone. A `.fsd-plugin` file is still added on the Plugins screen. `@flow-state-dev/app/host` exports `admittedRemote`, which judges a plugin's git address, and `usePluginChanges().stage` now resolves with the staged plugin's source. (FIX-3471)
+
+  Docs: `packages/workstation/README.md` (what Plugin Manager can do, and the card's two presses), `packages/app/README.md` (`admittedRemote`, what `stage` resolves with).
+
+- 58ee232: An app that runs from a checkout can offer the plugins in that checkout and keep installed ones up to date (FIX-3551). `opened.updatePlugins(folder)` puts the new versions in before the start loads any plugin, and `opened.admin({ pluginUpdates })` lists, installs and updates them on the page (`useDiscoveredPlugins`, each listed plugin's `standing`, and `setUpdates` and an `{ offered, scope }` source on `usePluginChanges`). Workstation does both: its Plugins page gains a _Discover_ tab, and a plugin installed from there is updated at the next start after a `git pull`, unless its new version asks for a key, a library change, another plugin or the project's files, it was changed on that machine, or its automatic updates are off.
+
+  A plugin that a start turned off is now recorded under `pluginRecords` in `trust.json`; the earlier `broken` list isn't read, so such a plugin shows as off without the reason until the next start that fails on it.
+
+  Docs: apps/docs/docs/reference/plugins.md, packages/workstation's starter page (catalog/starters/teammates.md)
+
+- 745d1ff: A plugin can say what kind it is, with `category` under `flowState` in its package.json: `connectors`, `productivity`, `creative`, `development` or `diagnostics` (FIX-3508). The Plugins page groups plugins by it, Connectors first, and a plugin that names none goes last under Other. Another value is refused. A plugin that names a category doesn't load on an older version, which refuses the key.
+- 81abf70: With no password set, another account on your computer can no longer change the settings or keys of an app that `start` or the desktop app runs (FIX-3246). **Breaking:** if your app has its own page, give its `FlowProvider` `fetcher={withStartSecret()}` from `@flow-state-dev/app/react`, or its saves answer 401; a script sends the text of `.flow-state/data/<app>/start-secret` as the `x-fsd-start-secret` header. Open the app from the address `start` opens or prints: a page opened from an old bookmark shows the settings but can't save them.
+
+  Docs: build/app-from-a-folder.md
+
+- c43b22d: Install several plugins before one restart. _Install plugin_ takes more than one `.fsd-plugin` file at a time, and what you pick waits with your other plugin changes, so you can add more or take one out first. Each plugin's files, libraries and keys are shown, one _Approve and restart_ installs them all, and a file that can't be read is named while the others stay. In `@flow-state-dev/app/react`, `usePluginChanges().stagedInstall` takes the file or git address to stage, and a batch passed to `approve` can hold several of those installs. (FIX-3522)
+
+  Docs: `packages/workstation/README.md` (installing several plugins at once), `apps/docs/docs/reference/plugins.md` (`stagedInstall(from)`).
+
+- 55ef53d: Give a teammate a picture of its own: _Upload a picture_ under _Look_, when you hire or edit it. A plugin's teammates now show the plugin's logo (`flowState.icon`) in place of a bot face, with nothing for the plugin to add; pick a face or a picture for one of them in _Edit_, and _plugin logo_ to go back. A worker file can say `avatar: bot` to keep its bot face. A plugin whose teammates run on a flow of its own lists `avatar` in the flow's settings and `showSettings`, with `icon` and `color`, to have _Edit_ offer the look. `@flow-state-dev/app/host` exports `pluginIcons`, each enabled plugin's icon by plugin name (FIX-3485).
+- Workstation can show the DevTool (FIX-3449). Turn on _Show the DevTool_ under Settings, Developer (`workstation.devtool`, or `WORKSTATION_DEVTOOL`), and restart: it has a tab of its own on the left, and `openPage("devtool", sessionId)` opens it on one session. Off by default. Its Resources and Suspensions views read everything the server holds, so they work only on a loopback server with no sign-in and no proxy.
+
+  An app's `start` hook can read `opened.local`, true on such a server. `fsdev dev --watch` serves another `.html` page at an app's root, as built pages do. `DevToolPanel` takes `defaultTheme`, the theme it opens in until the viewer picks one, and opens with a narrower detail column where the page is too narrow for the full one.
+
+- 1f57d63: Settings in Workstation says beside each key how many tokens you used of it in the last 30 days (FIX-3430). Each call counts to the provider and key that served it, a failed call that reported tokens included, and so do calls no teammate made: a helper's, or a plugin's. A replaced key starts a count of its own. Only the last four characters of a key are stored. Tokens used before this version are shown as not placed on a key.
+
+  Workforce's `workerUsage` view now answers `accounts` beside `workers`: tokens per provider and key, and per harness. `readWorkerUsage` returns `{ workers, accounts }`, not the workers' list alone. With the workforce kit installed, the flows of every kit in the app count what they use; a flow you pass in the app's own `flows` is counted only when its session holds the hook, as before.
+
+  A model result and a stream's last chunk carry `account`, the provider and key ending that served them. A kit's installation can hold `everyFlow`, a change made to each flow the app's kits install. The admin kit's keys view gives each set key's `ending`.
+
+  Docs: Workstation settings page (tokens beside each key); workforce usage guide (`accounts`, `readWorkerUsage`'s new shape); kits guide (`everyFlow`); models guide (`account` on a result).
+
+- 88fc6ec: The Teammates app is now **Workstation**: the package is `@flow-state-dev/workstation` and its command is `flow-state` (FIX-3450). `flow-state init`, `start`, `serve` and the rest do what the old command did, and `flow-state` alone opens the app. "Teammates" is still the word for the agents on your team.
+
+  A setup made under the old name keeps working. The next `flow-state start` renames its settings section and its data folder to `workstation` and asks you to confirm nothing again; `~/Teammates` is still opened while you have no `~/Workstation`. Through 0.x a `TEAMMATES_*` variable is read as the `WORKSTATION_*` one, with a line at start naming it, and a plugin that fills `teammates.*` slots still loads. New plugins fill `workstation.*`.
+
+  - `createAppCli` takes `command`, the word a person types when it isn't the app's name, and `former`, the name an app had before; `openAppFolder` takes `former` too. `init`, `start` and `openAppFolder` rename what the old name left in the folder and in `~/.flow-state/`.
+
+  Docs: Workstation starter page, its plugins page and its deploy page (each now named for Teammates: package, command, variables, slot names, folder), the starters list and Run a starter; the app kit reference (`command`, `former`); redirects from the three old page addresses.
+
+### Patch Changes
+
+- 7c8dbc3: A restart that fails on a setting saved since the last good start now comes back on that start's settings (FIX-3400). Before, the server failed the same way a second time and stayed down. The text that failed is kept in the app's data folder, and the settings page names the settings that went back and that file.
+- 1d2772e: A restart that fails no longer takes back settings that were already in use (FIX-3400). A setting that applied as you saved it, such as a model turned on, stays; only what was saved and still waiting for the restart goes back.
+- b382be6: A bad setting no longer keeps the app down when a plugin is loaded with `link`, or when a plugin's files changed since the last start: the setting is undone and the app starts again (FIX-3400). Linked plugins stay on after a failed restart. `link` also takes a plugin that reads files of the folder, such as `AGENTS.md`; before, that plugin was refused at every start.
+- f3f22c5: A plugin's setting that runs on this machine, saved in the folder, now applies once you confirm it with `flow-state init` (FIX-3490). Before, `init` didn't ask about it and the plugin kept its default. `init` now shows each such value and asks, and `doctor` says when one is waiting. A value that changes later is asked about again, and so is one that changes while `init` waits for your answer; that holds for the app's own settings too. An app that starts plugins itself reads their settings with the trust `resolveTrust` gives for `pluginTrustedKits`.
+- 3b92c7a: `doctor` checks what is ready with the keys saved in the folder's `.flow-state/.env`, as `start` runs with them (FIX-3400). A key saved on the Settings page used to read as missing: `flow-state doctor` said there was no `GITHUB_TOKEN` or `CURSOR_API_KEY`, and to set them in Settings, when they were already there. A folder you have not trusted still has its keys left unread.
+- 1119589: A plugin draft can be shown and applied over an installed plugin that this version refuses, such as one whose version range has passed (FIX-3438). The draft itself is still checked.
+- acafb82: Saving a key never writes it outside your project or copies another file's keys in (FIX-3400). When `.flow-state/.env` is a link, or `.flow-state` links to a folder outside the project, the save is refused and names what to replace. Reading keys is unchanged.
+- 97d5158: In every conversation in Workstation, an `@` now offers teammates and the things your plugins hold, such as notes (FIX-3580). Pick one, and its text goes to the teammate with your message, and the message keeps a link that opens it. ⌘K finds the same things by name. A plugin offers its items with the new `mentions` slot: a title, the page that opens one, and two views, one to find them and one to read one. Those views need a flow that holds only resources marked `userVisible`; otherwise Workstation turns the plugin off at its start and says why. `UseInConversation` from `@flow-state-dev/workstation/plugin-ui` puts _Use in a conversation_ on an item's own page.
+
+  A message's file can carry a `source` (`FileSource`: `page`, `item`, `title`) that says which of an app's own items it was made from. The DevTool marks a session's resources that aren't `userVisible` as internal.
+
+  Docs: apps/docs/docs/catalog/starters/teammates-plugins.md lists the `mentions` slot and `UseInConversation`, with one example of the two views in a flow of their own.
+
+- Packing a plugin whose folder is reached through a link now writes the same `kit/bundle.mjs` as packing it by its real path (FIX-3533). Before, the built kit named its default export differently, so the committed bundle and its hash changed with the way the folder was named.
+- bdf5ff0: Adding a plugin installs only the libraries its card showed, each from its own address on the npm registry (FIX-3400). A plugin whose files would make npm install anything else, such as an `npm-shrinkwrap.json` or a dependency named by web address, is refused before any install script runs, and the error names the file or the library. A library a plugin installs under another name is listed by its own name.
+- 037e50b: Plugins have their own screen in Workstation, opened from the rail beside Settings (`?screen=plugins`) (FIX-3265). Each plugin shows its version, what it adds (rail tabs, pages, teammates), whether it is on, who needs it, and a plugin that won't load is marked with its reason. A switch, Remove or turn-on waits in one bar until _Review and restart_. Picking a plugin opens a panel with its own settings, the plugins it needs and the enable it is held to. _Install plugin_ opens a dialog where a pack or git address is shown in the same approval as the changes waiting, with its full hash, the plugins it pulls in, its libraries and its install-script switches, and one Approve makes them all. Settings is split into sections (Team, Models, Accounts, Coding, Developer), shown one at a time and named in the address (`&section=`), with one bar that counts unsaved changes and saves them together. The desktop's Plugins menu and a dropped pack open the new screen; `plugins=open` is gone.
+
+  The app kit's plugin list (`ListedPlugin`) now carries each plugin's `version`, `description`, `needs` (the plugins it depends on) and `enabled` (its tree hash and source), and `usePluginChanges` adds `exportPlugin`.
+
+- 2d5b711: On a server for many people, `add` and the Plugins page now list a needed plugin as waiting when only the server owner's personal folder has it (FIX-3400). That server never loads that folder, so before this `add` reported success and the plugin then failed to load. The Plugins page there no longer lists plugins in a person's own folder either.
+- Updated dependencies [3786ce5]
+- Updated dependencies [da6920a]
+- Updated dependencies [fa896c5]
+- Updated dependencies [2189e5d]
+- Updated dependencies [a83d72e]
+- Updated dependencies [bd1d6dc]
+- Updated dependencies [de92161]
+- Updated dependencies [383b010]
+- Updated dependencies [7c4df4c]
+- Updated dependencies [f6c8a58]
+- Updated dependencies [71c47a9]
+- Updated dependencies [226bb84]
+- Updated dependencies [aa6d125]
+- Updated dependencies [4a09c9a]
+- Updated dependencies [eec6b94]
+- Updated dependencies [6f10f68]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [98336be]
+- Updated dependencies [664355e]
+- Updated dependencies [216d15e]
+- Updated dependencies [54ece8e]
+- Updated dependencies [ee0f09a]
+- Updated dependencies [42dfbfa]
+- Updated dependencies [da7293a]
+- Updated dependencies [d68c099]
+- Updated dependencies [0521a20]
+- Updated dependencies [aa20a8e]
+- Updated dependencies [9a1b278]
+- Updated dependencies [3ac22ee]
+- Updated dependencies [41c8dc7]
+- Updated dependencies [853c6bc]
+- Updated dependencies [141389c]
+- Updated dependencies [9624bf3]
+- Updated dependencies [14d24a2]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [6aa1e8f]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [56bd242]
+- Updated dependencies [6d7af91]
+- Updated dependencies [d724a93]
+- Updated dependencies [c57fced]
+- Updated dependencies [195771b]
+- Updated dependencies [af9dcfb]
+- Updated dependencies [54f0930]
+- Updated dependencies [cf8632d]
+- Updated dependencies [1cc5e5a]
+- Updated dependencies [51fadb2]
+- Updated dependencies [6fe9aa3]
+- Updated dependencies [97d5158]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [c2f69fb]
+- Updated dependencies [7c58d74]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [c339072]
+- Updated dependencies [31b8225]
+- Updated dependencies [ddaf170]
+- Updated dependencies [a31e9ce]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [f18e0de]
+- Updated dependencies [ed7e95c]
+- Updated dependencies [3efc5a5]
+- Updated dependencies [1f57d63]
+- Updated dependencies [a006454]
+- Updated dependencies [244d8f9]
+- Updated dependencies [ad2ea49]
+  - @flow-state-dev/contracts@0.7.0
+  - @flow-state-dev/engine@0.9.0
+  - @flow-state-dev/client@0.8.0
+  - @flow-state-dev/react@0.8.1
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/workspace@0.8.0
+  - @flow-state-dev/node@0.5.1
+
 ## 0.1.0
 
 ### Minor Changes

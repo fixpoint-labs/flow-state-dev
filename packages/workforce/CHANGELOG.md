@@ -1,5 +1,239 @@
 # @flow-state-dev/workforce
 
+## 0.7.0
+
+### Minor Changes
+
+- 70d36d9: A model turned on or added under **Enabled models** in Settings can be given to a teammate at once, with no restart (FIX-3440). A restart is still asked for when the same save changes anything else, when the settings file is edited by hand, or when the page wasn't opened from the address Workstation printed at start.
+
+  - `appAdmin` and `opened.admin` take `live: { settings, apply }`: the app's own settings that apply as soon as they are saved through the guarded admin flow (`app-admin-guarded`, action `saveSettings`), which needs the start secret as a restart does. `apply` gets the merged settings after a save that changed only those. A save through `app-admin` still waits for a restart.
+  - The workforce kit's `hire.models`, and `openWorkstation`'s `models`, take a function as well as a list, asked each time.
+
+- 0521a20: A coding task a teammate files for a wider place than the app's own waits for the user's yes before it starts (FIX-3462). Wider is the user's current branch, a pull request in an app that keeps work off GitHub, or an open pull request the app's own GitHub account didn't open, or that it can't tell. A No cancels the task. The default place and a local branch start as before, and so does any task the user files. This applies where the `harnesses` kit's `destination` is set, as Workstation sets it.
+
+  A worker flow can hold its own tasks the same way: `taskInputSchema`'s `confirm` returns what the user is asked before a task that a worker's turn files starts, or `undefined`. Each task a routine files is held the same way when a worker saved the routine, and starts as before when the user or the app did. A worker's edit that would need a yes the task wasn't filed with is refused as `needs_a_yes`.
+
+  `WorkspaceHost.openedPullRequest(repo, number)` says whether the account the host pushes as opened a pull request, and `readPullRequest` answers its `author`.
+
+  Docs: `packages/workforce/README.md` (`confirm`), `packages/harness-manager/README.md` (what waits for a yes under `destination`), `packages/workspace/README.md` (`openedPullRequest`, `author`), `packages/workstation/README.md` (a teammate's wider task waits).
+
+- 9a1b278: Plugins can read named files from the folder they are added to (FIX-3174). A new `plugin.json` field, `workingRoot`, maps plugin paths to paths in that folder, for example `{ "workforce/org/skills/": ".agents/skills/" }`. Only `.agents/skills/`, `.claude/skills/` (or paths under them) and `AGENTS.md` may be named; any other path refuses the whole plugin, naming the path, at `add` and at start. The named files are hashed with the plugin's own files under its one enable, so a changed file turns the plugin off ("its files changed since it was added") until it is added again with a yes on a terminal, or turned on from the Plugins screen. `add` with no terminal and `init --trust` never re-enable it. A link on the way is refused and never followed. Such a plugin is added to a folder's `.flow-state/` only, never the user scope. `add` and the Plugins screen show the working-root files beside the plugin's own (`PluginShown.workingRootFiles`, and `workingRootFiles` on the preview and Turn on answers). A plugin with no `workingRoot` keeps the hash it had.
+
+  The repository's `plugins/` folder holds two such plugins, one folder each: `agents-skills` (skills from `.agents/skills/`, and `AGENTS.md` as the org reference `agents`) and `claude-skills` (skills from `.claude/skills/` only). Pack the folder, then add the archive. A plugin that hires no worker now lends to every worker in the app the org skills its `workingRoot` reads; a plugin's own skill files never lend, so a skills-only plugin you enabled before keeps reaching no one. A skill name that then reaches a worker twice fails the start, naming both copies; when two plugins lend it, the message says to turn one of them off. A reader can tell such a file by `SlotFile.workingRoot`, its path from the working root. A `references/` file read through a plugin's `workingRoot` with no frontmatter (such as `AGENTS.md`) is read under the description "The <name> reference"; a hand-written `references/` or `resources/` file still needs its own.
+
+  `@flow-state-dev/engine/folder` exports `readPluginTree` (the gate's read and enable hash, shared by `add` and the restart put-back), `workingRootRefusal` (the allow-list) and `PluginRefused`.
+
+- 853c6bc: An app can say which models it runs, and which account to try first for one of them (FIX-3430). `createFlowState`'s `models` and `createModelResolver` take `allow`, a list of `maker/model` names: a call for any other model is refused by name before it is made, whoever asks, backup models and `openrouter:…` names included. `allow` can also be a function, asked at each call, for a list that changes while the app runs. `routeFirst` gives a model its own first account, then the rest of `routeOrder`. Set neither and nothing changes.
+
+  `MODEL_LIST` is the list of current models the framework ships, for `allow` or a picker, and `modelKey` compares two spellings of a model's name.
+
+  Workforce's `hire` checks take the app's `routeFirst`, and match a model in either spelling. A `retiredSettings` entry can be `{ name, drops }`, to retire only some of a setting's values.
+
+  Docs: models guide (`allow`, `routeFirst`, `MODEL_LIST`); `createFlowState` reference (`models.allow`, `models.routeFirst`); workforce kit reference (`retiredSettings` entries).
+
+- 36f1eb1: A user can close a session with a worker without losing it (FIX-3168): `closeSession(sessionId)` on the workforce client marks it, each entry of `workerSessionsViewRef()` says whether it is `closed`, and `send` opens a closed one again. The view's `waiting` is removed: read what waits on the user in each session from `inboxViewRef()`.
+- 7481281: Every worker on a flow that carries the routines mixin now holds `listRoutines`, `saveRoutine`, `pauseRoutine` and `deleteRoutine`, whatever its `tools:` line or `mixins:` picks say (FIX-3540). That includes hired and plugin workers on the workforce kit's flows. Before, a worker held them only when its file picked `routines: [tools]` or named them in `tools:`, so most workers told the user they couldn't schedule.
+
+  A worker saves, pauses or deletes a routine only on a turn the user's own message started. On any other turn (a task someone filed, an event it was told about, another worker's message, a routine firing) it is offered `listRoutines` alone, and a save, pause or delete called by name is refused with `not_your_turn`. A worker still reaches only the routines that act through it, and the user sees and pauses them in their routine list.
+
+  Breaking for worker files: the tools are no longer catalog entries, so on the kit's agent and coordinator flows a `tools:` line that names one is refused when the worker is minted, as any unknown tool is. Drop those names. To keep the tools from a flow's workers, install the mixin with `createRoutinesMixin(installation).with({ tools: false })`. The roster's `managesRoutines` now follows the flow, and is false for a coordinator on `round-robin` or `everyone` routing. A coordinator's `routines: true` actions are a request of the caller's own, so their writes still run, on the routines that act through that conversation.
+
+- 8fecf1a: GitHub is a package of its own, `@flow-state-dev/github`. An app that uses GitHub installs it and lists `github({ provider, … })` beside `workforce(…)` and `workItems()`; an app that doesn't gets no GitHub code. What an app has stored, its webhook address and its environment variables stay as they were. FIX-3482
+
+  `workforce({ github })` is refused, and the message names the package. To upgrade, move that object to `github(…)` in `kits`, add `workItems()` from `@flow-state-dev/work-items` beside it, and import these from `@flow-state-dev/github` instead of `@flow-state-dev/workforce`, under the same names: `normalizeGitHubEvent`, `GitHubEventInput`, `GitHubNormalizeOptions`, `githubSubscriptionProvider`, `GitHubSubscriptionProvider`, `GitHubSubscriptionProviderOptions`, `checkGitHubToken`, `operatorGitHub`, `operatorGitHubToken`, `readOperatorGitHubToken`, `GhRunner`, `OperatorGitHub`, `OperatorGitHubOptions`, `OperatorGitHubTokenRead`, `ReviewReplies`, `ReviewReplyDraft`, `ReviewReplyOutcome`, `ReviewReplyPullRequest`, `ReviewReplyTask`, `githubServiceFlow`, `GitHubServiceFlowOptions`, `followPullRequest`, `FollowPullRequestOptions`, `githubTrustedReviewers`, `githubTrustedReviewersScreen`, `GitHubTrustedReviewers`, `GitHubTrustedReviewersOptions`, `GitHubTrustedReviewersScreenOptions`, `GITHUB_REVIEWERS_DOC`, `githubLoginsListed`, `githubReviewersDocument`. `GitHubConfig` is new: what `github(…)` takes. The types a provider for any other service is written with stay in `@flow-state-dev/workforce`: `SubscriptionProvider`, `SubscriptionPollCursor`, `SubscriptionPollResult`, `SubscriptionScreens` and `CustomScreen`.
+
+  The Pull Request workstream is gone, with `pullRequestWorkstream`, `pullRequestWorkstreamKit`, `workstreamMessages`, `PullRequestWorkstreamOptions`, `followPullRequest`'s `workstream` option and Workstation's `pullRequestReview` option. Both options are refused by name. A coding task still hears the reviews, comments and checks on the pull request it opened.
+
+  Docs: new page `reference/github.md` (the GitHub part of `reference/workforce.md` moves to it); `reference/workforce.md`, `reference/webhooks.md`, `reference/kits.md`, `reference/harness-runs.md`, `reference/environment.md`, `reference/glossary.md`, `catalog/index.md`, `catalog/workforce/routines.md`, `build/webhooks/github-reviews.md` and `build/workstreams.md` (the page goes, with its sidebar entry, its links, the glossary's Workstreams table and `STILL_LINKED` in `apps/docs/scripts/api-reference/packages.mjs`; its Workgroups part moves to `catalog/workforce/messaging.md`) under `apps/docs/docs`; `packages/github/README.md`, `packages/workforce/README.md`, `packages/workstation/README.md`, `packages/workstreams/README.md` (the kit isn't published).
+
+- 7c58d74: A comment, review or issue from someone the user hasn't listed as trusted can have the team read the project, file tasks, tell a teammate, ask the user and report progress, and nothing else (FIX-2686). Every other tool is off on the turn it wakes, web lookups and a plugin's tools included, by webhook or poll. The limit follows the work: a task it files, a teammate it tells, the turn that hears the task end, and a restart. The user's own reply is an ordinary turn, with every tool.
+
+  - **Coding tasks.** A task filed from such a turn for a worker whose tools nothing limits, such as a coding agent, waits for the user's yes, on an approval that shows the whole task. Such a turn can't message a coding agent.
+  - **Trusted reviewers.** On GitHub, a comment isn't limited when everyone who wrote or last edited it is on the trusted reviewers list. It arrives without the pull request's title, which someone else may have written. Hiring, firing and changing the list still wait for the user. A check result, or anything GitHub can't confirm, is limited.
+  - **Memory.** Nothing is remembered from a limited turn, then or on the user's next one.
+  - **Your own worker flows.** The limit comes with the shared worker tools (`workerTurnTools`). A flow whose model step doesn't use them runs no turn on such a message: it lands as a line in the conversation.
+
+  A provider passed to `defineSubscriptionServiceFlow` says whom the user trusts with the new `trusts(event, entry, ctx)`. Without it, everything it delivers is limited. `SubscriptionEvent` gains `words`, which names who wrote a text. The internal events provider trusts its own.
+
+  A generator's `disabledTools` also takes `{ except: [names] }`, which turns off every tool but those, and a mixin's preset can carry `disabledTools`.
+
+  A task filed on a turn a webhook started now runs. Before, it never did.
+
+  The `wakes` table of the SQLite and Postgres stores gains an `origin` column. A database made before this is refused at start, naming the column: start with a new one.
+
+  Docs: the _Outside text_ page (what a turn woken by outside text can do), the generator page (`disabledTools`' `except`), `packages/workforce/README.md` (`trusts`, the short list of tools), `packages/memory/README.md` (turns it leaves out).
+
+- 4cda6f5: Text from outside can be checked for attempts to misuse the agent that reads it (FIX-3452). Build one check with `utility.outsideTextCheck({ model: "typesafe-ai/jev" })` and pass it as `outsideText` to `operatorGitHub`, `fetch`, `search`, `crawl`, `createBashTool`, `createMcpManager`, `claudeCodeAgent` or `claudeCodeHarness`. A flagged text still arrives, with a warning beside it, and the conversation gets an `outside-text` line naming its source, author and score. When no model can answer, the text arrives marked as not checked. Without the option nothing is checked and nothing is said. Workstation turns it on for everyone. It is a warning, not a limit on what an agent may do: files in a checkout, output a command saved to a file, a command Claude Code leaves in the background or watches, and provider-run web search are not checked. Docs: new page `build/outside-text`, after Human in the loop; the fetch, search, crawl, bash and MCP tool pages; the Claude Code page; the core, tools and workforce READMEs.
+- 1f57d63: Settings in Workstation says beside each key how many tokens you used of it in the last 30 days (FIX-3430). Each call counts to the provider and key that served it, a failed call that reported tokens included, and so do calls no teammate made: a helper's, or a plugin's. A replaced key starts a count of its own. Only the last four characters of a key are stored. Tokens used before this version are shown as not placed on a key.
+
+  Workforce's `workerUsage` view now answers `accounts` beside `workers`: tokens per provider and key, and per harness. `readWorkerUsage` returns `{ workers, accounts }`, not the workers' list alone. With the workforce kit installed, the flows of every kit in the app count what they use; a flow you pass in the app's own `flows` is counted only when its session holds the hook, as before.
+
+  A model result and a stream's last chunk carry `account`, the provider and key ending that served them. A kit's installation can hold `everyFlow`, a change made to each flow the app's kits install. The admin kit's keys view gives each set key's `ending`.
+
+  Docs: Workstation settings page (tokens beside each key); workforce usage guide (`accounts`, `readWorkerUsage`'s new shape); kits guide (`everyFlow`); models guide (`account` on a result).
+
+### Patch Changes
+
+- 7bc003b: Every GitHub pull request a coding task records gets one work item, shared by every task on it (FIX-3483). It says the pull request's title, state, latest commit and checks, and what each reviewer last said. It keeps up with GitHub after every task on it is cancelled, and closes only when GitHub says merged or closed. One that is closed and then reopened opens again at its next look.
+
+  The `github` kit now needs the `workItems()` kit from `@flow-state-dev/work-items`, and an app without it refuses to start and says so: add `workItems()` to `kits`, beside `workforce(…)` and `github(…)`. A provider you write yourself for `github({ provider })` also needs `call`, which reads GitHub for the running user, as `githubSubscriptionProvider` and `operatorGitHub` give it. `followPullRequest` opens the item after it follows the pull request for the task; when that fails, the run says so in a note and carries on.
+
+  A page reads one with `useView(workItemView<PullRequestFacts>(), { type: "pull-request", key })`; the `PullRequestFacts` and `PullRequestReviewer` types come from the new `@flow-state-dev/github/browser`. _Approved_ means that a reviewer said so, not that GitHub would let it be merged. A pull request recorded before this upgrade gets its item when a run records or follows it again.
+
+  Docs: `reference/harness-runs.md` (_Following a run's pull requests_: the item, and what it says), `reference/github.md` (the kit needs `workItems()`, and `call` on a provider), `reference/kits.md` (what `github` requires), `packages/github/README.md` (`workItems()` in the setup, `PullRequestFacts`), `packages/workstation/README.md` ("The host": the `workItems()` kit)
+
+- eec6b94: A question a worker asked can now end without an answer, and a finished task no longer makes a worker repeat itself (FIX-3459).
+
+  - A question asked with `askUser` outside a task has a Skip button. The worker is told it was skipped, and goes on without the answer. In your own blocks, `ctx.suspendForUser({ kind: "input", optional: true, ... })` does the same and returns `{ cancelled: false, skipped: true }` when the user skips.
+  - Tell a worker that its question is no longer needed and it withdraws it, with a new tool, `cancelQuestion`. The tool is offered only on a turn your own message started, while a question in that conversation waits, and reaches no other conversation's questions.
+  - When a task's ending starts a worker's turn, the result now says that you sent nothing new, so the worker reports the result instead of answering your earlier message again.
+
+- acb70ec: A resource's content can be a file (FIX-367). Save one with `ref.writeFile({ bytes, mediaType, filename })` and read it back with `ref.readFile()`; a page gets it as a `Blob` with `client.resources.getCollectionResourceFile(sessionId, ref, topic)` or `getResourceFile(sessionId, ref)`. Whoever can read the resource can read its file, and the file goes when the resource, its entry or its session is deleted. An agent's content tools say that a resource is a file, and refuse to write text over one.
+
+  `ResourceContentResponse.content` is typed `string | null`: it is `null` for a file, whose type, name and size are in `file`. An attachment that is not a PNG, JPEG, WebP or GIF now downloads instead of opening in the browser. On a host that loses its disk, a block that keeps a file on that disk is refused with `attachments_unavailable`, as an upload already was. Pass `resourceContentOf(stores)` from `@flow-state-dev/engine/host` to `clearShadowedReferences` in place of `stores.content`, so a reference stored as a file is deleted with its bytes. A run that outlives its session's delete can no longer change that session's resource content: the write is refused with `session_not_found`.
+
+  Docs: `concepts/resources.md`, `build/send-files-with-a-message.md`, `reference/resources.md`, `reference/client.md`, `reference/http-api.md`.
+
+- ee0f09a: A worker whose own model was turned off, or that no key reaches, now answers on its flow's default model instead of failing (FIX-3495). This happens when the app's resolver orders routes, which an `allow` list needs. The worker's saved setting stays as it is. In Workstation, the line under the reply names the model that was passed over and says where to change it: turn it on in Settings under _Enabled models_, or pick another model in _Edit teammate_.
+
+  A worker with the `hire` tool is told, on each turn, which models a hire can name now: the ones the app lists that a key or gateway reaches. A refused hire offers those, not the whole list. Workstation's lead teammate names a model on a hire only when the user asks for one.
+
+  `NOT_ALLOWED`, the reason a call for a model the app doesn't allow is passed over with, is exported from `@flow-state-dev/core/helpers`.
+
+- 8be937e: A task's screen in Workstation says how its pull request stands on GitHub (FIX-3484). The badge has the number and what needs you first: _Merged_ or _Closed_, _Checks failing_, _Changes requested_, _Draft_, _Open_. Press it for a panel with the title, the checks, what each reviewer last said, how old that is, and _Refresh_. It keeps up by itself, says the same on every task that worked on that pull request, and stays after a task is cancelled. A pull request recorded before this upgrade keeps its link to GitHub until a run records it again.
+
+  A task that waits on its pull request now says _Waiting on PR_ where it said _PR open_. The _Pull Requests_ tab and the badges on cards still say what each task's run last saw. `@flow-state-dev/workforce/browser` exports `ageInWords`, the words a time ago is said in.
+
+  Docs: the Workstation page (a finished task's screen: the badge and its panel; _PR open_ is now _Waiting on PR_)
+
+- aa20a8e: A worker that needs what a teammate holds, such as an issue in Linear, puts a question to that teammate. Before, a worker with no `delegates:` tried to file a task, was refused, and told the user the teammate wasn't available. Its prompt, the `askSession` tool and the refusal of such a task now all say to use `askSession`. A worker whose teammates all take its tasks is told nothing new, and still files lookups as tasks.
+
+  A worker answering a question, or told something with `tell` on the board it shares with the sender, can no longer change anything in a connected service. That turn is given only the connector's tools that read, even when the user lets a changing tool run without asking. A change has to be filed as a task. Which tools read is what the service itself says (`readOnlyHint`), so this is as good as the service's own marks; a tool the user turned off or wants to approve stays that way. Tools a plugin gives its worker without `defineConnector` aren't held to this. FIX-3589
+
+- 195771b: Workstation removes the worktrees of finished coding tasks by itself (FIX-3505). Each time a coding task ends, it takes back that user's worktrees whose tasks and follow-ups all ended at least a day ago, whose branch merged or has no commit of its own, and which hold nothing uncommitted. Files git ignores go with it only when they are output something makes again (`node_modules`, `dist`, `.next` and the like); a worktree holding any other ignored file, a design mockup say, is kept. Unmerged work and anything it can't tell is kept. The branch and the coding agent's conversation stay, so a retry, a follow-up or a message makes the worktree again in the same place and goes on, and a removed run's changes still open.
+
+  Another app turns it on with the `harnesses` kit's `removeWorktrees: { afterMs }`; without it, every worktree is kept, as before. `removeMergedWorktrees` takes `finished` (whether whoever a worktree was made for is done with it), `takeUnchanged` and `removal`, and a host's `remove` takes `confirm`, asked under its locks just before anything is removed, and `keepHarnessState`. `readRunCommits` takes `head`, a ref to read instead of the checkout's.
+
+  Docs: `packages/harness-manager/README.md` (`removeWorktrees`), `packages/workspace/README.md` (`removeMergedWorktrees`, `remove`), `packages/workstation/README.md` (finished worktrees).
+
+- ede486d: Hiring or editing a worker takes a listed Anthropic model with its version spelled either way (`5-6` or `5.6`), as model calls already do (FIX-3430). Other makers' ids, and ids that name a gateway, match only as listed.
+- d8a14f3: The `inbox` view lists what a standard worker asks the user on an app that writes no worker inventory (FIX-3421). It read the worker flows from the inventory and the user's own workers alone, so without an inventory a standard worker's question or approval in conversation was left out, and one that held a task said it couldn't be answered. The roster names each standard worker and its flow, so the view reads them there too.
+- 97d5158: In every conversation in Workstation, an `@` now offers teammates and the things your plugins hold, such as notes (FIX-3580). Pick one, and its text goes to the teammate with your message, and the message keeps a link that opens it. ⌘K finds the same things by name. A plugin offers its items with the new `mentions` slot: a title, the page that opens one, and two views, one to find them and one to read one. Those views need a flow that holds only resources marked `userVisible`; otherwise Workstation turns the plugin off at its start and says why. `UseInConversation` from `@flow-state-dev/workstation/plugin-ui` puts _Use in a conversation_ on an item's own page.
+
+  A message's file can carry a `source` (`FileSource`: `page`, `item`, `title`) that says which of an app's own items it was made from. The DevTool marks a session's resources that aren't `userVisible` as internal.
+
+  Docs: apps/docs/docs/catalog/starters/teammates-plugins.md lists the `mentions` slot and `UseInConversation`, with one example of the two views in a flow of their own.
+
+- b9a53d7: A coding task filed before what a coding task takes last changed keeps running (FIX-3543), including when an event about its pull request wakes it. Before, any change to the task input's declaration, even a reworded field description, refused every task filed earlier with `task_outdated` at its next claim, and each refusal spent the task's retries.
+
+  Today's rules decide whether a stored coding task still fits, whatever declaration it was filed under. Before its first run, a claim refuses a field a coding task doesn't take, an issue that isn't a tracker issue, or a place to work the app won't take. At every claim it refuses a mode the app no longer has or a mode whose required input is missing. A model its agent no longer lists runs on the agent's default, as before. A task that already started is never ended by a rule that changed after it started.
+
+  A task filed under an earlier declaration that names a wider place than the app's default (the user's current branch, or a pull request) starts only if it carries the user's yes to what the app asks today. Otherwise it is refused as `approval_needed`: file it again to be asked.
+
+  These refusals, and `task_outdated` for a task the coding flow never checked, now end the task on that attempt instead of spending its retries, and say how to carry the work on: file a follow-up with `createTask({ followUpOf })`, or file the task again. The same goes for any worker flow that declares its task input: a stored input that no longer parses ends its task on the first attempt, and the refusal says to file a follow-up. A refusal from the flow's own filler at claim is still an ordinary failure that a retry may clear.
+
+  `isCheckedCodingTask(task)` is now true for a task the coding flow's filing check wrote under an earlier declaration too, so a reader of stored coding tasks reads that task's `mode`, `issue` and `pullRequest` as filed. It says the fields were checked when filed, not that the task still fits today's rules: the claim decides that.
+
+  Docs: apps/docs/docs/reference/kits.md (the `task_outdated` and `isCheckedCodingTask` paragraphs under the harness kit's task input).
+
+- 6f6579d: A new package, `@flow-state-dev/work-items`, keeps one shared record for each piece of work that lives somewhere else, such as a pull request: `defineWorkItemType` describes a kind of work, the `workItems()` kit goes beside `workforce()`, and `openWorkItem` makes or finds the record from any task (FIX-3481). The record outlives the tasks and sessions that work on it, anyone in the organization can read it and look at the source again, and it closes only when its source says so.
+
+  A type gives `look`, a block that takes `lookInputSchema` and answers a `LookAnswer` (the facts, or `failed` and a sentence), and `accept`, a block that takes the facts and answers an outcome or null. Any flow reads an item with `readWorkItem`, from a block that declares `workItemResources`. A page shows one with `workItemView` and looks again with `lookAtWorkItem`, from `@flow-state-dev/work-items/browser`.
+
+  Docs: `packages/work-items/README.md` (new: `defineWorkItemType`, `workItems`, `openWorkItem`, `readWorkItem`), reference/kits.md, reference/glossary.md (_Work item_)
+
+- f609093: Workstation's right panel shows the Routines tab only on a teammate that can save routines of its own (FIX-3557). Each entry of `roster()` says so as `managesRoutines`: true when the worker's flow carries the routines mixin, which gives every worker on it the routine tools.
+- 3ae1058: Workstation asks your own key first, then OpenRouter, then Vercel, and moves to the next one for the same model when an account is out of budget; Settings holds the order and the backup models, and a reply says when another account answered (FIX-3430). Helper calls run on a small model from the first account in that order. Workforce's `hire` checks take the app's `routeOrder`.
+- 18b47f7: When a worker is fired or can no longer run, its conversation says which finished tasks it couldn't be told about. A task filed without a title is now named there by its short title, as everywhere else, instead of by its whole brief (FIX-3400).
+- Updated dependencies [3786ce5]
+- Updated dependencies [da6920a]
+- Updated dependencies [fa896c5]
+- Updated dependencies [2189e5d]
+- Updated dependencies [a83d72e]
+- Updated dependencies [bd1d6dc]
+- Updated dependencies [1ccc610]
+- Updated dependencies [de92161]
+- Updated dependencies [383b010]
+- Updated dependencies [7c4df4c]
+- Updated dependencies [f6c8a58]
+- Updated dependencies [71c47a9]
+- Updated dependencies [5d98eea]
+- Updated dependencies [226bb84]
+- Updated dependencies [aa6d125]
+- Updated dependencies [4a09c9a]
+- Updated dependencies [eec6b94]
+- Updated dependencies [6f10f68]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [98336be]
+- Updated dependencies [664355e]
+- Updated dependencies [216d15e]
+- Updated dependencies [54ece8e]
+- Updated dependencies [ee0f09a]
+- Updated dependencies [42dfbfa]
+- Updated dependencies [da7293a]
+- Updated dependencies [d68c099]
+- Updated dependencies [6314ccd]
+- Updated dependencies [216d15e]
+- Updated dependencies [be4bbe3]
+- Updated dependencies [0521a20]
+- Updated dependencies [aa20a8e]
+- Updated dependencies [9a1b278]
+- Updated dependencies [3ac22ee]
+- Updated dependencies [41c8dc7]
+- Updated dependencies [853c6bc]
+- Updated dependencies [141389c]
+- Updated dependencies [9624bf3]
+- Updated dependencies [14d24a2]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [6aa1e8f]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [56bd242]
+- Updated dependencies [3335c1d]
+- Updated dependencies [6d7af91]
+- Updated dependencies [d724a93]
+- Updated dependencies [c57fced]
+- Updated dependencies [e3a18b6]
+- Updated dependencies [7f92d7c]
+- Updated dependencies [18e1868]
+- Updated dependencies [195771b]
+- Updated dependencies [af9dcfb]
+- Updated dependencies [54f0930]
+- Updated dependencies [cf8632d]
+- Updated dependencies [1cc5e5a]
+- Updated dependencies [51fadb2]
+- Updated dependencies [6fe9aa3]
+- Updated dependencies [97d5158]
+- Updated dependencies [4714f6a]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [c2f69fb]
+- Updated dependencies [7c58d74]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [c339072]
+- Updated dependencies [31b8225]
+- Updated dependencies [ddaf170]
+- Updated dependencies [a31e9ce]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [f18e0de]
+- Updated dependencies [ed7e95c]
+- Updated dependencies [3efc5a5]
+- Updated dependencies [1f57d63]
+- Updated dependencies [a006454]
+- Updated dependencies [244d8f9]
+- Updated dependencies [ad2ea49]
+  - @flow-state-dev/engine@0.9.0
+  - @flow-state-dev/client@0.8.0
+  - @flow-state-dev/react@0.8.1
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/workspace@0.8.0
+  - @flow-state-dev/tools@0.6.0
+  - @flow-state-dev/projects@0.2.0
+  - @flow-state-dev/orchestration@0.10.0
+  - @flow-state-dev/scheduled@0.5.2
+
 ## 0.6.0
 
 ### Minor Changes

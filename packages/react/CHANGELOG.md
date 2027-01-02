@@ -1,5 +1,77 @@
 # @flow-state-dev/react
 
+## 0.8.1
+
+### Patch Changes
+
+- 3786ce5: Workstation's chat opens a busy worker's conversation on its newest lines (FIX-3517). Records that draw nothing, such as a task board's, no longer fill the page, so _Load earlier_ adds lines each time. The item types a session read takes (`itemTypes`, `item_types`) can name one `dataType` as `data:<dataType>`, and react's `conversationItemTypes(renderers)` gives the types a conversation can draw, for `useSessionFeed`. Docs: `packages/react/README.md`.
+- 226bb84: Workstation's chat shows a new reply from its first words (FIX-3512). While you're at the end, what fits in view moves nothing, and the view glides down only as far as a longer reply needs. A reply too tall for the view rests with its top in view, and _Jump to latest_ takes you to the rest. `useJumpToLatest`'s `follow` works this way now instead of staying at the end, and returns `line(key)`: spread it on each line of the feed, so it knows where one starts. Docs: `packages/react/README.md`.
+- 54ece8e: Opening a coding task whose run used a sub-agent no longer makes its dialog flicker, or redraws the whole of Workstation (FIX-3475). A `container` item that names no `component` now draws nothing. Before, with renderers registered for named containers, drawing one threw. With none registered, it showed as JSON.
+- 14d24a2: A failed call says what the server said (FIX-3400).
+
+  `ClientHttpError.message` is now the server's own words: the answer's `message`, else its `error`. It says "Request failed (409)" only when the answer has neither. Screens that show a failed read used to show the bare code, such as `not_readable`, even when the server also sent a sentence. `status` and `body` are unchanged, so code that branches on them keeps working; code that matches on the old message text should read `status` instead. A refused stream's `body` is now parsed JSON, like every other call's.
+
+- 1cc5e5a: The _Jump to latest_ button stays at the bottom of a conversation (FIX-3575). After a message was sent, it could stand in the middle of the lines, raised by the space `useJumpToLatest` keeps under that message. The scrolling element now carries that space as `--feed-space`, which the registry's `ConversationScrollButton` reads.
+- 6fe9aa3: A run of MCP tool calls reads as one short line in a conversation (FIX-3558). The line names the server, _Used Linear 4 times_, not each tool's wire name, so calls to different tools of one server count together. When two turns work at once in one conversation, each keeps one line of steps instead of starting a new one every time they alternate.
+- a31e9ce: Shift Manager and the Claude Code-style starter are gone; Workstation is the app a Workforce team is worked through (FIX-3457). `@flow-state-dev/shift-manager` gets no further releases, and the versions already published keep working against the packages they were released with. `labs/claude-code-style` is no longer in the repository; a fork made from it keeps its own copy.
+
+  - `deriveSuspensions` leaves `@flow-state-dev/react/internal`, which only Shift Manager read it from. `useSuspensions` is unchanged.
+  - Unchanged, and now named in their READMEs because no app here shows them: `projectSourceMixin` (with `ProjectSourceMixinOptions`), which gives a worker read-only tools over its session's project; `CreateProjectOutput` and `createProjectOutputSchema`, what the projects flow's `createProject` action answers; and `listedRepository`, which maps a repository address to the local path a workspace host lists.
+
+  Docs: remove the Shift Manager and Claude Code-style starter pages, with redirects to the Workstation starter page; take both out of the starters list, Run a starter, the glossary (its Shift Manager section, its layer figure and the Shift Coordinator entry) and the pages that link them (Projects, Error reporter, Messaging, the Workforce and CLI references, the catalog index), and the generated API reference entry; `packages/projects/README.md` and `packages/workspace/README.md` name the exports above.
+
+- ad2ea49: Workstation's chat view follows new content while you're at the end, and stays where it is once you scroll up (FIX-3470). It's also more compact: steps are one quiet line that stays folded until you open it, your own lines are a neutral bubble with their time on hover, and reports and results are smaller. A small stack of ticks at the top left has one tick for each line you sent. Point at it for the list, and pick one to go there. `useJumpToLatest` takes `follow` (off by default, so other feeds still never move) and returns `show(key)`, which scrolls to an entry. Docs: `packages/react/README.md`, `packages/ui/README.md` (its `toolRunOpen` helper is gone).
+- Updated dependencies [3786ce5]
+- Updated dependencies [da6920a]
+- Updated dependencies [de92161]
+- Updated dependencies [383b010]
+- Updated dependencies [f6c8a58]
+- Updated dependencies [71c47a9]
+- Updated dependencies [aa6d125]
+- Updated dependencies [eec6b94]
+- Updated dependencies [6f10f68]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [98336be]
+- Updated dependencies [664355e]
+- Updated dependencies [ee0f09a]
+- Updated dependencies [42dfbfa]
+- Updated dependencies [da7293a]
+- Updated dependencies [d68c099]
+- Updated dependencies [aa20a8e]
+- Updated dependencies [9a1b278]
+- Updated dependencies [3ac22ee]
+- Updated dependencies [41c8dc7]
+- Updated dependencies [853c6bc]
+- Updated dependencies [141389c]
+- Updated dependencies [9624bf3]
+- Updated dependencies [14d24a2]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [56bd242]
+- Updated dependencies [6d7af91]
+- Updated dependencies [c57fced]
+- Updated dependencies [af9dcfb]
+- Updated dependencies [54f0930]
+- Updated dependencies [cf8632d]
+- Updated dependencies [97d5158]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [7c58d74]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [c339072]
+- Updated dependencies [31b8225]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [f18e0de]
+- Updated dependencies [ed7e95c]
+- Updated dependencies [3efc5a5]
+- Updated dependencies [1f57d63]
+- Updated dependencies [a006454]
+- Updated dependencies [244d8f9]
+  - @flow-state-dev/contracts@0.7.0
+  - @flow-state-dev/client@0.8.0
+  - @flow-state-dev/core@0.9.0
+
 ## 0.8.0
 
 ### Minor Changes
