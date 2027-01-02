@@ -156,6 +156,11 @@ let evaluated = 0;
  * supplies plugins (`src/main.tsx`). Needs a DOM.
  */
 export async function loadScreen<P extends object>(slug: string, file: string): Promise<ComponentType<P>> {
+  return onPage(await loadFill<P>(slug, file));
+}
+
+/** {@link loadScreen} without the page around it, for a test that closes the screen while the page stays: put {@link onPage} round what does. */
+export async function loadFill<P extends object>(slug: string, file: string): Promise<ComponentType<P>> {
   // Loaded here, not at the top: the host's own tests use this file with no DOM.
   const [{ provideHostLibraries }, pluginUi, workforce] = await Promise.all([import("@flow-state-dev/app/react"), import("../plugin-ui"), import("@flow-state-dev/workforce/browser")]);
   provideHostLibraries({ "@flow-state-dev/workstation/plugin-ui": pluginUi, "@flow-state-dev/workforce/browser": workforce });
@@ -166,4 +171,21 @@ export async function loadScreen<P extends object>(slug: string, file: string): 
   const source = readFileSync(built.files.find((name) => name.endsWith(".js"))!, "utf8");
   const module = (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(`${source}\n// ${(evaluated += 1)}`).toString("base64")}`)) as { default: ComponentType<P> };
   return module.default;
+}
+
+/** `Fill` with what Workstation's page has around every screen of a plugin: its client, its team and its chat. Reads through the `FlowProvider` the test draws it under. */
+export async function onPage<P extends object>(Fill: ComponentType<P>): Promise<ComponentType<P>> {
+  const [{ createElement, useMemo }, { useClient, useFlowContext }, { AppProvider }, { PluginCards }, { PluginChatProvider }, { useTeam }, { lookOf }] = await Promise.all([
+    import("react"), import("@flow-state-dev/react"), import("../src/app"), import("../src/components/lines"), import("../src/components/PluginChat"), import("../plugin-ui"), import("../src/lib/looks"),
+  ]);
+  return function OnPage(props: P) {
+    const { baseUrl, fetcher } = useFlowContext();
+    const connection = useMemo(() => ({ basePath: baseUrl, fetcher }), [baseUrl, fetcher]);
+    const workers = useTeam();
+    const team = useMemo(() => {
+      const nameOf = (id: string) => workers?.find((one) => one.id === id)?.name ?? id;
+      return { workers: workers ?? [], nameOf, lookOf: (id: string) => lookOf({ id, name: nameOf(id) }), isCoding: () => false };
+    }, [workers]);
+    return createElement(AppProvider, { client: useClient(), connection }, createElement(PluginCards, null, createElement(PluginChatProvider, team, createElement(Fill, props))));
+  };
 }

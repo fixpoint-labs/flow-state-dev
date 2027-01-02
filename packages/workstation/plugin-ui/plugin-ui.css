@@ -30,12 +30,12 @@
 .wsp-root * {
   box-sizing: border-box;
 }
-.wsp-root p,
-.wsp-root h2,
-.wsp-root h3 {
+/* Not in a chat, which is the page's own and looks as it does everywhere. */
+.wsp-root :is(p, h2, h3):where(:not(.wsp-chat *)) {
   margin: 0;
 }
-.wsp-root :focus-visible {
+.wsp-root :focus-visible:where(:not(.wsp-chat *)),
+.wsp-root .wsp-btn:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
@@ -248,5 +248,91 @@
   .wsp-root * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+  }
+}
+
+/* A plugin's content, and something beside it. */
+/* It fills the height its `Screen` is given, out to its edges, whatever the plugin's other screens leave around them. */
+.wsp-root.wsp-root:has(> .wsp-split) {
+  flex: 1;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+.wsp-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  container: wsp-split / inline-size;
+}
+.wsp-split-both {
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.wsp-split-both > * {
+  display: flex;
+  flex-direction: column;
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+}
+.wsp-split-main {
+  gap: var(--s4);
+  padding: 20px 24px 40px;
+  overflow-y: auto;
+  container: wsp-split-main / inline-size;
+}
+.wsp-split-main > * {
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
+}
+.wsp-split-side {
+  background: var(--card);
+}
+.wsp-split-side > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s2);
+  height: 44px;
+  padding: 0 var(--s3);
+  border-bottom: 1px solid var(--line);
+}
+/* Only one of the two fits: the content, until the side is asked for. */
+@container wsp-split (width < 900px) {
+  .wsp-split-both:not([data-over]) > .wsp-split-side,
+  .wsp-split-both[data-over] > .wsp-split-main {
+    visibility: hidden;
+  }
+}
+.wsp-btn.wsp-if-wide {
+  display: none;
+  width: 32px;
+  padding: 0;
+}
+@container wsp-split (width >= 900px) {
+  .wsp-split-both[data-side="open"] {
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 460px);
+  }
+  .wsp-split-both[data-side="open"] > .wsp-split-side {
+    grid-column: 2;
+    border-left: 1px solid var(--line);
+  }
+  .wsp-split-both[data-side="closed"] > .wsp-split-side {
+    display: none;
+  }
+  .wsp-btn.wsp-if-wide {
+    display: inline-flex;
+  }
+  .wsp-btn.wsp-if-narrow {
+    display: none;
   }
 }

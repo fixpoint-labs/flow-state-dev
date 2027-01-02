@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FlowProvider } from "@flow-state-dev/react";
 import type { Run } from "../../../plugins/try-it/ui/rules";
-import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
+import { closePlugins, loadFill, onPage, openPlugin } from "./example-plugin-host";
 
 const SLUG = "try-it";
 afterEach(async () => {
@@ -34,8 +34,9 @@ async function draw({ task = TASK, now = NOW }: { task?: object; now?: object } 
     const value = url.includes("codingBoard") ? [task] : /try-it\/views\/now/.test(url) ? server.now : undefined;
     return value === undefined || !answer.ok ? answer : Response.json({ ...((await answer.json()) as object), output: value });
   }) as typeof fetch);
-  const Section = await loadScreen<{ sessionId: string; taskId: string }>(SLUG, "section.tsx");
-  const page = (open: boolean) => <FlowProvider userId="alice">{open ? <Section sessionId="s1" taskId="t1" /> : null}</FlowProvider>;
+  const Section = await loadFill<{ sessionId: string; taskId: string }>(SLUG, "section.tsx");
+  const Page = await onPage(({ open }: { open: boolean }) => (open ? <Section sessionId="s1" taskId="t1" /> : null));
+  const page = (open: boolean) => <FlowProvider userId="alice"><Page open={open} /></FlowProvider>;
   const view = render(page(true));
   return { sent, view, server, show: (open: boolean) => view.rerender(page(open)) };
 }

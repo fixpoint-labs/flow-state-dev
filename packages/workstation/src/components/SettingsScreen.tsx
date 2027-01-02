@@ -51,13 +51,13 @@ const CHOICES = {
   codingLandOn: [["pull-request", "Open a pull request"], ["local-branch", "Keep it on my computer"]],
 } as const;
 const isChoice = (name: FieldName): name is keyof typeof CHOICES => name in CHOICES;
-const SWITCHES = ["claudeUserSettings", "codexSandbox", "devtool"] as const;
+const SWITCHES = ["claudeUserSettings", "codexSandbox", "githubReads", "devtool"] as const;
 const isSwitch = (name: FieldName): name is (typeof SWITCHES)[number] => (SWITCHES as readonly FieldName[]).includes(name);
 /** The settings drawn as one row each; the rest are part of another's row or card. */
 type Row = Exclude<FieldName, "models" | "modelsAdded" | "routeFirst" | "routeOrder" | "codingModels">;
 
 const WORK = Object.keys(WORK_MODELS) as WorkModelSetting[];
-const CODING: readonly Row[] = ["codingWorkIn", "codingLandOn", "setup", "checks", "pass", "claudeUserSettings", "codexSandbox", "runTimeoutMs"];
+const CODING: readonly Row[] = ["codingWorkIn", "codingLandOn", "setup", "checks", "pass", "claudeUserSettings", "codexSandbox", "githubReads", "runTimeoutMs"];
 
 /** A part of the screen, picked from its list: the rows it holds, for its count of unsaved changes. */
 type SectionKey = "team" | "models" | "accounts" | "coding" | "conversations" | "sidebar" | "developer";
