@@ -11,7 +11,7 @@ import { z } from "zod";
 import { ANYONE, currentOf, doerOf, failedAt, goalOf, learned, materialFor, opensPullRequest, runOf, taskIdOf } from "../ui/rules";
 import { check, toCheck } from "./check";
 import { choose, toChoose } from "./choose";
-import { readRunbookRuns } from "./stands";
+import { readRunbookRuns, readThisRun } from "./stands";
 import { editRun, readRun, readRuns, resources } from "./store";
 
 export const CLERK_FLOW = "runbooks-clerk";
@@ -181,7 +181,7 @@ export const clerk = workerFlow((installation, board) => {
     inputSchema: message,
     prompt: (_input: unknown, ctx: BlockContext) => settingOf(ctx, "instructions") ?? "",
     user: (input) => input.message,
-    tools: [readRunbookRuns],
+    tools: [readThisRun, readRunbookRuns],
     history: true,
     itemVisibility: { client: true, history: true },
   });

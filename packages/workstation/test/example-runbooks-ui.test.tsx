@@ -2,11 +2,15 @@
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { useState } from "react";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { type ComponentType, useState } from "react";
+import { bundleEntry } from "@flow-state-dev/app/kit";
 import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
-import { closePlugins, loadScreen, openPlugin, type OpenedPlugin } from "./example-plugin-host";
+import { closePlugins, loadScreen, onPage, openPlugin, type OpenedPlugin } from "./example-plugin-host";
 import { hands, RELEASE, REVIEW, scriptedTeam, SLUG, step } from "./example-runbooks-model";
 
 const LONG = { timeout: 15_000 };
@@ -42,6 +46,27 @@ const press = async (name: string | RegExp, on: Pick<typeof screen, "findByRole"
   fireEvent.click(button);
 };
 const write = async (label: string | RegExp, text: string) => fireEvent.change(await page().findByLabelText(label, {}, LONG), { target: { value: text } });
+
+/** The reads that a screen opened again shows its earlier answer for. */
+const HELD = /\/views\/(shelf|run|inbox)\b/;
+/** The page on `item`, closed with `null`, while what is around it stays: Workstation keeps its one client, and the client the answers. `loadScreen` makes a client each time. */
+async function openPageAlone(fetcher: typeof fetch) {
+  const outDir = mkdtempSync(join(tmpdir(), "runbooks-alone-"));
+  await loadScreen(SLUG, "main-page.tsx"); // Supplies the libraries it is built against.
+  const built = await bundleEntry({ entry: resolve(import.meta.dirname, "../../../plugins/runbooks/ui/main-page.tsx"), platform: "browser", outDir });
+  if (!built.ok) throw new Error(built.error);
+  const source = readFileSync(built.files.find((name) => name.endsWith(".js"))!, "base64");
+  rmSync(outDir, { recursive: true });
+  const { default: Page } = (await import(/* @vite-ignore */ `data:text/javascript;base64,${source}`)) as { default: ComponentType<Record<string, unknown>> };
+  const Around = await onPage(({ item }: { item?: string | null }) => (item === null ? null : <Page item={item} openPage={() => {}} openTeammate={() => {}} />));
+  const at = (item?: string | null) => (
+    <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+      <main><Around item={item} /></main>
+    </FlowProvider>
+  );
+  const { rerender } = render(at(null));
+  return (item?: string | null) => rerender(at(item));
+}
 
 /** The release, where the first teammate's result waits for the user's word. */
 const ASKING = { ...RELEASE, steps: [{ ...RELEASE.steps[0]!, approval: true }, ...RELEASE.steps.slice(1)] };
@@ -305,26 +330,22 @@ describe("runbooks screens", () => {
     const app = await openPlugin(SLUG, { model: resolver });
     const mine = hands(app.client());
     await mine.save();
-    const Page = await loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx");
     let open = (): void => {};
     let gate = Promise.resolve();
-    const fetcher: typeof fetch = async (...asked) => (await gate, app.fetcher(...asked));
+    const fetcher: typeof fetch = async (...asked) => (HELD.test(String(asked[0])) && (await gate), app.fetcher(...asked));
     const hold = () => void (gate = new Promise((resolve) => (open = resolve)));
-    const Window = ({ item }: { item?: string | null }) => (
-      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <main>{item === null ? null : <Page item={item} openPage={() => {}} openTeammate={() => {}} />}</main>
-      </FlowProvider>
-    );
-    const { rerender } = render(<Window />);
+    const show = await openPageAlone(fetcher);
+    show();
     await page().findByRole("button", { name: RELEASE.name }, LONG);
-    rerender(<Window item={null} />);
+    show(null);
     await mine.save({ ...RELEASE, id: "book-new", name: "Brand new" });
     hold();
-    rerender(<Window item="book.book-new" />);
+    show("book.book-new");
+    expect(await page().findByRole("status", { name: "Loading" }, LONG)).toBeTruthy();
     expect(page().queryByText(/no longer kept/)).toBeNull();
     open();
     expect(await page().findByRole("heading", { name: "Brand new" }, LONG)).toBeTruthy();
-    rerender(<Window item="book.never-was" />);
+    show("book.never-was");
     expect(await page().findByText("This runbook is no longer kept.", {}, LONG)).toBeTruthy();
   }, 60_000);
 
@@ -343,30 +364,49 @@ describe("runbooks screens", () => {
     let gate = Promise.resolve();
     // The team's Inbox with a question for the user about that task.
     const fetcher: typeof fetch = async (...asked) => {
-      await gate;
+      if (HELD.test(String(asked[0]))) await gate;
       const answer = await app.fetcher(...asked);
       if (!String(asked[0]).includes("inbox")) return answer;
       const body = await answer.json();
       body.output.items = [{ task: { taskId: task }, holds: [{ id: "h1", answerable: true, source: { kind: "task" }, ask: { kind: "approval", prompt: "May I go on?" } }] }];
       return Response.json(body, { status: answer.status });
     };
-    const Page = await loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx");
-    const Window = ({ shown }: { shown: boolean }) => (
-      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <main>{shown ? <Page item="run.run-1" openPage={() => {}} openTeammate={() => {}} /> : null}</main>
-      </FlowProvider>
-    );
-    const { rerender } = render(<Window shown />);
+    const show = await openPageAlone(fetcher);
+    show("run.run-1");
     const yes = async () => (await page().findByRole("button", { name: "Yes" }, LONG)) as HTMLButtonElement;
     await waitFor(async () => expect((await yes()).disabled).toBe(false), LONG);
-    rerender(<Window shown={false} />);
+    show(null);
     gate = new Promise((resolve) => (open = resolve));
-    rerender(<Window shown />);
+    show("run.run-1");
     expect((await yes()).disabled).toBe(true);
     open();
     await waitFor(async () => expect((await yes()).disabled).toBe(false), LONG);
     finish("The list");
     await waitFor(async () => expect((await hands(app.client()).run("run-1")).ended).not.toBeNull(), LONG);
+  }, 60_000);
+
+  it("has a run's own conversation beside its steps, and none beside a runbook or the sample", async () => {
+    const { resolver } = scriptedTeam({ step: () => "The list" });
+    const app = await openPlugin(SLUG, { model: resolver });
+    await hands(app.client()).save({ ...RELEASE, steps: [step("a", "Sign it", null)] });
+    await openWindow(app, "sample");
+    await page().findByRole("button", { name: /Remove sample/ }, LONG);
+    const box = () => page().queryByLabelText("Message to Runbook Clerk") as HTMLTextAreaElement | null;
+    expect(box()).toBeNull();
+    fireEvent.click(await list().findByRole("button", { name: /Product release/ }, LONG));
+    await press("Start a run");
+    expect(box()).toBeNull();
+    await press("Start");
+    await page().findByRole("button", { name: "Mark as done" }, LONG);
+    await waitFor(() => expect(box()).not.toBeNull(), LONG);
+    fireEvent.change(box()!, { target: { value: "What waits for me?" } });
+    fireEvent.click(page().getByRole("button", { name: "Send" }));
+    expect(await page().findByText("Noted.", {}, LONG)).toBeTruthy();
+    // It is this run's, by its name: what is asked there is about these steps.
+    const run = (await hands(app.client()).shelf()).runs[0]!.id as string;
+    expect(box()!.dataset.sessionId).toBe(`runbook-of-${run}`);
+    await press("Hide Runbook Clerk");
+    expect(page().getByRole("button", { name: "Show Runbook Clerk" })).toBeTruthy();
   }, 60_000);
 
   it("starts with one line and a labelled sample that one press removes, and stores nothing of it", async () => {

@@ -2,13 +2,14 @@
 
 Write a process down once, and your team runs it: a pull request review, a release, month end. A run asks for what it needs, goes through its steps by itself, and stops only where it needs you.
 
-![A finished review of a pull request](screenshot.png)
+![A release that waits for an approval, with its conversation beside it](screenshot.png)
 
 - **It asks once.** Say what a run needs to start, like a pull request number. You fill that in, and every step is told.
 - **It finds who fits.** Each step goes to the teammate that suits it, by what came before. "Not by the coding agent that wrote it" is followed. You see who was chosen, and why. You can also name a teammate yourself.
 - **It checks each result.** The result is compared with the step, and with what Workstation recorded of a coding run. If something is missing, it goes back with a note, twice at most. "Found in the result" always quotes words that are really there.
 - **It goes on with no window open.** Start it, close the browser, and read what came of it later.
 - **It stops for you where you say so.** Give a step to yourself, or tick "Stop for my approval". It also stops when a teammate fails, when there is nothing for a step to work on, or when a result still falls short.
+- **Ask about it.** Beside each run is its own conversation with Runbook Clerk: ask what a step found, or why it was sent back. Clerk reads the run and changes nothing in it.
 - **Start from notes.** Say what your team should do each time and get a draft, with the words each step came from.
 - **Compare runs.** See the last five side by side: how long each step took, how long the run waited for you, and what was sent back. Copy any run as a record.
 
@@ -20,7 +21,7 @@ Write a process down once, and your team runs it: a pull request review, a relea
 4. Press **Start from notes** and write: "Review a pull request. Two coding agents look at it, neither of them the one that wrote it. One list of findings at the end."
 5. Save it, press **Start a run**, and give it a pull request number.
 
-Runbooks opens in the main area with a list beside it. Runbook Clerk, a teammate on a team of its own, runs the runs and tells you where one stands when you ask.
+Runbooks opens in the main area with a list beside it. Runbook Clerk runs the runs. You talk with it beside a run, so it isn't on your team list. Chief of Staff can ask it where a run stands.
 
 ## Good to know
 

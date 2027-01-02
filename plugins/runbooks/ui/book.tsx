@@ -8,7 +8,7 @@ import { useDrafting } from "./drafting";
 import { reworked } from "./editor";
 import { Prose } from "./prose";
 import { ANYONE, asksFor, currentOf, dayOf, LONGEST, overruled, type Run, type Runbook, tookAll, tookOf, unchecked } from "./rules";
-import { nudge } from "./work";
+import { nudge, openRun } from "./work";
 import { count, day, daysWords, long, pressWords, runbookMarkdown, standing, waited, whoOf } from "./words";
 
 const COLUMNS = 5;
@@ -109,6 +109,7 @@ function Start({ runbook, onRun, onCancel }: { runbook: Runbook; onRun: (id: str
     setBusy(true);
     setProblem(undefined);
     try {
+      await openRun(client, id); // First, as the run's screen shows its conversation at once.
       const { run, refused } = await send<Answered<{ run?: Run }>>("start", { runbook: runbook.id, id, name: (name.trim() || fallback).slice(0, LONGEST.name), values, zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       if (run === undefined) setProblem(refused ?? "That didn’t start. Try again.");
       else {

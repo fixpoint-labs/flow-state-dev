@@ -4,7 +4,7 @@
  * `sample`, `new`, `book.<id>`, `edit.<id>` or `run.<id>`. The page keeps it in the address.
  */
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Loading, Problem, SampleNote, Screen, Welcome } from "@flow-state-dev/workstation/plugin-ui";
+import { Button, Loading, Problem, SampleNote, Screen, Split, SplitToggle, useSplit, Welcome } from "@flow-state-dev/workstation/plugin-ui";
 import { PluginIcon } from "./icon";
 import { type Hand, type Held, type Shelf, useHands, useNow, useRunOf, useSampleRun, useShelf, useYours } from "./api";
 import { Book, Pressing, reached } from "./book";
@@ -13,6 +13,7 @@ import { useDrafting } from "./drafting";
 import { Notes } from "./notes";
 import { type Run, type Runbook, currentOf, dayOf, tookAll } from "./rules";
 import { type RunLinks, RunScreen } from "./run";
+import { RunChat } from "./run-chat";
 import { sampleOf } from "./sample";
 import { count, day, long, sorted, standing } from "./words";
 import "./runbooks.css";
@@ -24,6 +25,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
   const hands = useHands() ?? [];
   const now = useNow();
   const [saved, setSaved] = useState<Runbook>();
+  const split = useSplit("runbooks");
   const title = useRef<HTMLHeadingElement>(null);
   const shown = useRef(item);
   const root = useRef<HTMLDivElement>(null);
@@ -41,25 +43,41 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
     return () => clearTimeout(timer);
   }, [item, refresh]);
 
-  const screen = (children: ReactNode) => (
-    <Screen accent="teal" className="rb-root" ref={root}>
-      {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your runbooks didn’t load." : "Workstation isn’t answering, so this may be out of date."}</Problem>}
-      {children}
-    </Screen>
-  );
-  const page = (name: string, back: string | undefined, backTo: string, children: ReactNode) =>
+  /** `run`: the run on screen, which has its conversation beside it. */
+  const screen = (children: ReactNode, run?: string) => {
+    const all = (
+      <>
+        {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your runbooks didn’t load." : "Workstation isn’t answering, so this may be out of date."}</Problem>}
+        {children}
+      </>
+    );
+    return (
+      <Screen accent="teal" className="rb-root" ref={root}>
+        {run === undefined ? all : (
+          <Split split={split} label="Conversation" title={<strong>Runbook Clerk</strong>} back="Steps" side={<RunChat key={run} run={run} />}>
+            {all}
+          </Split>
+        )}
+      </Screen>
+    );
+  };
+  const page = (name: string, back: string | undefined, backTo: string, children: ReactNode, run?: string) =>
     screen(
       <>
         <header className="rb-head">
-          <Button look="quiet" onClick={() => onOpen(back)}>
-            ‹ {backTo}
-          </Button>
+          <div className="rb-head-line">
+            <Button look="quiet" onClick={() => onOpen(back)}>
+              ‹ {backTo}
+            </Button>
+            {run === undefined ? null : <SplitToggle split={split}>Runbook Clerk</SplitToggle>}
+          </div>
           <h2 ref={title} tabIndex={-1}>
             {name}
           </h2>
         </header>
         {children}
       </>,
+      run,
     );
 
   if (value === undefined) return screen(failed === undefined ? <Loading /> : null);
@@ -76,7 +94,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
   if (on === "run") {
     const run = value.runs.find((one) => one.id === id);
     const book = run === undefined ? undefined : value.runbooks.find((one) => one.id === run.runbook);
-    return page(run === undefined ? "Run" : `${run.runbookName} ${run.name}`, book === undefined ? undefined : `book.${book.id}`, book?.name ?? "Runbooks", <StoredRun key={id} id={id} runs={value.runs} links={links} />);
+    return page(run === undefined ? "Run" : `${run.runbookName} ${run.name}`, book === undefined ? undefined : `book.${book.id}`, book?.name ?? "Runbooks", <StoredRun key={id} id={id} runs={value.runs} links={links} />, run?.id);
   }
   if (on === "book" || on === "edit" || on === "start") {
     const read = value.runbooks.find((one) => one.id === id);

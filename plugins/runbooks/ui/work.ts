@@ -49,13 +49,16 @@ async function onBoard(client: Client, sessionId: string, action: string, input:
 
 /** Runs whose conversation this page's client has opened. */
 const opened = new WeakMap<Client, Set<string>>();
+/** Open `run`'s conversation with Clerk, once from this page. */
+export async function openRun(client: Client, run: string): Promise<void> {
+  const known = opened.get(client) ?? new Set<string>();
+  if (!known.has(run)) await openConversation(client, sessionFor(run));
+  opened.set(client, known.add(run));
+}
 /** Take `run` as far as it goes without waiting. The server does the work and goes on by itself when a task ends, so no page waits for this. Answers the request, for who wants to. */
 export async function moveOn(client: Client, run: string) {
-  const sessionId = sessionFor(run);
-  const known = opened.get(client) ?? new Set<string>();
-  if (!known.has(run)) await openConversation(client, sessionId);
-  opened.set(client, known.add(run));
-  return client.flow(await flowOf(client, CLERK)).send("advance", {}, { sessionId });
+  await openRun(client, run);
+  return client.flow(await flowOf(client, CLERK)).send("advance", {}, { sessionId: sessionFor(run) });
 }
 
 /** The same from a page, which goes on meanwhile. Lost on the way, the list beside the page asks again. */

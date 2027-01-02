@@ -39,7 +39,12 @@
   outline: none;
   overflow-wrap: anywhere;
 }
-.rb-head .wsp-btn {
+.rb-head-line {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+}
+.rb-head-line > :first-child {
   margin-left: calc(var(--s3) * -1);
 }
 .rb-actions {
@@ -89,6 +94,18 @@
   max-width: 920px;
   margin: 0 auto;
   padding: 20px 24px 40px;
+}
+/* A run has its conversation beside it, to the edges. */
+.rb-page:has(.wsp-split) {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  height: 100%;
+  padding: 0;
+}
+.rb-root .wsp-split-main > * {
+  max-width: 872px;
+  margin-inline: auto;
 }
 .rb-side > .rb-aside,
 .rb-side > div {
