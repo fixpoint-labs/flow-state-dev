@@ -7,6 +7,7 @@ import { defineMixin, FlowError, handler, utility, type DefinedMixin, type Gener
 import { logicalBlockIdOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import { createMcpManager, getMcpToolMeta, MCP_TOOL_META, type MCPManager, type MCPTransportConfig } from "../mcp";
+import { misfit } from "./misfit";
 import { isSignedIn, signInOf, signInResources, type ServiceSignIn } from "./sign-in";
 import { answered, waitOnUser, askedName, chosenPermission, connectorResources, endCall, freshRecordOf, recordOf, type ConnectorRecord, type ToolPermission } from "./permissions";
 
@@ -227,6 +228,8 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
   const held = (tool: GeneratorTool, own: string, readOnly: boolean): GeneratorTool => {
     const { prompt, run, inputSchema } = optionsOf(own);
     const label = wordsOf(own);
+    const given = tool.inputSchema as unknown as { jsonSchema?: Args };
+    const schema = inputSchema === undefined ? given : { ...given, jsonSchema: inputSchema(given.jsonSchema ?? { type: "object" }) };
     const guard = handler({
       name: tool.name,
       description: `${tool.description ?? label}${readOnly ? "" : " The user may be asked to approve it first."}`,
@@ -242,6 +245,10 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
         const asked = Object.hasOwn(record.asked, id);
         if (!asked && permission === "off") throw refusal(`The user turned this tool of ${title} off. Nothing was sent.`);
         const asks = asked || permission === "ask";
+        // Before the user is asked: a yes to a call the service would refuse is worth nothing. A read nobody is asked about
+        // goes as it is, and the service answers for itself.
+        const wrong = asked || (readOnly && !asks) ? undefined : misfit(schema.jsonSchema, args);
+        if (wrong !== undefined) throw refusal(`${title} doesn't take these arguments, so nothing was sent. Correct them and call it again.\n${wrong}`);
         if (asks) {
           const words = prompt === undefined ? `Use ${title}: ${label}?\n\n${shownWhole(JSON.stringify(args, null, 2))}` : await prompt(args, ctx);
           await waitOnUser(ctx, id, askedName(name, own));
@@ -263,8 +270,6 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
         return run === undefined ? send(args) : run(args, { ctx, id, approved: asks, send });
       },
     });
-    const given = tool.inputSchema as unknown as { jsonSchema?: Args };
-    const schema = inputSchema === undefined ? given : { ...given, jsonSchema: inputSchema(given.jsonSchema ?? { type: "object" }) };
     return Object.assign(guard, { inputSchema: schema, [MCP_TOOL_META]: getMcpToolMeta(tool) }) as unknown as GeneratorTool;
   };
 

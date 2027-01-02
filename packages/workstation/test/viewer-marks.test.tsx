@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCleared } from "../src/lib/cleared";
 import { useSeen } from "../src/lib/unread";
 
-const SEEN = "workstation.seen";
+const SEEN = "workstation.seenUpTo";
 const CLEARED = "workstation.cleared";
 const stored = (key: string) => JSON.parse(window.localStorage.getItem(key) ?? "null") as unknown;
 

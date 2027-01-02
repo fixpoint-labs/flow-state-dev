@@ -314,10 +314,10 @@ describe("the workstation screen", () => {
     expect(screen.queryByText(/waits for/)).toBeNull();
   });
 
-  it("counts what researcher did while you watched Lead as unread, and clears it when you open researcher", async () => {
+  it("counts what researcher said while you watched Lead as unread, and clears it when you open researcher", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-    await waitFor(() => expect(within(workerRow("Researcher")).getByLabelText(/unread/).textContent).toBe("3"), { timeout: 2000 });
+    await waitFor(() => expect(within(workerRow("Researcher")).getByLabelText(/unread/).textContent).toBe("1"), { timeout: 2000 });
     fireEvent.click(workerRow("Researcher"));
     await waitFor(() => expect(within(workerRow("Researcher")).queryByLabelText(/unread/)).toBeNull());
   });
