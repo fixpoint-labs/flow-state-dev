@@ -125,6 +125,7 @@ function ResourceRow({
         )}
         <ScopeBadge scope={entry.scope} />
         {entry.writable === false && <ReadOnlyBadge />}
+        {entry.userVisible === false && <InternalBadge />}
         {entry.isCollection ? (
           <CollectionCountBadge entry={entry} />
         ) : entry.hasContent ? (
@@ -191,6 +192,18 @@ function ReadOnlyBadge() {
     >
       <Lock className="h-2.5 w-2.5" aria-hidden />
       read-only
+    </span>
+  );
+}
+
+/** Users are never offered it. The default, so it is quieter than the seal. */
+function InternalBadge() {
+  return (
+    <span
+      className="shrink-0 font-fs-mono text-[10.5px] text-fs-ink3"
+      title="userVisible isn't set — an app doesn't offer this to users to mention"
+    >
+      internal
     </span>
   );
 }

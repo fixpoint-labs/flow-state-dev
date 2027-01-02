@@ -17,6 +17,7 @@ import type { FileContent } from "@flow-state-dev/core/items";
 import { runAction } from "@flow-state-dev/engine";
 import { sessionBlobOwner } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
+import { boardTaskOf } from "../src/conversation-board/board-task";
 import { conversationLedgerAt, conversationLedgerResources } from "../src/conversation-board/ledger";
 import { sessionIdOfFiling } from "../src/conversation-board/filing-session";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
@@ -108,7 +109,8 @@ describe("a task's brief files", () => {
       const conv = await host.conversation("alice", "intake");
       const filing = await host.filingOf("alice", conv);
       const shot = await sentTo(host, conv);
-      const taskId = await fileOnTurn(host, conv, "say what the screenshot shows [fail-first]", [shot]);
+      const source = { page: "shots", item: "s1", title: "The bug" };
+      const taskId = await fileOnTurn(host, conv, "say what the screenshot shows [fail-first]", [{ ...shot, source }]);
       await host.settled();
 
       const task = await host.row("alice", filing, taskId);
@@ -116,6 +118,9 @@ describe("a task's brief files", () => {
       // A copy of its own, not the conversation's file.
       expect(task?.attachments).toHaveLength(1);
       expect(task!.attachments![0]!.data).not.toBe(shot.data);
+      // Where it came from goes along, on the row and as a screen reads the task.
+      expect(task!.attachments![0]!.source).toEqual(source);
+      expect(boardTaskOf("tasks", filing, taskId, task).attachments).toEqual(task!.attachments);
 
       // The first run, and the re-run after it failed: each read the screenshot.
       const bytes = Buffer.from(PNG).toString("base64");

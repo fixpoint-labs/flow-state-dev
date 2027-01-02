@@ -166,6 +166,13 @@ export type ProjectedResourceCollectionConfig<TStateSchema extends ZodTypeAny = 
   contentTemplate?: ResourceTemplate | string | AnchoredPath;
   /** Path of another resource whose raw content is a template for each instance. */
   contentTemplateRef?: string;
+  /**
+   * Users may be offered this collection's instances, in a list or a search an app draws. Default
+   * `false`: they are internal, such as memory, an index or a log. It grants
+   * nothing: `client` decides what a screen can read, `llmReadable` what a
+   * model can.
+   */
+  userVisible?: boolean;
   /** Gate the read/search tools (default off). */
   llmReadable?: boolean;
   /**

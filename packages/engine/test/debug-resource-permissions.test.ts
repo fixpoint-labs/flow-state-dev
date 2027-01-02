@@ -68,6 +68,7 @@ const openToModel = defineResource({
 const sealedCollection = defineResourceCollection({
   pattern: "handbook/[topic]",
   scope: "org",
+  userVisible: true,
   stateSchema: z.object({ v: z.string().optional() }),
   writable: false,
   llmWritable: false
@@ -145,6 +146,12 @@ function entryNamed(entries: DebugResourceEntry[], name: string): DebugResourceE
   expect(found, `no entry named ${name}`).toBeDefined();
   return found!;
 }
+
+it("says of each resource whether users are offered it, and lists the internal ones too", async () => {
+  const visible = Object.fromEntries((await listResources()).map((entry) => [entry.primaryName, entry.userVisible]));
+
+  expect(visible).toEqual({ sealed: false, modelClosed: false, plain: false, openToModel: false, sealedCollection: true, externalPositions: false });
+});
 
 describe("the debug snapshot carries both permission settings", () => {
   it("reports a sealed resource's two settings", async () => {

@@ -25,6 +25,7 @@ export const attachmentReferenceSchema = z.object({
   mediaType: z.string(),
   data: z.string().refine((data) => parseBlobRef(data) !== undefined, "a stored file's reference"),
   filename: z.string().optional(),
+  source: z.object({ page: z.string(), item: z.string(), title: z.string() }).optional(),
 });
 export {
   ATTACHMENTS,

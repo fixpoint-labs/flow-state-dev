@@ -83,18 +83,27 @@ export interface ChatSpeakerProps {
   readonly children?: ReactNode;
 }
 
+export interface UseInConversationProps {
+  /** Which of the plugin's fills of the `mentions` slot the item is of, by its key. */
+  readonly mention: string;
+  /** The item, by the id its `find` and `read` views know it by. */
+  readonly item: string;
+  readonly title: string;
+}
+
 /** What the page draws for a plugin. */
 export interface ChatParts {
   readonly Chat: ComponentType<ChatProps>;
   readonly Speaker: ComponentType<ChatSpeakerProps>;
   readonly Face: ComponentType<{ who: ChatPerson }>;
   readonly Time: ComponentType;
+  readonly UseInConversation: ComponentType<UseInConversationProps>;
 }
 /** The page's own. Not for plugins. */
 export const PageChat = createContext<ChatParts | undefined>(undefined);
 function useParts(): ChatParts {
   const parts = useContext(PageChat);
-  if (parts === undefined) throw new Error("A chat is drawn by Workstation's page, and this screen isn't on one.");
+  if (parts === undefined) throw new Error("This is drawn by Workstation's page, and this screen isn't on one.");
   return parts;
 }
 
@@ -124,4 +133,14 @@ export function ChatTime() {
 export function ChatFace(props: { readonly who: ChatPerson }) {
   const { Face } = useParts();
   return <Face {...props} />;
+}
+
+/**
+ * *Use in a conversation*, for one item on the plugin's own screen: the user picks a recent
+ * conversation or a teammate, and it opens with the item's text attached in the message box, as an `@`
+ * attaches it. Draws nothing while `mention` isn't a fill of the `mentions` slot.
+ */
+export function UseInConversation(props: UseInConversationProps) {
+  const { UseInConversation: Page } = useParts();
+  return <Page {...props} />;
 }

@@ -71,7 +71,7 @@ describe("filing a task for one of this conversation's delegates (BR-1, BR-10)",
         { text: "It's done." }
       ]
     });
-    const host = bootBoardHost({ judgment });
+    const host = bootBoardHost({ judgment, durable: true });
     try {
       const conv = await host.conversation("alice", "lead");
       const turn = await host.act("alice", conv, "respond", { message: "get the notes written" });
@@ -82,6 +82,8 @@ describe("filing a task for one of this conversation's delegates (BR-1, BR-10)",
       // The tool's answer, as the model read it back.
       const answers = JSON.stringify(judgment.calls[1]!.input).replaceAll("\\", "");
       expect(answers).toContain('unknown_assignee: "bobs.worker" is not on this board');
+      // FIX-3589: and the way that does work, so the worker isn't called unavailable.
+      expect(answers).toContain("A teammate not listed takes no task from you: put a question to it with askSession instead");
     } finally {
       await host.dispose();
     }
