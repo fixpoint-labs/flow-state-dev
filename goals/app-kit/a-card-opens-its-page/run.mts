@@ -18,10 +18,10 @@
  * GOAL_SHOTS=<folder> also saves a picture of the cards.
  */
 import { join } from "node:path";
-import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
+import { fixturePath, freePort } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, openTeammate, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, openTeammate, workstationDev, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const ITEM_ONLY: PagePatch[] = [{ file: "src/components/fill-links.tsx", from: "<RendererPropsProvider value={value as unknown as Readonly<Record<string, unknown>>}>", to: "<RendererPropsProvider value={{}}>", why: "a card is handed its item and nothing else" }];
 
@@ -32,15 +32,7 @@ await goal("app-kit › a card opens its page", { model: "n/a", issue: "FIX-3413
     const folder = join(scratch, "folder");
     const env = workstationFolder(folder, join(scratch, "home"), { WORKSTATION_USER: "u_goal" });
     const port = await freePort();
-    const served = await host({
-      name: "Workstation",
-      command: repoPath("node_modules", ".bin", "tsx"),
-      args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
-      cwd: folder,
-      env,
-      port,
-      ready: "/",
-    });
+    const served = await host(workstationDev({ pages, config: fixturePath(import.meta.url, "lab.config.mts"), cwd: folder, env, port }));
     const browser = await launchChromium();
     defer(() => browser.close());
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();

@@ -36,7 +36,7 @@ import type { Page } from "playwright";
 import { freePort, REPO_ROOT, repoPath, type Host, type StartHostOptions } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { openTeammate, workstationFolder } from "../lab.mts";
+import { openTeammate, workstationDev, workstationFolder } from "../lab.mts";
 
 const PACKAGE = repoPath("packages", "workstation");
 /** The plugin-section goal's host config: Workstation with the plugins `GOAL_PLUGINS` names. */
@@ -86,15 +86,7 @@ function buildPages(scratch: string, control: string, say: (line: string) => voi
 async function startWorkstation(host: (options: StartHostOptions) => Promise<Host>, scratch: string, pages: string, port: number): Promise<Host> {
   const folder = join(scratch, "folder");
   const env = workstationFolder(folder, join(scratch, "home"), { WORKSTATION_USER: USER, GOAL_PLUGINS: "usage,ledger", GOAL_WITHHOLD: "" });
-  return host({
-    name: "Workstation (plugins: usage, ledger)",
-    command: repoPath("node_modules", ".bin", "tsx"),
-    args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", CONFIG, "--port", String(port), "--no-open"],
-    cwd: folder,
-    env,
-    port,
-    ready: "/",
-  });
+  return host(workstationDev({ name: "Workstation (plugins: usage, ledger)", pages, config: CONFIG, cwd: folder, env, port }));
 }
 
 const rail = (page: Page) => page.getByRole("navigation", { name: "Rail" });

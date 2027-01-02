@@ -21,10 +21,10 @@
  * GOAL_SHOTS=<folder> also saves a picture of the screen and of the conversation's tab.
  */
 import { join } from "node:path";
-import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
+import { fixturePath, freePort } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, openTeammate, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, openTeammate, workstationDev, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const ANY_FLOW: PagePatch[] = [{ file: "src/components/TeammateScreen.tsx", from: "fill.fields.flow === worker.flow", to: "true", why: "a screen shows for every flow's teammates" }];
 const FORGET_TAB: PagePatch[] = [{ file: "src/components/App.tsx", from: "{ tab: namedTab, item: contentItem }", to: "{ tab: namedTab }", why: "the address leaves the open tab's record out" }];
@@ -37,15 +37,7 @@ await goal("app-kit › a flow draws its main content in Workstation", { model: 
     const folder = join(scratch, "folder");
     const env = workstationFolder(folder, join(scratch, "home"), { WORKSTATION_USER: "u_goal" });
     const port = await freePort();
-    const served = await host({
-      name: "Workstation",
-      command: repoPath("node_modules", ".bin", "tsx"),
-      args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
-      cwd: folder,
-      env,
-      port,
-      ready: "/",
-    });
+    const served = await host(workstationDev({ pages, config: fixturePath(import.meta.url, "lab.config.mts"), cwd: folder, env, port }));
     const browser = await launchChromium();
     defer(() => browser.close());
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });

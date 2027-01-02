@@ -1,20 +1,22 @@
 /**
- * The model-failures goals' local model server, speaking OpenAI's chat
- * completions streaming format on a free loopback port.
+ * A goal's own model server, speaking OpenAI's chat completions format on a
+ * free loopback port, each call answered by a script.
  *
- * The request's `model` field is `<script>.<reading>`: the script says what
- * each call of that model does, and the reading (`host` or `cli`) keeps the
- * two runs of one leg apart, so each counts its own calls. Every call's body
- * is kept, so a leg can read the next turn's history as the server got it.
+ * The request's `model` field is `<script>` or `<script>.<reading>`: the script
+ * says what each call of that model does, and the reading keeps two runs of one
+ * script apart, so each counts its own calls. Every call's body is kept, so a
+ * leg can read a turn's history as the server got it.
  *
  * Errors are sent the way a provider sends them: an SSE `data:` event with an
- * `error` body, after the text it streamed, never a thrown error in FSD.
+ * `error` body, after the text it streamed, never a thrown error in FSD. A
+ * script that returns without ending its response leaves the call open, and no
+ * limit on this side ends it.
  */
-import { createServer, type ServerResponse } from "node:http";
+import { createServer, type RequestListener, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-/** What one call does, given its 1-based number among the calls of its model id. */
-export type Script = (call: number, say: Say) => Promise<void>;
+/** What one call does, given its 1-based number among the calls of its model id, and its request body. */
+export type Script = (call: number, say: Say, body: Record<string, unknown>) => Promise<void>;
 
 /** The calls a script can make on the open response. */
 export interface Say {
@@ -110,12 +112,29 @@ function sayOn(res: ServerResponse, model: string, streamed: boolean): Say {
   };
 }
 
+/** Serve `handle` on a free loopback port that holds a request open for as long as its caller does. */
+export async function holdingServer(handle: RequestListener): Promise<{ url: string; close(): Promise<void> }> {
+  const server = createServer(handle);
+  server.requestTimeout = 0;
+  server.headersTimeout = 0;
+  server.keepAliveTimeout = 0;
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
 /** Serve `scripts` (by the model id's part before the dot). */
 export async function modelServer(scripts: Record<string, Script>): Promise<ModelServer> {
   const calls = new Map<string, number>();
   const bodies = new Map<string, Array<Record<string, unknown>>>();
   const times = new Map<string, number[]>();
-  const server = createServer((req, res) => {
+  const server = await holdingServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
@@ -130,21 +149,8 @@ export async function modelServer(scripts: Record<string, Script>): Promise<Mode
         res.writeHead(400).end();
         return;
       }
-      void script(n, sayOn(res, model, body.stream === true)).catch(() => res.destroy());
+      void script(n, sayOn(res, model, body.stream === true), body).catch(() => res.destroy());
     });
   });
-  server.keepAliveTimeout = 0;
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${port}`,
-    calls,
-    bodies,
-    times,
-    close: () =>
-      new Promise((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
-  };
+  return { ...server, calls, bodies, times };
 }

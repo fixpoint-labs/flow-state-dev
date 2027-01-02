@@ -15,11 +15,12 @@
  * masked the bug rather than fixing it. `readCapture` reduces by `item.id`
  * keeping the last snapshot, once, for everyone.
  */
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { intentFreeEnv } from "./env.mts";
+import { stopProcessGroup } from "./server.mts";
 
 /** The `{ command, events, result }` document `fsdev run --capture` writes. */
 export interface CaptureFile {
@@ -151,6 +152,52 @@ export function runFsdev(options: RunFsdevOptions): number {
   } finally {
     rmSync(inputDir, { recursive: true, force: true });
   }
+}
+
+/** What a {@link startFsdev} run came to. */
+export interface FsdevTurn {
+  exit: number | null;
+  /** Still running at its deadline, so it was killed. */
+  killed: boolean;
+  /** Wall clock when the process exited. */
+  exitedAt: number;
+  stderr: string;
+  /** Absent when the run was killed or wrote no capture. */
+  capture?: ParsedCapture;
+}
+
+/**
+ * Start one `fsdev run` and go on, for a goal that runs its turns at once: its
+ * capture once it exits, or a SIGKILL to its process group at `deadlineMs`. The
+ * child gets none of this process's `FSDEV_*` variables.
+ */
+export function startFsdev(
+  options: Required<Pick<RunFsdevOptions, "app" | "flow" | "action" | "input" | "capture" | "config" | "env">> & { deadlineMs: number },
+): Promise<FsdevTurn> {
+  const { app, flow, action, capture, config, deadlineMs } = options;
+  const inputFile = `${capture}.input.json`;
+  writeFileSync(inputFile, JSON.stringify(options.input));
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("FSDEV_")));
+  const child = spawn("pnpm", ["fsdev", "run", flow, action, "--input-file", inputFile, "--capture", capture, "--quiet", "--config", config], {
+    cwd: app,
+    env: { ...inherited, ...options.env },
+    stdio: ["ignore", "ignore", "pipe"],
+    detached: true,
+  });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => (stderr += chunk));
+  return new Promise((resolve) => {
+    let killed = false;
+    const timer = setTimeout(() => {
+      killed = true;
+      stopProcessGroup(child, "SIGKILL");
+    }, deadlineMs);
+    child.on("exit", (exit) => {
+      clearTimeout(timer);
+      const ended = { exit, killed, exitedAt: Date.now(), stderr };
+      resolve(killed || !existsSync(capture) ? ended : { ...ended, capture: readCapture(capture) });
+    });
+  });
 }
 
 /**

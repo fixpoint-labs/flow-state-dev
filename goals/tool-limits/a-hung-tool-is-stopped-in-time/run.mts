@@ -19,12 +19,13 @@
  */
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { messageText, readCapture, REPO_ROOT, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
+import { messageText, REPO_ROOT, startFsdev, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
 import { checkoutFor } from "../../lib/checkout.mts";
 import { goal, here } from "../../lib/goal.mts";
-import { mcpServer, modelServer, type HeldRequest, type ModelServer } from "./servers.mts";
+import { modelServer, type ModelServer, type Script } from "../../lib/scripted-model.mts";
+import { mcpServer, type HeldRequest } from "./servers.mts";
 
 const GOAL_DIR = here(import.meta.url);
 /** How long the scripted model waits after a tool result before it answers: the process outlives every limit graded. */
@@ -32,6 +33,18 @@ const WAIT_MS = 4_000;
 /** How long a leg may run before it counts as still waiting: its limit, for every attempt, plus 30s. */
 const STILL_WAITING_MS = 30_000;
 const TOOL = "mcp__hang__wait";
+
+/** The scripted model: call `tool` once, then answer `sentence` {@link WAIT_MS} after its result is in the messages. With no tool it answers at once. */
+const callOnce = (tool: string | undefined, sentence: string): Script => async (_n, say, body) => {
+  const answered = (body.messages as Array<{ role?: string }>).some((m) => m.role === "tool");
+  if (tool !== undefined && !answered) {
+    await say.toolCall(`call_${tool}`, tool, "{}");
+    return say.finish("tool_calls");
+  }
+  if (answered) await say.wait(WAIT_MS);
+  await say.text(sentence);
+  say.finish("stop");
+};
 
 const LEGS = {
   "mcp-default": { limitMs: 60_000, attempts: 1 },
@@ -54,38 +67,22 @@ interface Turn {
 }
 
 /** Run one `fsdev run` of `leg` in `root`'s tree, killing its process group once it counts as still waiting. */
-function runTurn(root: string, scratch: string, env: Record<string, string>, leg: LegId): Promise<Turn> {
+async function runTurn(root: string, scratch: string, env: Record<string, string>, leg: LegId): Promise<Turn> {
   const dir = join(scratch, leg);
   mkdirSync(dir, { recursive: true });
-  const input = join(dir, "input.json");
-  const capture = join(dir, "capture.json");
-  writeFileSync(input, JSON.stringify({ message: `Leg ${leg}: wait for the report.` }));
-  const childEnv: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("FSDEV_")) childEnv[k] = v;
-  const config = join(root, relative(REPO_ROOT, GOAL_DIR), "app", "fsdev.config.mts");
-  const child = spawn("pnpm", ["fsdev", "run", "limits", leg, "--input-file", input, "--capture", capture, "--quiet", "--config", config], {
-    cwd: join(root, "apps", "testbed"),
-    env: { ...childEnv, ...env, GOAL_LEG: leg, GOAL_TMP: dir },
-    stdio: ["ignore", "ignore", "pipe"],
-    detached: true,
-  });
-  let stderr = "";
-  child.stderr!.on("data", (chunk) => (stderr += chunk));
   const { limitMs, attempts } = LEGS[leg];
-  return new Promise((resolve) => {
-    let killed = false;
-    const timer = setTimeout(() => {
-      killed = true;
-      stopProcessGroup(child, "SIGKILL");
-    }, limitMs * attempts + STILL_WAITING_MS);
-    child.on("exit", () => {
-      clearTimeout(timer);
-      const exitedAt = Date.now();
-      if (killed || !existsSync(capture)) return resolve({ killed, exitedAt, items: [], success: undefined, error: "", stderr });
-      const parsed = readCapture(capture);
-      resolve({ killed, exitedAt, items: parsed.items, success: parsed.result.success, error: JSON.stringify(parsed.result.error ?? ""), stderr });
-    });
+  const { killed, exitedAt, stderr, capture } = await startFsdev({
+    app: join(root, "apps", "testbed"),
+    flow: "limits",
+    action: leg,
+    input: { message: `Leg ${leg}: wait for the report.` },
+    capture: join(dir, "capture.json"),
+    config: join(root, relative(REPO_ROOT, GOAL_DIR), "app", "fsdev.config.mts"),
+    env: { ...env, GOAL_LEG: leg, GOAL_TMP: dir },
+    deadlineMs: limitMs * attempts + STILL_WAITING_MS,
   });
+  const error = capture === undefined ? "" : JSON.stringify(capture.result.error ?? "");
+  return { killed, exitedAt, items: capture?.items ?? [], success: capture?.result.success, error, stderr };
 }
 
 interface StopTurn {
@@ -129,7 +126,7 @@ const toolOutput = (items: readonly CapturedItem[]) => items.find((i) => i.type 
 const assistantText = (items: readonly CapturedItem[]) =>
   items.filter((i) => i.type === "message" && i.role === "assistant").map(messageText).join("\n");
 /** When a leg's tool result reached the model: the model's second call, by the model server's clock. */
-const resultAt = (model: ModelServer, leg: string) => model.calls.get(leg)?.[1]?.receivedAt ?? NaN;
+const resultAt = (model: ModelServer, leg: string) => model.times.get(`${TOOL}.${leg}`)?.[1] ?? NaN;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
 const heldFor = (held: readonly HeldRequest[], leg: string, method = "tools/call") => held.find((h) => h.leg === leg && h.method === method);
 
@@ -178,7 +175,7 @@ await goal("tool-limits › it a hung tool is stopped in time", { model: "n/a", 
   })
   .setup(async ({ scratch, defer, control, say }) => {
     const sentence = `The report is ${randomUUID().slice(0, 8)}.`;
-    const model = await modelServer(sentence, WAIT_MS);
+    const model = await modelServer({ [TOOL]: callOnce(TOOL, sentence), count: callOnce("count", sentence), none: callOnce(undefined, sentence) });
     const mcp = await mcpServer();
     defer(() => model.close());
     defer(() => mcp.close());
@@ -218,7 +215,7 @@ await goal("tool-limits › it a hung tool is stopped in time", { model: "n/a", 
     if (!check("ended", !t.killed, `the turn was still waiting ${seconds(STILL_WAITING_MS)} past its 2s limit`)) return;
     check("answered", t.success === true, `the turn did not complete (${t.error})`);
     includes("next-answer", assistantText(t.items), sentence, "the assistant message");
-    const bodies = (model.calls.get("mcp-connect") ?? []).map((c) => c.body);
+    const bodies = model.bodies.get("none.mcp-connect") ?? [];
     const offered = bodies.flatMap((b) => ((b.tools ?? []) as Array<{ function?: { name?: string } }>).map((tool) => tool.function?.name ?? ""));
     check("model-called", bodies.length > 0, "the model was never called");
     check("without-its-tools", !offered.some((name) => name.startsWith("mcp__")), `the model was offered ${JSON.stringify(offered)}`);

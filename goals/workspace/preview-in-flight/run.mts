@@ -19,11 +19,11 @@
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { goal } from "../../lib/goal.mts";
+import { freePort } from "../../lib/server.mts";
 
 const REVERSE = process.env.GOAL_ORDER === "reverse";
 const REPO = fileURLToPath(new URL("../../..", import.meta.url));
@@ -56,15 +56,6 @@ appendFileSync(process.env.CHECK_LOG ?? "../../check-runs.log", process.cwd() + 
 if (existsSync("BROKEN")) { console.error("BROKEN marker"); process.exit(1); }
 for (const f of readdirSync("routes")) JSON.parse(readFileSync("routes/" + f, "utf8"));
 `;
-
-const freePort = () =>
-  new Promise<number>((done) => {
-    const server = createServer();
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => done(typeof address === "object" && address !== null ? address.port : 0));
-    });
-  });
 
 /** This check's own reading of a tree: boot it with its own code and ask /health. */
 async function serves(tree: string): Promise<boolean> {

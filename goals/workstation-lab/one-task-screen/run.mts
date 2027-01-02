@@ -18,11 +18,11 @@ import type { Page } from "playwright";
 import { createClient } from "@flow-state-dev/client";
 import { taskActionName, taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { fixturePath, freePort, intentFreeEnv, loadFixture, REPO_ROOT, repoPath } from "../../lib/index.mts";
+import { fixturePath, freePort, intentFreeEnv, loadFixture } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { githubStub, stubPullRequestUrl } from "../../lib/github-stub.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, type PagePatch } from "../lab.mts";
+import { buildWorkstationPages, workstationDev, type PagePatch } from "../lab.mts";
 
 interface Brief {
   goal: string;
@@ -131,15 +131,7 @@ await goal("workstation-lab › one task screen", { model: "n/a (scripted)", iss
     const port = await freePort();
     /** Workstation on the run's one store, with `plugins` installed. */
     const serve = (plugins: string) =>
-      host({
-        name: `Workstation (plugins: ${plugins})`,
-        command: repoPath("node_modules", ".bin", "tsx"),
-        args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
-        cwd: workdir,
-        env: intentFreeEnv(process.env, { ...github.env, GOAL_CONTROL: "", GOAL_USER: USER, GOAL_CODER: fixture.coder, GOAL_DATA: data, GOAL_GATES: gates, GOAL_RUNS: runsLog, GOAL_PLUGINS: plugins }),
-        port,
-        ready: "/api/flows",
-      });
+      host(workstationDev({ name: `Workstation (plugins: ${plugins})`, pages, config: fixturePath(import.meta.url, "lab.config.mts"), cwd: workdir, env: intentFreeEnv(process.env, { ...github.env, GOAL_CONTROL: "", GOAL_USER: USER, GOAL_CODER: fixture.coder, GOAL_DATA: data, GOAL_GATES: gates, GOAL_RUNS: runsLog, GOAL_PLUGINS: plugins }), port, ready: "/api/flows" }));
     const at = { host: await serve("ledger") };
     const fsd = createClient({ userId: USER, baseUrl: at.host.origin });
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.filer.id });

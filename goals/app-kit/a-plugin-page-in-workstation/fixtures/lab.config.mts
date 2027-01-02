@@ -4,13 +4,12 @@
  * sidebar that lists them and opens it, and a flow that keeps which ones are approved and counts
  * the rest for the tab. A second, `library`, only adds pages.
  */
-import { existsSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { defineFlow, defineKit, defineResource, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { openWorkstation } from "../../../../packages/workstation/host.mts";
 import { workstation } from "../../../../packages/workstation/kit.mts";
-import { workstationStore } from "../../../workstation-lab/lab.mts";
+import { openFolderWorkstation, scriptedModel } from "../../../workstation-lab/folder-config.mts";
 import { CONTRACTS } from "./ui/contracts.ts";
 
 const ui = (name: string) => new URL(`./ui/${name}.tsx`, import.meta.url).href;
@@ -59,20 +58,7 @@ const library = defineKit({
   install: () => ({ flows: [] }),
 });
 
-const answer = (block: string | undefined) => ({ text: block === "memory/observe" ? JSON.stringify({ items: [] }) : block?.startsWith("agent-answer") ? "Done." : "{}", finishReason: "stop" });
-const model = (modelId: string, block?: string) => ({ modelId, generate: async () => answer(block), generateStep: async () => answer(block) });
-
-const workdir = process.cwd();
-const store = workstationStore(workdir);
-mkdirSync(dirname(store), { recursive: true });
-
-export default await openWorkstation({
-  store,
-  model: "test/scripted",
-  userId: process.env.WORKSTATION_USER!,
-  workdir,
-  runsRoot: `${dirname(store)}/runs`,
-  scriptedHarnessStepMs: 200,
-  modelResolver: Object.assign(model, { resolveId: (id: string) => id }) as never,
+export default await openFolderWorkstation({
+  modelResolver: scriptedModel(() => ({ text: "Done.", finishReason: "stop" })),
   kits: [contracts(), library()],
 });

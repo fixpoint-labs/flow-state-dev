@@ -30,7 +30,7 @@ import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
 import { createWorkforceClient, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, workerSessionsViewRef } from "@flow-state-dev/workforce/browser";
 import { loadFixture, pairBoard, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
-import { itemsOf, serveWorkstationFolder, sleep, workstationFolder, type Fsd } from "../lab.mts";
+import { itemsOf, serveWorkstationFolder, untilQuiet, workstationFolder, type Fsd } from "../lab.mts";
 
 const fixture = loadFixture<{
   writer: string;
@@ -44,8 +44,6 @@ const fixture = loadFixture<{
 }>(import.meta.url);
 
 const USER = "u_goal";
-/** A request in one of these has ended, or waits on the user. */
-const SETTLED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled", "suspended"]);
 const QUIET_MS = 15_000;
 const STEP_MS = 6 * 60_000;
 
@@ -68,25 +66,8 @@ const LONG_SESSION: ModulePatch[] = [
 
 const pick = <T,>(list: readonly T[]): T => list[randomInt(0, list.length)]!;
 
-/** Every request in any of the user's sessions has ended or waits on the user. */
-async function settled(fsd: Fsd): Promise<boolean> {
-  const all = (await fsd.sessions.list({ userId: USER })) as Array<{ id: string }>;
-  for (const { id } of all) {
-    const listed = await fsd.sessions.requests(id, { limit: 50 });
-    if (listed.some((request) => !SETTLED.has(String(request.status)))) return false;
-  }
-  return true;
-}
-
 /** Wait until nothing has run for {@link QUIET_MS}; `false` when {@link STEP_MS} passed first. */
-async function quiet(fsd: Fsd): Promise<boolean> {
-  for (let waited = 0, still = 0; waited < STEP_MS; waited += 2_000) {
-    still = (await settled(fsd)) ? still + 2_000 : 0;
-    if (still >= QUIET_MS) return true;
-    await sleep(2_000);
-  }
-  return false;
-}
+const quiet = (fsd: Fsd) => untilQuiet(fsd, USER, QUIET_MS, STEP_MS);
 
 /** The message log, as the user reads it. */
 async function logRows(fsd: Fsd, sessionId: string) {

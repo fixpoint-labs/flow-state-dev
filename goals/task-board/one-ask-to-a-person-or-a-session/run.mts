@@ -33,7 +33,7 @@ import { createWorkforceClient, inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMe
 import { loadFixture, pairBoard, stopProcessGroup } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { sleep } from "../../lib/time.mts";
-import { itemsOf, serveWorkstationFolder, workstationFolder, type Fsd } from "../../workstation-lab/lab.mts";
+import { itemsOf, serveWorkstationFolder, untilQuiet, workstationFolder, type Fsd } from "../../workstation-lab/lab.mts";
 
 const fixture = loadFixture<{
   lead: string;
@@ -50,32 +50,13 @@ const fixture = loadFixture<{
 }>(import.meta.url);
 
 const USER = "u_goal";
-/** A request in one of these has ended, or waits on the user; any other is still working. */
-const SETTLED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled", "suspended"]);
 const QUIET_MS = 15_000;
 const STEP_MS = 6 * 60_000;
 
 const pick = <T,>(list: readonly T[]): T => list[randomInt(0, list.length)]!;
 
-/** Every request in any of the user's sessions has ended or waits on the user. */
-async function settled(fsd: Fsd): Promise<boolean> {
-  const all = (await fsd.sessions.list({ userId: USER })) as Array<{ id: string }>;
-  for (const { id } of all) {
-    const listed = await fsd.sessions.requests(id, { limit: 50 });
-    if (listed.some((request) => !SETTLED.has(String(request.status)))) return false;
-  }
-  return true;
-}
-
 /** Wait until nothing has run for {@link QUIET_MS}; `false` when {@link STEP_MS} passed first. */
-async function quiet(fsd: Fsd): Promise<boolean> {
-  for (let waited = 0, still = 0; waited < STEP_MS; waited += 2_000) {
-    still = (await settled(fsd)) ? still + 2_000 : 0;
-    if (still >= QUIET_MS) return true;
-    await sleep(2_000);
-  }
-  return false;
-}
+const quiet = (fsd: Fsd) => untilQuiet(fsd, USER, QUIET_MS, STEP_MS);
 
 type Card = InboxHold<unknown> & { task: { taskId: string; assignee: string | null } | null };
 type BoardTask = { id: string; status: string; assignee: string | null; startedAt: number | null; run: { sessionId: string } | null };

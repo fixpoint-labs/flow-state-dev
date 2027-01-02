@@ -17,7 +17,7 @@ import type { Locator, Page } from "playwright";
 export const installDialog = (page: Page): Locator => page.getByRole("dialog", { name: "Install plugins" });
 
 /** What refuses a step on either screen: a stage, an Apply, a review. */
-export const pluginProblem = (page: Page): Locator => page.locator("[data-plugin-problem], [data-approval-problem], [data-pack-unread]");
+const pluginProblem = (page: Page): Locator => page.locator("[data-plugin-problem], [data-approval-problem], [data-pack-unread]");
 
 /** Open the Plugins screen at `origin` (a page address with or without a query) and wait for its list to read. */
 export async function openPluginsScreen(page: Page, origin: string, goto: (page: Page, url: string) => Promise<unknown> = (p, url) => p.goto(url)): Promise<void> {
@@ -47,9 +47,6 @@ export async function pickPack(page: Page, file: string): Promise<{ install: Loc
   if ((await install.count()) === 0) throw new Error(`the page refused the pack ${file}: ${await problem.first().innerText()}`);
   return { install, hash: (await install.locator("[data-hash]").first().getAttribute("data-hash")) ?? "", text: await install.innerText() };
 }
-
-/** The switch on plugin `name`'s row. */
-export const rowSwitch = (page: Page, name: string): Locator => page.locator(`[data-plugin-row="${name}"]`).getByRole("switch");
 
 /**
  * Do `label` to plugin `name` from its row: *Turn off* and *Turn on* flip its switch; *Export*,

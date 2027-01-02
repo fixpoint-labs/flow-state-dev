@@ -30,7 +30,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { REPO_ROOT } from "../../lib/index.mts";
+import { freePort, REPO_ROOT } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import type { ModulePatch } from "../../lib/module-patch.mts";
 import { sleep } from "../../lib/time.mts";
@@ -41,19 +41,6 @@ const NO_FOLDER_ARG: ModulePatch[] = [{ module: "apps/super-app/apps.mjs", from:
 const START_TIMEOUT_MS = 240_000;
 const USERNAME = "goal";
 const PASSWORD = randomBytes(12).toString("base64url");
-
-/** A free loopback port for the proxy. */
-async function freePort(): Promise<number> {
-  const { createServer } = await import("node:net");
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const { port } = probe.address() as { port: number };
-      probe.close(() => resolve(port));
-    });
-  });
-}
 
 await goal("workstation-lab › the super app opens it on a folder", { model: "none" })
   // The folder is chosen by "this folder", not named, and nothing lands under the named one.
