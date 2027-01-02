@@ -171,11 +171,11 @@ async function adoptUnknownRows(
   mirror: Map<string, ResourceRef<StoredTask>>,
   collection: ResourceCollectionRef<StoredTask>
 ): Promise<void> {
-  adoptRows(mirror, await readTasksInPlay(collection));
+  adoptTasks(mirror, await readTasksInPlay(collection));
 }
 
-/** Keep in the mirror each stored row of `refs` it doesn't hold yet. */
-function adoptRows(mirror: Map<string, ResourceRef<StoredTask>>, refs: Iterable<ResourceRef<StoredTask>>): void {
+/** Keep in the mirror each stored task of `refs` it doesn't hold yet. */
+function adoptTasks(mirror: Map<string, ResourceRef<StoredTask>>, refs: Iterable<ResourceRef<StoredTask>>): void {
   for (const ref of refs) {
     if (hasTaskId(ref) && !mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
   }
@@ -450,17 +450,17 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
 
     // The rows whose ids start with `prefix`: one prefix read, kept in the mirror as read.
     async readIdsStartingWith(prefix) {
-      adoptRows(mirror, await collection.list(prefix));
+      adoptTasks(mirror, await collection.list(prefix));
     },
 
     // One session's rows, finished ones included: one index read, kept in the mirror as read.
     async readRanIn(sessionId) {
-      adoptRows(mirror, await collection.findBy(TASK_RUN_SESSION_INDEX, sessionId));
+      adoptTasks(mirror, await collection.findBy(TASK_RUN_SESSION_INDEX, sessionId));
     },
 
     // One task's follow-ups, finished ones included: one index read, kept in the mirror as read.
     async readFollowUpsOf(id) {
-      adoptRows(mirror, await collection.findBy(TASK_FOLLOW_UP_INDEX, id));
+      adoptTasks(mirror, await collection.findBy(TASK_FOLLOW_UP_INDEX, id));
     },
 
     // A row the mirror doesn't hold is read by id, as committed.
