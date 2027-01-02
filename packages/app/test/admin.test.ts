@@ -15,6 +15,7 @@ import {
   APP_ADMIN_GUARDED_FLOW,
   APP_ADMIN_KEYS_PATH,
   APP_ADMIN_KEYS_VIEW,
+  APP_ADMIN_DISCOVER_VIEW,
   APP_ADMIN_SETTINGS_VIEW,
   APP_PLUGIN_EXPORT_PATH,
   APP_PLUGIN_UPLOAD_PATH,
@@ -104,10 +105,10 @@ const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string()
 /** The start secret the tests' host was handed, as `start` hands it to the admin flow. */
 const SECRET = "the-start-secret";
 
-async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources, live, onApplied, signsIn }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean; live?: NonNullable<Parameters<typeof appAdmin>[0]["live"]>; onApplied?: (folder: string, text: string) => void; signsIn?: boolean } = {}) {
+async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources, live, onApplied, signsIn, offers }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean; live?: NonNullable<Parameters<typeof appAdmin>[0]["live"]>; onApplied?: (folder: string, text: string) => void; signsIn?: boolean; offers?: string } = {}) {
   box.plant(workingRoot, { ".flow-state/settings.json": "{}\n" });
   if (trusted) await grantTrust(workingRoot, []);
-  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }), ...(live === undefined ? {} : { live }), ...(onApplied === undefined ? {} : { onApplied }), ...(signsIn === undefined ? {} : { signsIn }) });
+  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }), ...(live === undefined ? {} : { live }), ...(onApplied === undefined ? {} : { onApplied }), ...(signsIn === undefined ? {} : { signsIn }), ...(offers === undefined ? {} : { pluginUpdates: { folder: offers, updated: new Map(), failed: new Map() } }) });
   const state = createFlowState({
     flows: [...admin.flows],
     adapters: [admin.adapter],
@@ -157,12 +158,20 @@ async function open({ trusted = true, restart, dataRoot, workingRoot = box.root,
       setKeys: (body: unknown, init: RequestInit = {}) =>
         fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", body: JSON.stringify(body), ...init, headers: { "content-type": "application/json", ...init.headers } }),
       viewFails: () => client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW)),
+      discovers: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_DISCOVER_VIEW))).value as { plugins: { name: string }[] },
       upload: (bytes: Uint8Array, name = "release-notes-1.0.0.fsd-plugin", headers: Record<string, string> = {}) =>
         fetcher(`${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(name)}`, { method: "POST", body: bytes as unknown as BodyInit, headers: { "content-type": "application/octet-stream", ...headers } }),
       exported: (scope: string, name: string, headers: Record<string, string> = {}) => fetcher(`${APP_PLUGIN_EXPORT_PATH}?scope=${scope}&name=${encodeURIComponent(name)}`, { headers }),
     };
   };
   return { as, inProcess };
+}
+
+/** A checkout's own `plugins/` with one plugin in it, `notes`. */
+function offersNotes(): string {
+  const folder = join(box.home, "checkout", "plugins");
+  box.plant(join(folder, "notes"), { "package.json": JSON.stringify({ name: "notes", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }) });
+  return folder;
 }
 
 const folderScope = () => join(box.root, ".flow-state");
@@ -565,12 +574,14 @@ describe("a signed-in caller who isn't the operator", () => {
   it("is refused every view, every action and the keys route, and nothing is written", async () => {
     await installPlugin(folderScope(), "team-plugin");
     let restarted = 0;
-    const { as } = await open({ restart: () => (restarted += 1) });
+    const { as } = await open({ restart: () => (restarted += 1), offers: offersNotes() });
     expect((await as(OPERATOR).plugins()).canRestart).toBe(true);
+    expect((await as(OPERATOR).discovers()).plugins.map((plugin) => plugin.name)).toEqual(["notes"]);
     const settingsBefore = readFileSync(folderSettings(), "utf8");
 
     const bob = as("bob");
     await expect(bob.viewFails()).rejects.toThrow();
+    await expect(bob.discovers()).rejects.toThrow();
     for (const [action, input] of [["saveSettings", { plugin: "team-plugin", scope: "folder", value: { greeting: "bob" } }], ["clearFailure", {}]] as const) {
       const result = await bob.send(action, input);
       expect(result.status, action).toBe("failed");
@@ -1183,6 +1194,8 @@ describe("the guarded actions and routes, refused", () => {
     ["previewPlugin", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("previewPlugin", {})],
     ["applyPlugin", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("applyPlugin", { hash })],
     ["stagePlugin", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("stagePlugin", { git: "https://example.invalid/p.git" })],
+    ["stagePlugin, offered", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("stagePlugin", { offered: "notes" })],
+    ["setPluginUpdates", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("setPluginUpdates", { scope: "folder", name: "installed", on: false })],
     ["turnPluginOn", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("turnPluginOn", { scope: "folder", name: "installed", hash: "x" })],
     ["turnPluginOff", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("turnPluginOff", { scope: "folder", name: "installed" })],
     ["removePlugin", (who: ReturnType<Awaited<ReturnType<typeof open>>["as"]>) => who.change("removePlugin", { scope: "folder", name: "installed" })],
@@ -1212,20 +1225,22 @@ describe("the guarded actions and routes, refused", () => {
 
   it("refuses another user", async () => {
     let restarted = 0;
-    const { as } = await open({ restart: () => (restarted += 1), gitSources: true });
+    const { as } = await open({ restart: () => (restarted += 1), gitSources: true, offers: offersNotes() });
     await refusedEverywhere(as, as("bob"), "another user", () => restarted);
+    // The same two calls go through for the operator, so it is the caller that was refused.
+    for (const [name, call] of calls("x")) if (name === "setPluginUpdates" || name === "stagePlugin, offered") expect((await call(as(OPERATOR))).status, name).toBe("completed");
   });
 
   it("refuses the operator without the start secret, and with another one", async () => {
     let restarted = 0;
-    const { as } = await open({ restart: () => (restarted += 1), gitSources: true });
+    const { as } = await open({ restart: () => (restarted += 1), gitSources: true, offers: offersNotes() });
     await refusedEverywhere(as, as(OPERATOR, { secret: null }), "no secret", () => restarted);
     await refusedEverywhere(as, as(OPERATOR, { secret: "guessed" }), "another secret", () => restarted);
   });
 
   it("refuses everything on a host running the development-default resolver (b'), its views and saves still served", async () => {
     let restarted = 0;
-    const { as } = await open({ restart: () => (restarted += 1), defaultResolver: true, gitSources: true });
+    const { as } = await open({ restart: () => (restarted += 1), defaultResolver: true, gitSources: true, offers: offersNotes() });
     const op = as(OPERATOR);
     box.plant(join(folderScope(), "plugins", "installed"), { "package.json": JSON.stringify({ name: "installed", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }) });
     await enablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "installed", await treeHash(join(folderScope(), "plugins", "installed")));

@@ -49,8 +49,8 @@ export interface InstallPluginDialogProps {
 /** A byte count as the pack's card says it. */
 const sizeOf = (bytes: number) => (bytes < 1024 ? `${bytes} B` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
-/** Where an install came from, as its row says it: a picked pack's file name and size, else its source. */
-const fromWords = ({ from, source }: Install) => (from instanceof File ? `${from.name} · ${sizeOf(from.size)}` : source);
+/** Where an install came from, as its row says it: a picked pack's file name and size, Workstation's own folder, else its source. */
+const fromWords = ({ from, source }: Install) => (from instanceof File ? `${from.name} · ${sizeOf(from.size)}` : from !== undefined && "offered" in from ? "From Workstation's own plugins" : source);
 
 export function InstallPluginDialog({ open, onOpenChange, steps, canStageGit, openPreview, batch, onQueue, onDrop, onDiscard, busy, problem, onBusy, onApprove }: InstallPluginDialogProps) {
   const [reading, setReading] = useState<string>();
