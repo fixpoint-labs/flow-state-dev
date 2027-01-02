@@ -22,7 +22,7 @@
  * arrives at run time and a path built at run time are not in its list.
  */
 import { readFile } from "node:fs/promises";
-import { isBuiltin } from "node:module";
+import { isBuiltin, SourceMap } from "node:module";
 import { extname, resolve } from "node:path";
 import { parse, type Node } from "acorn";
 import type { Metafile } from "esbuild";
@@ -452,59 +452,14 @@ function bindRequire(id: AnyNode, module: string, bound: Map<string, { module: s
   }
 }
 
-const BASE64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
 /**
- * A generated position's line in the original file, from esbuild's source map (its `mappings`,
- * base64 VLQ): the last mapped segment at or before the column on that generated line, or the
- * nearest mapped one above it. Not the line's first segment: esbuild maps a line's indentation to
- * where the line before it ended.
+ * A generated position's line in the original file, from esbuild's source map: the last mapped
+ * segment at or before the position.
  */
 function originalLines(mapJson: string): (generated: number, column: number) => number {
-  const mappings = (JSON.parse(mapJson) as { mappings: string }).mappings;
-  /** Each generated line's segments: its column and its original line, both from 0. */
-  const byLine: { column: number; line: number }[][] = [];
-  let sourceLine = 0;
-  mappings.split(";").forEach((group, index) => {
-    const segments: { column: number; line: number }[] = [];
-    let column = 0;
-    for (const segment of group.split(",")) {
-      if (segment === "") continue;
-      const fields = decodeVlq(segment);
-      column += fields[0]!;
-      if (fields.length >= 4) {
-        sourceLine += fields[2]!;
-        segments.push({ column, line: sourceLine });
-      }
-    }
-    byLine[index] = segments;
-  });
+  const map = new SourceMap(JSON.parse(mapJson));
   return (generated, column) => {
-    const atOrBefore = (byLine[generated - 1] ?? []).filter((segment) => segment.column <= column).at(-1);
-    if (atOrBefore !== undefined) return atOrBefore.line + 1;
-    for (let line = generated - 2; line >= 0; line--) {
-      const last = byLine[line]?.at(-1);
-      if (last !== undefined) return last.line + 1;
-    }
-    return generated;
+    const entry = map.findEntry(generated - 1, column);
+    return "originalLine" in entry ? entry.originalLine + 1 : generated;
   };
-}
-
-/** One source map segment's fields. */
-function decodeVlq(segment: string): number[] {
-  const out: number[] = [];
-  let value = 0;
-  let shift = 0;
-  for (const char of segment) {
-    const digit = BASE64.indexOf(char);
-    value += (digit & 31) << shift;
-    if ((digit & 32) !== 0) {
-      shift += 5;
-      continue;
-    }
-    out.push(value & 1 ? -(value >>> 1) : value >>> 1);
-    value = 0;
-    shift = 0;
-  }
-  return out;
 }
