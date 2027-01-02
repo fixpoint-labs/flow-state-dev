@@ -37,6 +37,8 @@ function probability(answers: Readonly<Record<string, unknown>>, id: string, oth
   return typeof value === "number" && value >= 0 && value <= 1 ? value : otherwise;
 }
 const answeredSchema = z.object({ answers: z.record(z.unknown()) });
+/** Whether a check ran at all. */
+const ran = (answers: Readonly<Record<string, unknown>>): boolean => Object.keys(answers).length > 0;
 /** A check that couldn't run answers nothing, and its reader says what that means. */
 const guarded = (block: BlockDefinition<any, any>): BlockDefinition<any, any> =>
   (block as any).rescue([{
@@ -70,7 +72,7 @@ type Case = z.infer<typeof caseSchema>;
 /** What came of wanting new criteria. */
 export const criteriaAnswerSchema = z.object({ came: z.enum(["changed", "waits", "refused", "same"]), reason: z.string() });
 type CriteriaAnswer = z.infer<typeof criteriaAnswerSchema>;
-const checkedSchema = z.object({ wanted: caseSchema, passed: z.boolean() });
+const checkedSchema = z.object({ wanted: caseSchema, ran: z.boolean(), passed: z.boolean() });
 type Checked = z.infer<typeof checkedSchema>;
 
 /** What the check on a change is given, and what it's asked. */
@@ -113,14 +115,16 @@ export function criteriaChange(types: WorkItemTypes, judgeModel: string, escalat
     name: `${name}-passed`,
     inputSchema: answeredSchema,
     outputSchema: checkedSchema,
-    execute: ({ answers }, ctx) => ({ wanted: caseSchema.parse(ctx.parent!.input), passed: asksAsMuch(answers) }),
+    execute: ({ answers }, ctx) => ({ wanted: caseSchema.parse(ctx.parent!.input), ran: ran(answers), passed: asksAsMuch(answers) }),
   });
   const refuse = handler({
     name: `${name}-refuse`,
     inputSchema: checkedSchema,
     outputSchema: criteriaAnswerSchema,
     resources,
-    execute: async ({ wanted }, ctx): Promise<CriteriaAnswer> => {
+    execute: async ({ wanted, ran: found }, ctx): Promise<CriteriaAnswer> => {
+      // Nothing was found, so it doesn't count as a try.
+      if (!found) return { came: "refused", reason: "Whether the new criteria ask as much couldn't be checked. The old ones stay for now." };
       const record = await committedRecord(ctx, wanted.item);
       const gone = wanted.before.filter((each) => !wanted.after.includes(each));
       let again = false;
@@ -259,6 +263,8 @@ export function settling(types: WorkItemTypes, judgeModel: string, name: string)
         inputSchema: answeredSchema,
         resources,
         execute: async ({ answers }, ctx) => {
+          // Read again at the next turn.
+          if (!ran(answers)) return;
           const { item, criteria, version } = settleSchema.parse(ctx.parent!.input);
           const record = (await committedRecord(ctx, item))!;
           // One that was there before has been asked about already, if it had to be.
@@ -277,6 +283,7 @@ export function settling(types: WorkItemTypes, judgeModel: string, name: string)
         inputSchema: answeredSchema,
         resources,
         execute: async ({ answers }, ctx) => {
+          if (!ran(answers)) return;
           const { item, above: up } = settleSchema.parse(ctx.parent!.input);
           const serves = probability(answers, "serves", 1) >= SERVES_FLOOR;
           const text = `Its goal doesn't seem to serve the goal of the item above it: ${up!.goal}`;
