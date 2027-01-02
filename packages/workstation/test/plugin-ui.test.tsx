@@ -75,6 +75,18 @@ describe("reads and actions", () => {
     expect(await screen.findByText(/Write something first\./)).toBeTruthy();
   });
 
+  // Its empty state offers a first step, under the place where the real list is about to be.
+  it("doesn't say a list is empty from before when opened again, only once it is read", async () => {
+    const fetcher = notes();
+    const within = (children: ReactNode) => <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>{children}</FlowProvider>;
+    const shown = render(within(<Notes />));
+    expect(await screen.findByText("Notes:")).toBeTruthy();
+    shown.rerender(within(null));
+    shown.rerender(within(<Notes />));
+    expect(screen.getByText("Waiting")).toBeTruthy();
+    expect(await screen.findByText("Notes:")).toBeTruthy();
+  });
+
   // The navigator folds one-off sessions, so a screen's presses don't bury the user's conversations.
   it("runs each action in a one-off session of its own", async () => {
     const real = notes();
@@ -181,7 +193,7 @@ describe("useAnswer", () => {
       execute: async ({ of }) => {
         const n = ++runs;
         await new Promise<void>((done, refuse) => waiting.push((fail) => (fail === true ? refuse(new Error("The service is down.")) : done())));
-        return `${of} ${n}`;
+        return of === "none at first" && n === 1 ? "" : `${of} ${n}`;
       },
     });
     const flow = defineFlow({ kind: "counted", actions: { count: { inputSchema: count.inputSchema, block: count } } })({ id: "counted" });
@@ -226,6 +238,26 @@ describe("useAnswer", () => {
     await release();
     expect(await screen.findByText("apples 2")).toBeTruthy();
     expect(runs()).toBe(2);
+  });
+
+  it("shows an empty answer again while it is fresh, and waits for the read once it is stale", async () => {
+    const { fetcher, release } = counted();
+    const shown = render(within(fetcher, <Count of="none at first" />));
+    await release();
+    await waitFor(() => expect(screen.queryByText("Nothing")).toBeNull());
+    shown.rerender(within(fetcher, null));
+    shown.rerender(within(fetcher, <Count of="none at first" />));
+    expect(screen.queryByText("Nothing")).toBeNull();
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now + 61_000);
+    // An open screen keeps what it shows; one that opens now waits.
+    shown.rerender(within(fetcher, <Count of="none at first" />));
+    expect(screen.queryByText("Nothing")).toBeNull();
+    shown.rerender(within(fetcher, null));
+    shown.rerender(within(fetcher, <Count of="none at first" />));
+    expect(screen.getByText("Nothing")).toBeTruthy();
+    await release();
+    expect(await screen.findByText("none at first 2")).toBeTruthy();
   });
 
   it("keeps an answer that lands after its screen closed", async () => {

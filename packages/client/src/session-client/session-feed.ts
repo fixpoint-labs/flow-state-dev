@@ -128,10 +128,11 @@ const lastFeedKey = (sessionId: string, options: SessionFeedOptions): string =>
 /**
  * What a feed of `sessionId` with these options last showed on this client, for a screen to draw
  * until its own feed's history lands. It may be out of date. `undefined` when there was none, or
- * the session stopped being readable.
+ * the session stopped being readable, or it held no item: that it is still empty waits for the read.
  */
 export function lastSessionFeed(client: object, sessionId: string, options: SessionFeedOptions = {}): LastFeed | undefined {
-  return lastFeeds.get(client, lastFeedKey(sessionId, options));
+  const last = lastFeeds.get(client, lastFeedKey(sessionId, options));
+  return last?.items.length === 0 ? undefined : last;
 }
 
 /** One feed, as its share sees it. */

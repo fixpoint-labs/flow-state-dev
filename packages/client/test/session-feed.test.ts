@@ -788,6 +788,15 @@ describe("lastSessionFeed", () => {
     expect(shown(h.client, { itemTypes: ["message"] })).toBeUndefined();
   });
 
+  it("has nothing for a session that was empty: whether it still is waits for the read", async () => {
+    const h = host(() => json(snapshot([])));
+    const feed = sessionFeed(h.client, "s1");
+    feeds.push(feed);
+    await until(() => feed.getSnapshot().historyLoaded);
+    feed.close();
+    expect(shown(h.client)).toBeUndefined();
+  });
+
   it("forgets a session that stopped being readable", async () => {
     let gone = false;
     const h = host(() => (gone ? json({ error: "gone" }, 404) : json(snapshot([message("req_1", "m1", "private", 10)]))));

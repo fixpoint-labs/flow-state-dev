@@ -524,6 +524,26 @@ describe("lastViewAnswer", () => {
     expect(lastViewAnswer(fakeViewClient(() => ({ value: [], topics: [] })).client, identity)).toBeUndefined();
   });
 
+  it.each([
+    [[], true],
+    [null, true],
+    [{ task: null }, true],
+    [{ items: [], waiting: 0 }, true],
+    [{ wall: { ideas: [], rev: 3 }, main: "trunk", now: 5 }, true],
+    [{ items: [], making: ["a"] }, false],
+    [{ used: { tokens: 500 } }, false],
+    [{ task: { title: "a", comments: [] } }, false],
+    [{ on: false }, false],
+    [0, false],
+  ])("has a running watch's %j, and once it stopped holds it back only if it says there is nothing: that may be out of date", async (value, heldBack) => {
+    const fake = fakeViewClient(() => ({ value, topics: [] }));
+    const stop = watchView(fake.client, ROSTER, {}, {}, { pollIntervalMs: null });
+    await flush();
+    expect(lastViewAnswer(fake.client, identity)).toEqual({ value, kept: false });
+    stop();
+    expect(lastViewAnswer(fake.client, identity)).toEqual(heldBack ? undefined : { value, kept: true });
+  });
+
   it("never hands a kept answer to a new watcher as if it were read, and keeps an unchanged row's identity over the gap", async () => {
     const fake = fakeViewClient(() => ({ value: [{ id: "a" }], topics: [], keys: ["a"] }));
     const first: Array<Array<{ id: string }>> = [];
