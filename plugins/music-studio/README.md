@@ -23,7 +23,7 @@ Prices are those of January 2027. Each take shows what the maker charged.
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/music-studio --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/music-studio-1.2.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/music-studio-1.2.1.fsd-plugin`, approve it and restart.
 3. Press the speaker on the left rail, and **Show me a sample**. Press play.
 4. Go back to **All songs**, say what you want to hear in the box at the top, and press Enter.
 
