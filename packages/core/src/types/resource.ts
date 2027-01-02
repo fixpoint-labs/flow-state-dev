@@ -296,6 +296,13 @@ export type ResourceConfig<TState extends JsonObject = JsonObject> = {
    * Mutually exclusive with `content` / `contentFile` / `contentTemplate`.
    */
   contentTemplateRef?: string;
+  /**
+   * Users may be offered this resource, in a list or a search an app draws. Default
+   * `false`: it is internal, such as memory, an index or a log. It grants
+   * nothing: `client` decides what a screen can read, `llmReadable` what a
+   * model can.
+   */
+  userVisible?: boolean;
   llmReadable?: boolean;
   llmWritable?: boolean;
   /**

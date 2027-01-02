@@ -13,8 +13,9 @@
  * `GOAL_HARNESS_STEP_MS` apart, default 2000) is read for it; that read goes once every goal reaches the override.
  */
 import { existsSync } from "node:fs";
-import { join } from "node:path";
-import { hostLibrariesFrom, kitSettings, pluginIcons, pluginKits, pluginSettingsKey, pluginTrustedKits, resolveScopes, resolveTrust, startPlugins, startSources, type OpenedFolder, type PluginStart } from "@flow-state-dev/app/host";
+import { realpath } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { hostLibrariesFrom, kitSettings, pluginIcons, pluginKits, pluginSettingsKey, pluginTrustedKits, resolveScopes, resolveTrust, startPlugins, startSources, type OpenedFolder, type PluginStart, type PluginUpdates } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
@@ -25,6 +26,7 @@ import { openWorkstation, screenshotCommand, type WorkstationOptions } from "../
 import { devtool } from "../kit.mts";
 import { codingState } from "./coding-state.ts";
 import { SEARCH_KEYS } from "../src/lib/search-keys.ts";
+import { packageRoot } from "./package-root.ts";
 import { directKeys, directProviders } from "./direct-providers.ts";
 import { fillsUnderNewName } from "./former-fills.ts";
 import { pluginAddsFlow, recordingAdds, type PluginAdds } from "./plugin-adds.ts";
@@ -55,18 +57,32 @@ export interface WorkstationAppOverrides {
   readonly staleThresholdMs?: number;
   /** Kits installed beside the enabled plugins': a goal's workstreams and the flow that opens one. */
   readonly moreKits?: readonly KitInstance[];
+  /** The `plugins/` folder Discover lists and updates come from, in place of this checkout's own. */
+  readonly plugins?: string;
 }
 
 /**
  * Build the server for `opened`. A plugin it can't start with is turned off, and the rest starts
- * (`startPlugins`). A restart that fails is undone by the app kit's restart parent, which
+ * (`startPlugins`). From a checkout, the new versions in its `plugins/` go in first, once. A restart that fails is undone by the app kit's restart parent, which
  * puts back the enables and settings it copied and records the failure.
  *
  * @throws What building it throws: a `WORKSTATION_*` variable that doesn't read, a folder the app kit
  *   refuses (`codingState`), a workers' tree that doesn't load.
  */
 export async function workstationApp(opened: OpenedFolder<WorkstationConfig>, overrides: WorkstationAppOverrides = {}) {
-  return startPlugins({ workingRoot: opened.workingRoot, trust: opened.trust }, (start) => build(opened, overrides, start));
+  const folder = overrides.plugins ?? (await checkoutPlugins());
+  const updates = folder === undefined ? undefined : await opened.updatePlugins(folder);
+  return startPlugins({ workingRoot: opened.workingRoot, trust: opened.trust }, (start) => build(opened, overrides, start, updates));
+}
+
+/**
+ * The `plugins/` folder of the checkout Workstation itself runs from, or `undefined` for an installed
+ * package: never one of the project it is opened on. Its real path, so a link to it is the same checkout.
+ */
+export async function checkoutPlugins(from: string = import.meta.url): Promise<string | undefined> {
+  const packages = dirname(await realpath(packageRoot(from)));
+  const folder = join(dirname(packages), "plugins");
+  return basename(packages) === "packages" && existsSync(folder) ? folder : undefined;
 }
 
 /** The store in the folder's data root. One made under the app's old name keeps its file name: renaming a SQLite file another process may have open can corrupt it. */
@@ -75,7 +91,7 @@ function storeFile(dataRoot: string): string {
   return existsSync(former) ? former : join(dataRoot, "workstation.sqlite");
 }
 
-async function build(opened: OpenedFolder<WorkstationConfig>, overrides: WorkstationAppOverrides, start: PluginStart) {
+async function build(opened: OpenedFolder<WorkstationConfig>, overrides: WorkstationAppOverrides, start: PluginStart, updates: PluginUpdates | undefined) {
   const env = opened.launchEnv;
   const where = { workingRoot: opened.workingRoot, trust: opened.trust };
   const settings = resolveSettings(await keepFolderSandbox(opened.settings, where), env);
@@ -87,6 +103,7 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
   const admin = opened.admin({
     operator: settings.user,
     keys: APP_KEYS,
+    ...(updates === undefined ? {} : { pluginUpdates: updates }),
     live: { settings: ["models", "modelsOff", "modelsAdded"], apply: (saved) => (models = resolveSettings(saved as WorkstationConfig, env).models) },
   });
   // A goal's config sets the scripted coder as the override. A goal that runs the real `flow-state`
@@ -144,6 +161,7 @@ async function build(opened: OpenedFolder<WorkstationConfig>, overrides: Worksta
     pass: settings.pass,
     claudeUserSettings: settings.claudeUserSettings,
     codexSandbox: settings.codexSandbox,
+    githubReads: settings.githubReads,
     ...(settings.address === undefined ? {} : { address: settings.address }),
     codingWorkIn: settings.codingWorkIn,
     codingLandOn: settings.codingLandOn,

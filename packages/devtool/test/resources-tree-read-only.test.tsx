@@ -243,6 +243,18 @@ describe("what the row keeps saying", () => {
     expect(isMarked("mutable-doc")).toBe(false);
   });
 
+  it("marks the resources users are never offered, and not one an older server says nothing about", () => {
+    renderTree(
+      entry("memory-index", {}, { userVisible: false }),
+      entry("notes", {}, { userVisible: true }),
+      entry("legacy-doc")
+    );
+
+    expect(within(rowFor("memory-index")).getByText("internal")).toBeInTheDocument();
+    expect(within(rowFor("notes")).queryByText("internal")).toBeNull();
+    expect(within(rowFor("legacy-doc")).queryByText("internal")).toBeNull();
+  });
+
   it("BR-17 · shows both settings on a sealed row's detail", () => {
     renderTree(entry("handbook", { writable: false, llmWritable: false }));
 

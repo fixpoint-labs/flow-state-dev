@@ -14,7 +14,8 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Conversation, waitingCards } from "../src/components/Conversation";
+import { Conversation } from "../src/components/Conversation";
+import { waitingCards } from "../src/components/ConversationBody";
 import { drawsLine } from "../src/components/lines";
 import type { Popup } from "../src/components/Popups";
 import type { ConversationView } from "../src/lib/conversation";
