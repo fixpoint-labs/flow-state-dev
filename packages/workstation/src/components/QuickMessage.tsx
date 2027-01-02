@@ -53,8 +53,10 @@ export function QuickMessage({ to, start, onBack, onClose }: {
         if (box.current === null) to.onLost(errorText(error));
         throw error;
       }
-      if (box.current !== null) onClose(open);
-      to.onSent(open);
+      // Closed meanwhile, you have gone on with something else: nothing opens over it.
+      const here = box.current !== null;
+      if (here) onClose(open);
+      to.onSent(open && here);
     });
   };
   return (

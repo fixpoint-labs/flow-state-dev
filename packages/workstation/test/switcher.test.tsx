@@ -124,6 +124,21 @@ describe("> in ⌘K", () => {
     expect(server.sends).toHaveLength(1);
   });
 
+  it("doesn't open the conversation once you closed the box while the line was going", async () => {
+    const server = scriptedServer({ speed: 0.05 });
+    const box = await write(server);
+    let land!: () => void;
+    server.holdDoor(() => new Promise((resolve) => (land = resolve)));
+    fireEvent.change(box, { target: { value: "What is left?" } });
+    press("Enter", { metaKey: true }, box);
+    await waitFor(() => expect(land).toBeTruthy());
+    press("Escape", {}, box);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => land());
+    expect(await screen.findByText("Sent to Lead")).toBeTruthy();
+    expect(screen.getByLabelText("Message Writer")).toBeTruthy();
+  });
+
   it("keeps the words when the send fails, and says so even after you closed it", async () => {
     const server = scriptedServer({ speed: 0.05 });
     const box = await write(server);
