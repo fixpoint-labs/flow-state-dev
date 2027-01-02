@@ -15,7 +15,7 @@
  *   in, each library, and an install-script switch off until turned on. Its one Apply names the
  *   hashes shown and the scripts allowed, and makes exactly the changes listed.
  * - **Several installs, one restart.** The server stages one pack at a time, so a waiting pack is
- *   staged again right before its own Apply when another took its place, and never applied as anything the person wasn't shown.
+ *   staged again right before its own Apply when another took its place, and never applied as anything the user wasn't shown.
  *
  * The server is stood in for at the client's fetch (`stub-server.ts`); the guarded flow's real
  * actions are `packages/app`'s admin tests'.
@@ -26,6 +26,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppProvider } from "../src/app";
 import { PluginsScreen } from "../src/components/PluginsScreen";
 import { lookOf } from "../src/lib/looks";
+import type { RosterEntry } from "@flow-state-dev/workforce/browser";
+import { rosterEntry } from "./scripted-server";
 import { stubServer, type Posted } from "./stub-server";
 
 afterEach(cleanup);
@@ -71,8 +73,8 @@ function server(answers: Record<string, unknown>) {
   return stubServer({ answer: (posted) => (typeof all[nameOf(posted)] === "function" ? (all[nameOf(posted)] as (posted: Posted) => unknown)(posted) : all[nameOf(posted)]) });
 }
 
-function drawn(stand: ReturnType<typeof stubServer>, { strict = false } = {}) {
-  const ui = <PluginsScreen nameOf={(id) => (id === "workstation.maker" ? "Maker" : id)} lookOf={(id) => lookOf({ id, name: id })} />;
+function drawn(stand: ReturnType<typeof stubServer>, { strict = false, workers }: { strict?: boolean; workers?: readonly RosterEntry[] } = {}) {
+  const ui = <PluginsScreen workers={workers} defaults={{ model: "openai/gpt-6-luna" }} nameOf={(id) => (id === "workstation.maker" ? "Maker" : id)} lookOf={(id) => lookOf({ id, name: id })} />;
   return render(
     <AppProvider client={stand.client} connection={{ basePath: "", fetcher: stand.fetcher }} pollIntervalMs={100}>
       {strict ? <StrictMode>{ui}</StrictMode> : ui}
@@ -231,7 +233,7 @@ describe("the Plugins screen", () => {
     expect(asked).toBe(2);
   });
 
-  it("says so when the person stopped the sign-in, and sends nothing", async () => {
+  it("says so when the user stopped the sign-in, and sends nothing", async () => {
     window.history.replaceState(null, "", `/?error=access_denied&state=${STATE}`);
     const stand = signInServer(() => "signed-out");
     drawn(stand);
@@ -239,6 +241,15 @@ describe("the Plugins screen", () => {
     await screen.findByRole("button", { name: "Sign in to Notes" }, LOAD);
     expect(stand.posts.filter((posted) => nameOf(posted) === "finishSignIn")).toEqual([]);
     expect(window.location.search).toBe("");
+  });
+
+  it("edits a teammate the plugin came with from its panel: one on no list has no other place to, and is offered no list", async () => {
+    drawn(server({ settings: settings(FOLDER) }), { workers: [rosterEntry({ id: "workstation.maker", name: "Maker", userSession: "none", shownSettings: ["model"] })] });
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Productivity" }, LOAD)).findByText("Artifacts"));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Maker" }, LOAD));
+    const form = await screen.findByRole("dialog", { name: "Edit Maker" }, LOAD);
+    expect(within(form).getByLabelText("Model for Maker")).toBeTruthy();
+    expect(within(form).queryByLabelText("List for Maker")).toBeNull();
   });
 
   it("opens one plugin's panel: its switch, what it adds, what it needs, what stops without it, and its enable", async () => {
@@ -322,7 +333,7 @@ describe("the Plugins screen", () => {
     const { dialog, approval } = await pickPack("decision-log-0.3.0.fsd-plugin");
     expect(uploads).toHaveLength(1);
     expect(within(dialog).getByText("decision-log-0.3.0.fsd-plugin · 2 KB")).toBeTruthy();
-    // What the person approves: the whole hash, the pulled-in tree by its own hash and files, every library by name and version.
+    // What the user approves: the whole hash, the pulled-in tree by its own hash and files, every library by name and version.
     expect(approval.querySelector('[data-change-kind="install"] [data-hash]')?.getAttribute("data-hash")).toBe("4b9e1c7a99");
     expect(approval.querySelector('[data-dependency="tally"] [data-hash]')?.getAttribute("data-hash")).toBe("7a7a7a7a7a");
     expect(approval.querySelector('[data-dependency="tally"] [data-file="notes/tally.md"]')).not.toBeNull();
