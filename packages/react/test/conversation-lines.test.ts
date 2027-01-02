@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { DataItem, ErrorItem, MessageItem, OutputItem, SuspensionItem, SuspensionResumeItem, ToolOutputItem } from "@flow-state-dev/core/items";
-import { conversationLines, type ItemLine, type LineTurn } from "../src";
+import { conversationItemTypes, conversationLines, type ItemLine, type LineTurn } from "../src";
 
 const base = (id: string, requestId: string) => ({ id, requestId, itemIndex: 0, ts: 0, status: "completed" as const, provenance: { blockName: "gen", blockInstanceId: `${requestId}:root:0`, phase: "main" as const } });
 
@@ -83,6 +83,16 @@ describe("steps", () => {
 
   it("never span two turns, even with nothing between them", () => {
     expect(kinds(conversationLines([call("c1", "r1"), call("c2", "r2")]))).toEqual(["steps:c1", "steps:c2"]);
+  });
+
+  // Two turns answering at once write their steps in alternation: a line for each
+  // alternation fills the chat with single calls.
+  it("stay one line a turn when two turns work at once, until either says something", () => {
+    const both = [call("a1", "r1"), call("b1", "r2"), thought("a2", "r1"), call("b2", "r2"), call("a3", "r1")];
+    expect(kinds(conversationLines(both))).toEqual(["steps:a1,a2,a3", "steps:b1,b2"]);
+    expect(kinds(conversationLines([...both, said("m1", "r2"), call("a4", "r1")]))).toEqual(["steps:a1,a2,a3", "steps:b1,b2", "assistant:m1", "steps:a4"]);
+    // The stopped one's line sits after its own steps, not after the other turn's.
+    expect(kinds(conversationLines(both, [{ id: "r1", status: "aborted" }]))).toEqual(["steps:a1,a2,a3", "stopped:stopped:r1", "steps:b1,b2"]);
   });
 
   it("say when their turn is over, so a call still running there reads as never finished", () => {
@@ -228,5 +238,23 @@ describe("records that draw nothing", () => {
     expect(kinds(conversationLines([shown], [], { renderers }))).toEqual(["data:d2"]);
     // With no registry given, every data item is still a line: the model can't know what draws.
     expect(kinds(conversationLines([record]))).toEqual(["data:d1"]);
+  });
+});
+
+// FIX-3517.
+describe("the item types a conversation's feed asks for", () => {
+  it("leave every line as it was, and leave out the records that draw nothing", () => {
+    const renderers = { status: false as const, data: { card: () => null, off: false as const } };
+    const other = (id: string, type: string, extra: object = {}) => ({ ...base(id, "r1"), type, ...extra }) as unknown as OutputItem;
+    const items = [
+      user("u1", "r1"), other("sc", "state_change"), data("rec", "r1", { dataType: "record" }), call("t1", "r1"), thought("th", "r1"),
+      data("d1", "r1", { dataType: "card" }), other("st", "status"), other("so", "source"), other("co", "container", { component: "c" }),
+      other("sus", "suspension", { suspensionId: "s1" }), other("res", "suspension_resume", { suspensionId: "s1", resolution: "approved" }), failure("e1", "r1"), said("a1", "r1")
+    ];
+    const types = conversationItemTypes(renderers);
+    const asked = items.filter((item) => types.includes(item.type) || (item.type === "data" && types.includes(`data:${item.dataType}`)));
+    expect(items.filter((item) => !asked.includes(item)).map((item) => item.id)).toEqual(["sc", "rec", "st"]);
+    const drawn = (from: OutputItem[]) => conversationLines(from, [], { renderers }).filter((line) => line.id !== "st");
+    expect(drawn(asked)).toEqual(drawn(items));
   });
 });

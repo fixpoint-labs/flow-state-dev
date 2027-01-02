@@ -4,7 +4,7 @@ import { Button, Loading, Problem, Screen } from "@flow-state-dev/workstation/pl
 import { useMatches, useList, useTemplates, useWorking } from "./api";
 import { exactly, Sign, when } from "./bits";
 import { useKinds } from "./kinds";
-import type { Listed } from "./rules";
+import { talkIn, type Listed } from "./rules";
 import type { Template } from "./templates";
 import "./artifacts.css";
 
@@ -17,7 +17,9 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
   const { artifacts, failed, refresh } = useList();
   const { templates = [] } = useTemplates();
   const [search, setSearch] = useState("");
-  const item = page?.key === "artifacts" ? page.item : undefined;
+  const opened = page?.key === "artifacts" ? page.item : undefined;
+  const session = talkIn(opened);
+  const item = session === undefined ? opened : artifacts?.find((one) => one.chat === session)?.id;
   return (
     <Screen accent="teal" className="af-root af-side">
       <Button onClick={() => openPage("artifacts", "new")}>New</Button>
@@ -83,7 +85,7 @@ function Groups({ artifacts, search, item, onOpen }: { artifacts: readonly Liste
               <button type="button" title={one.title} aria-current={one.id === item ? "page" : undefined} onClick={() => onOpen(one.id)}>
                 <Sign kind={one.kind} />
                 <span>{one.title}</span>
-                {working.has(one.id) ? <small>Working</small> : one.sample ? <small>Sample</small> : <time dateTime={new Date(one.at).toISOString()} title={exactly(one.at)}>{when(one.at)}</time>}
+                {one.chat !== undefined && working.has(one.chat) ? <small>Working</small> : one.sample ? <small>Sample</small> : <time dateTime={new Date(one.at).toISOString()} title={exactly(one.at)}>{when(one.at)}</time>}
               </button>
             </li>
           ))}

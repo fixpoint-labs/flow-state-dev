@@ -14,7 +14,7 @@ type Kept = { readonly templates: readonly Template[] };
 
 export const templateResources = {
   ...contentResources,
-  artifactTemplates: defineResource({ scope: "user", flowIsolation: false, stateSchema: templatesSchema, default: { templates: [] } as z.infer<typeof templatesSchema> }),
+  artifactTemplates: defineResource({ ref: "artifacts/templates", scope: "user", flowIsolation: false, stateSchema: templatesSchema, default: { templates: [] } as z.infer<typeof templatesSchema> }),
 } as const;
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifactTemplates: { readonly state: Kept } }).artifactTemplates;
 export const readTemplates = (ctx: BlockContext): readonly Template[] => refOf(ctx).state.templates;
@@ -51,7 +51,7 @@ export async function removeTemplate(ctx: BlockContext, id: string): Promise<voi
 }
 
 /** Every template by name and use, both as the user confirmed them. */
-const listOf = (all: readonly Template[]) => all.map((one) => `- ${one.id}, makes one ${one.kind}: ${JSON.stringify(one.name)}. Use it for: ${JSON.stringify(one.use)}`).join("\n");
+const listOf = (all: readonly Template[]) => all.map((one) => `- ${one.id}, makes one ${one.kind}: ${JSON.stringify(one.name)}. Use it for: ${JSON.stringify(one.use)}${one.model === "" ? "" : ". Has a model of its own"}`).join("\n");
 /** What Chief of Staff knows of them, so it can choose one without being told to. */
 export const forLead = (all: readonly Template[]): string =>
   [

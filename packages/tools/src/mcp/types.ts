@@ -4,7 +4,9 @@
  * Split from mixin.ts so enrichment, context, and filter modules can
  * import types without pulling the factory and its transitive dependencies.
  */
-import type { MixinPresetCtx, GeneratorTool } from "@flow-state-dev/core";
+import type { OAuthClientProvider } from "@ai-sdk/mcp";
+import type { MixinPresetCtx, GeneratorTool, utility } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
 
 // ---------------------------------------------------------------------------
 // Server configuration
@@ -19,6 +21,10 @@ export type MCPTransportConfig = {
   type: "sse" | "http";
   url: string;
   headers?: Record<string, string>;
+  /** Signs each request in, and renews what it signs with, where the server takes an OAuth sign-in in place of a key in `headers`. */
+  authProvider?: OAuthClientProvider;
+  /** Makes every request to the server and, with `authProvider`, to the addresses it names for signing in. Default: the global `fetch`. */
+  fetch?: typeof globalThis.fetch;
 };
 
 export type MCPServerMetadata = {
@@ -47,7 +53,11 @@ export type MCPServerConfig = {
 export type MCPCatalogTool = {
   name: string;               // namespaced: "mcp__linear__list_issues"
   originalName: string;       // "list_issues"
+  /** The name the server gives people, when it has one. */
+  title?: string;
   description: string;        // pre-enrichment
+  /** Whether the server says the tool only reads. Its word, unchecked: false when it says nothing. */
+  readOnly: boolean;
   inputSchema: unknown;       // AI SDK jsonSchema() wrapper
   /**
    * The tool's input JSON Schema as plain JSON, as the server published it:
@@ -92,7 +102,9 @@ export type MCPClient = {
 };
 
 export type AiSdkMcpTool = {
+  title?: string;
   description?: string;
+  metadata?: { annotations?: { readOnlyHint?: boolean } };
   inputSchema?: unknown;
   execute?: (args: any, options?: { abortSignal?: AbortSignal }) => Promise<unknown>;
 };
@@ -101,6 +113,12 @@ export type AiSdkMcpTool = {
 export type MCPCallToolOptions = {
   /** Aborts the call: handed to the server's client, which cancels the request. */
   signal?: AbortSignal;
+  /**
+   * The calling block's `ctx`. With it, the answer is checked when the manager
+   * has {@link CreateMcpManagerOptions.outsideText}. A relay to a coding run
+   * leaves it out: the run's own check reads the answer.
+   */
+  ctx?: BlockContext;
 };
 
 export type MCPManager = {
@@ -127,6 +145,12 @@ export type MCPManager = {
 
 export type CreateMcpManagerOptions = {
   servers: MCPServerConfig[];
+  /**
+   * Checks what every server's tools answer for attempts to misuse the model
+   * that reads it (`utility.outsideTextCheck`). A flagged answer starts with a
+   * warning, and so does one that couldn't be checked. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
   /** Test-only / advanced escape hatch. */
   _createClient?: (config: MCPServerConfig) => Promise<MCPClient>;
 };

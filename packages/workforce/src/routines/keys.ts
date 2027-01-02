@@ -19,6 +19,18 @@ export const ROUTINE_VERBS = {
   delete: "deleteRoutine"
 } as const;
 
+/** The mixin that gives a worker the four verbs as tools, and its preset: what a `mixins:` setting picks. */
+export const ROUTINES_MIXIN = { name: "routines", preset: "tools" } as const;
+
+// FIX-3540.
+/**
+ * The mark on a worker flow's `respond` door when its turn carries the
+ * routines preset, so every worker on it keeps routines. Enumerable, so it
+ * survives the spreads a flow is built with; a registered symbol, so two
+ * installed copies of this package read each other's mark.
+ */
+export const ROUTINES_MARK = Symbol.for("@flow-state-dev/workforce/keeps-routines");
+
 /** A clock routine's id: `clock:<key in the schedule collection>`. */
 export const CLOCK_ROUTINE_PREFIX = "clock:";
 

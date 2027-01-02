@@ -61,6 +61,7 @@
  */
 
 import { defineFlow, generator, handler, sequencer, MANIFEST_DOMAINS, SuspensionError } from "@flow-state-dev/core";
+import { turnFromOutside } from "./messages/outside-text";
 import { answerCompleted, answerStarted, splitHookMixins } from "@flow-state-dev/core/internal";
 import { flattenMixins, getBaseMixin, resolveActivePresets } from "@flow-state-dev/core/mixin";
 import { withOutcome } from "@flow-state-dev/core/helpers";
@@ -82,6 +83,7 @@ import { z } from "zod";
 import { WORKER_TASK_ENTRY } from "./worker-task-entry";
 import { doorTask, RESPOND_ACTION } from "./worker-door";
 import { markUserTurnFill } from "./standing-rules/user-turn";
+import { ROUTINES_MARK, ROUTINES_MIXIN } from "./routines/keys";
 import { declareBuiltInRoles } from "./worker-roles";
 import { routedLinesStateSchema, routedTaskHistory } from "./coordinator/routed-brief";
 import { messageBoardHistory, onMessageBoard } from "./messages/message-board";
@@ -251,9 +253,14 @@ function workerSkillsOf(ctx: BlockContext): InitialSkill[] {
  * conversation turn the point runs alongside, so it never fails the turn.
  * A `.handler()`, not `answerCompleted.block`, so the rule holds however many
  * fills the app and its mixins add.
+ *
+ * On a turn outside text woke, only the `own` fills run, the app's: a mixin's
+ * (memory's capture, a plugin's) would keep a stranger's words as if the user
+ * had said them.
  */
-const answerCompletedKeepingTheAnswer = answerCompleted.handler({
-  execute: async (answer, ctx, { fills, hook }) => {
+const answerCompletedKeepingTheAnswer = (own: readonly BlockDefinition<any, any>[]) => answerCompleted.handler({
+  execute: async (answer, ctx, { fills: every, hook }) => {
+    const fills = turnFromOutside(ctx) ? every.filter((fill) => own.includes(fill)) : every;
     // At the same time, as the point's fills always ran: a slow capture must
     // not hold the next fill back. Each settles before the step does, so a
     // failure that fails the attempt never leaves a fill running unwatched.
@@ -905,7 +912,7 @@ export function defineAgentWorkerFlow(given: AgentWorkerFlowOptions = {}) {
   const turn = agentWorkerTurn(given, given.workerFlow === undefined ? AGENT_TURN : { ...AGENT_TURN, kind: given.workerFlow });
   const { options, settings, inputSchema, run, bound, mintProblems, board, compact } = turn;
   const installation = options.installation;
-  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board, compact, given.workerFlow ?? AGENT_FLOW);
+  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board, compact, given.workerFlow ?? AGENT_FLOW, turn.keepsRoutines);
 }
 
 /**
@@ -979,6 +986,8 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // flow installs it. See the function's note: without this a tool that
   // declares a store is advertised with nothing behind it.
   const catalogResources = catalogDeclaredResources(catalog, workerMixinCatalog);
+  // FIX-3540: whether every worker on this turn keeps routines, marked on the flows' door for the roster.
+  const keepsRoutines = workerMixinCatalog.get(ROUTINES_MIXIN.name)?.activeForFlow.has(ROUTINES_MIXIN.preset) === true;
   const settings = settingsSchema({ ...options, catalog }, workerMixinCatalog);
   /**
    * The settings this turn runs with: the configuration of the worker the
@@ -986,6 +995,17 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
    */
   const turnConfig = (ctx: { readonly session: object; readonly flow?: { readonly config: unknown } }) =>
     turnConfigOf(ctx) as z.infer<typeof settings>;
+  const flowModel = options.model ?? DEFAULT_MODEL;
+  /**
+   * The model this turn answers on: the worker's own, with the flow's default behind it when the resolver can
+   * pass a model over (it orders routes, which an `allow` list needs). A saved model since turned off, or one
+   * no key reaches, then answers on the default, and the reply names the one passed over and why. The saved
+   * setting stays as it is.
+   */
+  const turnModel = (ctx: BlockContext): string | string[] => {
+    const own = turnConfig(ctx).model;
+    return own === flowModel || ctx.resolveModel?.resolveList === undefined ? own : [own, flowModel];
+  };
   const inputSchema = z.object({ message: z.string() });
 
   const appSkills = options.skills ?? [];
@@ -1138,7 +1158,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     configOf: turnConfig,
     loaderOn: activateToolOn,
     skillsListing: buildLoadCatalogContext({ collectionKey: SKILLS_COLLECTION, initialSkills: workerCatalog }),
-    modelOf: (ctx) => turnConfig(ctx).model,
+    modelOf: turnModel,
     ...(share.readFoldedTurns !== undefined ? { readFoldedTurns: share.readFoldedTurns } : {}),
     hasAppHistorySummary: appSummary
   });
@@ -1248,7 +1268,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
       // skills line joins the library's `skills` tag, and an app's mixin
       // that writes under `date` joins the date block.
       context: defaultLayer.context,
-      model: (_input, ctx) => turnConfig(ctx).model,
+      model: (_input, ctx) => turnModel(ctx),
       // The worker's granted tools. With a written `tools:` line, both halves of
       // it: `tools` holds the names that resolved to the app's CATALOG;
       // `workerTools` holds the blocks that resolved to this worker's own folders,
@@ -1445,7 +1465,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // Alongside: a fill must not change the answer, and its failure (a capture
   // call that times out, say) is not a conversation failure. In a task it
   // fails the attempt unless the task's result goes to the conversation.
-  const answeredRun = answered.sideChain(answerCompletedKeepingTheAnswer);
+  const answeredRun = answered.sideChain(answerCompletedKeepingTheAnswer(options.hooks?.answerCompleted ?? []));
   // On an installation, a turn answers again while the app's `answerAgain`
   // asks (FIX-2159). A step the worker files for itself is a task on its
   // board, and its ending wakes the turn that answers with it (FIX-3302 D2).
@@ -1536,7 +1556,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     return problems.length > 0 ? problems.join(" ") : undefined;
   };
 
-  return { options, settings, inputSchema, run, bound, mintProblems, answerNames, board, historySummarized, compact };
+  return { options, settings, inputSchema, run, bound, mintProblems, answerNames, board, historySummarized, compact, keepsRoutines };
 }
 
 /** What a flow on an installation declares to run the agent's turn. */
@@ -1558,7 +1578,8 @@ function defineAgentFlowAround(
   installation: WorkerInstallation | undefined,
   board: WorkerTaskBoardParts | undefined,
   compact: ReturnType<typeof agentWorkerTurn>["compact"],
-  workerFlow: string
+  workerFlow: string,
+  keepsRoutines: boolean
 ) {
   /**
    * A task as this worker takes it: one turn of `run`, the task as the
@@ -1602,7 +1623,8 @@ function defineAgentFlowAround(
         ...doorTask(installation !== undefined ? inputSchema.strict() : inputSchema),
         block: steerOrTalk(userTurn),
         userMessage: (input) => input.message,
-        concurrency: REPLY_CONCURRENCY
+        concurrency: REPLY_CONCURRENCY,
+        ...(keepsRoutines ? { [ROUTINES_MARK]: true } : {})
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,

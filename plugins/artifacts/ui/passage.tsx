@@ -1,7 +1,7 @@
-/** Select part of a document, and ask for a change to just that. */
+/** Select part of a document, to say something about just that. */
 import { useEffect, useState, type RefObject } from "react";
 import { Button } from "@flow-state-dev/workstation/plugin-ui";
-import { partCalled, whichOf, type Place } from "./rules";
+import { whichOf, type Place } from "./rules";
 
 /** Where `range` stands in the document, when its words alone could mean another place. */
 function placeOf(range: Range, document: Element): Place | undefined {
@@ -18,7 +18,7 @@ function placeOf(range: Range, document: Element): Place | undefined {
 }
 
 /** A button beside what is selected in the document inside `within`. */
-export function Passage({ within, onAsk }: { within: RefObject<HTMLElement | null>; onAsk: (part: string) => void }) {
+export function Passage({ within, label, onPick }: { within: RefObject<HTMLElement | null>; label: string; onPick: (text: string, place?: Place) => void }) {
   const [at, setAt] = useState<{ top: number; left: number; text: string; place?: Place }>();
   useEffect(() => {
     const look = () => {
@@ -40,11 +40,11 @@ export function Passage({ within, onAsk }: { within: RefObject<HTMLElement | nul
       <Button
         look="primary"
         onClick={() => {
-          onAsk(partCalled(at.text, at.place));
+          onPick(at.text, at.place);
           document.getSelection()?.removeAllRanges();
         }}
       >
-        Change this part
+        {label}
       </Button>
     </div>
   );

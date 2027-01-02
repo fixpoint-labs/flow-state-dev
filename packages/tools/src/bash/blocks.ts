@@ -32,7 +32,7 @@
  * ```
  */
 
-import { handler, sequencer } from "@flow-state-dev/core";
+import { handler, sequencer, type utility } from "@flow-state-dev/core";
 import type {
   BlockContext,
   ResourceCollectionRef,
@@ -43,6 +43,7 @@ import type { Sandbox, SandboxProvider, WorkspaceScope } from "./types";
 import { resolveSandbox } from "./resolve-sandbox";
 import type { HarnessAccess } from "@flow-state-dev/core/harness";
 import { bashAccessRefusal } from "./access";
+import { warningField, withShellWarning } from "../outside-text";
 import {
   collectionIdFor,
   createHostPlace,
@@ -133,6 +134,13 @@ export interface CreateBashBlocksOptions {
    * read or write: each call is refused with the reason. Default: unset.
    */
   access?: HarnessAccess;
+
+  /**
+   * Checks what a command printed for attempts to misuse the model that reads
+   * it (`utility.outsideTextCheck`), when the command runs `gh`, `curl` or
+   * `wget`: a guess, which a script or a saved file gets past. Unset: not checked.
+   */
+  outsideText?: utility.OutsideTextCheck;
 }
 
 // ---------------------------------------------------------------------------
@@ -144,6 +152,7 @@ const bashCommandInputSchema = z.object({
 });
 
 const bashCommandOutputSchema = z.object({
+  ...warningField,
   stdout: z.string(),
   stderr: z.string(),
   exitCode: z.number(),
@@ -859,12 +868,13 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     inputSchema: bashCommandInputSchema,
     outputSchema: bashCommandOutputSchema,
     execute: async (input, ctx) => {
-      return runCommand(ctx, async () => {
+      const result = await runCommand(ctx, async () => {
         const entry = await getOrCreate(ctx);
         const result = await entry.sandbox.executeCommand(cdPrefix + input.command);
         await flush(entry);
         return result;
       });
+      return withShellWarning(options.outsideText, ctx, input.command, result);
     },
   });
 

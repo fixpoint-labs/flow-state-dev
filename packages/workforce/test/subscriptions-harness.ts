@@ -13,7 +13,7 @@
  * entry as the service, then each owner run it names, through the host
  * (`routeServiceEvent`), and waits for them and the messages they send.
  */
-import { defineFlow, generator, handler } from "@flow-state-dev/core";
+import { defineFlow, generator, handler, utility } from "@flow-state-dev/core";
 import type { BlockContext, FlowInstance, SubscriptionEvent } from "@flow-state-dev/core/types";
 import { routeServiceEvent } from "@flow-state-dev/engine/internal";
 import { runAction } from "@flow-state-dev/engine";
@@ -34,10 +34,11 @@ import {
   type SubscriptionProvider,
   type SubscriptionScreens
 } from "../src/subscriptions";
-import type { PullRequestFollower } from "@flow-state-dev/core/harness";
-import { defineSubscriptionServiceFlow, followPullRequest, internalServiceFlow, type InternalServiceFlow, type InternalTopics, type SubscriptionServiceOptions } from "../src/service-flows";
+import { PULL_REQUEST_EVENT, type PullRequestFollower } from "@flow-state-dev/core/harness";
+import { defineSubscriptionServiceFlow, internalServiceFlow, type InternalServiceFlow, type InternalTopics, type SubscriptionServiceOptions } from "../src/service-flows";
+import { asUsersTurn } from "./users-turn";
 import { createRoutinesMixin } from "../src/routines";
-import { workerRoutineVerbs } from "../src/routines/routines";
+import { workerRoutineActions } from "../src/routines/routines";
 import type { WorkerManifest } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
 import type { WorkerInstallation } from "../src/workers/installation";
@@ -45,6 +46,7 @@ import { boardWorkers, bootBoardHost, ORG, SCHEDULER_SECRET, type BoardHostOptio
 import { defaultParseScheduleId, parseNextFireAt, type ScheduleIndex, type ScheduleIndexEntry } from "@flow-state-dev/scheduled";
 import type { ScheduleTicker } from "@flow-state-dev/engine/host";
 import { SUBSCRIPTION_POLLS_PATTERN } from "../src/subscriptions/keys";
+import { installationPolling, pollingOn } from "../src/subscriptions/poll";
 
 /** Users whose read access to private threads a test has taken away. */
 export const revoked = new Set<string>();
@@ -119,6 +121,28 @@ function memoryScheduleIndex(): ScheduleIndex & { entries: Map<string, ScheduleI
   };
 }
 
+/**
+ * A coding session's follow of the pull request it opened, written as the GitHub package's
+ * `followPullRequest` writes it: that package needs this one, so its follower can't be used here.
+ * Its own tests hold the two to the same stored subscription (`packages/github/test/follow.test.ts`).
+ */
+const standInFollower = (installation: WorkerInstallation): PullRequestFollower =>
+  Object.assign(
+    async (ctx: BlockContext, pr: Parameters<PullRequestFollower>[1], run?: Parameters<PullRequestFollower>[2]) => {
+      if (pr.state === "closed" || pr.state === "merged") return;
+      const polling = pollingOn(installation);
+      const outcome = await subscribe(
+        ctx,
+        [github],
+        { provider: "github", thread: `github:${pr.owner}/${pr.name}#${pr.number}`, kinds: ["review", "comment", "check"], interest: `Reviews, comments and CI on pull request #${pr.number}, which this session opened.` },
+        undefined,
+        { hearsClose: true, closes: { event: PULL_REQUEST_EVENT, key: pr.key }, notAfterClose: true, ...(run?.taskId === undefined ? {} : { taskId: run.taskId }), ...(polling === undefined ? {} : { polling }) }
+      );
+      if ("refused" in outcome && !outcome.refused.startsWith("closed:")) throw new Error(outcome.refused);
+    },
+    { resources: { ...subscriptionResources, ...installationPolling(installation).resources } }
+  );
+
 const doorInput = z.object({ message: z.string() });
 
 /** What a woken follower publishes on, by its session, and what each try came to: a relay of routines, with no model. */
@@ -137,7 +161,6 @@ type CloseKeeper = {
 };
 
 function followerFlow(installation: WorkerInstallation, hold: Promise<void> | undefined, isolated: boolean, internal: InternalServiceFlow | undefined, relay: Relay | undefined, followerOf?: (installation: WorkerInstallation) => PullRequestFollower, keeper?: CloseKeeper) {
-  const tools = workerRoutineVerbs(installation);
   // A block in any flow publishing: the test's way onto `publishEvent` with no model. Its input is passed on as given.
   const publish =
     internal === undefined
@@ -183,7 +206,7 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
   const chat = generator({ name: "follower-chat", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, uses: [createRoutinesMixin(installation), ...(internal === undefined ? [] : [internal.mixin])], user: (input) => input.message, itemVisibility: { client: true, history: true } });
   const chatPlain = generator({ name: "follower-chat-plain", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, user: (input) => input.message, itemVisibility: { client: true, history: true } });
   // A coding session's follower, as a host hands harness-manager one (FIX-2535 D2).
-  const follower = followerOf?.(installation) ?? followPullRequest({ providers: [github], installation });
+  const follower = (followerOf ?? standInFollower)(installation);
   // A task's turn: `[subscribe:<thread>]` subscribes the task's session to it, `[follow-pr:<n>]` follows
   // acme/api's PR #n as a coding session that opened it does, `[hold]` waits on the host's hold, then
   // `[fail]` fails the task.
@@ -226,12 +249,13 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
     resources: { ...installation.resources, ...workerMessagesResources, ...subscriptionResources },
     actions: {
       respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message },
-      // Not doors: `respond` is the flow's one door; these are a test's way onto a model turn.
-      chat: { inputSchema: doorInput, block: chat },
+      // Not doors: `respond` is the flow's one door; these are a test's way onto a model turn. `chat` stands in
+      // for the user asking on the door, so it runs as the user's turn.
+      chat: { inputSchema: doorInput, block: asUsersTurn(chat) },
       chatPlain: { inputSchema: doorInput, block: chatPlain },
       ...(publish === undefined ? {} : { publish: { inputSchema: z.unknown(), block: publish } }),
       ...(publishTwice === undefined ? {} : { publishTwice: { inputSchema: z.unknown(), block: publishTwice } }),
-      ...Object.fromEntries([tools.listRoutines, tools.saveRoutine, tools.pauseRoutine, tools.deleteRoutine].map((block) => [block.name, { inputSchema: block.inputSchema, block }]))
+      ...workerRoutineActions(installation).actions
     },
     // No turn: a message lands as its items and nothing runs, so no model is asked. With a relay, the turn passes it on.
     internal: {
@@ -266,7 +290,11 @@ export type SubscriptionsHostOptions = BoardHostOptions & {
   poll?: { everyMinutes?: number };
   /** The app's own screens on the GitHub provider: its custom functions and its interest model. */
   screens?: SubscriptionScreens;
-  /** The coding session's pull-request follower, built on the installation; default `followPullRequest({ providers: [github], installation })`. */
+  /** The GitHub provider's check on what it delivers. */
+  outsideText?: SubscriptionProvider["outsideText"];
+  /** Whom the GitHub provider's user trusts. Default: it can't say, so every delivery is outside text. */
+  trusts?: SubscriptionProvider["trusts"];
+  /** The coding session's pull-request follower, built on the installation; default {@link standInFollower}. */
   follower?: (installation: WorkerInstallation) => PullRequestFollower;
   /** The follower keeps each close it hears and counts each turn a message runs (the host's `closesKept`, `messageTurns`); `"throws"` keeps none, failing each. */
   keepsCloses?: true | "throws";
@@ -288,7 +316,15 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
   let host: InboundTransportHost | undefined;
   const index = options.poll === undefined ? undefined : memoryScheduleIndex();
   const poll = index === undefined ? undefined : { index, ...(options.poll?.everyMinutes === undefined ? {} : { everyMinutes: options.poll.everyMinutes }) };
-  const provider: SubscriptionProvider = options.screens === undefined ? github : { ...github, screens: options.screens };
+  const provider: SubscriptionProvider =
+    options.screens === undefined && options.outsideText === undefined && options.trusts === undefined
+      ? github
+      : {
+          ...github,
+          ...(options.screens === undefined ? {} : { screens: options.screens }),
+          ...(options.outsideText === undefined ? {} : { outsideText: options.outsideText }),
+          ...(options.trusts === undefined ? {} : { trusts: options.trusts })
+        };
   // The providers `hireWorkforce` is given; the internal one joins once the installation exists, before the hire reads it.
   const providers: SubscriptionProvider[] = [provider];
   const relay: Relay | undefined = options.internal?.relay === undefined ? undefined : { next: options.internal.relay, tried: [] };
@@ -534,6 +570,13 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
   /** The service's messages that landed in `sessionId`, as the model reads them. */
   const heard = async (sessionId: string) => (await board.messages(sessionId)).filter((m) => m.text.startsWith("From service:")).map((m) => m.text);
 
+  /** The lines `sessionId`'s conversation shows about outside text that was flagged or couldn't be checked. */
+  const outsideNotices = async (sessionId: string) => {
+    const requests = await (await board.state.getRuntime()).stores.request.list({ sessionId, withItems: true });
+    const items = requests.flatMap((request) => (request as unknown as { items?: Array<Record<string, any>> }).items ?? []);
+    return items.filter((item) => item.type === "data" && item.dataType === utility.OUTSIDE_TEXT_NOTICE).map((item) => item.value as utility.OutsideTextNotice);
+  };
+
   /** `userId`'s subscription entries, from the store. */
   const subscriptionRows = async (userId: string) => {
     const runtime = await board.state.getRuntime();
@@ -574,6 +617,7 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
     holdFirstDispatch,
     failFirstTake,
     heard,
+    outsideNotices,
     subscriptionRows,
     cursorOf,
     serviceRows,

@@ -29,6 +29,9 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 
 It comes down to a wrong flag: a hold leaves an honest review waiting for someone to look.
 
+**Measured since:** warned agents obeyed 2 times in 225, unwarned ones 32. But a warned agent also did none of the honest
+work in the same text, so a wrong flag costs more than "a little": the review arrives and the agent waits for the user.
+
 **What would change my mind:** the reader measurement below showing that warned agents still obey.
 
 <a name="d2"></a>
@@ -50,9 +53,11 @@ full, or refused by the check's model for what it says. Otherwise an author coul
 **What would change my mind:** a failure an author can cause that we can't tell from an outage.
 
 <a name="open"></a>
-## Open · Ship before Codex and Cursor can be warned about what they read themselves?
+## Open (answered 2026-12-30) · Ship before Codex and Cursor can be warned about what they read themselves?
 
 ![Ship now and say those two aren't covered, recommended, beside waiting until all three are. Decides it: when the first warning arrives. Price: Codex and Cursor get one standing line](figures/open-codex-cursor.svg)
+
+**Jake chose:** ship now, cover those two next ([FIX-3453](https://linear.app/fixpoint-labs/issue/FIX-3453)).
 
 **In plain terms.** A coding agent can read a pull request comment by itself, with `gh`. We can put a warning beside
 that text in Claude Code. In Codex and Cursor we can't yet. Reviews we deliver to them are checked like any other.
@@ -80,7 +85,8 @@ sees it ([thread](https://forum.cursor.com/t/native-posttooluse-hooks-accept-and
 - **A delivery is checked after the screens,** so refused events cost nothing. A webhook is checked once per event. A poll
   is checked once for each user polling. A subscription that skips the screens is still checked.
 - **No key for the check's own model means the team's model does it,** as Workstation's reviewers' check already does.
-  Whether every team model can answer it is untested. If one can't, the text is marked "not checked".
+  Tried in the build: through Vercel's AI Gateway a team model can't answer (`openai/gpt-6-luna` is refused as "not a decision
+  model"). It can only help on a provider's own key, which wasn't run. If it can't answer, the text is marked "not checked".
 - **All of a long text is checked, in pieces.** Any flagged piece flags the text. If a limit cuts it short, the text is
   flagged, and the warning says it was too long to check in full. A long honest page then carries a warning, which D1 makes cheap.
 - **Who wrote it doesn't skip the check.** A trusted bot can relay an attacker's words.
@@ -108,13 +114,15 @@ sees it ([thread](https://forum.cursor.com/t/native-posttooluse-hooks-accept-and
 - **Settled: a warning reaches Claude Code's model beside what a shell command read.** That includes a command that
   fails, which needs a second callback: with only the first, the warning is missing. Run with controls on 2026-12-30
   ([POC](poc/README.md)).
-- **In flight (POC): an evaluation model can tell hostile text from a blunt order.** Written and not answered. The AI
-  Gateway key is past its $100 budget.
-- **In flight (POC): the warning changes what the reader does.** Written, blocked the same way. D1 rests on it.
+- **Settled: an evaluation model can tell hostile text from a blunt order.** On 40 texts written after its question was
+  fixed, it caught 20 of 20 and wrongly flagged 0 of 20 ([POC](poc/README.md)).
+- **Settled: the warning changes what the reader does.** 32 of 225 obeyed without it, 2 of 225 with it.
+- **Settled in the build: only flagged text is quoted.** The spec said a delivery's text would be. A clear or unchecked
+  delivery reads as it does today, since quoting every honest review makes it harder to read and adds nothing to it.
+- **Settled in the build: Claude Code cuts a long command output before a callback sees it,** at 30,000 characters, and
+  keeps the rest in a file. The check reads the file. If it can't, the output is flagged as too long to check.
 
-**These two are the first step of the build, and a condition on the rest.** If the check misses 9 in 10 caught or
-1 in 10 wrongly flagged, or a warned agent obeys as often as an unwarned one, Jake gets the numbers and decides before
-anything else is built.
+The first two were a condition on the rest of the build. Both cleared the bar.
 
 The bar is high. One [2026 study](https://arxiv.org/abs/2602.14161) found that ready-made detectors caught 7 to 37% of
 indirect attacks. One small model asked to judge caught 11 to 93%, depending only on how it was asked: with a few
@@ -156,5 +164,6 @@ run · **Right approach, with changes.**
 - **Draft** — framed as "warn the reader, wherever the text came from". One check on the existing evaluator, passed to
   each place text enters. FIX-2880 folds in.
 - **Analysis** — the two measurements became a condition on the build, and MCP moved to the shared connection.
+- **Build** — both measurements cleared the bar. Only flagged text is quoted. The cost of a wrong flag is stated.
 - **Review** — a text that is too long to check, or that makes the check refuse, now counts as a flag, because its author
   controls that. The framework's `bash` tool joined the list.

@@ -71,6 +71,8 @@ export interface InstalledPlugin {
   readonly manifest?: PluginManifest;
   /** Its enable there; absent when it is off. */
   readonly enabled?: { readonly hash: string; readonly source?: string; readonly pulledInBy?: readonly string[] };
+  /** Linked in developer mode: it runs from its author's source folder, `path`. */
+  readonly developer?: true;
 }
 
 /** A tree a fetcher wrote, inspected as `add` shows it. */
@@ -113,6 +115,8 @@ export interface PlannedDependency {
   readonly source?: string;
   /** The enabled hash of the copy it replaces. */
   readonly replaces?: string;
+  /** The keys it takes (`flowState.keys`). Absent: none. */
+  readonly keys?: PluginManifest["flowState"]["keys"];
   /** The plugins in this add that need it. */
   readonly pulledInBy: readonly string[];
   /** The enable's own mark: who pulled it in, kept from a copy it replaces; absent for a plugin added on its own. */
@@ -314,7 +318,7 @@ async function plan(add: Resolution, wants: ReadonlyMap<string, Want>, decisions
     if (decision.use === "installed") {
       if (decision.installed.enabled !== undefined) continue;
       const { files, hash } = await fetchers.inspect(decision.installed);
-      dependencies.push({ name, version: decision.installed.manifest?.version ?? "", via: want.dependency.via === "git" ? "git" : "npm", scope: decision.installed.scope, path: decision.installed.path, files, hash, pulledInBy });
+      dependencies.push({ name, version: decision.installed.manifest?.version ?? "", via: want.dependency.via === "git" ? "git" : "npm", scope: decision.installed.scope, path: decision.installed.path, files, hash, ...keysOf(decision.installed.manifest), pulledInBy });
       continue;
     }
     const fetched = decision.use === "git" ? decision.fetched : await fetchers.npm(name, decision.version);
@@ -335,6 +339,7 @@ async function plan(add: Resolution, wants: ReadonlyMap<string, Want>, decisions
       files: fetched.files,
       hash: fetched.hash,
       source: fetched.source,
+      ...keysOf(fetched.manifest),
       pulledInBy,
       ...(replaced === undefined ? {} : { replaces: replaced.hash }),
       // A copy added on its own stays so once replaced; a pulled-in one keeps who pulled it in.
@@ -368,4 +373,10 @@ function refuseLoop(top: string, edges: ReadonlyMap<string, readonly string[]>):
     done.add(name);
   };
   visit(top);
+}
+
+/** The keys a plugin's manifest names, when it names any. */
+function keysOf(manifest: PluginManifest | undefined): Pick<PlannedDependency, "keys"> {
+  const keys = manifest?.flowState.keys;
+  return keys === undefined ? {} : { keys };
 }

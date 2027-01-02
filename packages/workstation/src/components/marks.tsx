@@ -1,6 +1,6 @@
 /**
- * Small marks the Workstation screens share: the terminal a coding task's tile carries, and the dot that says
- * something waits on you.
+ * Small marks the Workstation screens share: the terminal a coding task's tile carries, the dot and the *you*
+ * pill that say something waits on you, and the count of new replies.
  */
 import { cn } from "../lib/utils";
 
@@ -20,4 +20,19 @@ export function TerminalIcon() {
  */
 export function AttentionDot({ className }: { className?: string }) {
   return <span aria-hidden data-attention-dot className={cn("size-2 shrink-0 rounded-full bg-attention", className)} />;
+}
+
+/** The highlighter's small *you* pill: the user needs to act. */
+export function YouPill({ className }: { className?: string }) {
+  return <span className={cn("inline-flex shrink-0 items-center rounded-full bg-attention px-1.5 font-mono text-xs leading-4 font-semibold text-attention-foreground", className)}>you</span>;
+}
+
+/** How many replies and failed turns you haven't read; nothing at none. */
+export function UnreadCount({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span aria-label={`${count} unread`} className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-brand px-1.5 font-mono text-xs font-semibold text-brand-foreground">
+      {count}
+    </span>
+  );
 }

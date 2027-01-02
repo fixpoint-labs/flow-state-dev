@@ -31,7 +31,8 @@ them, and the fill doesn't load. Types a component shares with the kit are writt
 | `contentTabs` | `{ workerId, sessionId, item?, Conversation }` and the links below: the teammate, its conversation, and the record it was opened on. Change `item` with `openTeammate(workerId, { tab: "<your key>", item })`. `<Conversation />` is the whole conversation with its composer: to keep it beside your screen, draw it once in a box with a height and at least 360px of width |
 | `sidebars`, `sections` | `{ page?, openPage, openTeammate }`: `page` is `{ key, item? }`, the page open now, for marking its row with `aria-current="page"` |
 | `panelTabs` | `{ workerId, sessionId, SheetItem }` and the links below: the open teammate, its conversation |
-| `replyButtons` | `{ workerId, sessionId, replyId, text, ReplyButton }` and the links below: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
+| `resultSections` | `{ sessionId, taskId }` and the links below: the task whose result it is under, and the conversation that filed it. Workstation draws its title and border |
+| `replyButtons` | `{ workerId, sessionId, replyId, text, ReplyButton }` and the links below: the one reply it is on. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`: it looks like Copy, the fill's `icon` with your words in a tip when pointed at, so keep them to a few. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
 | `sheets` | `{ item? }` and the links below: the thing it was opened on, when it was |
 | `sectionItems` | none |
 | `workerSettings` | `{ mode, workerId?, settings, setSetting(key, value) }`: `mode` is `"hire"` or `"edit"`, `settings` the teammate's settings with what the form has staged. `setSetting` stages a value the form's Save writes; `undefined` takes it back. Read the value from `settings`, never your own state |
@@ -83,10 +84,17 @@ export function useAddNote(onDone?: () => void) {
 
 - `useLive(flow, view, input?, { enabled, every }?)` reads a view and keeps it current, so a change a
   teammate's tool makes mid-turn shows. `value` is `undefined` until the first read: draw `<Loading />`.
-  `failed` says why the last read failed, in words, while `value` keeps the last answer.
+  `failed` says why the last read failed, in words, while `value` keeps the last answer. A screen
+  opened again starts from the last answer it had and reads anew behind it, so the first `value` can
+  be an old one. Show it, but wait for `answered` before the screen starts work by itself on it.
 - `useRun(flow)` gives `run(action, input)`, which resolves with the action's answer and rejects with
   its reason: show it with `<Problem>{errorText(error)}</Problem>`. After it, call the view's
   `refresh`, so the change shows at once.
+- `useAnswer(flow, action, input?, { staleAfter, when }?)` is for what no view has, such as a list another
+  service holds. It runs the action, shows the last answer at once, and reads it again behind that
+  once it is a minute old (`staleAfter`, in milliseconds) or when the string `when` changes. It gives
+  `{ value, failed, busy, at, again }`: put `again` on a refresh button, and `at` beside it. It runs
+  without a press, so name only an action that reads.
 - `newId("note")` makes an id. `crypto.randomUUID` is missing when Workstation is opened from another
   machine over plain HTTP.
 
@@ -100,7 +108,7 @@ import { messageTeammate } from "@flow-state-dev/workstation/plugin-ui";
 
 export const useTasks = () => useView(inboxViewRef, { done: true }).value?.tasks ?? [];
 
-export function useAskTeammate() {
+export function useAnswerTeammate() {
   const client = useClient();
   return (worker: string, message: string) => messageTeammate(client, worker, message);
 }
@@ -109,6 +117,52 @@ export function useAskTeammate() {
 `useTeam()` is everyone on the team. `messageTeammate` writes in the conversation Workstation opens for
 that teammate, or in the `{ sessionId }` you name. What it puts there reads as the user's own words:
 send only what they typed, or showed they agree to. For more, `createWorkforceClient(client)`.
+
+## A chat, and a page with one beside it
+
+Never build a chat of your own. `<Chat worker sessionId />` is Workstation's conversation with a
+teammate inside your screen: its lines, working dots, approvals, pictures and message box. Its props
+say what yours adds:
+
+```tsx
+import { Chat, Split, SplitToggle, useSplit } from "@flow-state-dev/workstation/plugin-ui";
+
+const split = useSplit("notes");
+<Screen accent="teal">
+  <Split split={split} label="Conversation" title="Writer" back="Note" side={
+    <Chat
+      worker="notes.writer"
+      sessionId={note.session}
+      draftId={note.id}
+      onSend={(text) => startOrSend(note, text)}
+      toolWords={{ saveNote: ["writing the note", "wrote the note"] }}
+      placeholder="What should be different?"
+    />
+  }>
+    <header>… <SplitToggle split={split}>Writer</SplitToggle></header>
+    <NoteText note={note} />
+  </Split>
+</Screen>
+```
+
+- A conversation of its own for each note: leave `sessionId` out until the first message. `onSend` then
+  makes it with `createWorkforceClient(client).startSession(worker)`, keeps its id in your data, and
+  returns what `.send(id, text, { stream: true })` answers, so the reply shows as it is written.
+- To keep a picture the user sends, take `onSend`'s third argument, `originals`: the files as picked. The
+  message's own `files` are smaller copies, and can't be read until the message is sent. If your chat takes
+  no files, say `files={false}`, so the box doesn't offer them.
+- `cards` draws your own data items, by `dataType`. `readSent` takes off what you put before the
+  user's words. Keep both outside the component, or in `useMemo`.
+- Several teammates in one chat: give `people`. The box offers them after an `@`, and `<ChatSpeaker who
+  text />` in your `cards` draws what each said under their face and name. For one answering now, in a
+  conversation of their own, put a `<ChatSpeaker working lines />` in `children`, with `busy` and
+  `onStop`. Who answers next is your plugin's to decide.
+- Times show by themselves: where a minute or more passed since the line before, on a day's first line,
+  and elsewhere once a line is pointed at. In a card that is a plain sentence, put `<ChatTime />` after the
+  words. `ChatSpeaker` has its own.
+- `Split` shows both sides from 900px wide, and one at a time below that. `split.showSide()` brings the
+  chat up from a button on the page. Put it straight into the `Screen`, which it fills.
+  An element of yours around that `Screen` needs `height: 100%`.
 
 ## Lists in a panel tab
 
@@ -123,6 +177,9 @@ A panel tab lists things the way *Tasks* lists tasks. Draw each one as Workstati
 A click opens the `notes/note` sheet beside the panel, on that note, and marks the card; a second
 click closes it. The sheet gets `{ item: note.id }` and reads that one note from the view.
 `openSheet("notes/all")` opens a sheet from a button that isn't a card.
+
+Details always open in the sheet, never inside the list: the list keeps its place, and the details get
+more space. The card is a button, so a button of its own, such as a star, goes beside it, not in it.
 
 ## Looks
 

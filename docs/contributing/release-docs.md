@@ -15,7 +15,7 @@ are planned, written and reviewed together.
 | `docs/architecture/`, `docs/contributing/`, `docs/internal/`, `AGENTS.md`, `CLAUDE.md` | Any PR, in the same change (these are for contributors and agents, and track `main`) |
 | `apps/docs/src/`, config, scripts | Any PR (site code, not prose) |
 
-`scripts/validate-user-docs-scope.mjs` (workflow **User docs scope**) fails a PR that edits a user-doc
+`scripts/validate-user-docs-scope.mjs` (workflow **PR checks**) fails a PR that edits a user-doc
 path, unless its branch starts with `release-docs/` or it has the `docs-fix` label. That script holds
 the path list; change this table with it.
 
@@ -62,7 +62,9 @@ Production skips every docs deploy while either of these is true
 - a public package's version on `main` isn't on npm (versions bumped, publish not done, failed or
   skipped). If npm can't be reached, it skips too.
 
-The rest of the time, site code and `docs-fix` merges deploy as usual. If a publish fails, re-run the
+The rest of the time, site code and `docs-fix` merges deploy as usual. Previews are stricter: only
+a `release-docs/*` branch builds one, so a `docs-fix` PR has no preview (run `pnpm --filter @flow-state-dev/docs build`
+locally). If a publish fails, re-run the
 `release.yml` run on the merged Version Packages PR: it publishes and deploys the docs.
 
 ## The Upgrading page
@@ -95,9 +97,9 @@ keeps the older releases; the page links to them instead of repeating them.
 
 ## Setup (once)
 
-- Make **Release docs cover this release** and **User docs change only at release** required checks
-  on `main`. The gate job is skipped on every PR but the Version Packages PR, which a required check
-  treats as passing.
+- Make **Release docs cover this release** and **PR title, description and labels** (the job that
+  runs "User docs change only at release") required checks on `main`. The gate job is skipped on
+  every PR but the Version Packages PR, which a required check treats as passing.
 - `CHANGESETS_TOKEN` must be set for `release.yml` to open the Version Packages PR, and the gate
   only runs because that PR is opened with it.
 - `ANTHROPIC_API_KEY` for the **Release docs** workflow, if you want the button.

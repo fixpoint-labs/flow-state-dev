@@ -37,10 +37,11 @@ import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
 import { resolveScopes, scopeFolderOf, startWhere } from "../scopes";
 import { kitSettings } from "../settings";
 import { trustedOnlyValues } from "../trusted-only";
+import type { PluginUpdates } from "../host/plugins/offered";
 import { readEnables, resolveTrust } from "../trust";
 import type { ReadFrom, SettingsPrincipal, SettingsScope } from "../where";
 import { carriesStartSecret } from "./start-secret";
-import { applyStage, exportPlugin, PluginChangeRefused, previewStage, removePlugin, stageDraft, stageGit, stageSlot, stageUpload, sweepStage, turnOff, turnOn } from "./plugin-changes";
+import { applyStage, exportPlugin, PluginChangeRefused, previewStage, removePlugin, setUpdates, stageDraft, stageGit, stageOffered, stageSlot, stageUpload, sweepStage, turnOff, turnOn } from "./plugin-changes";
 import {
   APP_ADMIN_FLOW,
   APP_ADMIN_GUARDED_FLOW,
@@ -51,8 +52,11 @@ import {
   APP_PLUGIN_PREVIEW,
   APP_PLUGIN_REMOVE,
   APP_PLUGIN_STAGE,
+  APP_PLUGIN_UPDATES,
   APP_PLUGIN_UPLOAD_PATH,
+  APP_ADMIN_DISCOVER_VIEW,
   appliedAnswer,
+  discoverAnswer,
   previewAnswer,
   stagedAnswer,
   turnOnAnswer,
@@ -67,7 +71,7 @@ import {
   saveAnswer,
   settingsAnswer,
 } from "./contract";
-import { listPlugins, pluginSettingsKey } from "./plugins";
+import { discoverPlugins, listPlugins, pluginKeys, pluginSettingsKey } from "./plugins";
 
 /** What the admin flow needs from the host that serves it. */
 export interface AppAdminOptions {
@@ -98,7 +102,7 @@ export interface AppAdminOptions {
    * are per install on every host, saved to the folder scope. Default `"single"`.
    */
   readonly principals?: "single" | "multi";
-  /** Keys the app takes beyond every model provider's and gateway's. */
+  /** Keys the app takes beyond every model provider's and gateway's, and those its enabled plugins name (`flowState.keys`). */
   readonly keys?: readonly string[];
   /** The operator's own env files (`--dotenv`), so the keys view can say a key comes from one. */
   readonly dotenv?: readonly string[];
@@ -124,6 +128,11 @@ export interface AppAdminOptions {
    * and its proxy setting (loopback, one principal, no trusted proxy), never from a request. Default `false`.
    */
   readonly gitSources?: boolean;
+  /**
+   * For an app that runs from its own checkout: what this start's `updatePlugins` did with that
+   * checkout's `plugins/` folder, whose plugins the page then lists, installs and updates. Absent: none.
+   */
+  readonly pluginUpdates?: PluginUpdates;
 }
 
 /** The admin flows, the routes beside them, and their shared state. */
@@ -156,6 +165,7 @@ const GUARDED: ReadonlySet<string> = new Set([
   APP_PLUGIN_ON,
   APP_PLUGIN_OFF,
   APP_PLUGIN_REMOVE,
+  APP_PLUGIN_UPDATES,
   UPLOAD_LABEL,
   EXPORT_LABEL,
 ]);
@@ -260,20 +270,25 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
           }
           return {
             app,
-            plugins: await listPlugins(from),
+            plugins: await listPlugins(from, options.pluginUpdates),
             changed: state.changed(),
             canRestart: options.restart !== undefined,
             lastFailure: options.dataRoot === undefined ? null : readLastFailure(options.dataRoot),
             folderSettingsFile: join(folderOf(from), SETTINGS_FILE),
             canStageGit: options.gitSources === true,
+            canDiscover: options.pluginUpdates !== undefined,
             folderTrusted: from.trust.trusted,
           };
         },
       ),
-      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set, where from and its last four characters, never the rest of its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
-        keys: await keyStates(from, state.keys, options.dotenv ?? []),
-        keyFile: installKeyFile(from) ?? null,
+      [APP_ADMIN_DISCOVER_VIEW]: view("discover", "The plugins the app's own checkout offers, each with its name, version, description, icon and whether it is installed.", discoverAnswer, async (from) => ({
+        plugins: options.pluginUpdates === undefined ? [] : await discoverPlugins(from, options.pluginUpdates.folder),
       })),
+      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set, where from and its last four characters, never the rest of its value; and the key file a key saved here goes to.", keysAnswer, async (from) => {
+        const taken = await pluginKeys(from);
+        const keys = await keyStates(from, [...new Set([...state.keys, ...taken.keys()])], options.dotenv ?? []);
+        return { keys: keys.map((key) => (taken.has(key.name) ? { ...key, plugins: taken.get(key.name) } : key)), keyFile: installKeyFile(from) ?? null };
+      }),
     },
   })({ id: APP_ADMIN_FLOW });
 }
@@ -364,16 +379,20 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
       [APP_ADMIN_SAVE]: saveAction(options, state, options.live),
       [APP_PLUGIN_STAGE]: action(
         "stage-plugin",
-        "Stage a plugin into the folder's preview slot: from an https or ssh git address, only where the server is this machine's own, or a draft Plugin Builder wrote.",
-        // One of `git` or `draft`; `scope` goes with a draft. An object, not a union: an action's input is one object schema.
-        z.object({ git: z.string().min(1).max(2048).optional(), draft: z.string().min(1).max(256).optional(), scope: z.enum(["user", "folder"]).optional() }).strict(),
+        "Stage a plugin into the folder's preview slot: from an https or ssh git address, only where the server is this machine's own, a draft Plugin Builder wrote, or a plugin the app's own checkout offers, by its name.",
+        // One of `git`, `draft` or `offered`; `scope` goes with the last two. An object, not a union: an action's input is one object schema.
+        z.object({ git: z.string().min(1).max(2048).optional(), draft: z.string().min(1).max(256).optional(), offered: z.string().min(1).max(256).optional(), scope: z.enum(["user", "folder"]).optional() }).strict(),
         stagedAnswer,
-        async ({ git, draft, scope }, from) => {
-          if ((git === undefined) === (draft === undefined) || (git !== undefined && scope !== undefined)) {
-            throw new Error("Stage one plugin: a git address as { git }, or a draft as { draft, scope? }.");
+        async ({ git, draft, offered, scope }, from) => {
+          const one = "Stage one plugin: a git address as { git }, a draft as { draft, scope? }, or one this app offers as { offered, scope? }.";
+          if ([git, draft, offered].filter((given) => given !== undefined).length !== 1 || (git !== undefined && scope !== undefined)) throw new Error(one);
+          if (offered !== undefined) {
+            const folder = options.pluginUpdates?.folder;
+            if (folder === undefined) throw new Error("This app doesn't run from a checkout with plugins of its own.");
+            return { ok: true as const, source: await state.pluginTurn(() => stageOffered(from.workingRoot, folder, offered, scope ?? "folder")) };
           }
           if (draft !== undefined) return { ok: true as const, source: await state.pluginTurn(() => stageDraft(from.workingRoot, draft, scope ?? "folder")) };
-          if (git === undefined) throw new Error("Stage one plugin: a git address as { git }, or a draft as { draft, scope? }.");
+          if (git === undefined) throw new Error(one);
           if (options.gitSources !== true) {
             throw new Error("A git address is staged only where the server is this machine's own: listening on loopback, serving one person, behind no trusted proxy. Upload the plugin's pack instead.");
           }
@@ -381,24 +400,28 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
         },
       ),
       [APP_PLUGIN_PREVIEW]: action("preview-plugin", "Show the staged plugin: its files, its hash, its name, and the hash it replaces; or why it can't be applied.", z.object({}).strict(), previewAnswer, (_input, from) =>
-        state.pluginTurn(() => previewStage(from)),
+        state.pluginTurn(() => previewStage(from, options.pluginUpdates)),
       ),
       [APP_PLUGIN_APPLY]: action(
         "apply-plugin",
         "Install and enable the staged plugin, only while it still hashes to the hash its preview showed. A restart applies it.",
         z.object({ hash: z.string().min(1), scope: z.enum(["user", "folder"]).default("folder"), dependencies: z.array(z.string().min(1)).default([]), scripts: z.array(z.string().min(1)).default([]) }).strict(),
         appliedAnswer,
-        ({ hash, scope, dependencies, scripts }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope, dependencies, scripts)),
+        ({ hash, scope, dependencies, scripts }, from) => change(() => applyStage(from, options.principals ?? "single", hash, scope, dependencies, scripts, options.pluginUpdates)),
       ),
       [APP_PLUGIN_ON]: action(
         "turn-plugin-on",
         "Turn an installed plugin on: without a hash, show its tree; with one, enable it only while it still hashes to that.",
         z.object({ scope: z.enum(["user", "folder"]), name: z.string().min(1), hash: z.string().min(1).optional() }).strict(),
         turnOnAnswer,
-        ({ scope, name, hash }, from) => change(() => turnOn(from, options.principals ?? "single", scope, name, hash), (shown) => shown.enabled),
+        ({ scope, name, hash }, from) => change(() => turnOn(from, options.principals ?? "single", scope, name, hash, options.pluginUpdates), (shown) => shown.enabled),
       ),
       [APP_PLUGIN_OFF]: action("turn-plugin-off", "Turn an installed plugin off: its enable is dropped, its files kept.", pluginNamed, z.object({ ok: z.literal(true) }), async ({ scope, name }, from) => {
         await change(() => turnOff(from, options.principals ?? "single", scope, name));
+        return { ok: true as const };
+      }),
+      [APP_PLUGIN_UPDATES]: action("set-plugin-updates", "Turn one installed plugin's automatic updates on or off, from the next start.", pluginNamed.extend({ on: z.boolean() }), z.object({ ok: z.literal(true) }), async ({ scope, name, on }, from) => {
+        await state.pluginTurn(() => setUpdates(from, options.principals ?? "single", scope, name, on));
         return { ok: true as const };
       }),
       [APP_PLUGIN_REMOVE]: action("remove-plugin", "Remove an installed plugin, and the plugins its listing offers with it: each enable is dropped, then each folder deleted.", pluginNamed.extend({ alsoRemove: z.array(z.string().min(1)).default([]) }), z.object({ ok: z.literal(true) }), async ({ scope, name, alsoRemove }, from) => {
@@ -499,6 +522,7 @@ function folderOf(from: ReadFrom): string {
 
 /** What the flow and the keys route share. */
 interface AdminState {
+  /** The keys the app itself takes; its plugins' are read per request. */
   readonly keys: readonly string[];
   /** Set once a change saved here waits for a restart. */
   saved: boolean;
@@ -597,7 +621,6 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
   };
   // Each start begins with nothing staged: a slot an earlier start left is never applied.
   sweepStage(options.workingRoot);
-  const input = keysInput(state.keys);
   /**
    * The operator's read for an adapter route, or the `Response` that refuses the caller. Refusals in
    * order: the guard (cross-site, signed out, not JSON; for a guarded route, the guarded flow's
@@ -654,7 +677,8 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
                 const fix = `${options.app === undefined ? "" : `${options.app} `}init --trust`;
                 return Response.json({ error: "untrusted", message: `${options.workingRoot} is not a trusted folder, so a key can't be saved to ${file}. Trust it first: ${fix}.` }, { status: 400 });
               }
-              const parsed = input.safeParse(await req.json().catch(() => undefined));
+              // A plugin's keys are read per request: one enabled since start can have its key before the restart that loads it.
+              const parsed = keysInput([...state.keys, ...(await pluginKeys(from)).keys()]).safeParse(await req.json().catch(() => undefined));
               if (!parsed.success) {
                 return Response.json({ error: "invalid-keys", message: parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ") }, { status: 400 });
               }

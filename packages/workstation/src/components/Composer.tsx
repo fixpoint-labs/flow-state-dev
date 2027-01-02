@@ -1,9 +1,25 @@
 import type { FileContent } from "@flow-state-dev/core/items";
 import { interruptChordLabel, isSendKey, useDraftSend } from "@flow-state-dev/react";
 import { AtSignIcon } from "lucide-react";
-import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../lib/utils";
-import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
+import { useMentions, type Mentioned } from "./Mentions";
+import { AttachButton, AttachmentStrip, downscaleImage, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
+
+/** The file the user picked, by what was made of it: the smaller copy that is uploaded, then the uploaded file's reference. */
+const pickedAs = new WeakMap<object, File>();
+async function prepare(file: File): Promise<Blob> {
+  const blob = await downscaleImage(file);
+  pickedAs.set(blob, file);
+  return blob;
+}
+const keepingPicked = (uploader: AttachmentUploader): AttachmentUploader => ({
+  async upload(request) {
+    const uploaded = await uploader.upload(request);
+    pickedAs.set(uploaded, pickedAs.get(request.data)!);
+    return uploaded;
+  },
+});
 
 /**
  * Where you type to the open worker. Enter or Cmd+Enter (Ctrl+Enter) sends,
@@ -35,6 +51,10 @@ import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader 
  * the parent drops them: a box that closes and reopens (a switch away and
  * back) must not add them again.
  *
+ * `sessionMenu` stands in the box's button row: which of the teammate's sessions you write in.
+ *
+ * Where several answer, an `@` offers them as you type (`people`).
+ *
  * With coding off, a line under the box says why.
  */
 export function Composer({
@@ -51,13 +71,41 @@ export function Composer({
   prefill,
   onPrefilled,
   codingOff,
+  sessionMenu,
+  draft = sessionId ?? "",
+  label = `Message ${workerName}`,
+  placeholder = `${label}…`,
+  compact = false,
+  people,
+  about,
+  tools,
+  notes,
+  files = true,
 }: {
+  /** What its draft is kept under: the session's id, where there is one from the start. */
+  draft?: string;
+  /** What the box is called. */
+  label?: string;
+  placeholder?: string;
+  /** In a narrow place: less around it, and no words on its keys. */
+  compact?: boolean;
+  /** Who an `@` offers. */
+  people?: readonly Mentioned[];
+  /** What the next line is about, said over the words. */
+  about?: ReactNode;
+  /** More buttons beside the one that attaches files, which can attach some themselves. */
+  tools?: (add: (files: File[]) => void) => ReactNode;
+  /** Whether it takes files. Without them there is no button for it, and a pasted or dropped one is refused. */
+  files?: boolean;
+  /** Said beside Stop and Send. */
+  notes?: ReactNode;
+  sessionMenu?: ReactNode;
   /** Coding is off here (the app context's `coding`): a line under the box says why and what to do. */
   codingOff?: { readonly reason: string; readonly remedy: string };
   /** A line to put in the box, as a starter line's click hands it; `at` makes a second click of the same line count. Never sent by itself. */
   seed?: { text: string; at: number };
   /** The conversation it types to; `/` and a switch find its composer by it. */
-  sessionId: string;
+  sessionId?: string;
   workerName: string;
   running: boolean;
   /** A Stop is under way: the button waits until the turns have ended. */
@@ -70,27 +118,30 @@ export function Composer({
   onStop: () => void;
   /** Where an attached file is stored. With none, a file is refused with a line that says so. */
   uploader?: AttachmentUploader;
-  /** Resolves once the line has landed; rejects with why it didn't. */
-  onSend: (text: string, attachments: FileContent[]) => Promise<void>;
+  /** Resolves once the line has landed; rejects with why it didn't. `originals` are the files as picked, one for each attachment. */
+  onSend: (text: string, attachments: FileContent[], originals: File[]) => Promise<void>;
   /** Words to add to the box, once per `n`. */
   prefill?: { text: string; n: number };
   /** Called once `prefill`'s words are in the box, for the parent to drop them. */
   onPrefilled?: () => void;
 }) {
-  const attachments = useAttachments({ client: uploader, sessionId });
+  const attachments = useAttachments({ client: files && uploader ? keepingPicked(uploader) : undefined, prepare, sessionId: draft });
   const labelId = useId();
-  const { text, setText, sending: busy, failure: error, submit, canSend } = useDraftSend("workstation:draft", sessionId, attachments);
+  const { text, setText, sending: busy, failure: error, submit, canSend } = useDraftSend("workstation:draft", draft, attachments);
   const current = useRef(text);
   current.current = text;
   const box = useRef<HTMLTextAreaElement>(null);
+  const mentions = useMentions(people, box, text, setText);
   const applied = useRef(0);
   const toEnd = useRef(false);
   useEffect(() => {
     if (prefill === undefined || prefill.n === applied.current) return;
     applied.current = prefill.n;
     const typed = current.current.trimEnd();
-    toEnd.current = true;
-    setText(typed === "" ? prefill.text : `${typed}\n\n${prefill.text}`);
+    toEnd.current = prefill.text !== "";
+    // With no words it only calls for the box.
+    if (prefill.text === "") box.current?.focus();
+    else setText(typed === "" ? prefill.text : `${typed}\n\n${prefill.text}`);
     onPrefilled?.();
   }, [prefill, setText, onPrefilled]);
   useEffect(() => {
@@ -106,7 +157,8 @@ export function Composer({
   }, [seed]);
   const send = () => {
     if (!canSend || busy) return;
-    void submit(onSend);
+    mentions.close();
+    void submit((line, files) => onSend(line, files, files.map((file) => pickedAs.get(file)!)));
   };
   // *Mention* starts a teammate's name where the cursor is: the teammate reads "@writer" as words, like the rest of the line.
   const mention = () => {
@@ -118,6 +170,7 @@ export function Composer({
     requestAnimationFrame(() => {
       box.current?.focus();
       box.current?.setSelectionRange(end, end);
+      mentions.look();
     });
   };
   const onSubmit = (event: FormEvent) => {
@@ -125,6 +178,7 @@ export function Composer({
     send();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mentions.onKeyDown(event)) return;
     if (isSendKey(event, { enterSends: true })) {
       event.preventDefault();
       send();
@@ -137,20 +191,23 @@ export function Composer({
     }
   };
   return (
-    <form onSubmit={onSubmit} className="px-6 pb-4">
+    // A plugin's page sets `--accent` to its own color, too loud for what is only pointed at here.
+    <form onSubmit={onSubmit} className={cn("[--accent:var(--wash2)]", compact ? "px-3 pb-3" : "px-7 pb-4")}>
       <div data-column className="mx-auto max-w-(--thread-width)">
         <div
           {...attachments.dropTarget}
           data-dragging={attachments.dragging ? "true" : undefined}
           className={cn(
-            "rounded-xl border border-border-strong bg-card shadow-(--shadow-card) focus-within:border-ring",
+            "relative rounded-xl border border-border-strong bg-card shadow-(--shadow-card) focus-within:border-ring",
             attachments.dragging && "border-ring bg-(--bluebg)",
           )}
         >
+          {mentions.list}
           <AttachmentStrip attachments={attachments} className="px-3 pt-3 empty:hidden" />
           <label htmlFor={labelId} className="sr-only">
-            Message {workerName}
+            {label}
           </label>
+          {about === undefined ? null : <p className="truncate px-4 pt-3 text-xs text-text-3">{about}</p>}
           <textarea
             ref={box}
             id={labelId}
@@ -158,17 +215,22 @@ export function Composer({
             data-session-id={sessionId}
             rows={1}
             value={text}
-            onChange={(event) => setText(event.target.value)}
+            {...mentions.box}
+            onChange={(event) => (setText(event.target.value), mentions.look())}
             onKeyDown={onKeyDown}
             onPaste={attachments.onPaste}
-            placeholder={`Message ${workerName}…`}
+            placeholder={placeholder}
             className="block field-sizing-content max-h-48 min-h-14 w-full resize-none overflow-y-auto bg-transparent px-4 pt-3 pb-1 text-base leading-[1.6] outline-none placeholder:text-text-3"
           />
           <div className="flex items-center gap-1 px-2 pb-2">
-            <AttachButton
-              attachments={attachments}
-              className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            />
+            {files ? (
+              <AttachButton
+                attachments={attachments}
+                className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              />
+            ) : null}
+            {/* Beside a plugin's own content one teammate answers, so there is nobody to name. */}
+            {compact && people === undefined ? null : (
             <button
               type="button"
               onClick={mention}
@@ -178,12 +240,18 @@ export function Composer({
             >
               <AtSignIcon aria-hidden className="size-3.5" />
               {/* A phone keeps the composer's row on one line: the icons stay, the words go. */}
-              <span className="hidden sm:inline">Mention</span>
+              <span className={compact ? "hidden" : "hidden sm:inline"}>Mention</span>
             </button>
+            )}
+            {tools?.(attachments.add)}
+            {sessionMenu}
             <span aria-hidden className="flex-1" />
-            <span className="mr-2 hidden font-mono text-xs text-text-3 sm:inline">
-              <kbd className="rounded-sm border border-border px-1 font-mono">⏎</kbd> send
-            </span>
+            {notes === undefined ? null : <span className="mr-2 min-w-0 truncate text-xs text-text-3">{notes}</span>}
+            {compact ? null : (
+              <span className="mr-2 hidden font-mono text-xs text-text-3 sm:inline">
+                <kbd className="rounded-sm border border-border px-1 font-mono">⏎</kbd> send
+              </span>
+            )}
             {running || stopping ? (
               <button
                 type="button"
@@ -223,7 +291,7 @@ export function Composer({
             </button>
           </p>
         ) : null}
-        {running ? (
+        {running && !compact ? (
           <p className="mt-1 text-xs text-muted-foreground">
             {workerName} is answering · a line you send now gets its own answer at once ·{" "}
             {armed ? "press Esc again to stop" : `Esc Esc or ${interruptChordLabel()} to stop`}

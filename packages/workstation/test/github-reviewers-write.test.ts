@@ -27,7 +27,7 @@ import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { GITHUB_REVIEWERS_DOC, githubLoginsListed, githubReviewersDocument, githubTrustedReviewers } from "@flow-state-dev/workforce";
+import { GITHUB_REVIEWERS_DOC, githubLoginsListed, githubReviewersDocument, githubTrustedReviewers } from "@flow-state-dev/github";
 import { z } from "zod";
 import { openWorkstation } from "../host.mts";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
@@ -242,6 +242,7 @@ describe("the trusted GitHub reviewers on the lab's host", () => {
       "rules_remove",
       "saveRoutine",
       "setGitHubReviewers",
+      "showWaitingTask",
       "tell",
       "updateTask"
     ]);

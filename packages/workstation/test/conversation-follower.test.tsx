@@ -80,12 +80,15 @@ function host() {
       if (parsed.searchParams.get("include_items") !== "false") reads.history += 1;
       const offset = Number(parsed.searchParams.get("offset") ?? 0);
       const limit = Number(parsed.searchParams.get("limit") ?? 500);
-      const page = items.slice(offset, offset + limit);
+      // As the server filters: an item type, or one `dataType` of `data` items.
+      const named = parsed.searchParams.get("item_types")?.split(",");
+      const held = (items as { type: string; dataType?: string }[]).filter((i) => named === undefined || named.includes(i.type) || named.includes(`data:${i.dataType}`));
+      const page = held.slice(offset, offset + limit);
       const next = offset + page.length;
       return json({
         sessionId: "s1", flowKind: "agent", at: 1, sessionCreatedAt: 1, clientData: {}, items: page,
         resources: { session: summary === undefined ? {} : { historySummary: { clientData: summary } } },
-        pagination: { offset, limit, total: items.length, hasMore: next < items.length, nextOffset: next },
+        pagination: { offset, limit, total: held.length, hasMore: next < held.length, nextOffset: next },
       });
     }
     if (path.startsWith("/api/flows/sessions/")) return json({ session: { id: path.split("/").at(-1), flowKind: "agent", updatedAt: 1, state: {} } });
@@ -125,6 +128,24 @@ function follow(h: ReturnType<typeof host>, screens = 1) {
   render(tree([createElement(ConversationFollower, { key: "f", sessionId: "s1" }), ...Array.from({ length: screens }, (_, i) => createElement(Screen, { key: i, last: i === screens - 1 }))]));
   return seen;
 }
+
+// FIX-3517.
+describe("a conversation whose newest items are records that draw nothing", () => {
+  it("opens on its lines, and Load earlier adds lines", async () => {
+    const h = host();
+    let ts = 0;
+    // Each line said is followed by what sending tasks leaves in the conversation: more records than one page holds.
+    const records = (requestId: string) =>
+      Array.from({ length: 300 }, (_, i) => line(`${requestId}-rec${i}`, requestId, ++ts, i % 2 === 0 ? { type: "state_change" } : { type: "data", dataType: "task-board-meta", data: {} }));
+    h.items(Array.from({ length: 210 }, (_, i) => i).flatMap((i) => [line(`u${i}`, `r${i}`, ++ts), ...(i >= 207 ? records(`r${i}`) : [])]));
+    const seen = follow(h);
+    await waitFor(() => expect(seen.current?.view.lines).toHaveLength(200));
+    expect(seen.current!.view.lines.at(-1)!.id).toBe("u209");
+    await seen.current!.view.loadEarlier!();
+    await waitFor(() => expect(seen.current!.view.lines).toHaveLength(210));
+    expect(seen.current!.view.loadEarlier).toBeUndefined();
+  });
+});
 
 describe("a Stop after a turn that crashed mid-answer, long ago", () => {
   it("never aborts that turn, and never sticks on stopping", async () => {

@@ -19,11 +19,14 @@
  *    before it is checked out, or a staged tree copied; then `.git` and
  *    `node_modules` are dropped, as `pack` never ships them.
  * 4. **Inspect** the tree: no link, the limits, `package.json` reads and its host
- *    range holds, and a `kit/` carries its built `kit/bundle.mjs`.
+ *    range holds, and a `kit/` carries its built `kit/bundle.mjs`. A `package.json` whose
+ *    `flowState.workingRoot` names paths is added to the folder scope only, each path on the
+ *    gate's allow-list, and the named files of the working root are read and hashed with the
+ *    tree (`readPluginTree`, the gate's own read).
  * 5. **Resolve** the plugins it needs that this app lacks (`dependencies`, through `dependency-fetchers`): each fetched once,
  *    an npm package from the registry through the public-URL guard, a Git one cloned at its ref
  *    from a public host with none of the host's credentials, and each inspected as in step 4.
- * 6. **Show** the tree and its hash (and the hash it replaces), with every tree it pulls in, each
+ * 6. **Show** the tree, the working-root files it reads, and its hash (and the hash it replaces), with every tree it pulls in, each
  *    with its hash, to one `allow`.
  * 7. **On allow**, stage exactly the listed files of each tree, swap them in for
  *    `<scope>/plugins/<name>/` and record every hash in one write, with where each tree came from
@@ -62,6 +65,8 @@ export interface StagedPlugin {
   readonly hash: string;
   /** Where the tree came from, recorded with its enable; absent records none. */
   readonly source?: string;
+  /** For a plugin of the app's own checkout: its `plugins/` folder, which the copy follows from then on. */
+  readonly checkout?: string;
   /**
    * The plugins it pulls in, as a preview resolved and showed them, each tree (`tree`) staged on
    * this machine too: installed only while each still hashes to its shown hash. Absent: none, and
@@ -74,9 +79,13 @@ export interface StagedPlugin {
 export interface PluginShown {
   readonly name: string;
   readonly version: string;
+  /** The keys it takes (`flowState.keys`). Absent: none. */
+  readonly keys?: PluginManifest["flowState"]["keys"];
   /** Every file in the tree, as the walk lists it. */
   readonly files: readonly string[];
-  /** The tree's hash: what is enabled. */
+  /** The working-root files its `package.json` → `flowState.workingRoot` names, by path from the working root: read and hashed with the tree, never copied. */
+  readonly workingRootFiles: readonly string[];
+  /** The hash of the tree and the working-root files: what is enabled. */
   readonly hash: string;
   /** Where it would land. */
   readonly path: string;
@@ -173,7 +182,7 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     } else {
       recorded = await fetchPluginTree(from, work, tree);
     }
-    const { files, hash, manifest } = await inspectPluginTree(tree, label);
+    const { files, workingRootFiles, hash, manifest } = await inspectPluginTree(tree, label, { workingRoot: scope === "folder" ? options.workingRoot : undefined });
     if (from === undefined && hash !== (source as StagedPlugin).hash) {
       throw new Error(`The staged tree changed since its preview: it hashes to ${hash} now, not ${(source as StagedPlugin).hash}. Preview it again.`);
     }
@@ -189,6 +198,8 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
       name: manifest.name,
       version: manifest.version,
       files,
+      workingRootFiles,
+      ...(manifest.flowState.keys === undefined ? {} : { keys: manifest.flowState.keys }),
       hash,
       path,
       ...(enabled ? { replaces: enabled.hash } : {}),
@@ -202,7 +213,10 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     if (answer === false) return { added: false };
     const { plans, safeMode } = libraries;
     const switched = new Set(answer === true ? [shown, ...shown.dependencies].filter((tree) => tree.scriptsAllowed).map((tree) => tree.name) : answer.scripts);
-    const entries: SetEntry[] = [...resolved.dependencies, { name: manifest.name, scope, tree, files, hash, path, ...(recorded === undefined ? {} : { source: recorded }) }];
+    // The folder's version of a plugin another one pulled in stays that one's: removing it still offers this.
+    const checkout = from === undefined ? (source as StagedPlugin).checkout : undefined;
+    const followed = checkout === undefined ? {} : { checkout, ...(enabled?.pulledInBy === undefined ? {} : { mark: enabled.pulledInBy }) };
+    const entries: SetEntry[] = [...resolved.dependencies, { name: manifest.name, scope, tree, files, hash, path, ...(recorded === undefined ? {} : { source: recorded }), ...followed }];
     // After the yes, never before: each tree with libraries is installed in a copy, scripts per its switch or safe mode,
     // and enabled at the installed tree's hash.
     const installed: SetEntry[] = [];
@@ -279,6 +293,7 @@ function dependencyShown(dependency: PlannedDependency): Omit<DependencyShown, "
     path: dependency.path,
     ...(dependency.source === undefined ? {} : { source: dependency.source }),
     ...(dependency.replaces === undefined ? {} : { replaces: dependency.replaces }),
+    ...(dependency.keys === undefined ? {} : { keys: dependency.keys }),
     turnsOn: dependency.tree === undefined,
     pulledInBy: [...dependency.pulledInBy],
   };
@@ -311,7 +326,7 @@ export async function installedPlugins(where: Where, scope: "user" | "folder"): 
         manifest = undefined;
       }
       const enabled = Object.hasOwn(enables, name) ? enables[name] : undefined;
-      found.push({ name, scope: entry.scope, path, ...(manifest === undefined ? {} : { manifest }), ...(enabled === undefined ? {} : { enabled }) });
+      found.push({ name, scope: entry.scope, path, ...(manifest === undefined ? {} : { manifest }), ...(enabled === undefined ? {} : { enabled }), ...(enabled?.developer === undefined ? {} : { developer: true as const }) });
     }
   }
   return found;
@@ -350,6 +365,7 @@ interface SetEntry {
   readonly files: readonly string[];
   readonly hash: string;
   readonly source?: string;
+  readonly checkout?: string;
   readonly mark?: readonly string[];
   /** The shown tree's hash its install scripts were allowed for, by the card's switch. */
   readonly scripts?: string;
@@ -402,6 +418,7 @@ async function installPluginSet(entries: readonly SetEntry[], from: { readonly w
         name: entry.name,
         hash: entry.hash,
         ...(entry.source === undefined ? {} : { source: entry.source }),
+        ...(entry.checkout === undefined ? {} : { checkout: entry.checkout }),
         ...(entry.mark === undefined ? {} : { pulledInBy: entry.mark }),
         ...(entry.scripts === undefined ? {} : { scripts: entry.scripts }),
       }));

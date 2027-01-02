@@ -1,6 +1,6 @@
 /** Templates on screen: saving an artifact as one, and the page of one that is kept. */
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { Button, Loading, Problem, errorText } from "@flow-state-dev/workstation/plugin-ui";
+import { Button, Loading, Problem, Split, SplitToggle, errorText, useSplit } from "@flow-state-dev/workstation/plugin-ui";
 import { useAct, useContent, useDraft, useModels, useTemplates } from "./api";
 import { Sign, useEscape } from "./bits";
 import { Drawn, useKinds } from "./kinds";
@@ -116,14 +116,13 @@ export function SaveTemplate({ artifact, version, madeWith, onSaved, onClose }: 
 
 /** The page of one template. */
 export function TemplateView({ id, back, onUse, onGone }: { id: string; back: ReactNode; onUse: () => void; onGone: () => void }) {
-  const { templates, failed, refresh } = useTemplates();
+  const { templates, answered, failed, refresh } = useTemplates();
   const template = templates?.find((one) => one.id === id);
+  if (template !== undefined) return <Opened template={template} back={back} onUse={onUse} onGone={onGone} onChanged={refresh} />;
   return (
     <>
       {back}
-      {template !== undefined ? (
-        <Opened template={template} onUse={onUse} onGone={onGone} onChanged={refresh} />
-      ) : templates !== undefined ? (
+      {templates !== undefined && answered && failed === undefined ? (
         <p className="af-quiet">This template was deleted.</p>
       ) : failed === undefined ? (
         <Loading />
@@ -134,11 +133,12 @@ export function TemplateView({ id, back, onUse, onGone }: { id: string; back: Re
   );
 }
 
-function Opened({ template, onUse, onGone, onChanged }: { template: Template; onUse: () => void; onGone: () => void; onChanged: () => void }) {
+function Opened({ template, back, onUse, onGone, onChanged }: { template: Template; back: ReactNode; onUse: () => void; onGone: () => void; onChanged: () => void }) {
   const kinds = useKinds();
   const act = useAct();
   const { text, failed, retry } = useContent(template.key);
   const { name, use, guide, model } = template;
+  const split = useSplit("artifacts.template");
   /** What was saved here, until the next read has it too. */
   const [saved, setSaved] = useState<TemplateWords>();
   useEffect(() => setSaved(undefined), [name, use, guide, model]);
@@ -161,42 +161,14 @@ function Opened({ template, onUse, onGone, onChanged }: { template: Template; on
   };
   useEscape(deleting, () => setDeleting(false));
   return (
-    <div className="af-wide">
-      <div className="af-work">
-        <header className="af-head">
-          <Sign kind={template.kind} />
-          <div>
-            <h2 title={name}>{name}</h2>
-            <p className="af-quiet">
-              Template, {kind.toLowerCase()}
-              {model === "" ? "" : `, made with ${shortModel(model)}`}
-            </p>
-          </div>
-        </header>
-        <div className="af-bar">
-          <Button look="primary" disabled={changed !== undefined} onClick={onUse}>
-            Use this template
-          </Button>
-          {deleting ? null : <Button onClick={() => setDeleting(true)}>Delete</Button>}
-        </div>
-        {!deleting ? null : (
-          <div className="wsp-note" role="group" aria-label="Delete">
-            <span>Delete the template “{name}”? What was made from it stays.</span>
-            <Button look="danger" disabled={busy} onClick={() => void run(() => act("removeTemplate", { id: template.id }), onGone)}>
-              Delete
-            </Button>
-            <Button autoFocus onClick={() => setDeleting(false)}>
-              Keep it
-            </Button>
-          </div>
-        )}
-        <div className="af-body">
-          {failed !== undefined ? <Problem onRetry={retry}>{failed}</Problem> : text === undefined ? <Loading /> : <Drawn kinds={kinds} kind={template.kind} id={template.key} content={text} title={name} version={1} fill />}
-        </div>
-      </div>
-      <aside className="af-beside" aria-label="About this template">
+    <Split
+      split={split}
+      label="About this template"
+      title={<h3>About this template</h3>}
+      back="Template"
+      side={
         <form
-          className="af-template"
+          className="af-template af-beside af-panels"
           onSubmit={(event) => {
             event.preventDefault();
             void run(
@@ -222,7 +194,42 @@ function Opened({ template, onUse, onGone, onChanged }: { template: Template; on
             </div>
           )}
         </form>
-      </aside>
-    </div>
+      }
+    >
+      {back}
+      <header className="af-head">
+        <Sign kind={template.kind} />
+        <div>
+          <h2 title={name}>{name}</h2>
+          <p className="af-quiet">
+            Template, {kind.toLowerCase()}
+            {model === "" ? "" : `, made with ${shortModel(model)}`}
+          </p>
+        </div>
+        <div className="af-line af-end">
+          <SplitToggle split={split}>Details</SplitToggle>
+        </div>
+      </header>
+      <div className="af-bar">
+        <Button look="primary" disabled={changed !== undefined} onClick={onUse}>
+          Use this template
+        </Button>
+        {deleting ? null : <Button onClick={() => setDeleting(true)}>Delete</Button>}
+      </div>
+      {!deleting ? null : (
+        <div className="wsp-note" role="group" aria-label="Delete">
+          <span>Delete the template “{name}”? What was made from it stays.</span>
+          <Button look="danger" disabled={busy} onClick={() => void run(() => act("removeTemplate", { id: template.id }), onGone)}>
+            Delete
+          </Button>
+          <Button autoFocus onClick={() => setDeleting(false)}>
+            Keep it
+          </Button>
+        </div>
+      )}
+      <div className="af-body">
+        {failed !== undefined ? <Problem onRetry={retry}>{failed}</Problem> : text === undefined ? <Loading /> : <Drawn kinds={kinds} kind={template.kind} id={template.key} content={text} title={name} version={1} fill />}
+      </div>
+    </Split>
   );
 }

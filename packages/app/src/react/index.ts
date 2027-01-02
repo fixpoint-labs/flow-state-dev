@@ -23,7 +23,7 @@
  */
 export { UiSlot, UiFill, useUiSlot, UiRenderers, RendererPropsProvider, type UiSlotProps, type UiFillProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
 export { provideHostLibraries } from "./host-libraries";
-export { PluginSettingsPage, SettingsStatus, useAppSettings, type PluginSettingsPageProps, type SettingsStatusProps, type AppSettings } from "./plugin-settings";
+export { PluginSettingsPage, SettingsStatus, useAppSettings, useDiscoveredPlugins, type PluginSettingsPageProps, type SettingsStatusProps, type AppSettings } from "./plugin-settings";
 export {
   APP_ADMIN_FLOW,
   APP_ADMIN_SETTINGS_VIEW,
@@ -31,6 +31,7 @@ export {
   APP_ADMIN_SAVE,
   APP_ADMIN_RESTART,
   APP_ADMIN_KEYS_PATH,
+  keySentTo,
   APP_ADMIN_GUARDED_FLOW,
   APP_PLUGIN_STAGE,
   APP_PLUGIN_PREVIEW,
@@ -45,6 +46,10 @@ export {
   APP_DESKTOP_BRIDGE,
   type DesktopBridge,
   PLUGIN_PACK_EXTENSION,
+  PLUGIN_CATEGORIES,
+  type PluginCategory,
+  type DiscoveredPlugin,
+  type PluginStanding,
   type KeysAnswer,
   type ListedKey,
   type SaveAnswer,
@@ -66,6 +71,7 @@ export {
   type PluginDraftShown,
   type PluginStageSource,
   type PluginChangeSteps,
+  type PluginInstallSource,
   type PluginApproveOutcome,
 } from "./plugin-manager";
 export { signInMeta } from "../sign-in-meta";

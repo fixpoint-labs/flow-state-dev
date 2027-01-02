@@ -117,7 +117,8 @@ describe("running one", () => {
     render(<Harness run={run} />);
     await open();
     await userEvent.click(within(row()).getByRole("button", { name: "dismiss_issues" }));
-    await userEvent.type(row().querySelector<HTMLInputElement>('[data-field="reason"] input')!, "dupe");
+    await userEvent.click(within(row()).getByRole("button", { name: "Add reason" }));
+    await userEvent.type(row().querySelector<HTMLTextAreaElement>('[data-field="reason"] textarea')!, "dupe");
     await userEvent.click(within(row()).getByRole("button", { name: /^run$/i }));
 
     expect(run).toHaveBeenCalledTimes(1);
@@ -216,7 +217,7 @@ describe("running one", () => {
     await userEvent.click(within(row()).getByRole("button", { name: "dismiss_issues" }));
     await userEvent.click(within(row()).getByRole("button", { name: /^run$/i }));
     await userEvent.click(within(row()).getByRole("button", { name: "answer" }));
-    await userEvent.type(row().querySelector<HTMLInputElement>('[data-field="answer"] input')!, "yes");
+    await userEvent.type(row().querySelector<HTMLTextAreaElement>('[data-field="answer"] textarea')!, "yes");
     await userEvent.click(within(row()).getByRole("button", { name: /^run$/i }));
     expect(run).toHaveBeenCalledTimes(2);
 

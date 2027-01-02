@@ -9,6 +9,7 @@
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { readInstalledSdkVersion, type InstalledSdkVersion, type TestedSdk } from "@flow-state-dev/core/internal";
 import { ClaudeCodeSdkNotInstalledError } from "./errors";
+import { newerInstalledProgram } from "@flow-state-dev/workspace/internal";
 import type { ClaudeCodeQuery, ResolveClaudeCodeAgent, ResolvedClaudeCodeAgent } from "./types";
 
 /** The SDK module path. Kept as a variable so bundlers don't eagerly resolve it. */
@@ -21,7 +22,7 @@ const SDK_MODULE = "@anthropic-ai/claude-agent-sdk";
  * `claudeCodeAgent` refuses to build against a version outside it, and the
  * readiness check says so first (core's SDK gate).
  */
-export const TESTED_CLAUDE_CODE_SDK: TestedSdk = { harness: "Claude Code", sdk: SDK_MODULE, range: ">=0.3.316 <0.4.0" };
+export const TESTED_CLAUDE_CODE_SDK: TestedSdk = { harness: "Claude Code", sdk: SDK_MODULE, range: ">=0.3.358 <0.4.0" };
 
 /** Which `@anthropic-ai/claude-agent-sdk` is installed beside this package, read the way core's SDK gate reads every harness's. */
 export function readInstalledClaudeCodeSdkVersion(): InstalledSdkVersion {
@@ -38,6 +39,24 @@ export type ClaudeCodeSdkImporter = () => Promise<{ query?: unknown }>;
 /** The lazy dynamic `import` of the SDK every default path loads it through. */
 export const defaultSdkImporter: ClaudeCodeSdkImporter = () =>
   import(/* @vite-ignore */ SDK_MODULE) as Promise<{ query?: unknown }>;
+
+/**
+ * An importer whose `query` starts the user's own `claude` when it is newer
+ * than the one the SDK carries, and the SDK's otherwise. It is looked for each
+ * time the SDK is loaded, so an update is used from the next run on.
+ *
+ * @param env The environment Claude Code is started with.
+ */
+export function installedClaudeCodeImporter(env: Readonly<Record<string, string>>, importSdk: ClaudeCodeSdkImporter = defaultSdkImporter): ClaudeCodeSdkImporter {
+  return async () => {
+    const sdk = await importSdk();
+    const carried = readInstalledSdkVersion(SDK_MODULE, import.meta.url, "claudeCodeVersion");
+    const program = await newerInstalledProgram("claude", carried.kind === "version" ? carried.version : null, env);
+    if (program === null || typeof sdk.query !== "function") return sdk;
+    const query = sdk.query as (args: { options?: object }) => unknown;
+    return { query: (args: { options?: object }) => query({ ...args, options: { ...args.options, pathToClaudeCodeExecutable: program } }) };
+  };
+}
 
 /**
  * Build a resolver that loads the SDK via `importSdk` and returns its `query`.

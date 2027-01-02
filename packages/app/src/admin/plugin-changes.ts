@@ -23,31 +23,32 @@
  * built there with `bundleEntry` confined to the copy (never `pack`'s `buildKit`, which imports
  * the bundle), and its code read for what it can reach (`plugin-reach`). Code the check can't read
  * refuses the stage and leaves the slot as it was; a draft never replaces a staged pack or git
- * plugin. Its preview shows each changed file's lines against the installed plugin of its name.
+ * plugin. Its preview shows each changed file's lines. A fourth is the **app's own checkout** (`stageOffered`).
  * `checkDraft` runs the same checks in a scratch folder and stages nothing, for Plugin Builder to
  * fix a draft before its card is shown.
  */
-import { constants, existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DATA_DIR, FLOW_STATE_DIR, PLUGIN_KIT_DIR, PLUGIN_MANIFEST, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
-import { treeHash } from "@flow-state-dev/engine/folder";
+import { readPluginTree as readGateTree } from "@flow-state-dev/engine/folder";
 import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { inside } from "../real-path";
 import { dataFolder, resolveScopes, scopeFolderOf, startWhere } from "../scopes";
-import { disablePlugin, readEnables } from "../trust";
+import { disablePlugin, forgetPlugin, readEnables, setPluginUpdates } from "../trust";
 import { addPlugin, installedPlugins, resolvePluginDependencies, showLibraries } from "../host/plugins/add";
-import { admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree, readPluginTree } from "../host/plugins/fetch-tree";
+import { admittedRemote, checkPluginLimits, copyNoFollow, fetchPluginTree, inspectPluginTree, readPluginTree } from "../host/plugins/fetch-tree";
 import type { InstalledPlugin, PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
 import { readPluginIcon, shownPluginIcon } from "../host/plugins/icon";
 import { PLUGIN_BUNDLE, pluginNeeds, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
+import { copyOffered, offeredPlugins, offeredSource, standingOf, type PluginUpdates } from "../host/plugins/offered";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
 import type { ReadFrom, SettingsScope, Where } from "../where";
-import { PLUGIN_PACK_EXTENSION, pluginReach, type AppliedAnswer, type DraftChange, type PluginReach, type PreviewAnswer, type TurnOnAnswer } from "./contract";
+import { PLUGIN_DRAFT_SOURCE_PREFIX, PLUGIN_PACK_EXTENSION, pluginReach, type AppliedAnswer, type DraftChange, type PluginReach, type PreviewAnswer, type TurnOnAnswer } from "./contract";
 import { checkPluginReach, UnreadablePluginCode } from "./plugin-reach";
 
 /** The preview slot's folder, under the folder scope's `data/`: a name no app's data folder can have. */
@@ -64,8 +65,6 @@ const DEPENDENCIES = "dependencies";
 const PLAN_FILE = "dependencies.json";
 /** The drafts' folder, under the folder scope's `data/`: one folder per plugin Plugin Builder writes. */
 const DRAFTS = ".plugin-drafts";
-/** A draft's source, as its preview shows it and its enable records it: `plugin-builder:<name>`. */
-const PLUGIN_DRAFT_SOURCE_PREFIX = "plugin-builder:";
 
 /** Whether the host serves one person or many: `addPlugin` refuses the user scope on many. */
 type Principals = "single" | "multi";
@@ -144,6 +143,28 @@ export async function stageGit(workingRoot: string, remote: string): Promise<str
   } catch (error) {
     sweepStage(workingRoot);
     throw error;
+  }
+}
+
+/**
+ * Stage plugin `name` of the app's own checkout for `scope`: the files of it that ship, copied from
+ * `folder`, the host's choice. `name` only picks one of the plugins there, so it is never a path.
+ *
+ * @throws PluginChangeRefused 404 for a plugin the folder doesn't hold, 400 for one that can't be installed here.
+ */
+export async function stageOffered(workingRoot: string, folder: string, name: string, scope: SettingsScope): Promise<string> {
+  const plugin = (await offeredPlugins(folder)).find((entry) => entry.name === name);
+  if (plugin === undefined) throw new PluginChangeRefused(`No plugin "${escapeControls(name)}" is offered here.`, 404);
+  if (plugin.problem !== undefined) throw new PluginChangeRefused(`"${name}" can't be installed here: ${plugin.problem}`, 400);
+  const source = offeredSource(name);
+  const slot = await freshSlot(workingRoot);
+  try {
+    await copyOffered(plugin, join(slot, TREE));
+    await writeFile(join(slot, SOURCE_FILE), JSON.stringify({ source, scope, offered: true }));
+    return source;
+  } catch (error) {
+    sweepStage(workingRoot);
+    throw new PluginChangeRefused(errorText(error), 400);
   }
 }
 
@@ -253,26 +274,16 @@ async function buildDraft(draft: string, name: string, into: string): Promise<Pl
   }
 }
 
-/** Copy `from` to `to` (its folders made), refusing a link at `from`'s end: the draft's listing refused links, and this holds while it is copied. */
-async function copyNoFollow(from: string, to: string): Promise<void> {
-  const handle = await open(from, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-  try {
-    await mkdir(dirname(to), { recursive: true });
-    await writeFile(to, await handle.readFile());
-  } finally {
-    await handle.close();
-  }
-}
-
-/** What the slot holds: the tree, its source, and for a draft its name and scope; `undefined` when nothing is staged. */
-function staged(workingRoot: string): { tree: string; source: string; draft?: string; scope?: SettingsScope } | undefined {
+/** What the slot holds: the tree, its source, for a draft its name and scope, and for a plugin of the app's own checkout that it is one (never that folder's path, which only the host names) and its scope; `undefined` when nothing is staged. */
+function staged(workingRoot: string): { tree: string; source: string; draft?: string; offered?: true; scope?: SettingsScope } | undefined {
   const slot = stageSlot(workingRoot);
   const tree = join(slot, TREE);
   if (!existsSync(tree) || !existsSync(join(slot, SOURCE_FILE))) return undefined;
   try {
-    const { source, draft, scope } = JSON.parse(readFileSync(join(slot, SOURCE_FILE), "utf8")) as { source?: unknown; draft?: unknown; scope?: unknown };
+    const { source, draft, offered, scope } = JSON.parse(readFileSync(join(slot, SOURCE_FILE), "utf8")) as { source?: unknown; draft?: unknown; offered?: unknown; scope?: unknown };
     if (typeof source !== "string") return undefined;
-    return typeof draft === "string" && (scope === "user" || scope === "folder") ? { tree, source, draft, scope } : { tree, source };
+    if (scope !== "user" && scope !== "folder") return { tree, source };
+    return { tree, source, scope, ...(typeof draft === "string" ? { draft } : {}), ...(offered === true ? { offered } : {}) };
   } catch {
     return undefined;
   }
@@ -281,11 +292,12 @@ function staged(workingRoot: string): { tree: string; source: string; draft?: st
 const NOTHING_STAGED = "Nothing is staged: upload a plugin pack, or stage a git address, first.";
 
 /** The staged tree as `add` shows it, or why it can't be applied. */
-export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
+export async function previewStage(from: ReadFrom, updates?: PluginUpdates): Promise<PreviewAnswer> {
   const slot = staged(from.workingRoot);
   if (slot === undefined) return { ok: false, reason: NOTHING_STAGED };
   try {
-    const { files, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin");
+    // Previewed for the scope it is applied in: a draft's own, else the folder, where a plugin that reads working-root files is applied.
+    const { files, workingRootFiles, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin", workingRootFor(from, slot.scope ?? "folder"));
     const start = startWhere(from.workingRoot, from.principals);
     const replaces: { user?: string; folder?: string } = {};
     for (const { path, scope } of resolveScopes(start)) {
@@ -301,7 +313,9 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
       name: manifest.name,
       version: manifest.version,
       ...(icon === undefined ? {} : { icon }),
+      ...(manifest.flowState.keys === undefined ? {} : { keys: manifest.flowState.keys }),
       files: [...files],
+      workingRootFiles: [...workingRootFiles],
       hash,
       source: slot.source,
       replaces,
@@ -321,12 +335,16 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
       ...(shown.scriptsAllowed ? { scriptsAllowed: true as const } : {}),
       safeMode: shown.safeMode,
     };
+    if (slot.offered === true && updates !== undefined) {
+      const replacesChanges = (await standingOf(from, from.principals ?? "single", updates.folder, scope, manifest.name))?.changed === true;
+      return { ...answer, offered: { scope, replacesChanges } };
+    }
     if (slot.draft === undefined || slot.scope === undefined) return answer;
     const reach = pluginReach.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
     const scopePath = scopeFolderOf(from, slot.scope);
     const baseDir = scopePath === undefined ? undefined : join(scopePath, PLUGINS_DIR, manifest.name);
     // Only the diff's base, being replaced: read it, don't judge it.
-    const base = baseDir !== undefined && existsSync(baseDir) ? await readPluginTree(baseDir, `"${manifest.name}"`) : undefined;
+    const base = baseDir !== undefined && existsSync(baseDir) ? await readPluginTree(baseDir, `"${manifest.name}"`, workingRootFor(from, slot.scope)) : undefined;
     const changes = await draftChanges(slot.tree, files, baseDir, base?.files ?? []);
     return { ...answer, draft: { name: slot.draft, scope: slot.scope, base: base?.hash ?? null, changes, reach } };
   } catch (error) {
@@ -436,11 +454,11 @@ async function draftChanges(tree: string, files: readonly string[], baseDir: str
  *
  * @throws Error when nothing is staged, the tree changed since its preview, or `addPlugin` refuses.
  */
-export async function applyStage(from: ReadFrom, principals: Principals, hash: string, scope: SettingsScope, dependencies: readonly string[] = [], scripts: readonly string[] = []): Promise<AppliedAnswer> {
+export async function applyStage(from: ReadFrom, principals: Principals, hash: string, scope: SettingsScope, dependencies: readonly string[] = [], scripts: readonly string[] = [], updates?: PluginUpdates): Promise<AppliedAnswer> {
   const slot = staged(from.workingRoot);
   if (slot === undefined) throw new Error(NOTHING_STAGED);
   const planned = stagedPlan(from.workingRoot, scope, dependencies);
-  const added = await addPlugin({ folder: slot.tree, hash, source: slot.source, dependencies: planned }, { workingRoot: from.workingRoot, scope, principals, allow: () => ({ scripts }) });
+  const added = await addPlugin({ folder: slot.tree, hash, source: slot.source, ...(slot.offered === true && updates !== undefined ? { checkout: updates.folder } : {}), dependencies: planned }, { workingRoot: from.workingRoot, scope, principals, allow: () => ({ scripts }) });
   if (!added.added) throw new Error("The staged plugin wasn't added.");
   sweepStage(from.workingRoot);
   return { ok: true, name: added.name, hash: added.hash, scope };
@@ -466,22 +484,25 @@ function installed(from: ReadFrom, principals: Principals, scope: SettingsScope,
 
 /**
  * Turn plugin `name` on. Without `hash`, show its tree as it is now and enable nothing; with it,
- * enable the tree through `addPlugin` only while it still hashes to `hash`.
+ * enable the tree through `addPlugin` only while it still hashes to `hash`. One that a failed
+ * restart had updated from `updates`' folder is recorded as the install from there that it is.
  *
  * @throws Error as {@link installed} does, or when the tree changed since it was shown, or its
  *   `package.json` names another plugin.
  */
-export async function turnOn(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string, hash: string | undefined): Promise<TurnOnAnswer> {
+export async function turnOn(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string, hash: string | undefined, updates?: PluginUpdates): Promise<TurnOnAnswer> {
   const dir = installed(from, principals, scope, name);
   if (hash === undefined) {
-    const shown = await inspectPluginTree(dir, `"${name}"`);
+    const shown = await inspectPluginTree(dir, `"${name}"`, workingRootFor(from, scope));
     if (shown.manifest.name !== name) throw new Error(`plugins/${name}/${PLUGIN_MANIFEST} names "${shown.manifest.name}", not "${name}".`);
     const icon = shownPluginIcon(dir, shown.manifest.flowState.icon);
-    return { enabled: false, name, ...(icon === undefined ? {} : { icon }), files: [...shown.files], hash: shown.hash };
+    return { enabled: false, name, ...(icon === undefined ? {} : { icon }), ...(shown.manifest.flowState.keys === undefined ? {} : { keys: shown.manifest.flowState.keys }), files: [...shown.files], workingRootFiles: [...shown.workingRootFiles], hash: shown.hash };
   }
   let files: readonly string[] = [];
+  let workingRootFiles: readonly string[] = [];
+  const undone = updates !== undefined && (await standingOf(from, principals, updates.folder, scope, name))?.update?.why === "undone";
   const added = await addPlugin(
-    { folder: dir, hash },
+    { folder: dir, hash, ...(undone ? { source: offeredSource(name), checkout: updates.folder } : {}) },
     {
       workingRoot: from.workingRoot,
       scope,
@@ -489,12 +510,18 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
       allow: (shown) => {
         if (shown.name !== name) throw new Error(`plugins/${name}/${PLUGIN_MANIFEST} names "${shown.name}", not "${name}".`);
         files = shown.files;
+        workingRootFiles = shown.workingRootFiles;
         return true;
       },
     },
   );
   // The hash enabled: the installed tree's, its libraries included, when it has any.
-  return { enabled: true, name, files: [...files], hash: added.added ? added.hash : hash };
+  return { enabled: true, name, files: [...files], workingRootFiles: [...workingRootFiles], hash: added.added ? added.hash : hash };
+}
+
+/** The working root a plugin in `scope` reads named files of: the read's, in the folder scope only. */
+function workingRootFor(from: ReadFrom, scope: SettingsScope): { workingRoot: string | undefined } {
+  return { workingRoot: scope === "folder" ? from.workingRoot : undefined };
 }
 
 /**
@@ -509,6 +536,12 @@ export async function turnOff(from: ReadFrom, principals: Principals, scope: Set
   if (enable?.developer === undefined) installed(from, principals, scope, name);
   else if (scope === "user" && principals === "multi") throw new Error("Plugins in your own folder are not yet on shared servers: this server reads no person's own folder.");
   await disablePlugin(from, scope, name);
+}
+
+/** Turn installed plugin `name`'s automatic updates on or off. @throws Error as {@link installed} does. */
+export async function setUpdates(from: ReadFrom, principals: Principals, scope: SettingsScope, name: string, on: boolean): Promise<void> {
+  installed(from, principals, scope, name);
+  await setPluginUpdates(from, scope, name, on);
 }
 
 /**
@@ -558,7 +591,7 @@ export async function removePlugin(from: ReadFrom, principals: Principals, scope
     if (refused !== undefined) throw new Error(`"${escapeControls(refused)}" isn't offered with "${name}": only a plugin add pulled in for it, which nothing else installed needs, is removed with it.`);
   }
   const dirs = [dir, ...alsoRemove.map((other) => installed(from, principals, scope, other))];
-  for (const plugin of [name, ...alsoRemove]) await disablePlugin(from, scope, plugin);
+  for (const plugin of [name, ...alsoRemove]) await forgetPlugin(from, scope, plugin);
   for (const folder of dirs) await rm(folder, { recursive: true, force: true });
 }
 
@@ -582,9 +615,11 @@ export async function exportPlugin(from: ReadFrom, principals: Principals, scope
   let shown;
   let installedHash: string;
   try {
-    shown = await inspectPluginTree(dir, `"${name}"`);
-    // The enable is of the installed tree, its libraries included; the archive is the tree as fetched, without them.
-    installedHash = await treeHash(dir);
+    const at = workingRootFor(from, scope);
+    shown = await inspectPluginTree(dir, `"${name}"`, at);
+    // The enable is of the installed tree, its libraries included, and the working-root files it reads, as the gate reads it;
+    // the archive is the tree as fetched, without them.
+    installedHash = (await readGateTree(dir, at.workingRoot === undefined ? {} : { workingRoot: at.workingRoot })).hash;
   } catch (error) {
     throw new PluginChangeRefused(errorText(error), 409);
   }

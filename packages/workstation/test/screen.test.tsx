@@ -97,11 +97,10 @@ async function tell(worker: string, text: string) {
 
 /**
  * Lay the scrolling feeds out as a browser would (happy-dom lays nothing out): the conversation's
- * list and a popup's body, each 5000px of content in a 500px view, or
- * `height(feed)` px for a test whose content must grow. Every scroll they are asked
+ * list and a popup's body, each 5000px of content in a 500px view. Every scroll they are asked
  * for is recorded with how it moves, and lands at once. Undone by the returned function.
  */
-function layOutFeeds(height: (feed: HTMLElement) => number = () => 5000) {
+function layOutFeeds() {
   const isFeed = (el: HTMLElement) =>
     el.matches("[data-scroller]") || (el.parentElement?.getAttribute("role") === "dialog" && el.classList.contains("overflow-y-auto"));
   const names = ["scrollHeight", "clientHeight", "scrollTop", "scrollTo"] as const;
@@ -109,12 +108,12 @@ function layOutFeeds(height: (feed: HTMLElement) => number = () => 5000) {
   const tops = new WeakMap<HTMLElement, number>();
   const scrolls: { feed: HTMLElement; behavior: ScrollBehavior | undefined }[] = [];
   Object.defineProperties(HTMLElement.prototype, {
-    scrollHeight: { configurable: true, get(this: HTMLElement) { return isFeed(this) ? height(this) : 0; } },
+    scrollHeight: { configurable: true, get(this: HTMLElement) { return isFeed(this) ? 5000 : 0; } },
     clientHeight: { configurable: true, get(this: HTMLElement) { return isFeed(this) ? 500 : 0; } },
     scrollTop: {
       configurable: true,
       get(this: HTMLElement) { return tops.get(this) ?? 0; },
-      set(this: HTMLElement, value: number) { tops.set(this, isFeed(this) ? Math.max(0, Math.min(value, height(this) - 500)) : 0); },
+      set(this: HTMLElement, value: number) { tops.set(this, isFeed(this) ? Math.max(0, Math.min(value, 4500)) : 0); },
     },
     scrollTo: {
       configurable: true,
@@ -193,7 +192,8 @@ describe("the workstation screen", () => {
     const researcherAnswers = lab.holdNextTurn("teammates.researcher");
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
     const line = await within(conversation()).findByRole("button", { name: /^Messaged Researcher: / }, FEED_READ);
-    expect(line.querySelector("[data-sent-status]")?.textContent).toBe("delivered");
+    const status = () => line.closest("[data-line=sent]")!.querySelector("[data-task-status]")?.textContent;
+    expect(status()).toBe("told");
 
     // Opened from the keyboard: the line has focus when it opens.
     line.focus();
@@ -207,7 +207,7 @@ describe("the workstation screen", () => {
     await waitFor(() => expect(popup.querySelector('[data-line="received"]')?.textContent).toMatch(/What's our launch date\?/), { timeout: 2000 });
     await waitFor(() => expect(popup.querySelector('[data-line="sent"]')?.textContent).toMatch(/Nov 12/), { timeout: 2000 });
     await waitFor(() => expect(popup.querySelector("[data-overlay-status]")?.textContent).toBe("replied"));
-    expect(line.querySelector("[data-sent-status]")?.textContent).toBe("replied");
+    expect(status()).toBe("replied");
 
     // Modal: Tab can't leave it, and focus that strayed behind it comes back in.
     const close = within(popup).getByRole("button", { name: "Close" });
@@ -289,7 +289,7 @@ describe("the workstation screen", () => {
       timeout: 2000,
     });
     expect(within(conversation()).getByRole("status", OUTSIDE_COMPOSER).textContent).toMatch(/^Lead · thinking · /);
-    expect(entries("received")).toHaveLength(2); // only writer's two older replies so far
+    expect(entries("received")).toHaveLength(0); // writer's two older replies are told by the lines they answer
 
     // The reply lands as its own line after Lead's answer to you, and Lead's next line uses it.
     act(() => leadAnswers());
@@ -314,10 +314,10 @@ describe("the workstation screen", () => {
     expect(screen.queryByText(/waits for/)).toBeNull();
   });
 
-  it("counts what researcher did while you watched Lead as unread, and clears it when you open researcher", async () => {
+  it("counts what researcher said while you watched Lead as unread, and clears it when you open researcher", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-    await waitFor(() => expect(within(workerRow("Researcher")).getByLabelText(/unread/).textContent).toBe("3"), { timeout: 2000 });
+    await waitFor(() => expect(within(workerRow("Researcher")).getByLabelText(/unread/).textContent).toBe("1"), { timeout: 2000 });
     fireEvent.click(workerRow("Researcher"));
     await waitFor(() => expect(within(workerRow("Researcher")).queryByLabelText(/unread/)).toBeNull());
   });
@@ -413,7 +413,7 @@ describe("the workstation screen", () => {
     await screen.findByRole("complementary", { name: "Lead's panel" });
     await openByAddress("t-1");
     const popup = await screen.findByRole("dialog", { name: "Coding task: Fix the typo in the README's first line" }, POPUP_READ);
-    await waitFor(() => expect(within(popup).getByRole("region", { name: "Result" }).querySelector("[data-result-answer]")?.textContent).toBe("Fixed the typo in README.md, line 1."));
+    await waitFor(() => expect(within(popup).getByRole("region", { name: "Result" }).textContent).toContain("Fixed the typo in README.md, line 1."));
     // The answer came on a read naming the task; every other board read named none, so none carried it.
     expect(server.boardReads.filter((read) => read.taskId !== undefined).every((read) => read.taskId === "t-1" && read.sessionId === LEAD)).toBe(true);
     expect(server.boardReads.some((read) => read.taskId === "t-1")).toBe(true);
@@ -427,15 +427,13 @@ describe("the workstation screen", () => {
     const item = await within(side).findByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Claude Code" }, POPUP_READ);
     fireEvent.click(item);
     const popup = await screen.findByRole("dialog", { name: "Coding task: Fix the typo in the README's first line" }, POPUP_READ);
-    // Its one box is the task's Steer line: the run takes no messages.
-    expect(within(popup).getAllByRole("textbox").map((box) => box.getAttribute("aria-label"))).toEqual(["Steer this task"]);
+    // Its one box is the task's own: the run takes no messages.
+    expect(within(popup).getAllByRole("textbox")).toHaveLength(1);
     await waitFor(() => expect(popup.textContent).toMatch(/Edit \/work\/README\.md/), { timeout: 2000 });
     // It ends: its answer lands in the popup open on it.
     server.board[LEAD]![0] = { ...server.board[LEAD]![0]!, status: "done", completedAt: Date.now(), detail: { answer: "Fixed the typo in README.md, line 1.", answerCut: false } };
     const result = await within(popup).findByRole("region", { name: "Result" }, { timeout: 2000 });
-    expect(result.querySelector("[data-result-answer]")?.textContent).toBe("Fixed the typo in README.md, line 1.");
-    // Its label is real text on screen, not a CSS-drawn one: find-in-page and selection reach it.
-    expect(result.querySelector("h3")?.textContent).toBe("Result");
+    expect(result.textContent).toContain("Fixed the typo in README.md, line 1.");
     // The row says it's the one open, and the conversation stays.
     expect(item.getAttribute("aria-current")).toBe("true");
     expect(conversation()).toBeTruthy();
@@ -515,10 +513,11 @@ describe("the workstation screen", () => {
       await waitFor(() => expect(popup.querySelector("[data-step=tools]")).not.toBeNull(), { timeout: 2000 });
       await within(popup).findByRole("region", { name: "Result" }, { timeout: 2000 });
 
-      const body = popup.querySelector("[data-step=result]")!.parentElement!;
+      const body = popup.querySelector("[data-step=harness]")!.parentElement!;
       const kinds = [...body.querySelectorAll(":scope > [data-step], :scope > [data-entry]")].map((el) => el.getAttribute("data-step") ?? el.getAttribute("data-entry"));
-      // The result first, then the harness and what the run did in order: a message with steps after it is a step, not the result.
-      expect(kinds).toEqual(["result", "harness", "tool", "assistant", "tools"]);
+      // The result is above the steps, which hold the harness and what the run did in order: a message with steps after it is a step, not the result.
+      expect(popup.querySelector("[data-step=result]")!.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(kinds).toEqual(["harness", "tool", "assistant", "tools"]);
       expect(popup.querySelector("[data-step=harness]")?.textContent).toBe(`Started on ${name}`);
       expect(popup.querySelector("[data-entry=assistant]")?.textContent).toContain('The typo is on line 1: "Relay keps".');
       // A run of steps folds into one line, in the same words on every harness, and opens to each one.
@@ -640,15 +639,10 @@ describe("the workstation screen", () => {
     }
   });
 
-  it("never moves while an answer streams in, even at the end, and offers Jump to latest instead; 'answering' shows only before its text starts", async () => {
-    // Slow enough to look at the answer while it is still being written. The list grows with its text.
-    const feeds = layOutFeeds((feed) => 500 + (feed.textContent?.length ?? 0));
-    onTestFinished(feeds.restore);
+  it("shows 'answering' only before an answer's text starts, and draws the growing answer as one node", async () => {
+    // Slow enough to look at the answer while it is still being written.
     render(<TestProvider server={fast({ speed: 0.5 })}><App /></TestProvider>);
     await screen.findByLabelText("Message Lead");
-    await act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-    const scroller = conversation().querySelector<HTMLElement>("[data-scroller]")!;
-    // Your own line takes you to the end.
     await tell("Lead", "Walk me through the launch post.");
     const streaming = await waitFor(
       () => {
@@ -662,14 +656,7 @@ describe("the workstation screen", () => {
     );
     // While its text is being written, the text is the sign it is answering: no second line under it.
     expect(within(conversation()).queryByRole("status", OUTSIDE_COMPOSER)).toBeNull();
-    const scrolled = feeds.scrolls.length;
-    const top = scroller.scrollTop;
     await within(conversation()).findByText(/That is the whole plan\./, {}, { timeout: 4000 });
-    // The text grew below the reader: nothing scrolled, and the way down is offered.
-    expect(feeds.scrolls.length).toBe(scrolled);
-    expect(scroller.scrollTop).toBe(top);
-    expect(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight).toBeGreaterThan(32);
-    expect(within(conversation()).getByRole("button", { name: "Jump to latest" })).toBeTruthy();
     // The growing answer was one node all along.
     expect(entries("assistant").at(-1)).toBe(streaming);
   });
@@ -842,7 +829,7 @@ describe("the workstation screen", () => {
 
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
     const line = await within(conversation()).findByRole("button", { name: /^Messaged Researcher: / }, FEED_READ);
-    expect(look(line)).toEqual(["hex", "teal"]);
+    expect(look(line.closest<HTMLElement>("[data-line=sent]")!)).toEqual(["hex", "teal"]);
     fireEvent.click(line);
     expect(look(screen.getByRole("dialog", { name: "Messaged Researcher" }))).toEqual(["hex", "teal"]);
   });

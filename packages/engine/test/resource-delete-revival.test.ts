@@ -102,6 +102,7 @@ function spawnChild(stores: StoreRegistry): Promise<string> {
       tenantId: undefined,
       orgId: DEFAULT_ORG_ID,
       sessionId: "sess_parent",
+      requestId: "req_parent",
       lineageId: "lin_1"
     }
   });

@@ -290,13 +290,3 @@ export function linesOf(blocks: readonly Block[], depth = 0): Line[] {
     }
   });
 }
-
-/** The most a reply says in one line. */
-const GIST = 160;
-/** A reply in one line, and whether it says more than that. */
-export function gist(markdown: string): { readonly line: string; readonly more: boolean } {
-  const [first = "", ...rest] = linesOf(parse(markdown)).map((one) => one.text.trim()).filter((text) => text !== "");
-  if (rest.length === 0 && first.length <= GIST) return { line: first, more: false };
-  const sentence = first.split(/(?<=[.!?])\s/)[0]!;
-  return { line: sentence.length <= GIST ? sentence : `${sentence.slice(0, GIST).replace(/\s\S*$/, "")}…`, more: true };
-}

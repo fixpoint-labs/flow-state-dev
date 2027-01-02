@@ -6,20 +6,21 @@ import { z } from "zod";
 import { type Artifact, add, addVersion, applyData, type Data, type DataChange, dropped, EMPTY, find, gone, latest, type Library, type NewVersion, Refused, wrongWith } from "../ui/rules";
 
 export const versionSchema = z.object({ n: z.number(), key: z.string(), at: z.number(), by: z.string(), note: z.string(), size: z.number(), session: z.string(), reply: z.string(), model: z.string().optional() });
-export const artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean() });
-const librarySchema = z.object({ artifacts: z.array(artifactSchema) });
+export const artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean(), chat: z.string().optional() });
+export const makingSchema = z.object({ session: z.string(), at: z.number(), text: z.string(), kind: z.string(), template: z.string(), own: z.boolean() });
+const librarySchema = z.object({ artifacts: z.array(artifactSchema), making: z.array(makingSchema).optional() });
 
 /** What a block that reads or changes the list declares. */
 export const resources = {
-  artifacts: defineResource({ scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY as z.infer<typeof librarySchema> }),
+  artifacts: defineResource({ ref: "artifacts/library", scope: "user", flowIsolation: false, stateSchema: librarySchema, default: EMPTY as z.infer<typeof librarySchema> }),
 } as const;
 /** What an app kept: its localStorage, as text, one record per artifact. */
 export const dataSchema = z.object({ data: z.record(z.string()) });
 /** The same, with the versions' content and what each app kept. Read one version, or one app's data, at a time. */
 export const contentResources = {
   ...resources,
-  artifactContent: defineResourceCollection({ pattern: "artifact-content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) }),
-  artifactData: defineResourceCollection({ pattern: "artifact-data/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: dataSchema }),
+  artifactContent: defineResourceCollection({ pattern: "artifacts/content/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: z.object({ text: z.string() }) }),
+  artifactData: defineResourceCollection({ pattern: "artifacts/data/*", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: dataSchema }),
 } as const;
 
 type Contents = {
@@ -120,7 +121,7 @@ export async function save(ctx: BlockContext, kinds: readonly string[], given: S
     const after = await change(ctx, (now) => (one.artifact === undefined ? add(now, { id, title: one.title, kind: one.kind }, version) : addVersion(now, id, one.kind, version, one.newest)));
     return { id, version: after.artifacts.find((artifact) => artifact.id === id)!.versions.find((saved) => saved.key === key)!.n };
   } catch (error) {
-    await contentsOf(ctx).delete(key);
+    await contentsOf(ctx).delete(key).catch(() => undefined);
     throw error;
   }
 }
@@ -129,5 +130,5 @@ export async function save(ctx: BlockContext, kinds: readonly string[], given: S
 export async function putSample(ctx: BlockContext, sample: readonly { artifact: Artifact; contents: readonly string[] }[]): Promise<void> {
   if (read(ctx).artifacts.length > 0) return;
   for (const { artifact, contents } of sample) await Promise.all(artifact.versions.map((version, at) => contentsOf(ctx).upsert(version.key, { text: contents[at]! })));
-  await change(ctx, (now) => (now.artifacts.length > 0 ? now : { artifacts: sample.map((one) => one.artifact) }));
+  await change(ctx, (now) => (now.artifacts.length > 0 ? now : { ...now, artifacts: sample.map((one) => one.artifact) }));
 }

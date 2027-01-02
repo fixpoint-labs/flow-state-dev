@@ -9,7 +9,7 @@
  * the app for one restart, which applies them. Export downloads a plugin's
  * enabled tree as it is.
  *
- * The steps (stage, preview into an install, approve by hash, restart) are
+ * The steps (stage, preview into an install, approve by hash, restart, export) are
  * {@link usePluginChanges}, which any other place that approves a plugin
  * calls too, so there is one way to stage and one Apply. A draft Plugin
  * Builder wrote previews with each file's lines and what its code reaches,
@@ -29,8 +29,11 @@ import {
   APP_PLUGIN_EXPORT_PATH,
   APP_PLUGIN_REMOVE,
   APP_PLUGIN_STAGE,
+  APP_PLUGIN_UPDATES,
   APP_PLUGIN_UPLOAD_PATH,
+  keyRequestLine,
   type ListedPlugin,
+  type PluginKey,
   type PluginReach,
   type DependencyShownAnswer,
   type PluginLibraryAnswer,
@@ -58,6 +61,12 @@ type Shown = Named & { readonly icon?: string };
  */
 export type PluginDraftShown = { readonly base: string | null; readonly changes: readonly DraftChange[]; readonly reach: PluginReach };
 
+/** A plugin of the app's own checkout, by the name `useDiscoveredPlugins` lists, and the scope it lands in. */
+type OfferedSource = { readonly offered: string; readonly scope: ListedPlugin["scope"] };
+
+/** What a page stages an install from: a pack the operator picked, a git address, or a plugin the app's own checkout offers. */
+export type PluginInstallSource = File | { readonly git: string } | OfferedSource;
+
 /**
  * One change in a batch: an install of the staged tree (Apply, by the hash its preview showed), with
  * `draft` when Plugin Builder wrote it; turning a plugin on (by the hash its tree showed); turning one
@@ -66,12 +75,21 @@ export type PluginDraftShown = { readonly base: string | null; readonly changes:
 export type PluginChange =
   | (Shown & {
       readonly kind: "install";
+      /**
+       * What it was staged from, so its approval can stage it again: the server's one slot holds only
+       * the last plugin staged, and a batch can hold several. Absent, it is what the slot holds.
+       */
+      readonly from?: PluginInstallSource;
       readonly version: string;
       readonly hash: string;
       readonly source: string;
       readonly replaces?: string;
+      /** The keys it takes: each is set in the app's settings, never here. */
+      readonly keys?: readonly PluginKey[];
       readonly files: readonly PluginChangeFile[];
       readonly draft?: PluginDraftShown;
+      /** It replaces a copy Plugin Builder or a person changed: the approval says so. */
+      readonly replacesChanges?: boolean;
       /** Each plugin it pulls in, installed or turned on by the same Apply, which names each hash. */
       readonly dependencies?: readonly DependencyShownAnswer[];
       /** Each folder dependency it waits on: it won't load until that plugin is installed and on. */
@@ -83,7 +101,7 @@ export type PluginChange =
       /** The plugins (it, or one it pulls in) whose script switch is on: Apply names them. */
       readonly scripts?: readonly string[];
     })
-  | (Shown & { readonly kind: "on"; readonly hash: string; readonly files: readonly PluginChangeFile[] })
+  | (Shown & { readonly kind: "on"; readonly keys?: readonly PluginKey[]; readonly hash: string; readonly files: readonly PluginChangeFile[] })
   | (Shown & {
       readonly kind: "off" | "remove";
       /** The enabled plugins that stop loading with it. */
@@ -148,11 +166,12 @@ function reachList(reach: PluginReach, appName: string): ReactNode {
 
 /**
  * The plugins an install pulls in, each with its hash, who needs it, where it comes from and its
- * files, and the folder dependencies it waits on: on the install's own card, approved with it.
+ * files, and the folder dependencies it waits on that `batch` doesn't bring: on the install's own card, approved with it.
  */
-function dependencyList(change: Extract<PluginChange, { kind: "install" }>): ReactNode {
+function dependencyList(change: Extract<PluginChange, { kind: "install" }>, batch: readonly PluginChange[]): ReactNode {
   const dependencies = change.dependencies ?? [];
-  const waiting = change.waiting ?? [];
+  // One the same batch installs or turns on is there by the restart.
+  const waiting = (change.waiting ?? []).filter(({ name }) => !batch.some((other) => other.name === name && (other.kind === "install" || other.kind === "on")));
   if (dependencies.length === 0 && waiting.length === 0) return null;
   return createElement(
     "div",
@@ -165,6 +184,7 @@ function dependencyList(change: Extract<PluginChange, { kind: "install" }>): Rea
         createElement("p", { "data-hash": dependency.hash }, `Tree hash ${dependency.hash}`),
         dependency.replaces === undefined ? null : createElement("p", { "data-replaces": dependency.replaces }, `Replaces the tree enabled at ${dependency.replaces}`),
         dependency.source === undefined ? null : createElement("p", null, `From ${dependency.source}`),
+        keyList(dependency.name, dependency.keys),
         dependency.turnsOn ? null : createElement("ul", null, ...dependency.files.map((path) => fileLine({ path, added: null, removed: null }, "install"))),
       ),
     ),
@@ -233,6 +253,18 @@ function pluginIcon(icon: string | undefined): ReactNode {
   );
 }
 
+/** The keys `plugin` takes, each with where it says it sends it: the plugin's word, so the line says whose. */
+function keyList(plugin: string, keys: readonly PluginKey[] | undefined): ReactNode {
+  if (keys === undefined || keys.length === 0) return null;
+  return createElement(
+    "ul",
+    { "data-plugin-keys": plugin },
+    ...keys.map((key) =>
+      createElement("li", { key: key.name, "data-key": key.name }, `${plugin} ${keyRequestLine(key)}`),
+    ),
+  );
+}
+
 /** What a change does, as a heading. */
 function changeTitle(change: PluginChange): string {
   if (change.kind === "install") return `Install ${change.name} ${change.version} (${change.scope})`;
@@ -240,6 +272,11 @@ function changeTitle(change: PluginChange): string {
   if (change.kind === "off") return `Turn off ${change.name} (${change.scope}): its files stay`;
   if (change.alsoRemove !== undefined && change.alsoRemove.length > 0) return `Remove ${change.name} (${change.scope}) with ${change.alsoRemove.join(", ")}: their files are deleted`;
   return `Remove ${change.name} (${change.scope}): its files are deleted`;
+}
+
+/** A shown tree's files as change lines: the plugin's own, then each working-root file it reads, marked as the folder's. */
+function shownFiles(shown: { readonly files: readonly string[]; readonly workingRootFiles: readonly string[] }): PluginChangeFile[] {
+  return [...shown.files, ...shown.workingRootFiles.map((file) => `this folder: ${file}`)].map((path) => ({ path, added: null, removed: null }));
 }
 
 /** One file's line: its path, what happens to it, and its line counts when counted. */
@@ -277,7 +314,9 @@ export function PluginApproval({ changes, busy = false, problem, restarts = fals
               null,
               createElement("p", { "data-hash": change.hash }, `Tree hash ${change.hash}`),
               change.kind === "install" && change.replaces !== undefined ? createElement("p", { "data-replaces": change.replaces }, `Replaces the tree enabled at ${change.replaces}`) : null,
+              change.kind === "install" && change.replacesChanges === true ? createElement("p", { "data-replaces-changes": "", role: "note" }, `${change.name} was changed here. This replaces those changes.`) : null,
               change.kind === "install" ? createElement("p", null, `From ${change.source}`) : null,
+              keyList(change.name, change.keys),
               change.kind === "install" && change.draft !== undefined
                 ? createElement(
                     "div",
@@ -287,7 +326,7 @@ export function PluginApproval({ changes, busy = false, problem, restarts = fals
                     createElement("ul", null, ...change.draft.changes.map(draftFileLine)),
                   )
                 : createElement("ul", null, ...change.files.map((file) => fileLine(file, change.kind))),
-              change.kind === "install" ? dependencyList(change) : null,
+              change.kind === "install" ? dependencyList(change, changes) : null,
               change.kind === "install" ? libraryList(change, busy, onChange) : null,
             )
           : change.stopsLoading !== undefined && change.stopsLoading.length > 0
@@ -391,8 +430,8 @@ async function refusal(response: Response, what: string): Promise<Error> {
   return new Error(message ?? `${what} failed (${response.status}).`);
 }
 
-/** What the guarded stage takes: a git address, or a draft Plugin Builder wrote and the scope it lands in. */
-export type PluginStageSource = { readonly git: string } | { readonly draft: string; readonly scope: ListedPlugin["scope"] };
+/** What the guarded stage takes: a git address, a draft Plugin Builder wrote and the scope it lands in, or a plugin the app's own checkout offers. */
+export type PluginStageSource = { readonly git: string } | OfferedSource | { readonly draft: string; readonly scope: ListedPlugin["scope"] };
 
 /** How {@link PluginChangeSteps.approve} ended. */
 export interface PluginApproveOutcome {
@@ -406,16 +445,24 @@ export interface PluginApproveOutcome {
 
 /** The plugin steps {@link usePluginChanges} answers. Each rejects with the server's own words. */
 export interface PluginChangeSteps {
-  /** Stage `source` into the folder's one preview slot, through the guarded stage. A git address carrying a credential never leaves the page. */
-  stage(source: PluginStageSource): Promise<void>;
+  /** Stage `source` into the folder's one preview slot, through the guarded stage, and answer where it came from, as {@link PluginChangeSteps.stagedInstall} names it while the slot still holds it. A git address carrying a credential never leaves the page. */
+  stage(source: PluginStageSource): Promise<string>;
   /** Stage a picked pack through the upload route. */
   upload(file: File): Promise<void>;
-  /** The staged tree, previewed, as an install: Apply names its hash and lands it in its scope (a draft's own, else the folder). */
-  stagedInstall(): Promise<PluginChange & { kind: "install" }>;
+  /**
+   * The staged tree, previewed, as an install: Apply names its hash and lands it in its scope (a
+   * draft's or an offered plugin's own, else the folder). With `from`, that is staged first, and the install keeps it, so
+   * several can wait in one batch.
+   */
+  stagedInstall(from?: PluginInstallSource): Promise<PluginChange & { kind: "install" }>;
   /** An installed plugin's tree as it is now, shown and not enabled, as a turn-on its approval enables by that hash. */
   shownTurnOn(named: Named): Promise<PluginChange & { kind: "on" }>;
-  /** Make `batch`'s changes in order (an install by its hash), then the app's restart. Resolves how it ended; never rejects. */
+  /** Make `batch`'s changes in order (an install by its hash, staged again when another has taken the slot since), then the app's restart. Resolves how it ended; never rejects. */
   approve(batch: readonly PluginChange[]): Promise<PluginApproveOutcome>;
+  /** Turn an installed plugin's automatic updates on or off, from the next start. Saved at once: it changes nothing that runs. */
+  setUpdates(named: Named, on: boolean): Promise<void>;
+  /** Download an installed plugin's enabled tree as a pack, under the file name the server gives it. */
+  exportPlugin(named: Named): Promise<void>;
 }
 
 /**
@@ -432,51 +479,76 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
   const turnOn = useGuarded<TurnOnAnswer>(APP_PLUGIN_ON);
   const turnOff = useGuarded(APP_PLUGIN_OFF);
   const remove = useGuarded(APP_PLUGIN_REMOVE);
-  const stageAction = useGuarded(APP_PLUGIN_STAGE);
+  const setUpdates = useGuarded(APP_PLUGIN_UPDATES);
+  const stageAction = useGuarded<{ source: string }>(APP_PLUGIN_STAGE);
+  /** What this page last staged and hasn't applied: that install needs no second stage. */
+  const inSlot = useRef<PluginInstallSource>(undefined);
+  const stage: PluginChangeSteps["stage"] = async (source) => {
+    if ("git" in source) {
+      const unsendable = unsendableGit(source.git);
+      if (unsendable !== undefined) throw new Error(unsendable);
+    }
+    const staged = await stageAction("git" in source ? { git: source.git } : "offered" in source ? { offered: source.offered, scope: source.scope } : { draft: source.draft, scope: source.scope });
+    return staged.source;
+  };
+  const upload: PluginChangeSteps["upload"] = async (file) => {
+    const sent = await fetcher(`${baseUrl.replace(/\/+$/, "")}${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      headers: { "content-type": "application/octet-stream" },
+      body: file,
+    });
+    if (!sent.ok) throw await refusal(sent, "The upload");
+  };
+  const stagedInstall: PluginChangeSteps["stagedInstall"] = async (from) => {
+    if (from instanceof File) await upload(from);
+    else if (from !== undefined) await stage(from);
+    inSlot.current = from;
+    const shown = await preview({});
+    if (!shown.ok) throw new Error(shown.reason);
+    const scope = shown.draft?.scope ?? shown.offered?.scope ?? "folder";
+    const replaces = shown.replaces[scope];
+    return {
+      kind: "install",
+      ...(from === undefined ? {} : { from }),
+      scope,
+      name: shown.name,
+      version: shown.version,
+      ...(shown.icon === undefined ? {} : { icon: shown.icon }),
+      hash: shown.hash,
+      source: shown.source,
+      ...(shown.keys === undefined ? {} : { keys: shown.keys }),
+      ...(replaces === undefined ? {} : { replaces }),
+      files: shownFiles(shown),
+      ...(shown.draft === undefined ? {} : { draft: { base: shown.draft.base, changes: shown.draft.changes, reach: shown.draft.reach } }),
+      ...(shown.offered?.replacesChanges === true ? { replacesChanges: true } : {}),
+      ...(shown.dependencies === undefined ? {} : { dependencies: shown.dependencies }),
+      ...(shown.waiting === undefined ? {} : { waiting: shown.waiting }),
+      ...(shown.libraries === undefined ? {} : { libraries: shown.libraries }),
+      safeMode: shown.safeMode,
+      // Each switch as its enable stored it for the same tree.
+      scripts: [...(shown.scriptsAllowed === true ? [shown.name] : []), ...(shown.dependencies ?? []).filter((dependency) => dependency.scriptsAllowed === true).map((dependency) => dependency.name)],
+    };
+  };
   return {
-    stage: async (source) => {
-      if ("git" in source) {
-        const unsendable = unsendableGit(source.git);
-        if (unsendable !== undefined) throw new Error(unsendable);
-      }
-      await stageAction("git" in source ? { git: source.git } : { draft: source.draft, scope: source.scope });
-    },
-    upload: async (file) => {
-      const sent = await fetcher(`${baseUrl.replace(/\/+$/, "")}${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(file.name)}`, {
-        method: "POST",
-        headers: { "content-type": "application/octet-stream" },
-        body: file,
-      });
-      if (!sent.ok) throw await refusal(sent, "The upload");
-    },
-    stagedInstall: async () => {
-      const shown = await preview({});
-      if (!shown.ok) throw new Error(shown.reason);
-      const scope = shown.draft?.scope ?? "folder";
-      const replaces = shown.replaces[scope];
-      return {
-        kind: "install",
-        scope,
-        name: shown.name,
-        version: shown.version,
-        ...(shown.icon === undefined ? {} : { icon: shown.icon }),
-        hash: shown.hash,
-        source: shown.source,
-        ...(replaces === undefined ? {} : { replaces }),
-        files: shown.files.map((path) => ({ path, added: null, removed: null })),
-        ...(shown.draft === undefined ? {} : { draft: { base: shown.draft.base, changes: shown.draft.changes, reach: shown.draft.reach } }),
-        ...(shown.dependencies === undefined ? {} : { dependencies: shown.dependencies }),
-        ...(shown.waiting === undefined ? {} : { waiting: shown.waiting }),
-        ...(shown.libraries === undefined ? {} : { libraries: shown.libraries }),
-        safeMode: shown.safeMode,
-        // Each switch as its enable stored it for the same tree.
-        scripts: [...(shown.scriptsAllowed === true ? [shown.name] : []), ...(shown.dependencies ?? []).filter((dependency) => dependency.scriptsAllowed === true).map((dependency) => dependency.name)],
-      };
-    },
+    stage,
+    upload,
+    stagedInstall,
     shownTurnOn: async (named) => {
       // Shown, not enabled: the tree as it is now, and its hash, which the approval enables.
       const shown = await turnOn(named);
-      return { kind: "on", ...named, ...(shown.icon === undefined ? {} : { icon: shown.icon }), hash: shown.hash, files: shown.files.map((path) => ({ path, added: null, removed: null })) };
+      return { kind: "on", ...named, ...(shown.icon === undefined ? {} : { icon: shown.icon }), ...(shown.keys === undefined ? {} : { keys: shown.keys }), hash: shown.hash, files: shownFiles(shown) };
+    },
+    setUpdates: async ({ scope, name }, on) => void (await setUpdates({ scope, name, on })),
+    exportPlugin: async ({ scope, name }) => {
+      const got = await fetcher(`${baseUrl.replace(/\/+$/, "")}${APP_PLUGIN_EXPORT_PATH}?scope=${scope}&name=${encodeURIComponent(name)}`);
+      if (!got.ok) throw await refusal(got, "The export");
+      const named = /filename="([^"]+)"/.exec(got.headers.get("content-disposition") ?? "")?.[1];
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(await got.blob());
+      link.download = named ?? `${name}${PLUGIN_PACK_EXTENSION}`;
+      link.click();
+      // The download has its own copy once clicked.
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     },
     approve: async (batch) => {
       let left = [...batch];
@@ -485,8 +557,18 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
           const change = left[0]!;
           const named = { scope: change.scope, name: change.name };
           if (change.kind === "install") {
-            const dependencies = (change.dependencies ?? []).map((dependency) => dependency.hash);
-            const scripts = change.scripts ?? [];
+            let pulledIn = change.dependencies ?? [];
+            if (change.from !== undefined && change.from !== inSlot.current) {
+              // An install before it may have brought what it pulls in, so Apply names what is still
+              // to come: never a tree the operator wasn't shown.
+              const shown = new Set(pulledIn.map((dependency) => dependency.hash));
+              pulledIn = (await stagedInstall(change.from)).dependencies ?? [];
+              const unseen = pulledIn.find((dependency) => !shown.has(dependency.hash));
+              if (unseen !== undefined) throw new Error(`${change.name} now pulls in ${unseen.name} ${unseen.version}, which wasn't shown. Choose ${change.name} again to review it.`);
+            }
+            inSlot.current = undefined;
+            const dependencies = pulledIn.map((dependency) => dependency.hash);
+            const scripts = (change.scripts ?? []).filter((name) => name === change.name || pulledIn.some((dependency) => dependency.name === name));
             await apply({ hash: change.hash, scope: change.scope, ...(dependencies.length === 0 ? {} : { dependencies }), ...(scripts.length === 0 ? {} : { scripts }) });
           }
           else if (change.kind === "on") await turnOn({ ...named, hash: change.hash });
@@ -508,8 +590,6 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
 
 /** The Plugins screen, over the plugin list `useAppSettings` already reads. */
 export function PluginManager({ settings, onRestart, openPreview = false, appName }: PluginManagerProps): ReactNode {
-  const { baseUrl = "", fetcher = (input, init) => fetch(input, init) } = useFlowContext();
-  const route = (path: string) => `${baseUrl.replace(/\/+$/, "")}${path}`;
   const steps = usePluginChanges(onRestart);
   const [git, setGit] = useState("");
   const [waiting, setWaiting] = useState(false);
@@ -575,18 +655,7 @@ export function PluginManager({ settings, onRestart, openPreview = false, appNam
     });
 
   /** Download `listed`'s enabled tree, under the file name the server gives it. */
-  const exportPlugin = (listed: ListedPlugin) =>
-    busyWhile(async () => {
-      const got = await fetcher(`${route(APP_PLUGIN_EXPORT_PATH)}?scope=${listed.scope}&name=${encodeURIComponent(listed.name)}`);
-      if (!got.ok) throw await refusal(got, "The export");
-      const named = /filename="([^"]+)"/.exec(got.headers.get("content-disposition") ?? "")?.[1];
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(await got.blob());
-      link.download = named ?? `${listed.name}${PLUGIN_PACK_EXTENSION}`;
-      link.click();
-      // The download has its own copy once clicked.
-      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
-    });
+  const exportPlugin = (listed: ListedPlugin) => busyWhile(() => steps.exportPlugin({ scope: listed.scope, name: listed.name }));
 
   /** Add `change` to the batch, in place of any change already there for that plugin. */
   const queue = (change: PluginChange) =>

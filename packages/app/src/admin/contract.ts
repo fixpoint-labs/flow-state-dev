@@ -22,6 +22,8 @@ export const APP_ADMIN_FLOW = "app-admin";
 export const APP_ADMIN_SETTINGS_VIEW = "settings";
 /** The view saying, for each key the app takes, whether it is set and where from: never its value. */
 export const APP_ADMIN_KEYS_VIEW = "keys";
+/** The view listing the plugins the app's own checkout offers, each with whether it is installed. Answers {@link discoverAnswer}. */
+export const APP_ADMIN_DISCOVER_VIEW = "discover";
 /**
  * The action that saves one settings key in one scope: input `{ plugin?, scope, value }`, a
  * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key. Both admin flows have it:
@@ -45,10 +47,13 @@ export const APP_ADMIN_RESTART = "restart";
  * (loopback, one principal, no trusted proxy; the settings view's `canStageGit`). Or `{ draft,
  * scope? }`, a plugin Plugin Builder wrote under `data/.plugin-drafts/<draft>/`: its kit is built
  * in the slot, confined to the draft, and its code read for what it can reach; code the check
- * can't read is refused, and a draft never replaces a staged pack or git plugin. Answers
- * {@link stagedAnswer}.
+ * can't read is refused, and a draft never replaces a staged pack or git plugin. Or `{ offered,
+ * scope? }`, a plugin of the app's own checkout, by its name on {@link APP_ADMIN_DISCOVER_VIEW}: the
+ * server finds its folder. Answers {@link stagedAnswer}.
  */
 export const APP_PLUGIN_STAGE = "stagePlugin";
+/** The start of a draft's source, as its preview shows it and its enable records it: `plugin-builder:<name>`. */
+export const PLUGIN_DRAFT_SOURCE_PREFIX = "plugin-builder:";
 /** The guarded action that shows what is staged: its files, hash and name, or why it can't be applied. Input `{}`. Answers {@link previewAnswer}. */
 export const APP_PLUGIN_PREVIEW = "previewPlugin";
 /**
@@ -66,6 +71,8 @@ export const APP_PLUGIN_APPLY = "applyPlugin";
  * while its tree still hashes to `hash`. Answers {@link turnOnAnswer}.
  */
 export const APP_PLUGIN_ON = "turnPluginOn";
+/** The guarded action that turns one plugin's automatic updates on or off: input `{ scope, name, on }`. It holds from the next start. Answers `{ ok: true }`. */
+export const APP_PLUGIN_UPDATES = "setPluginUpdates";
 /** The guarded action that drops a plugin's enable, keeping its files: input `{ scope, name }`. Answers `{ ok: true }`. */
 export const APP_PLUGIN_OFF = "turnPluginOff";
 /**
@@ -118,6 +125,99 @@ export interface DesktopBridge {
 export const APP_ADMIN_KEYS_PATH = "/api/flows/app-admin-keys";
 
 /**
+ * A key a plugin takes, as its `package.json` → `flowState.keys` names it: the variable it is saved
+ * under, what a person calls it, and where the plugin says it sends it. What it says, not a limit the
+ * app holds it to: a plugin's code runs with the operator's rights.
+ */
+const pluginKey = z.object({ name: z.string(), title: z.string().optional(), sentTo: z.string().optional() });
+
+/**
+ * What a plugin is for, as its `package.json` → `flowState.category` says it: each category's id and the
+ * heading a page groups its plugins under, in the order a page lists them. `connectors` is for a plugin
+ * that brings an outside service's own tools (its MCP server) into the app.
+ */
+export const PLUGIN_CATEGORIES = Object.freeze({
+  connectors: "Connectors",
+  productivity: "Productivity",
+  creative: "Creative",
+  development: "Development",
+  diagnostics: "Diagnostics",
+});
+
+/** A plugin category's id. */
+export type PluginCategory = keyof typeof PLUGIN_CATEGORIES;
+
+/** The categories' ids, for a schema. */
+export const pluginCategory = z.enum(Object.keys(PLUGIN_CATEGORIES) as [PluginCategory, ...PluginCategory[]]);
+
+/** A key a plugin takes. */
+export type PluginKey = Readonly<z.infer<typeof pluginKey>>;
+
+/** Where a plugin says it sends a key, as every screen and `add` say it: the plugin's word. */
+export function keySentTo(sentTo: string | undefined): string {
+  return sentTo === undefined ? "It doesn't say where it sends it." : `It says it sends it to ${new URL(sentTo).host}.`;
+}
+
+/** What a plugin asks for, before the yes: the variable first, so its own title can't pass for another service's key. */
+export function keyRequestLine({ name, title, sentTo }: PluginKey): string {
+  return `asks for a key: ${name}${title === undefined ? "" : ` ("${title}")`}. ${keySentTo(sentTo)}`;
+}
+
+/** How an installed plugin stands against the one of its name the app's own checkout offers. */
+const pluginStanding = z.object({
+  /** It was installed from that folder, so its new versions go in when the app starts. */
+  follows: z.boolean(),
+  /** Whether its automatic updates are on: only one that `follows` gets any. */
+  autoUpdate: z.boolean(),
+  /** Plugin Builder or a person changed its files since it was installed. */
+  changed: z.boolean(),
+  /** The version it had before this start updated it. Absent: this start didn't. */
+  updatedFrom: z.string().optional(),
+  /** Why this start couldn't put its update in. Absent: it didn't try, or did. */
+  failure: z.string().optional(),
+  /**
+   * The folder's version, when it has one to offer, and why it isn't in: `next-start` (it goes in
+   * then), `asks` (it asks for what `asks` lists, so it waits for a yes), `changed` (it would replace
+   * the changes), `paused` (automatic updates are off), `off` (the plugin is), `undone` (the restart
+   * that put it in failed, so the plugin came back off), `file` (the copy came from a file or a git
+   * address) or `checkout` (from another checkout).
+   */
+  update: z
+    .object({
+      version: z.string(),
+      /** It is a lower version than the installed copy's, which only a copy from elsewhere is offered. */
+      older: z.boolean(),
+      why: z.enum(["next-start", "asks", "changed", "paused", "off", "undone", "file", "checkout"]),
+      asks: z.array(z.string()).optional(),
+      /** Why that version can't be installed here. */
+      problem: z.string().optional(),
+    })
+    .optional(),
+});
+
+/** How an installed plugin stands against the one of its name the app's own checkout offers. */
+export type PluginStanding = z.infer<typeof pluginStanding>;
+
+/** One plugin the app's own checkout offers. */
+const discoveredPlugin = z.object({
+  name: z.string(),
+  version: z.string().optional(),
+  description: z.string().optional(),
+  category: pluginCategory.optional(),
+  /** Its icon, as a `data:` address to draw in an `<img>`. Absent: it has none. */
+  icon: z.string().optional(),
+  installed: z.boolean(),
+  /** Why it can't be installed here. */
+  problem: z.string().optional(),
+});
+
+/** One plugin the app's own checkout offers. */
+export type DiscoveredPlugin = Readonly<z.infer<typeof discoveredPlugin>>;
+
+/** The discover view's answer: none on an app with no such folder. */
+export const discoverAnswer = z.object({ plugins: z.array(discoveredPlugin) });
+
+/**
  * Where a plugin is in the read, as the app's start answers it: `ready` (the
  * start's gate passes it; `config` is its `package.json` → `flowState.config`, `null`
  * with none), `untrusted` (a folder plugin on a folder the operator hasn't
@@ -149,6 +249,24 @@ const listedPlugin = z.object({
    * that folder's hash. Turning it off unlinks it; it is never removed or exported from here. Absent: installed.
    */
   developer: z.literal(true).optional(),
+  /** A start turned it off, because the app couldn't start with it (`problem` says why), and it wasn't turned on since. Absent: no. */
+  broken: z.literal(true).optional(),
+  /** Its `package.json` version. Absent: it is `untrusted`, or its manifest doesn't read. */
+  version: z.string().optional(),
+  /** Its category. Absent: it names none, is `untrusted`, or its manifest doesn't read. */
+  category: pluginCategory.optional(),
+  /** Its `package.json` description, once `ready`. Absent: none. */
+  description: z.string().optional(),
+  /** The keys it takes, once `ready`: each is set through the keys route, as the app's own are. Absent: none. */
+  keys: z.array(pluginKey).optional(),
+  /** The plugins it needs (its plugin peer dependencies), by name. Absent: none, or its manifest doesn't read. */
+  needs: z.array(z.string()).optional(),
+  /** Its enable: the tree hash it is held to, and where it came from when that was recorded. Absent: it is off. */
+  enabled: z.object({ hash: z.string(), source: z.string().optional() }).optional(),
+  /** Against the plugin of its name the app's own checkout offers. Absent: there is none, or it is linked in developer mode. */
+  standing: pluginStanding.optional(),
+  /** Where its files came from, kept while it is off too. Absent: not recorded. */
+  source: z.string().optional(),
 });
 
 /** One plugin as the plugins view lists it. */
@@ -212,6 +330,8 @@ export const settingsAnswer = z.object({
   folderSettingsFile: z.string(),
   /** Whether a git address may be staged here: the server is this machine's own (loopback, one principal, no trusted proxy). */
   canStageGit: z.boolean(),
+  /** Whether the app runs from a checkout with plugins of its own, so a page offers {@link APP_ADMIN_DISCOVER_VIEW}. */
+  canDiscover: z.boolean(),
   /** Whether the folder is trusted, read per request: only then does a plugin install into its scope, so a page offers one. */
   folderTrusted: z.boolean(),
 });
@@ -225,6 +345,8 @@ export const listedKey = z.object({
   from: z.enum(["environment", "dotenv", "folder"]).nullable(),
   /** The key's last four characters, as a usage record names it; `null` when it isn't set, or is too short to quote. */
   ending: z.string().nullable(),
+  /** The plugins that take it, each with what it calls the key and where it says it sends it. Absent: only the app does. */
+  plugins: z.array(pluginKey.omit({ name: true }).extend({ plugin: z.string() })).optional(),
 });
 
 /** The keys view's answer. */
@@ -305,6 +427,8 @@ const dependencyShown = z.object({
   turnsOn: z.boolean(),
   /** The plugins in this change that need it. */
   pulledInBy: z.array(z.string()),
+  /** The keys it takes. Absent: none. */
+  keys: z.array(pluginKey).optional(),
   /** The libraries its lockfile installs after Apply. Absent: none. */
   libraries: z.array(pluginLibrary).optional(),
   /** Whether its script switch was turned on for this same tree before (its enable stored it). Absent: no. */
@@ -325,7 +449,11 @@ export const previewAnswer = z.discriminatedUnion("ok", [
     version: z.string(),
     /** Its icon, as a `data:` address to draw in an `<img>`. Absent: it has none. */
     icon: z.string().optional(),
+    /** The keys it takes. Absent: none. */
+    keys: z.array(pluginKey).optional(),
     files: z.array(z.string()),
+    /** The working-root files its `package.json` → `flowState.workingRoot` names, hashed with its tree, by path from the folder. */
+    workingRootFiles: z.array(z.string()),
     hash: z.string(),
     source: z.string(),
     /** The hash enabled now under this name, by scope; absent where none is. */
@@ -360,6 +488,8 @@ export const previewAnswer = z.discriminatedUnion("ok", [
         reach: pluginReach,
       })
       .optional(),
+    /** For a plugin of the app's own checkout: the scope it lands in, and whether it replaces a copy someone changed. */
+    offered: z.object({ scope: z.enum(["user", "folder"]), replacesChanges: z.boolean() }).optional(),
   }),
   z.object({ ok: z.literal(false), reason: z.string() }),
 ]);
@@ -368,7 +498,7 @@ export const previewAnswer = z.discriminatedUnion("ok", [
 export const appliedAnswer = z.object({ ok: z.literal(true), name: z.string(), hash: z.string(), scope: z.enum(["user", "folder"]) });
 
 /** What turning a plugin on answers: the tree shown (`enabled: false`), or enabled at `hash`. */
-export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), icon: z.string().optional(), files: z.array(z.string()), hash: z.string() });
+export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), icon: z.string().optional(), keys: z.array(pluginKey).optional(), files: z.array(z.string()), workingRootFiles: z.array(z.string()), hash: z.string() });
 
 /** One library a plugin's lockfile installs, as a preview shows it. */
 export type PluginLibraryAnswer = z.infer<typeof pluginLibrary>;

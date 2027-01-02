@@ -10,13 +10,14 @@
  * `eslint-disable-next-line`.
  */
 
+import { LINEAR_KEYS } from "../linear-keys.mjs";
 import { neverPublish } from "../validate-publish-set.mjs";
 
 /**
  * The one pattern: our Linear keys and our process ids. Every check that looks
- * for a tracker id imports it, so they cannot drift.
+ * for a tracker id imports it (or `LINEAR_KEYS`), so they cannot drift.
  */
-export const TRACKER_ID = /\b(?:FIX|LAB|FLC|TL|BP|BR)-\d+\b/;
+export const TRACKER_ID = new RegExp(`\\b(?:${[...LINEAR_KEYS, "BP", "BR"].join("|")})-\\d+\\b`);
 
 const SOURCE = "*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}";
 

@@ -384,7 +384,8 @@ CREATE INDEX IF NOT EXISTS idx_leases_expires_at ON leases(expires_at);
 
 // FIX-2078 D1: wakes, a debt's due time kept until a pass in its session
 // clears it. One row per (tenant, session, entry, resolver identity);
-// `tenant_key` and `resolved_by` are '' for none so the key has no NULL.
+// `tenant_key` and `resolved_by` are '' for none so the key has no NULL;
+// `origin` is '' for a wake no outside delivery's run owed.
 // `due_at` is indexed for the sweeper's read.
 const WAKES_TABLE = `
 CREATE TABLE IF NOT EXISTS wakes (
@@ -397,6 +398,7 @@ CREATE TABLE IF NOT EXISTS wakes (
   due_at     INTEGER NOT NULL,
   land_by    INTEGER NOT NULL,
   resolved_by TEXT NOT NULL DEFAULT '',
+  origin     TEXT NOT NULL DEFAULT '',
   version    INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
@@ -435,7 +437,7 @@ const COLUMNS_OLDER_SCHEMAS_LACK: Record<string, readonly string[]> = {
   suspension_records: ["status", "resolved_at"],
   resource_state: ["version", "lifecycle"],
   schedule_index: ["org_id", "cell"],
-  wakes: ["resolved_by"]
+  wakes: ["resolved_by", "origin"]
 };
 
 /**

@@ -25,6 +25,9 @@
  *                                   repository, never cloned
  * <root>/<place…>.holder            the run a new place's name is reserved for
  *                                   (`reserve`), written once, before the place exists
+ * <root>/.temp/<place>/             an empty folder (a run with no files at all), its
+ *                                   place's segments joined by "--"; the oldest go
+ *                                   once there are more than {@link TEMP_FOLDERS_KEPT}
  * <root>/.fetch-pins/<key>.json     each such repository's remote URLs and branch
  *                                   upstreams, as a host start first saw them
  * <root>/.processes/                the processes the host runs in its worktrees,
@@ -71,7 +74,7 @@
  * ```
  */
 import { randomUUID } from "node:crypto";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -146,6 +149,12 @@ const WORKSPACE_DIR = "workspace";
  * start with a dot, so no place can ever be named over it.
  */
 const CLONES_DIR = ".clones";
+/** Where runs with no files of their own get an empty folder. Dot-prefixed, so no place is named over it. */
+const TEMP_DIR = ".temp";
+/** How many of those folders are kept: what a run left may help a later one, until they pile up. */
+const TEMP_FOLDERS_KEPT = 50;
+/** One provisioned this recently is kept whatever their number: its run may be waiting for a person, who can be away for weeks, and holds no lock while it waits. */
+const TEMP_FOLDER_IN_USE_MS = 30 * 24 * 60 * 60_000;
 /** Beside each clone: when it was last fetched, for every host sharing the root. */
 const FETCHED_SUFFIX = ".fetched.json";
 /**
@@ -450,7 +459,7 @@ export type PlaceOrigin = "new" | "live" | "held" | "base";
 /** A provisioned place. Hand it back to `save`, `checkpoint`, `restore` and `release`. */
 export interface WorkspacePlace {
   /** Which kind of source made it. */
-  kind: "repo" | "files";
+  kind: "repo" | "files" | "folder";
   // FIX-2997.
   /**
    * How far a run in this place reaches, as the provision set it (the
@@ -668,10 +677,15 @@ export interface WorkspaceHost {
    * removal path, which every cleanup calls. Never loses work:
    *
    * - refused, `uncommitted-work`, while the worktree holds uncommitted or
-   *   untracked changes (ignored files go with it);
+   *   untracked changes (ignored files go with it: a caller that must keep
+   *   some asks through `confirm`, as `removeMergedWorktrees` does for files
+   *   nothing rebuilds);
    * - refused, `place-busy`, while a provision of the place holds its lock;
    * - refused, `in-use`, while a run holds the worktree in use
    *   (`occupyWorktree`);
+   * - refused, `still-needed`, when `confirm` answers no under both locks;
+   * - refused, `locked`, while `git worktree lock` holds it, before any
+   *   process of it is stopped;
    * - with `deleteBranch`, refused, `unique-commits`, while the branch holds
    *   commits no other branch or remote-tracking ref holds, unless `force`;
    * - refused, `live-checkout`, for a listed repository's own checkout, where
@@ -848,6 +862,8 @@ export interface ListedWorktree {
   head: string | null;
   /** Whether it holds uncommitted or untracked changes; `null` when its directory is gone. */
   dirty: boolean | null;
+  /** Whether `git worktree lock` holds it, so that git refuses to remove it. */
+  locked: boolean;
 }
 
 /** Which worktree `WorkspaceHost.remove` removes: by its place, or by its directory. */
@@ -861,6 +877,19 @@ export interface RemoveOptions {
   force?: boolean;
   /** The user's worktree rows: a removal marks the worktree's row `removed`. */
   worktrees?: WorktreeCollection;
+  /**
+   * Asked once this removal holds the place's lock and the in-use lock, and
+   * before anything is removed, with what is checked out then: `false`
+   * refuses it, `still-needed`. What a caller judged before calling can have changed since, and no provision or
+   * run of the place can start between this answer and the removal.
+   */
+  confirm?: (now: Pick<ListedWorktree, "branch" | "head">) => Promise<boolean>;
+  /**
+   * Leave what harnesses kept for this path (their conversations): the
+   * `onRemoved` hooks don't run. For a worktree that is made again, at the
+   * same path from its branch, when its work goes on.
+   */
+  keepHarnessState?: boolean;
 }
 
 /** What `WorkspaceHost.remove` removed. */
@@ -1681,6 +1710,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
 
   function locate(answer: RunSourceAnswer, request: Pick<PlaceRequest, "place">): { dir: string; cwd: string } {
     const dir = placeDir(request.place);
+    if (answer.kind === "folder") {
+      const folder = join(root, TEMP_DIR, request.place.join("--"));
+      return { dir: folder, cwd: folder };
+    }
     if (answer.kind === "files") return { dir, cwd: join(dir, WORKSPACE_DIR) };
     if (answer.kind === "repo" && answer.live === true) return { dir, cwd: localRepository(answer.repo) ?? resolve(answer.repo) };
     // A local repository is its own place only when no kept files sit beside it.
@@ -1688,6 +1721,26 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       return { dir, cwd: dir };
     }
     return { dir, cwd: join(dir, CHECKOUT_DIR) };
+  }
+
+  /** Remove the temp folders used longest ago, past the number kept: never `made`, one in use, or one used in the last 30 days. */
+  function dropOldTempFolders(made: string): void {
+    const parent = join(root, TEMP_DIR);
+    const used = readdirSync(parent, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(parent, entry.name);
+      if (!entry.isDirectory() || path === made) return [];
+      const at = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+      return at === undefined ? [] : [{ path, at }];
+    });
+    for (const { path, at } of used.sort((a, b) => b.at - a.at).slice(TEMP_FOLDERS_KEPT - 1)) {
+      if (Date.now() - at < TEMP_FOLDER_IN_USE_MS || existsSync(worktreeLockPath(path))) continue;
+      try {
+        rmSync(path, { recursive: true, force: true });
+      } catch (error) {
+        // A file somebody has open: the next new folder tries again. The run goes on.
+        console.warn(`[workspace] the old temp folder ${path} was not removed (${firstLine(error)}).`);
+      }
+    }
   }
 
   async function reserve(answer: RunSourceAnswer, request: { place: readonly string[]; branch: string; holder: string }): Promise<boolean> {
@@ -1795,6 +1848,15 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
         provisionFiles(dir, WORKSPACE_DIR, answer.projectId, answer.files, request.ignored),
       );
       return { kind: "files", dir, cwd: filesDir, filesDir, holder: hold(filesDir) };
+    }
+
+    if (answer.kind === "folder") {
+      const { cwd } = locate(answer, request);
+      const fresh = !existsSync(cwd);
+      mkdirSync(cwd, { recursive: true });
+      utimesSync(cwd, new Date(), new Date());
+      if (fresh) dropOldTempFolders(cwd);
+      return { kind: "folder", dir: cwd, cwd };
     }
 
     // The key prefix is checked before anything is made, so a bad one never
@@ -2377,6 +2439,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       assertScope(answer.projectId);
       return await readKeptFiles(answer.projectId, answer.files, request);
     }
+    if (answer.kind === "folder") throw new WorkspaceRefusedError("nothing-to-read", "a run in an empty folder of its own has no source to read.");
     const deadline = now() + provisionTimeoutMs;
     const left = () => remainingBudget(deadline, now);
     // A repository's kept files are not read here: a path names one tree, the repository's.
@@ -2473,6 +2536,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           branch: branchLine === undefined ? null : branchLine.slice("branch ".length).replace(/^refs\/heads\//, ""),
           head,
           dirty,
+          locked: lines.some((line) => line === "locked" || line.startsWith("locked ")),
         });
       }
     }
@@ -2579,6 +2643,17 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           );
         }
       }
+      if (removeOptions.confirm !== undefined && !(await removeOptions.confirm({ branch, head }))) {
+        throw new WorkspaceRefusedError("still-needed", `${entry.cwd} is needed again; nothing was removed.`);
+      }
+      // Git refuses a locked worktree, and by then the processes below would already be stopped.
+      // Read again, not taken from `entry`: a lock made since is as good a reason as one before.
+      if ((await listedAt(target)).locked) {
+        throw new WorkspaceRefusedError(
+          "locked",
+          `${entry.cwd} is locked (\`git worktree lock\`); nothing was removed and no process in it was stopped. Unlock it with \`git worktree unlock\` to remove it.`,
+        );
+      }
       // Every check passed: the processes the host runs there stop first (SIGTERM, then
       // SIGKILL), so none is left serving from a directory that is gone.
       await stopHostProcesses(root, entry.cwd);
@@ -2597,7 +2672,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       }
       // Still under the locks: a new run in this directory would keep its state at the same paths.
       const leftBehind: LeftBehind[] = [];
-      for (const hook of options.onRemoved ?? []) {
+      for (const hook of removeOptions.keepHarnessState === true ? [] : (options.onRemoved ?? [])) {
         try {
           leftBehind.push(...(await hook({ cwd: entry.cwd })));
         } catch (error) {

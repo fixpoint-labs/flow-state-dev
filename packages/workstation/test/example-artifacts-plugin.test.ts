@@ -19,7 +19,7 @@ const SLUG = "artifacts";
 const KIT = "../../../plugins/artifacts/kit/index.ts";
 const STORE = "../../../plugins/artifacts/kit/store.ts";
 const MAKER = "artifacts.maker";
-const TOOLS = ["editArtifact", "listArtifacts", "makeFromTemplate", "readArtifact", "readTemplate", "saveArtifact", "searchArtifact"];
+const TOOLS = ["answerComments", "editArtifact", "listArtifacts", "makeFromTemplate", "readArtifact", "readTemplate", "saveArtifact", "searchArtifact"];
 type Answer = { ok: boolean; said?: string; id?: string; version?: number };
 
 afterEach(async () => {
@@ -61,9 +61,10 @@ function using(app: Pick<OpenedPlugin, "client">, user = "alice") {
     save: (content: string, more = {}) => act("save", { title: "Weekly update", kind: "document", content, note: "", by: "", ...more }),
   };
 }
-async function turn(app: OpenedPlugin, worker: string, message: string) {
+async function turn(app: OpenedPlugin, worker: string, message: string, before?: (session: string) => Promise<void>) {
   const workforce = createWorkforceClient(app.client());
   const session = await workforce.ensureWorkerSession({ worker });
+  await before?.(session.id);
   const { requestId } = await workforce.send(session.id, message);
   const done = await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
   expect(done.status).toBe("completed");
@@ -97,6 +98,18 @@ describe("artifacts plugin", () => {
     expect(await bob.one(id!)).toBeNull();
     expect(await bob.act("remove", { id })).toMatchObject({ ok: false });
     expect(await alice.list()).toHaveLength(1);
+
+    const comment = { id: "c-1", on: (await alice.one(id!))!.versions.at(-1)!.key, quote: "One", place: { nth: 1, line: "x".repeat(5_000), under: "" }, text: "Say more" };
+    expect(await alice.act("comment", { artifact: id, comment })).toMatchObject({ ok: true });
+    const said = await alice.view<{ comments: { id: string; place: { line: string } }[] }>("comments", { id });
+    expect(said.comments).toMatchObject([{ id: "c-1", text: "Say more" }]);
+    expect(said.comments[0]!.place.line.length).toBeLessThanOrEqual(200);
+    expect(await bob.view("comments", { id })).toMatchObject({ comments: [], rounds: [] });
+    expect(await bob.act("comment", { artifact: id, comment: { ...comment, id: "c-2" } })).toMatchObject({ ok: false });
+    expect(await bob.act("dropComment", { artifact: id, id: "c-1" })).toMatchObject({ ok: false });
+    expect(await bob.act("sendComments", { artifact: id, ids: ["c-1"] })).toMatchObject({ ok: false });
+    expect(await bob.act("undoChanges", { artifact: id, newest: 3, marks: [0] })).toMatchObject({ ok: false });
+    expect(await alice.view("comments", { id })).toEqual(said);
   });
 
   it("keeps the new version when the content of the one it pushes out won't go", async () => {
@@ -173,6 +186,22 @@ describe("artifacts plugin", () => {
     expect(calls[4]!.prompt).toContain("# Brief");
     expect([await content(brief!.id, 1), await content(brief!.id, 2)]).toEqual(["# Brief", "# Short"]);
     expect((await one(brief!.id))!.versions[1]!.note).toBe("Made it shorter");
+  });
+
+  it("makes a new artifact in the conversation the page opened for it, and goes on about it there", async () => {
+    const steps = [callTool("saveArtifact", { artifact: "", newest: 0, kind: "document", title: "Brief", note: "", content: "# Brief" }), say("Made it."), say("Hello.")];
+    const { resolver, calls } = scriptedModel(steps);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const { act, view, one, list } = using(app);
+    const session = await turn(app, MAKER, "Write a brief", async (id) => void (await act("talk", { session: id, text: "A brief", kind: "document" })));
+    expect(calls[0]!.prompt).toContain("The user chose its kind: document.");
+    const [brief] = await list();
+    expect([(await one(brief!.id))!.chat, (await view<{ making: unknown[] }>("list")).making]).toEqual([session, []]);
+    await turn(app, MAKER, "Shorter");
+    expect(calls[2]!.prompt).toContain(`${brief!.id}, a document titled "Brief". Its newest version is 1.`);
+    // Another window that opened a conversation too is sent to the first one, and nobody else has any.
+    expect(await act("talk", { session: "s-late", artifact: brief!.id })).toMatchObject({ ok: true, session });
+    expect(await using(app, "bob").act("talk", { session: "s-bob", artifact: brief!.id })).toMatchObject({ ok: false });
   });
 
   it("lets Maker fix one place in an app of any length it can hold, and refuses what doesn't fit", async () => {
@@ -329,7 +358,7 @@ describe("artifacts plugin", () => {
 
   it("builds every screen it adds", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["pages", "artifacts"], ["sidebars", "artifacts"], ["panelTabs", "artifacts"], ["replyButtons", "artifacts/keep"]] as const) {
+    for (const [slot, key] of [["pages", "artifacts"], ["sidebars", "artifacts"], ["panelTabs", "artifacts"], ["replyButtons", "artifacts/keep"], ["replyButtons", "artifacts/next"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill?.url).toBeDefined();
       expect(fill!.error).toBeUndefined();
