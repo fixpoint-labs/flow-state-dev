@@ -573,8 +573,8 @@ export function App() {
       fromPanel(openWith)(id, to, "", item);
     },
   }), [teammates, listed, calls, sessionCalls, fromPanel, openWith]);
-  // What a teammate's model is picked from, wherever one is hired or edited, and the lab's own.
-  const choices = { models: context?.models };
+  // What a teammate's model, and who it hands tasks to, are picked from, wherever one is hired or edited, and the lab's own model.
+  const choices = { models: context?.models, teammates };
   const defaults = { model: context?.model };
   // Who ⌘K's `>` writes to: the lead, in its main conversation.
   const lead = teammates.find((w) => w.id === LEAD_WORKER);

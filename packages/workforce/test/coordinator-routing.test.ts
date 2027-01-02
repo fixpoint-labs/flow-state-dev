@@ -699,7 +699,10 @@ describe("judgment (V7)", () => {
     const told = (await host.items(id)).all.find((item: any) => item.type === "tool_output" && item.blockName === "createTask");
     expect(told.output.error).toBe(
       'unknown_assignee: "notes" is not on this board\'s team. Available: eng.em. Not taking tasks now: notes: ' +
-        'Worker "notes" runs on flow "quiet", which takes no task.. Yourself ("self"): a step of your own, worked in a session of yours once its deps end; ' +
+        'Worker "notes" runs on flow "quiet", which takes no task.. ' +
+        "If the user wants work done by a worker that isn't listed here under any id, tell them so, and that they can add it to your " +
+        "delegates; don't send the work as a tell or a question, which nothing tracks. " +
+        'Yourself ("self"): a step of your own, worked in a session of yours once its deps end; ' +
         "when the last one you filed ends, you are woken to answer with what they produced. " +
         "Name one of these exactly."
     );

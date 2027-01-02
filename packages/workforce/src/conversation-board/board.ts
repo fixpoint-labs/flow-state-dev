@@ -449,6 +449,15 @@ function ownProjectIn(input: unknown, own: ProjectAddressRef | undefined): unkno
   return { ...input, project: own };
 }
 
+// FIX-3583.
+/**
+ * What to do with work for a worker the list leaves out. A model told only who is listed sends it as a
+ * tell, and one told to put a question instead would ask for work that a turn answering one can't do.
+ */
+const NOT_LISTED =
+  "If the user wants work done by a worker that isn't listed here under any id, tell them so, and that they can add it to your " +
+  "delegates; don't send the work as a tell or a question, which nothing tracks";
+
 /**
  * A roster over the session's task-taking delegates, naming why each other one can't take a task. With
  * `questions`, it says that a worker not on it can still be asked.
@@ -460,9 +469,8 @@ function rosterOf(delegates: TaskDelegates, questions: boolean): AssigneeRoster 
       const available = [...delegates.available.keys()];
       const named = available.length > 0 ? available.join(", ") : "(no delegate in this conversation takes a task)";
       const listed = questions ? `${named}. A teammate not listed takes no task from you: put a question to it with ${SESSION_QUESTION_TOOL} instead` : named;
-      if (delegates.unavailable.size === 0) return listed;
       const why = [...delegates.unavailable].map(([worker, reason]) => `${worker}: ${reason}`).join("; ");
-      return `${listed}. Not taking tasks now: ${why}`;
+      return `${listed}${why === "" ? "" : `. Not taking tasks now: ${why}`}. ${NOT_LISTED}`;
     },
     // The same default the guarded `createTask` gives an unassigned row: the
     // conversation's only task-taking delegate, or none.

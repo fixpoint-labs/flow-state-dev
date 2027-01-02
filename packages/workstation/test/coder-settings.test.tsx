@@ -13,7 +13,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
-import { settingsForCoders } from "../src/lib/coder-ticks";
+import { settingsWithTick } from "../src/lib/delegate-ticks";
 import type { WorkstationWorkerSettingsProps } from "../kit.mts";
 import { scriptedServer, ScriptedProvider } from "./scripted-server";
 import { setUiFills } from "./ui-fills";
@@ -95,6 +95,58 @@ describe("Can hand coding to, in Edit teammate", () => {
     await edit("Lead");
     await screen.findByText("Front desk");
     expect(screen.queryByText("Can hand coding to")).toBeNull();
+  });
+});
+
+// FIX-3583. Without it a user has no way to let one teammate file a task for another.
+describe("Can hand tasks to, in Edit teammate", () => {
+  const WRITER = "teammates.writer";
+  const tasksTo = async () => within(await screen.findByRole("group", { name: "Can hand tasks to" }));
+  const tickOf = async (name: string) => (await tasksTo()).getByRole("checkbox", { name }) as HTMLInputElement;
+  const patches = (server: ReturnType<typeof scriptedServer>) => server.rosterWrites.map((write) => (write.input as { settingsPatch: unknown }).settingsPatch);
+
+  it("is off until ticked, and saves only the teammate ticked", async () => {
+    const server = lab();
+    await edit("Researcher");
+    const tick = await tickOf("Writer");
+    expect(tick.checked).toBe(false);
+    expect(save().disabled).toBe(true);
+    fireEvent.click(tick);
+    fireEvent.click(save());
+    await waitFor(() => expect(patches(server)).toEqual([{ delegates: [WRITER] }]));
+  });
+
+  it("lists the teammates you talk to: not itself, a coder, or one only its own lead files for", async () => {
+    lab();
+    await edit("Researcher");
+    expect((await tasksTo()).getAllByRole("checkbox").map((box) => box.closest("label")!.textContent)).toEqual(["Lead", "Writer"]);
+  });
+
+  // Both lists write the same two settings, so one that forgot the other's tick would drop it on save.
+  it("keeps a coder's tick and a teammate's, in either order", async () => {
+    const server = lab();
+    await edit("Researcher");
+    fireEvent.click(await tickOf("Writer"));
+    fireEvent.click(await coderTick());
+    fireEvent.click(await tickOf("Lead"));
+    fireEvent.click(await tickOf("Lead"));
+    fireEvent.click(save());
+    await waitFor(() => expect(patches(server)).toEqual([{ delegates: [WRITER, CODEX] }]));
+  });
+
+  it("is drawn with coding left out, since it isn't about coding", async () => {
+    setUiFills([], ["coder"]);
+    lab();
+    await edit("Researcher");
+    expect((await tickOf("Writer")).checked).toBe(false);
+  });
+
+  it("isn't drawn for a teammate on a flow of its own, which may file no task", async () => {
+    setUiFills([{ slot: "workerSettings", key: "desk", component: () => <p>Front desk</p> }]);
+    lab({ shownSettings: { "teammates.researcher": ["icon", "color", "model"] } });
+    await edit("Researcher");
+    await screen.findByText("Front desk");
+    await expect(screen.findByText("Can hand tasks to", {}, { timeout: 500 })).rejects.toThrow();
   });
 });
 
@@ -209,19 +261,32 @@ describe("a plugin's part of the forms", () => {
   });
 });
 
-describe("the settings a set of ticks comes to", () => {
-  const to = (start: Record<string, unknown>, ticked: string[]) => settingsForCoders(start, ["c.one", "c.two"], new Set(ticked));
+describe("the settings a form's ticks come to", () => {
+  /** Ticks and unticks in turn, each over what the ones before it staged, as the form does. */
+  const after = (saved: Record<string, unknown>, ...ticks: Array<[id: string, on: boolean]>) =>
+    ticks.reduce<Record<string, unknown>>((staged, [id, on]) => {
+      const shown = { ...saved, ...Object.fromEntries(Object.entries(staged).filter(([, value]) => value !== undefined)) };
+      return settingsWithTick(saved, shown, id, on);
+    }, {});
 
-  it("adds a coder to a written list, keeping who is on it", () => {
-    expect(to({ delegates: ["t.scout"] }, ["c.one"])).toEqual({ delegates: ["t.scout", "c.one"], delegatesExcept: undefined });
+  it("adds a worker to a written list, keeping who is on it", () => {
+    expect(after({ delegates: ["t.scout"] }, ["c.one", true])).toEqual({ delegates: ["t.scout", "c.one"], delegatesExcept: undefined });
   });
 
-  it("takes an exception off when its coder is ticked, and keeps the others", () => {
-    expect(to({ delegates: "all", delegatesExcept: ["t.scout", "c.one"] }, ["c.one", "c.two"])).toEqual({ delegates: undefined, delegatesExcept: ["t.scout"] });
-    expect(to({ delegates: "all", delegatesExcept: ["t.scout"] }, ["c.one"])).toEqual({ delegates: undefined, delegatesExcept: ["t.scout", "c.two"] });
+  it("takes an exception off when its worker is ticked, and keeps the others", () => {
+    expect(after({ delegates: "all", delegatesExcept: ["t.scout", "c.one"] }, ["c.one", true])).toEqual({ delegates: undefined, delegatesExcept: ["t.scout"] });
+    expect(after({ delegates: "all", delegatesExcept: ["t.scout"] }, ["c.two", false])).toEqual({ delegates: undefined, delegatesExcept: ["t.scout", "c.two"] });
   });
 
-  it("swaps one coder for another", () => {
-    expect(to({ delegates: "all", delegatesExcept: ["c.one"] }, ["c.one"])).toEqual({ delegates: undefined, delegatesExcept: ["c.two"] });
+  it("swaps one worker for another, in either order", () => {
+    const saved = { delegates: "all", delegatesExcept: ["c.one"] };
+    const swapped = { delegates: undefined, delegatesExcept: ["c.two"] };
+    expect(after(saved, ["c.one", true], ["c.two", false])).toEqual(swapped);
+    expect(after(saved, ["c.two", false], ["c.one", true])).toEqual(swapped);
+  });
+
+  it("has nothing to save once a tick is put back", () => {
+    expect(after({ delegates: ["t.scout"] }, ["c.one", true], ["c.one", false])).toEqual({ delegates: undefined, delegatesExcept: undefined });
+    expect(after({ delegates: "all" }, ["c.one", false], ["c.one", true])).toEqual({ delegates: undefined, delegatesExcept: undefined });
   });
 });

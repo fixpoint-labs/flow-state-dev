@@ -4,7 +4,7 @@
  * scripted: what the form saves decides what the teammate's next filing does
  * and what its prompt says it can use, in the conversation already open, and
  * a restart keeps it. The settings saved are the ones the ticks come to
- * (`settingsForCoders`), sent through the client the form saves with. Fails
+ * (`settingsWithTick`), sent through the client the form saves with. Fails
  * if a tick and the server disagree in either direction, if an edited copy
  * loses a setting on its way to the turn, or if a restart forgets one.
  */
@@ -19,7 +19,7 @@ import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { scriptedModels } from "../../../../labs/test-support/contract";
 import { openWorkstation } from "../../host.mts";
-import { canHandTo, settingsForCoders } from "../../src/lib/coder-ticks";
+import { canHandTo, settingsWithTick } from "../../src/lib/delegate-ticks";
 
 const LEAD = "teammates.chief-of-staff";
 const RESEARCHER = "teammates.researcher";
@@ -86,7 +86,8 @@ async function openHost({ data, repo }: ReturnType<typeof folder>) {
   };
   /** Save the coder's tick on `worker`, as its form does. */
   const tick = async (worker: string, on: boolean) => {
-    const change = settingsForCoders(await settingsOf(worker), [CODER], new Set(on ? [CODER] : []));
+    const settings = await settingsOf(worker);
+    const change = settingsWithTick(settings, settings, CODER, on);
     await workforce.edit({ id: worker, settingsPatch: Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)) });
   };
   const ticked = async (worker: string) => canHandTo(await settingsOf(worker), CODER);

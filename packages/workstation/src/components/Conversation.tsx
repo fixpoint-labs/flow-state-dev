@@ -5,7 +5,7 @@ import type { AppContext } from "../../flows/lab-context.mts";
 import { useConversation } from "../app";
 import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf } from "../lib/roster";
+import { displayName, isTeammate, settingOf } from "../lib/roster";
 import { PLAIN, useStatus } from "../lib/status";
 import { cn } from "../lib/utils";
 import type { Prefill } from "./Composer";
@@ -125,7 +125,7 @@ export function Conversation({
         onOpenChange={(open) => setPanel(open ? "edit" : undefined)}
         worker={worker}
         look={lookOf(worker.id)}
-        choices={{ models: context?.models }}
+        choices={{ models: context?.models, teammates: workers.filter(isTeammate) }}
         defaults={{ model: context?.model }}
       />
       {/* A stopped feed comes back with the page: every conversation's feed reopens on load. */}

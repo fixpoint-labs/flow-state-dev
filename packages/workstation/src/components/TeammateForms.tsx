@@ -17,7 +17,7 @@
  *
  * The model is what the teammate's own replies run on: the teammate's setting,
  * saved through the roster's `settingsPatch` so the settings the page doesn't
- * show (Lead's `delegates`, its mixins) are left as they were.
+ * show (Lead's mixins) are left as they were.
  *
  * A plugin adds a part of either form with the `workerSettings` slot, and
  * stages values the form's one save writes with its own.
@@ -25,7 +25,7 @@
 import { UiFill } from "@flow-state-dev/app/react";
 import { isSendKey, useSubmit } from "@flow-state-dev/react";
 import { useCallback, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { EditWorkerInput, HireWorkerInput, WorkerInstructions } from "@flow-state-dev/workforce/browser";
+import type { EditWorkerInput, HireWorkerInput, RosterEntry, WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -38,6 +38,7 @@ import { WORKSTATION_KIT, usePluginFills } from "../lib/plugin-fills";
 import { READY_ROLES } from "../lib/ready-roles";
 import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
+import { DelegatesSetting } from "./delegates-setting";
 import type { WorkstationWorkerSettingsProps } from "./fill-props";
 
 /** A model as the pickers show it: its name when we ship it, else its id without its maker or the account it names (`openrouter:acme/one` reads `one`). */
@@ -51,9 +52,10 @@ export const shortModelName = (model: string) => {
   return rest.slice(rest.lastIndexOf("/") + 1) || model;
 };
 
-/** What a teammate's settings fields choose from: the lab's models, with their routes. */
+/** What a teammate's settings fields choose from: the lab's models, with their routes, and the teammates you talk to, which it may be let hand tasks to. */
 export type SettingsChoices = {
   models?: AppContext["models"];
+  teammates?: readonly RosterEntry[];
 };
 
 /** A teammate's model, look (its bot's face, `icon`, its `color` and its picture, `avatar`) and list (`userSession`), as the form holds them. */
@@ -283,6 +285,8 @@ const changed = (start: Picked, now: Picked): Record<string, string | null> =>
 /** The `workstation` kit's slot a plugin adds a part of the forms with (`kit.mts`), and its reserved keys: none. */
 const WORKER_SETTINGS = "workerSettings";
 const NONE_RESERVED: readonly string[] = [];
+/** The saved settings of a teammate not hired yet. */
+const NOTHING_SAVED: Readonly<Record<string, unknown>> = {};
 
 /** The plugins' parts of a teammate's form, in order. */
 function PluginSettings(props: WorkstationWorkerSettingsProps) {
@@ -352,7 +356,8 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
       </Field>
       <ListField who="the new teammate" picked={picked} onChange={setPicked} />
       <SettingsFields who="the new teammate" choices={choices} picked={picked} onChange={setPicked} />
-      <PluginSettings mode="hire" settings={staged} setSetting={setSetting} />
+      <DelegatesSetting teammates={choices.teammates ?? []} settings={staged} saved={NOTHING_SAVED} setSetting={setSetting} />
+      <PluginSettings mode="hire" settings={staged} saved={NOTHING_SAVED} setSetting={setSetting} />
       {/* A ready role brings a face and a color to change; a blank hire gets the ones its id picks, or a picture. */}
       <LookFields key={start?.name ?? "blank"} who="the new teammate" face={picked.icon} color={picked.color} avatar={picked.avatar} onChange={(next) => setPicked((was) => ({ ...was, ...next }))} />
       <div className="flex justify-end gap-2">
@@ -386,7 +391,7 @@ export function EditForm({
   current = {},
   logo,
   workerId,
-  settings,
+  settings = NOTHING_SAVED,
   instructions,
   instructionsProblem,
   children,
@@ -466,7 +471,8 @@ export function EditForm({
       )}
       {picked.userSession === undefined ? null : <ListField who={name} picked={picked} onChange={setPicked} />}
       <SettingsFields who={name} choices={choices} picked={picked} onChange={setPicked} />
-      <PluginSettings mode="edit" workerId={workerId} settings={{ ...settings, ...staged }} setSetting={setSetting} />
+      <DelegatesSetting teammates={choices.teammates ?? []} workerId={workerId} settings={{ ...settings, ...staged }} saved={settings} setSetting={setSetting} />
+      <PluginSettings mode="edit" workerId={workerId} settings={{ ...settings, ...staged }} saved={settings} setSetting={setSetting} />
       <div className="flex items-center justify-end gap-2">
         {children === undefined ? null : <div className="mr-auto">{children}</div>}
         <button type="button" onClick={onCancel} className={plain}>

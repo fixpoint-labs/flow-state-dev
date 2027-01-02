@@ -35,7 +35,7 @@ them, and the fill doesn't load. Types a component shares with the kit are writt
 | `replyButtons` | `{ workerId, sessionId, replyId, text, ReplyButton }` and the links below: the one reply it is on. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`: it looks like Copy, the fill's `icon` with your words in a tip when pointed at, so keep them to a few. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
 | `sheets` | `{ item? }` and the links below: the thing it was opened on, when it was |
 | `sectionItems` | none |
-| `workerSettings` | `{ mode, workerId?, settings, setSetting(key, value) }`: `mode` is `"hire"` or `"edit"`, `settings` the teammate's settings with what the form has staged. `setSetting` stages a value the form's Save writes; `undefined` takes it back. Read the value from `settings`, never your own state |
+| `workerSettings` | `{ mode, workerId?, settings, saved, setSetting(key, value) }`: `mode` is `"hire"` or `"edit"`, `settings` the teammate's settings with what the form has staged, `saved` the same without. `setSetting` stages a value the form's Save writes; `undefined` takes it back. Read the value from `settings`, never your own state |
 | `item-renderers.renderers` (a card in the conversation) | `{ item }` and the links below: the data item the tool wrote; what it carries is `item.value`. Keep the card short, and give it a button that opens the rest in a page or a sheet |
 
 Import their types from `@flow-state-dev/workstation/plugin-ui`: `WorkstationPageProps`,
