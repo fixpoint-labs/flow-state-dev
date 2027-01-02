@@ -3,6 +3,8 @@ import { interruptChordLabel, isSendKey, useDraftSend } from "@flow-state-dev/re
 import { AtSignIcon } from "lucide-react";
 import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../lib/utils";
+import type { MentionedItem } from "../lib/mentions";
+import { useFillLinks } from "./fill-links";
 import { useMentions, type Mentioned } from "./Mentions";
 import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
 
@@ -38,7 +40,8 @@ import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader 
  *
  * `sessionMenu` stands in the box's button row: which of the teammate's sessions you write in.
  *
- * Where several answer, an `@` offers them as you type (`people`).
+ * An `@` offers, as you type, the other `teammates` and the items plugins offer; where several answer
+ * (`people`), only them. An item picked is attached as a file, whose chip opens the item.
  *
  * With coding off, a line under the box says why.
  */
@@ -62,6 +65,7 @@ export function Composer({
   placeholder = `${label}…`,
   compact = false,
   people,
+  teammates,
   about,
   tools,
   notes,
@@ -73,8 +77,10 @@ export function Composer({
   placeholder?: string;
   /** In a narrow place: less around it, and no words on its keys. */
   compact?: boolean;
-  /** Who an `@` offers. */
+  /** Who answers, where several do: an `@` offers them and nothing else. */
   people?: readonly Mentioned[];
+  /** Who else an `@` offers, beside plugins' items. */
+  teammates?: readonly Mentioned[];
   /** What the next line is about, said over the words. */
   about?: ReactNode;
   /** More buttons beside the one that attaches files, which can attach some themselves. */
@@ -113,7 +119,10 @@ export function Composer({
   const current = useRef(text);
   current.current = text;
   const box = useRef<HTMLTextAreaElement>(null);
-  const mentions = useMentions(people, box, text, setText);
+  const { openPage } = useFillLinks();
+  const attach = ({ source, read }: MentionedItem) => attachments.addItem(source, read);
+  const attached = attachments.files.flatMap(({ source }) => source?.title ?? []);
+  const mentions = useMentions({ people, teammates, attached, attach }, box, text, setText);
   const applied = useRef(0);
   const toEnd = useRef(false);
   useEffect(() => {
@@ -142,7 +151,7 @@ export function Composer({
     mentions.close();
     void submit(onSend);
   };
-  // *Mention* starts a teammate's name where the cursor is: the teammate reads "@writer" as words, like the rest of the line.
+  // *Mention* types the `@` where the cursor is, which opens the list.
   const mention = () => {
     const at = box.current?.selectionStart ?? text.length;
     const before = text.slice(0, at);
@@ -184,7 +193,7 @@ export function Composer({
           )}
         >
           {mentions.list}
-          <AttachmentStrip attachments={attachments} className="px-3 pt-3 empty:hidden" />
+          <AttachmentStrip attachments={attachments} onOpenSource={({ page, item }) => openPage(page, item)} className="px-3 pt-3 empty:hidden" />
           <label htmlFor={labelId} className="sr-only">
             {label}
           </label>
@@ -208,12 +217,10 @@ export function Composer({
               attachments={attachments}
               className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             />
-            {/* Beside a plugin's own content one teammate answers, so there is nobody to name. */}
-            {compact && people === undefined ? null : (
             <button
               type="button"
               onClick={mention}
-              title="Name a teammate in your line"
+              title={people === undefined ? "Mention a teammate, or something a plugin keeps" : "Name someone in your line"}
               aria-label="Mention"
               className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
@@ -221,7 +228,6 @@ export function Composer({
               {/* A phone keeps the composer's row on one line: the icons stay, the words go. */}
               <span className={compact ? "hidden" : "hidden sm:inline"}>Mention</span>
             </button>
-            )}
             {tools?.(attachments.add)}
             {sessionMenu}
             <span aria-hidden className="flex-1" />

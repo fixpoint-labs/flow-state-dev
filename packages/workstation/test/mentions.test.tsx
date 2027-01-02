@@ -1,0 +1,109 @@
+// @vitest-environment happy-dom
+/**
+ * A plugin's items in the three places that offer them: the list an `@` opens in a teammate's message
+ * box, a plugin screen's *Use in a conversation*, and ⌘K. The plugins' views are stood in; the real
+ * ones are the goal check's (`goals/app-kit/a-plugin-item-goes-to-a-teammate`).
+ */
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { App } from "../src/components/App";
+import type { WorkstationPageProps } from "../src/components/fill-props";
+import { ScriptedProvider, scriptedServer } from "./scripted-server";
+import { setUiFills, type TestFill } from "./ui-fills";
+
+beforeEach(() => window.localStorage.clear());
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+
+const NOTES: Record<string, { title: string; text: string }> = {
+  n1: { title: "Pricing", text: "One plan at 12 a month." },
+  n2: { title: "Price objections", text: "Studios say it costs too much." },
+  n3: { title: "Writer's voice", text: "Short sentences." },
+};
+const DRAWINGS: Record<string, { title: string; text: string }> = { d1: { title: "Price page", text: "A page with one big number." } };
+const find = (held: typeof NOTES) => ({ words }: { words: string }) =>
+  Object.entries(held).flatMap(([id, { title }]) => (title.toLowerCase().includes(words.trim().toLowerCase()) ? [{ id, title }] : []));
+const PAGE: TestFill = { slot: "pages", key: "notebook", title: "Notebook", fields: { icon: "table" }, component: ({ item }: WorkstationPageProps) => <p>Reading {item}</p> };
+
+/** The app with two plugins that offer their items, on Lead's conversation. `views` stands in for some of theirs. */
+async function open(views: Record<string, unknown> = {}) {
+  setUiFills([PAGE], [], {
+    "workstation-mentions/offered": {
+      notes: { title: "Notes", page: "notebook", find: "note-finder/find", read: "note-finder/read" },
+      drawings: { title: "Drawings", page: "sketchbook", find: "sketches/search", read: "sketches/open" },
+    },
+    "note-finder/find": find(NOTES),
+    "note-finder/read": ({ id }: { id: string }) => NOTES[id],
+    "sketches/search": find(DRAWINGS),
+    "sketches/open": ({ id }: { id: string }) => DRAWINGS[id],
+    ...views,
+  });
+  const lab = scriptedServer({ speed: 0.05 });
+  render(<ScriptedProvider server={lab}><App /></ScriptedProvider>);
+  return { lab, box: (await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement };
+}
+function type(box: HTMLTextAreaElement, text: string) {
+  act(() => box.focus());
+  fireEvent.change(box, { target: { value: text } });
+  box.setSelectionRange(text.length, text.length);
+  fireEvent.select(box);
+}
+/** What the open list offers, by group. */
+const offered = () =>
+  Object.fromEntries(
+    within(screen.getByRole("listbox"))
+      .getAllByRole("group")
+      .map((group) => [document.getElementById(group.getAttribute("aria-labelledby")!)!.textContent, within(group).getAllByRole("option").map((option) => option.textContent)]),
+  );
+const form = (box: HTMLElement) => within(box.closest("form")!);
+
+describe("an @ in a teammate's message box", () => {
+  it("offers teammates and each plugin's items, and the picked one goes with the line as a file that opens it", async () => {
+    const { lab, box } = await open();
+    type(box, "Draft the mail from @pric");
+    await waitFor(() => expect(offered()).toEqual({ Notes: ["Pricing", "Price objections"], Drawings: ["Price page"] }));
+    type(box, "Draft the mail from @pricing");
+    await waitFor(() => expect(offered()).toEqual({ Notes: ["Pricing"] }));
+    fireEvent.keyDown(box, { key: "Enter" });
+
+    // The item is a chip over the words, and its title takes the place of what was typed.
+    expect(await form(box).findByRole("button", { name: "Open Pricing" })).toBeTruthy();
+    expect(box.value).toBe("Draft the mail from @Pricing ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await waitFor(() => expect((form(box).getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(form(box).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(lab.sends).toHaveLength(1));
+    expect(lab.sends[0]).toMatchObject({ text: "Draft the mail from @Pricing", attachments: [{ filename: "Pricing.md", mediaType: "text/markdown", source: { page: "notebook", item: "n1", title: "Pricing" } }] });
+
+    fireEvent.click(await within(await screen.findByRole("list", { name: "Attached files" })).findByRole("button", { name: "Open Pricing" }));
+    expect(await screen.findByText("Reading n1")).toBeTruthy();
+  });
+
+  it("names a teammate in plain words, and a finished name offers nothing more", async () => {
+    const { lab, box } = await open();
+    type(box, "Ask @wri");
+    await waitFor(() => expect(offered()).toEqual({ Teammates: ["Writer"], Notes: ["Writer's voice"] }));
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box.value).toBe("Ask @Writer ");
+    type(box, "Ask @Writer ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(lab.sends).toEqual([]);
+  });
+
+  it("shows what there is while a plugin is slow, and leaves out one that fails", async () => {
+    let answer = (_: unknown) => {};
+    const { box } = await open({
+      "note-finder/find": () => new Promise((done) => (answer = done)),
+      "sketches/search": () => {
+        throw new Error("The sketchbook is broken.");
+      },
+    });
+    type(box, "Ask @wri");
+    await waitFor(() => expect(offered()).toEqual({ Teammates: ["Writer"] }));
+    await act(async () => answer([{ id: "n3", title: "Writer's voice" }]));
+    await waitFor(() => expect(offered()).toEqual({ Teammates: ["Writer"], Notes: ["Writer's voice"] }));
+  });
+});

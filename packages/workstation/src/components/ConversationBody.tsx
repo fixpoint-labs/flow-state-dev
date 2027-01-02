@@ -17,13 +17,14 @@ import { LineContext, stillRunningLine, type LineContextValue } from "@flow-stat
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { dayLabel } from "../lib/day-label";
 import type { Look } from "../lib/looks";
-import { displayName } from "../lib/roster";
+import { displayName, isTeammate } from "../lib/roster";
 import { answeringStep, answeringText, turnStartedAt } from "../lib/status";
 import { ANSWERED_LINES_MAX, pendingFor, useTalk } from "../lib/talk";
 import { taskStatus, workerOf } from "../lib/task";
 import { WAITING_CARD_DATA_TYPE } from "../lib/waiting-card";
 import { useNow } from "../lib/use-watch";
 import { cn } from "../lib/utils";
+import { Avatar } from "./Avatar";
 import { Chapters, chaptersOf } from "./Chapters";
 import { Composer } from "./Composer";
 import { Divider } from "./Divider";
@@ -233,6 +234,10 @@ export function ConversationBody({
   const backgroundRunning = view?.backgroundRunning ?? undefined;
   const talkKey = answered.map((id) => `${id}:${answerIn(talk, id)}`).join(",");
   const names = useLinesNames(nameOf, lookOf, isCoding);
+  const teammates = useMemo(
+    () => workers.filter((w) => isTeammate(w) && w.id !== worker.id).map((w) => ({ id: w.id, name: displayName(w), face: <Avatar look={lookOf(w.id)} size="sm" /> })),
+    [workers, worker.id, lookOf],
+  );
   const runningLine = stillRunningLine(drawn, running);
   // What each line can do on this screen, one object while none of it changes, so a memoized line doesn't redraw.
   const screenOfLines = useMemo<LineContextValue>(
@@ -375,6 +380,7 @@ export function ConversationBody({
         workerName={workerName}
         compact={beside}
         people={people}
+        teammates={teammates}
         running={stoppable}
         stopping={stopping}
         stopRefused={stopRefused}
