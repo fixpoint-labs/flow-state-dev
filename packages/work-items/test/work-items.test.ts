@@ -234,6 +234,31 @@ describe("someone else", () => {
   });
 });
 
+describe("what its user says as it's stopped", () => {
+  it("is heard once they start it again", async () => {
+    const app = await boot();
+    const alice = app.as("alice");
+    const item = { type: "change", key: KEY };
+    await alice.run(await alice.session(), "open", { key: KEY });
+    await until(async () => expect((await alice.see(KEY))?.lookedAt).not.toBeNull());
+    await alice.act("edit", { ...item, goal: "It's merged" });
+    // The item's own session is busy with a look, so the message waits behind it.
+    const [looking, looked] = [gate<void>(), gate<unknown>()];
+    const { current } = app.source;
+    app.source.current = () => (looking.release(), looked.held);
+    await alice.act("press", { ...item, press: "start" });
+    await looking.held;
+    await alice.act("message", { ...item, text: "Mind the tests." });
+    await alice.act("press", { ...item, press: "stop" });
+    app.source.current = current;
+    looked.release({ facts: { state: "open" } });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(app.script.orchestrator.heard).toEqual([]);
+    await alice.act("press", { ...item, press: "start" });
+    await until(async () => expect(app.script.orchestrator.heard.join()).toContain("Mind the tests."));
+  });
+});
+
 describe("the live view", () => {
   it("hears the org's items change, also before there is one to show", async () => {
     const app = await boot();

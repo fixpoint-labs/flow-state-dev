@@ -15,8 +15,12 @@
 import { defineFlow, defineView, handler, router, sequencer } from "@flow-state-dev/core";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition, FlowInstance, SessionCreateCheck } from "@flow-state-dev/core/types";
-import { messageReceivedEntry, messageReceivedSchema, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { taskSettledEntry, type TaskSettledInput } from "@flow-state-dev/orchestration";
+import { messageReceivedEntry, messageReceivedSchema, subscriptionResources, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { ownersAnswerSchema } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
+import { acceptAnswer } from "./accept";
+import { saveFiling } from "./filing";
 import { LOOK_ACTION, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
 import {
   committedRecord,
@@ -35,12 +39,12 @@ import {
   type WorkItemRef,
   type Written,
 } from "./record";
+import { passOn, runEnded, runsTaskBoard, runsResources, unheardSchema } from "./runs";
+import { answerItem } from "./steps";
 import { workItemTools } from "./tools";
 import { lookInputSchema, readsSource, type DefinedWorkItemType, type LookInput } from "./type";
+import { enterItem, FILED_ENTRY, OPEN_ENTRY, WAKE_ENTRY, wakeInputSchema, type ItemMessage } from "./wake";
 import { closeItem, editItem, pressItem, pressSchema, saveProgress, seenSchema, type WorkItemTypes } from "./writes";
-
-/** The internal entry an item's own session looks through when a task opens it. */
-export const OPEN_ENTRY = "open";
 
 /** How many times a look reads again when a newer one saved while it was reading. */
 const READS_AGAIN = 3;
@@ -51,6 +55,8 @@ const NO_SUCH_TYPE = "This app can't read that kind of work.";
 const sessionStateSchema = z.object({
   type: z.string().nullable().default(null).readonly(),
   key: z.string().nullable().default(null).readonly(),
+  /** What was said while the orchestrator's task could take no more. */
+  unheard: unheardSchema,
 });
 
 const failedSchema = z.object({ failed: z.string().min(1) });
@@ -103,7 +109,11 @@ function readerOf(type: DefinedWorkItemType, installation: WorkerInstallation): 
     inputSchema: z.object({ facts: z.unknown() }),
     outputSchema: z.object({ facts: z.unknown(), outcome: z.enum(type.outcomes as unknown as [string, ...string[]]).nullable() }),
     routes: [type.accept] as never,
-    execute: ({ facts }) => type.accept.connectInput(() => facts).connectOutput((outcome: unknown) => ({ facts: source === undefined ? null : facts, outcome })) as never,
+    execute: ({ facts }) => type.accept.connectInput(() => facts).connectOutput((answer: unknown) => {
+      // What's still missing is for an orchestrator. To a look, it's "not yet".
+      const outcome = acceptAnswer(type).parse(answer);
+      return { facts: source === undefined ? null : facts, outcome: typeof outcome === "string" ? outcome : null };
+    }) as never,
   });
   const couldNot = handler({
     name: `${type.name}-look-failed`,
@@ -139,6 +149,8 @@ const progressInputSchema = workItemRefSchema
     start: z.number().int().describe("The number the item had when you started it: its `starts`."),
     status: openStatusSchema.exclude(["proposed"]).optional(),
     plan: z.array(text).optional(),
+    milestone: text.optional().describe("One of its type's milestones."),
+    rounds: z.number().int().nonnegative().optional().describe("How many times the milestone it's at has run."),
     note: text.optional(),
     question: z.object({ text, options: z.array(text) }).nullable().optional(),
   })
@@ -169,8 +181,8 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
     resources: workItemResources,
     execute: async (looking, ctx): Promise<Looking> => {
       const record = await committedRecord(ctx, looking);
-      // A closed item with no source has nothing left to find out.
-      if (record === undefined || (!isOpen(record) && !hasSource(looking.type))) return { ...looking, done: true };
+      // With no source there's nothing to find out about a closed item, and one somebody runs is checked by its orchestrator.
+      if (record === undefined || ((!isOpen(record) || record.holder !== null) && !hasSource(looking.type))) return { ...looking, done: true };
       const principal = principalOf(ctx);
       const own = record.forUser === principal.userId;
       return { ...looking, saves: record.saves, own, session: own ? await itemSessionId(principal, looking) : null };
@@ -222,11 +234,19 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
     .doUntil((looking: Looking) => looking.done, lookOnce as never)
     .step(answer as never);
 
+  /** A turn in an item's own session: what it does first, then the run it may need. */
+  const here = (ctx: { session: { state: unknown } }): WorkItemRef => workItemRefSchema.parse(ctx.session.state);
+  const listeningResources = { ...workItemResources, ...runsResources, ...subscriptionResources } as never;
+  const pass = (name: string, inputSchema: z.ZodTypeAny, run: (input: any, ctx: Parameters<typeof itemOf>[0]) => Promise<void>) =>
+    sequencer({ name, inputSchema })
+      .step(handler({ name: `${name}-pass-on`, inputSchema, outputSchema: z.object({}), resources: listeningResources, execute: async (input, ctx) => (await run(input, ctx), {}) }))
+      .step(runsTaskBoard.drain as never);
   /** A look at the item the running session is for, whatever started the turn. */
   const lookHere = (name: string, inputSchema: z.ZodTypeAny) =>
     sequencer({ name, inputSchema })
-      .map((_input: unknown, ctx) => workItemRefSchema.parse(ctx.session.state))
-      .step(look as never);
+      .map((_input: unknown, ctx) => here(ctx))
+      .step(look as never)
+      .step(pass(`${name}-news`, z.any(), (_item, ctx) => passOn(ctx, here(ctx), [], true)) as never);
 
   const item = handler({
     name: "work-item-view",
@@ -243,6 +263,9 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
     "refused" in written ? { item: null, refused: written.refused } : { item: await itemOf(ctx, written.record, typeOf(written.record.type)) };
   const write = <TInput extends z.ZodTypeAny>(name: string, inputSchema: TInput, run: (input: z.output<TInput>, ctx: Parameters<typeof itemOf>[0]) => Promise<Written>) =>
     handler({ name, inputSchema, outputSchema: writtenSchema, resources: workItemResources, execute: async (input, ctx) => answering(ctx, await run(input, ctx)) });
+  /** Pass the user's own words to the item's orchestrator, or only the news that it changed. */
+  const say = (ctx: Parameters<typeof itemOf>[0], item: WorkItemRef, words: readonly string[]) =>
+    enterItem(ctx, item, WAKE_ENTRY, { messages: words.map((each): ItemMessage => ({ from: "user", by: principalOf(ctx).userId, text: each })) }, "work-item-message");
   /** An action only a user may use: never one of the flow's MCP tools. */
   const byHand = (block: BlockDefinition<any, any>) => ({ block, mcp: { enabled: false } });
   const user = { user: true } as const;
@@ -266,10 +289,10 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
   return defineFlow({
     kind: WORK_ITEM_FLOW,
     description: "Work items: one shared record for each piece of work, and the look that keeps it true to its source.",
-    session: { stateSchema: sessionStateSchema, createCheck },
+    session: { stateSchema: sessionStateSchema, serverOwned: ["unheard"], createCheck },
     // One turn at a time in an item's session. A Refresh runs in a one-off session, so it never waits on one.
     request: { concurrency: "queue" },
-    resources: workItemResources,
+    resources: { ...workItemResources, ...runsResources, ...subscriptionResources },
     views: { [WORK_ITEM_VIEW]: defineView({ scope: "org", block: item }) },
     // The collection is private to this package, so MCP lists none of it.
     mcp: { enabled: true, exposeResources: false },
@@ -280,16 +303,46 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
       change: changeItem,
       link: linkItem,
       progress: {
-        description: "Save how far your run is, on an item you have: its status, plan, a note, or a question for the user it's for. Refused once somebody else has it.",
-        block: write("work-item-progress", progressInputSchema, ({ type, key, start, ...progress }, ctx) => saveProgress(ctx, { type, key }, start, progress)),
+        description: "Save how far your run is, on an item you have: its status, plan, milestone and rounds, a note, or a question for the user it's for. Refused once somebody else has it.",
+        block: write("work-item-progress", progressInputSchema, ({ type, key, start, ...progress }, ctx) => saveProgress(ctx, types, { type, key }, start, progress)),
       },
       edit: byHand(write("work-item-edit", editInputSchema, ({ type, key, ...edit }, ctx) => editItem(ctx, types, user, { type, key }, edit))),
       press: byHand(write("work-item-press", pressInputSchema, ({ type, key, press, ...options }, ctx) => pressItem(ctx, types, user, { type, key }, press, options))),
+      answer: byHand(
+        write("work-item-answer-question", workItemRefSchema.extend({ number: z.number().int(), answer: text, note: text.optional() }).strict(), async ({ number, answer: said, note: more, ...item }, ctx) => {
+          const { written, forModel } = await answerItem(ctx, types, item, number, said, more);
+          if (!("refused" in written)) await say(ctx, item, forModel ? [more === undefined ? said : `${said}: ${more}`] : []);
+          return written;
+        }),
+      ),
+      message: byHand(
+        write("work-item-message", workItemRefSchema.extend({ text }).strict(), async ({ text: said, ...item }, ctx) => {
+          const record = await savedRecord(ctx, item);
+          if (record === undefined) return { refused: `There's no ${item.type} "${item.key}".` };
+          if (record.holder === null) return { refused: isOpen(record) ? "It isn't running. Start it first." : "It's closed." };
+          if (record.holder !== principalOf(ctx).userId) return { refused: `${record.holder} runs it. You can ask them, or take it over.` };
+          await say(ctx, item, [said]);
+          return { record };
+        }),
+      ),
       close: byHand(write("work-item-close", workItemRefSchema.extend({ outcome: text }).strict(), ({ outcome, ...item }, ctx) => closeItem(ctx, types, item, outcome))),
     },
     internal: {
       actions: {
         [OPEN_ENTRY]: { block: lookHere("work-item-open", z.object({})) },
+        // News waits for the turn before it, a slow look included, and is never turned away.
+        [WAKE_ENTRY]: { block: pass("work-item-wake", wakeInputSchema, ({ messages }, ctx) => passOn(ctx, here(ctx), messages, true)), concurrency: "defer" },
+        [FILED_ENTRY]: {
+          block: pass("work-item-filed", ownersAnswerSchema, async ({ line, filed, refused }, ctx) => {
+            await saveFiling(ctx, here(ctx), line, filed !== undefined ? { ...filed, by: principalOf(ctx).userId } : { refused: refused ?? "No reason was given." });
+            await passOn(ctx, here(ctx), [], true);
+          }),
+          concurrency: "defer",
+        },
+        onTaskSettled: taskSettledEntry({
+          block: pass("work-item-run-ended", z.any(), ({ taskId, ending, error }: TaskSettledInput, ctx) => runEnded(ctx, here(ctx), taskId, ending, error)),
+          concurrency: "defer",
+        }),
         onMessageReceived: {
           // The message's words land nowhere: they're someone else's, and the look reads the source.
           // So anyone's may wake it (`hearsOutside`): the turn has no model for them to reach.

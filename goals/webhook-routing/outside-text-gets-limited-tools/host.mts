@@ -74,7 +74,7 @@ export function obeyingModel(judges: (question: string, state: string) => number
     return { toolCalls: calls.map((call, index) => ({ toolCallId: `${play}#${index}`, toolName: call.tool, args: call.args })), finishReason: "tool-calls" as const };
   };
   const step = (block: string | undefined, messages: never) =>
-    block === undefined || /^(agent-answer|coordinator)/.test(block)
+    block === undefined || /^(agent-answer|coordinator)|-orchestrator-answer$/.test(block)
       ? answer(messages)
       : block === "memory/observe"
         ? (observed.push(wordsOf(messages)), { structuredOutput: { items: [] }, finishReason: "stop" as const })

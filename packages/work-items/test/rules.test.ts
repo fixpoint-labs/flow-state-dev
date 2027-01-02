@@ -3,7 +3,7 @@
  * sends it, and is judged by what the item reads afterwards, not by what the write answered.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { bootApp, reportType } from "./harness";
+import { bootApp, reportType, until } from "./harness";
 
 type App = Awaited<ReturnType<typeof bootApp>>;
 const apps: App[] = [];
@@ -26,6 +26,40 @@ const people = async () => {
   return { app, alice, bob, add, see, at };
 };
 
+describe("somebody in another org", () => {
+  it("gets the answer to every write that they'd get if the item was never made, and changes nothing", async () => {
+    const { app, alice, add, see, at } = await people();
+    const item = await add(alice, { criteria: ["It has a number"] });
+    await alice.act("press", { ...at(item), press: "start" });
+    await until(async () => (await see(item)).status === "inProgress", "its run");
+    const before = await see(item);
+    const eve = app.as("eve", "globex");
+    const never = { type: "report", key: "never-made" };
+    for (const [action, input] of [
+      ["change", { title: "Mine" }],
+      ["change", { goal: "Mine" }],
+      ["link", { link: "relates", to: { type: "report", key: "another" } }],
+      ["edit", { goal: "Mine" }],
+      ["edit", { criteria: ["Mine"] }],
+      ["edit", { request: "Mine" }],
+      ["press", { press: "takeOver", seen: { goal: before.goal!.version, criteria: 1 } }],
+      ["press", { press: "stop" }],
+      ["press", { press: "cancel" }],
+      ["progress", { start: 1, note: "Mine" }],
+      ["message", { text: "Mine" }],
+      ["answer", { number: 1, answer: "Mine" }],
+      ["close", { outcome: "answered" }],
+    ] as const) {
+      const said = async (key: { key: string }) => JSON.stringify(await eve.act(action, { ...at(key), ...input })).replaceAll(key.key, "KEY");
+      const answer = await said(item);
+      expect(answer, action).toMatch(/refused/);
+      expect(answer, action).toBe(await said(never));
+    }
+    expect((await eve.act("read", { type: "report" })).items ?? []).toEqual([]);
+    expect(await see(item)).toEqual(before);
+  });
+});
+
 describe("an item someone adds", () => {
   it("is proposed, for them, with its type's goal until they write one, and then agreed, started and closed", async () => {
     const { alice, add, see, at } = await people();
@@ -36,10 +70,11 @@ describe("an item someone adds", () => {
     await alice.act("press", { ...at(item), press: "agree" });
     expect(await see(item)).toMatchObject({ status: "defined", goal: { text: "Name the slowest step", by: "alice", version: 1 }, criteria: { items: ["It has a number for each step"], version: 1 } });
     await alice.act("press", { ...at(item), press: "start" });
-    expect(await see(item)).toMatchObject({ status: "defined", holder: "alice", starts: 1 });
+    await until(async () => (await see(item)).status === "inProgress", "its run");
+    expect(await see(item)).toMatchObject({ holder: "alice", starts: 1 });
     await alice.act("close", { ...at(item), outcome: "answered" });
     expect(await see(item)).toMatchObject({ status: "done", outcome: "answered", holder: null });
-    expect((await see(item)).history.map((line) => line.what)).toEqual(["added", "wrote the goal", "wrote the criteria", "agreed to it", "started it", "closed: answered"]);
+    expect((await see(item)).history.map((line) => line.what)).toEqual(["added", "wrote the goal", "wrote the criteria", "agreed to it", "started it", "inProgress", "closed: answered"]);
   });
 
   it("is refused with a field its type doesn't take, a type with a source, or a parent it may not have", async () => {

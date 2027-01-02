@@ -22,6 +22,25 @@ export type LookAnswer<TFacts = unknown> = { facts: TFacts } | { failed: string 
 /** A type's `look` block: {@link LookInput} in, {@link LookAnswer} out. */
 export type LookBlock = BlockDefinition<any, any>;
 
+/** A block, or a function that builds it from Workforce's installation, for one that files a hired worker's task or listens to something. */
+export type Built = BlockDefinition<any, any> | ((installation: WorkerInstallation) => BlockDefinition<any, any>);
+
+/** The work of a step, and how anyone can tell it's done. Leave `judge` out and it's done once the act did something. */
+export interface StepConfig {
+  /** `milestoneInputSchema` in, `actOutputSchema` out: `planOutputSchema` for a plan. */
+  readonly act?: Built;
+  /** `milestoneInputSchema` in, `judgementSchema` out. It runs each time something happens, so it can also pass what nobody here did. */
+  readonly judge?: Built;
+}
+
+/** One milestone. */
+export interface MilestoneConfig extends StepConfig {
+  /** How many times its act may run. {@link DEFAULT_ROUNDS} when left out. */
+  readonly rounds?: number;
+  /** What happens when that's used up and it still isn't met: the user is asked, which is the default, the next milestone starts with this one still open, or a block says which (`milestoneInputSchema` in, `afterRoundsSchema` out). */
+  readonly afterRounds?: "ask" | "moveOn" | Built;
+}
+
 /** What {@link defineWorkItemType} takes. */
 export interface WorkItemTypeConfig<TFacts extends z.ZodTypeAny = z.ZodTypeAny, TOutcome extends string = string> {
   /** Lower-case words joined by dashes. Part of every item's stored id, so it never changes. */
@@ -47,9 +66,18 @@ export interface WorkItemTypeConfig<TFacts extends z.ZodTypeAny = z.ZodTypeAny, 
   readonly look?: LookBlock | ((installation: WorkerInstallation) => LookBlock);
   /**
    * Facts in, or the item itself for a type with no source. One of `outcomes` out, or null for "not
-   * yet". For a type with a source, null after an outcome opens the item again.
+   * yet", or `{ notYet }` with what's missing: once every milestone is done, that sends the item
+   * back to its plan. For a type with a source, null after an outcome opens the item again.
    */
   readonly accept: BlockDefinition<any, any>;
+  /** What its orchestrator should know when a user talks to it. */
+  readonly instructions?: string;
+  /** How an agreed item gets its plan. Left out: it goes straight to its milestones. */
+  readonly plan?: StepConfig;
+  /** The way from started to finished, in this order. The item is read again at each step, so its milestone is never the run's to keep. */
+  readonly milestones?: Readonly<Record<string, MilestoneConfig>>;
+  /** What its orchestrator can do for a user who talks to it, beside the tools every orchestrator has. A plain list, never a function. */
+  readonly tools?: readonly BlockDefinition<any, any>[];
 }
 
 /** A checked type, as {@link defineWorkItemType} returns it. */
@@ -60,6 +88,30 @@ export type DefinedWorkItemType<TFacts extends z.ZodTypeAny = z.ZodTypeAny, TOut
 /** Whether `type` reads an outside source, which then decides when its items close. */
 export const readsSource = (type: DefinedWorkItemType): type is DefinedWorkItemType & Required<Pick<WorkItemTypeConfig, "facts" | "look">> =>
   type.look !== undefined && type.facts !== undefined;
+
+/** How many times a milestone may run when its type doesn't say. */
+export const DEFAULT_ROUNDS = 10;
+/** The name the plan's rounds are kept under, so no milestone may take it. */
+export const PLAN = "plan";
+
+/** What's wrong with a type's milestones, or nothing. */
+function problemsOf({ plan, milestones, tools }: WorkItemTypeConfig<any, any>): string[] {
+  const problems: string[] = [];
+  if (tools !== undefined && !Array.isArray(tools)) problems.push("`tools` is a plain list of blocks, never a function: what they store has to be known when the app starts");
+  if (plan !== undefined && plan.act === undefined) problems.push("its plan has no `act` to write it");
+  if (milestones !== undefined && Object.keys(milestones).length === 0) problems.push("its `milestones` are none: leave them out instead");
+  for (const [name, { act, judge, rounds, afterRounds }] of Object.entries(milestones ?? {})) {
+    const at = `milestone "${name}"`;
+    if (name === PLAN) problems.push(`${at} is the plan's own name`);
+    // Object keys that look like numbers come first, whatever order they were written in.
+    if (/^\d+$/.test(name)) problems.push(`${at} looks like a number, which would change the order`);
+    if (act === undefined && judge === undefined) problems.push(`${at} has neither an act nor a judge`);
+    if (act === undefined && (rounds !== undefined || afterRounds !== undefined)) problems.push(`${at} counts rounds, and has no act to run again`);
+    if (rounds !== undefined && (!Number.isInteger(rounds) || rounds < 1)) problems.push(`${at} has ${rounds} rounds; it takes a whole number, 1 or more`);
+    if (typeof afterRounds === "string" && afterRounds !== "ask" && afterRounds !== "moveOn") problems.push(`${at} has \`afterRounds: "${afterRounds as string}"\`; it takes "ask", "moveOn" or a block`);
+  }
+  return problems;
+}
 
 const TYPE_NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 
@@ -72,7 +124,8 @@ export const isWorkItemType = (value: unknown): value is DefinedWorkItemType => 
  * Define a kind of work.
  *
  * @throws Error when the name isn't lower-case words joined by dashes, the outcomes are none or
- *   name `cancelled`, or it has only one of `facts` and `look`.
+ *   name `cancelled`, it has only one of `facts` and `look`, or its plan, a milestone or its tools
+ *   can't work as they're written.
  */
 export function defineWorkItemType<TFacts extends z.ZodTypeAny, const TOutcome extends string>(
   config: WorkItemTypeConfig<TFacts, TOutcome>,
@@ -84,6 +137,8 @@ export function defineWorkItemType<TFacts extends z.ZodTypeAny, const TOutcome e
   if (config.outcomes.length === 0) refuse("it has no outcomes, so its items could never close");
   if ((config.outcomes as readonly string[]).includes("cancelled")) refuse("`cancelled` is built in, so it can't be one of the outcomes");
   if ((config.facts === undefined) !== (config.look === undefined)) refuse("`facts` and `look` go together: one says what the other reads");
+  const problems = problemsOf(config);
+  if (problems.length > 0) refuse(problems.join("; "));
   const type = Object.freeze({ ...config });
   defined.add(type);
   return type;

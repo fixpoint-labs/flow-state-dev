@@ -499,7 +499,7 @@ export const ENTRIES = [
   {
     term: "Workgroup",
     means:
-      "A message board a workstream opens for the owner's workers it names, fixed when it opens: `workgroup:<the workstream's session id>`, one per workstream. Each member works in a session of its own on it; a tell or `askSession` to another member there goes on its board, and a task for a member names it as `target`, so it runs in the member's session there. Not a team (a group of workers in files) and not a project.",
+      "A message board a milestone's act opens for the owner's workers it names, fixed when it opens: `workgroup:<the opening session's id>`, one per work item its user runs. Each member works in a session of its own on it; a tell or `askSession` to another member there goes on its board, and a task for a member names it as `target`, so it runs in the member's session there. Not a team (a group of workers in files) and not a project.",
     decision: "FIX-3311 (epic FIX-3307): the owner's answer to teammates' sessions filling up",
     published: false,
     retires: [],
@@ -831,14 +831,6 @@ export const ENTRIES = [
   },
   { term: "Project", means: "A body of work, private to you or shared with your org.", decision: "Projects vocabulary (`@flow-state-dev/projects`; FIX-3312 moved it out of Workforce)", published: true, retires: [] },
   {
-    term: "Workstream",
-    means:
-      "Work that runs in milestones to a checked done: one session of the workstreams kit's flow, opened by key from an app's own event, with a progress entry anyone in the organization reads and only its owner writes. Not a task, and not an area of a project.",
-    decision: "FIX-3309 (epic FIX-3307 ER-9): rewritten for the workstreams kit; Workforce's project workstreams are gone (FIX-3310)",
-    published: true,
-    retires: [],
-  },
-  {
     term: "Work item",
     means:
       "The one shared record of a piece of work: what it's for, how far it is, who has it and what it waits on. Anyone in the organization reads it, and it outlives the tasks and sessions that work on it. One that follows a source outside, such as a pull request, closes only when its source says so; any other closes when a person or its type's check says it's done. Not a task, which is work someone is asked to do, and not a stream item.",
@@ -865,28 +857,28 @@ export const ENTRIES = [
   {
     term: "Orchestrator",
     means:
-      "The run that takes one work item to its end for its holder. It may change its own item and the ones directly under it, and asks about any other. Not a coordinator, which is a worker that keeps a board of tasks.",
+      "The run that takes one work item from its plan to its end for its holder: it runs each milestone's act and judge, and answers whoever writes to it. Where the item is stays on the item. It may change its own item and the ones directly under it, and asks about any other. Not a coordinator, which is a worker that keeps a board of tasks.",
     decision: "Epic FIX-3435; its limit, FIX-3535",
     published: false,
     retires: [],
   },
   {
     term: "Milestone",
-    means: "One step of a work item or of a workstream, named for what it achieves: an `act` block that does its work and a `judge` block that says what came of it. They run in key order. Not Linear's or GitHub's milestone.",
+    means: "One step of a work item, named for what it achieves: an `act` block that does its work and a `judge` block that says what came of it. They run in key order. Not Linear's or GitHub's milestone.",
     decision: "FIX-3309 (epic FIX-3307 ER-9): milestone, not phase (the owner, 2026-12-16)",
     published: false,
     retires: [],
   },
   {
     term: "Verdict",
-    means: "What a judge returns: a name the milestone's `verdicts` maps to where the work goes next (`next`, `done`, `end`, or another milestone), or the built-in `wait` and `ask`. `end` ends it not done. The same word as `goalSeekLoop`'s judge returns.",
-    decision: "FIX-3309 (epic FIX-3307 ER-9); `end`, FIX-3315",
+    means: "What a judge returns: `met`, `notYet` or `cantBeMet`, with the reason. Moving on from a milestone that wasn't met is never written as met. The same word as `goalSeekLoop`'s judge returns.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9); its three names, FIX-3536",
     published: false,
     retires: [],
   },
   {
     term: "Judge",
-    means: "The block that reads a milestone's work, and the event that started the turn, and returns a verdict. A workstream is done only on a judge's verdict or the person's answer. The same word as `goalSeekLoop`'s.",
+    means: "The block that reads a milestone's work and returns a verdict. The same word as `goalSeekLoop`'s.",
     decision: "FIX-3309 (epic FIX-3307 ER-9)",
     published: false,
     retires: [],
@@ -1084,7 +1076,7 @@ export const ENTRIES = [
   {
     term: "Mode",
     means: "A name for how a coding run is told what to do and when it counts as done (`ModeSpec`: `name`, `instructions`, `doneWhen`). A harness manager runs one; a run's key, branch and checkout end in its name. A coding task names the mode it runs (`mode`, one the app registered, the app's `defaultMode` when it names none), checked at filing. Not a stage of a task on a board.",
-    decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays unused (a workstream's step is a milestone, FIX-3307 ER-9); FIX-2878 (a task names its mode)",
+    decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays unused (a work item's step is a milestone, FIX-3307 ER-9); FIX-2878 (a task names its mode)",
     // Code and goals only: the published pages and READMEs that still name the old type are rewritten at
     // release (`/release-docs`), and a changeset names the old names to say what replaced them.
     retires: [

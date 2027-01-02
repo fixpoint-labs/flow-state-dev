@@ -269,7 +269,7 @@ export function messageReceivedEntry(options: {
   /**
    * `false`: the message lands as no items, so its words reach neither the session's history nor
    * an app; the turn still hears it. For a session whose turn only needs that it came, such as a
-   * workstream's, which hears any sender and whose judges read the source instead.
+   * work item's, which hears any sender and whose judges read the source instead.
    */
   readonly landsWords?: false;
   // FIX-2686.

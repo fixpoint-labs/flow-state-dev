@@ -40,7 +40,7 @@ const record = (over: Partial<WorkItem<PullRequestFacts>> = {}, n = 7): WorkItem
   facts: facts(),
   lookedAt: minutesAgo(2),
   lookFailed: null,
-  title: null, goal: null, proposedGoal: null, criteria: null, priority: null, fields: {}, plan: null, milestone: null, rounds: {}, note: null, question: null,
+  title: null, goal: null, proposedGoal: null, criteria: null, priority: null, fields: {}, plan: null, milestone: null, rounds: {}, judged: null, movedOn: {}, filed: {}, note: null, question: null,
   holder: null, starts: 0, cancelled: null, requests: [], links: [], linkedFrom: [], blocked: false, history: [],
   ...over,
 });

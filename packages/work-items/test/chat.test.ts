@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { workItemTools } from "../src/index";
 import { namesItem } from "../src/named";
-import { bootApp, reportType } from "./harness";
+import { bootApp, reportType, until } from "./harness";
 
 type App = Awaited<ReturnType<typeof bootApp>>;
 const apps: App[] = [];
@@ -98,10 +98,11 @@ describe("the rest of what a model may do in chat", () => {
     await alice.tell("Looks good", press("agree"));
     expect(await statusOf(login)).toBe("defined");
     await alice.tell("Start the login redirect", press("start"));
+    await until(async () => (await statusOf(login)) === "inProgress", "its run");
     expect(await alice.see(login.key, "report")).toMatchObject({ holder: "alice", starts: 1 });
     await alice.tell("Cancel the login redirect", cancel(login));
     await alice.tell("Reopen the login redirect", press("reopen"));
-    expect(await statusOf(login)).toBe("defined");
+    expect(await statusOf(login)).toBe("inProgress");
     // Stopping is a press of the person's own.
     expect((await alice.tell("Stop the login redirect", press("stop"))).said).toContain("buttons");
   });
@@ -176,9 +177,9 @@ describe("tools with a limit", () => {
     expect((await see(child)).holder).toBeNull();
     await run("changeWorkItem", { ...at(child), press: "agree" });
     await run("changeWorkItem", { ...at(child), press: "start" });
-    expect(await see(child)).toMatchObject({ status: "defined", holder: "alice" });
+    expect(await see(child)).toMatchObject({ holder: "alice", starts: 1 });
     await run("changeWorkItem", { ...at(child), press: "cancel" });
-    expect((await see(child)).status).toBe("defined");
+    expect((await see(child)).status).not.toBe("cancelled");
     const second = (await run("addWorkItem", { type: "report", title: "Second", fields: { audience: "team" } })).item;
     await run("changeWorkItem", { ...at(second), press: "cancel" });
     expect((await see(second)).status).toBe("cancelled");

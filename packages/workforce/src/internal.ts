@@ -22,3 +22,8 @@ export { typedMessageOf } from "./standing-rules/user-turn-read";
 export { MAX_JUDGED_MESSAGE, ownWordQuestions, quotedMessage, whyNotTheirWord } from "./standing-rules/own-word";
 // The one digest derived ids use, for a kit that derives a session id of its own.
 export { sha256Hex } from "./sha256-hex";
+// FIX-3536: a hired worker's task filed for something that outlives the filing, such as a work item,
+// and a message to a worker from a flow that runs none.
+export { fileForOwner, ownersAnswerSchema, type ForOwner } from "./conversation-board/task-for-owner";
+export { messageWorkerAsService } from "./messages/send-message";
+export { newMessageId, workerMessagesResources } from "./messages/message-log";

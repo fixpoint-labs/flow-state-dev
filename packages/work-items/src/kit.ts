@@ -4,21 +4,40 @@
  * `workItems()` goes in an app's list of kits, beside `workforce()`, which it needs: only Workforce
  * knows how a message reaches a session. Another kit adds a kind of work through the `types` slot.
  */
-import { defineKit, defineMixin, slot } from "@flow-state-dev/core";
-import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
+import { defineKit, defineMixin, handler, slot } from "@flow-state-dev/core";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
+import { taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration/internal";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { z } from "zod";
-import { OPEN_ENTRY, workItemFlow } from "./flow";
+import { TASK_LINK, taskLinkKey, type WorkItemTaskLink } from "./filing";
+import { workItemFlow } from "./flow";
 import { WORK_ITEM_FLOW } from "./names";
-import { itemId, itemSessionId, makeOrFind, principalOf, workItemRefSchema, workItemResources, type WorkItemRef } from "./record";
+import { orchestratorFlow } from "./orchestrator";
+import { makeOrFind, principalOf, refOfId, workItemRefSchema, workItemResources, type WorkItemRef } from "./record";
+import { ORCHESTRATOR_FLOW } from "./runs";
 import { workItemTools } from "./tools";
 import { isWorkItemType, type DefinedWorkItemType } from "./type";
+import { enterItem, OPEN_ENTRY, WAKE_ENTRY } from "./wake";
 
 /** The mixin a worker picks the four tools through, in its file: `mixins: { workItems: [tools] }`. */
 const WORK_ITEMS_MIXIN = "workItems";
+
+/** A hired worker's task ended: the item it was filed for hears that, so its orchestrator reads the task and goes on. */
+const tellItsItem = handler({
+  name: "work-item-task-ended",
+  inputSchema: taskSettledHook.inputSchema,
+  execute: async ({ task }: TaskSettledValue, ctx) => {
+    for (const [key, link] of Object.entries(task.metadata ?? {})) {
+      if (!key.startsWith(TASK_LINK) || link !== ("for" satisfies WorkItemTaskLink)) continue;
+      const item = workItemRefSchema.safeParse(refOfId(key.slice(TASK_LINK.length)));
+      // A wake that fails doesn't keep the ending owed: whatever wakes the item next reads its tasks again.
+      if (item.success) await enterItem(ctx, item.data, WAKE_ENTRY, { messages: [] }, "work-item-task-ended").catch((error: unknown) => console.warn(`[work-items] task ${task.id} ended, and its item wasn't told: ${errorText(error)}`));
+    }
+    return {};
+  },
+});
 
 /**
  * The work items kit. It also hands out the four item tools, for every item: a worker has them when
@@ -31,6 +50,10 @@ export const workItems = defineKit({
     .object({
       /** The model that reads what a user typed, before a model starts, cancels or reopens an item for them: one model id, as an evaluator takes. Left out, those are only the user's buttons. */
       judgeModel: z.string().min(1).optional(),
+      /** The model that answers whoever writes to an item's orchestrator. Its steps use whatever their own blocks say. */
+      model: z.string().min(1).default("intent/chat"),
+      /** The worker, by id, that an orchestrator writes to about another item when nobody runs that one: the worker your users talk to most. Left out, it tells its user. */
+      contact: z.string().min(1).optional(),
     })
     .strict(),
   slots: {
@@ -41,25 +64,20 @@ export const workItems = defineKit({
     for (const [name, type] of Object.entries(slots.types)) {
       if (type.name !== name) throw new Error(`work items: the type "${type.name}" is filled under "${name}". Fill it under its own name.`);
     }
-    const { judgeModel } = config;
-    const tools = workItemTools({ types: slots.types, ...(judgeModel === undefined ? {} : { judgeModel }) });
+    const { judgeModel, model, contact } = config;
+    const judging = judgeModel === undefined ? {} : { judgeModel };
+    const tools = workItemTools({ types: slots.types, ...judging });
     return {
-      [workforce.slots.flows]: { [WORK_ITEM_FLOW]: (installation: WorkerInstallation) => [workItemFlow(slots.types, installation, judgeModel)] },
+      [workforce.slots.flows]: {
+        [WORK_ITEM_FLOW]: (installation: WorkerInstallation) => [workItemFlow(slots.types, installation, judgeModel)],
+        [ORCHESTRATOR_FLOW]: (installation: WorkerInstallation) => [orchestratorFlow({ types: slots.types, installation, model, ...judging, ...(contact === undefined ? {} : { contact }) })],
+      },
+      [workforce.slots.hooks.taskSettled]: [tellItsItem],
       [workforce.slots.uses]: [defineMixin({ name: WORK_ITEMS_MIXIN, resources: workItemResources, presets: { tools: { tools: [...tools] } } })],
     };
   },
   install: () => ({ flows: [] }),
 });
-
-/** How a task and an item belong together: it's `for` the item, `opened` it, or `workedOn` it. */
-type WorkItemTaskLink = "for" | "opened" | "workedOn";
-
-/**
- * A task's link to an item, as what to put in the task's `metadata`. One key for each item, so two
- * links never overwrite each other. It points at the item and proves nothing: a model can edit a
- * task's details, so nobody may do more because of one.
- */
-const workItemTaskLink = (item: WorkItemRef, link: WorkItemTaskLink): Record<string, WorkItemTaskLink> => ({ [`workItem:${itemId(item)}`]: link });
 
 /** The task a run works, for {@link openWorkItem} to link to the item. */
 export interface OpeningTask {
@@ -87,17 +105,9 @@ export async function openWorkItem(ctx: BlockContext, item: WorkItemRef, task?: 
   const principal = principalOf(ctx);
   const record = await makeOrFind(ctx, { type, key }, principal.userId, task?.id ?? null);
   // Only a pointer, so an item never goes unfollowed for the want of one.
-  await task?.patchMetadata(workItemTaskLink({ type, key }, record.added?.task === task.id ? "opened" : "workedOn")).catch((error: unknown) => {
+  await task?.patchMetadata({ [taskLinkKey({ type, key })]: (record.added?.task === task.id ? "opened" : "workedOn") satisfies WorkItemTaskLink }).catch((error: unknown) => {
     console.warn(`[work-items] task ${task.id} doesn't say which ${type} it's about: ${errorText(error)}`);
   });
   if (record.forUser !== principal.userId) return;
-  const sent = await dispatchThroughSeam(ctx, {
-    type: "internal",
-    action: OPEN_ENTRY,
-    flowKind: WORK_ITEM_FLOW,
-    session: { id: await itemSessionId(principal, { type, key }), state: { type, key } },
-    payload: {},
-    from: "open-work-item",
-  });
-  if (!sent.ok) throw new Error(`the ${type} "${key}" isn't followed: ${sent.refused}: ${sent.detail}`);
+  await enterItem(ctx, { type, key }, OPEN_ENTRY, {}, "open-work-item");
 }

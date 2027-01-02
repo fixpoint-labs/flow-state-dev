@@ -14,7 +14,7 @@
 **Model:** n/a. The coder is scripted, and the model answers every call with the same word.
 **Run:** `pnpm tsx goals/work-items/a-pull-request-closes-only-when-github-says/run.mts` (unset `FSDEV_*` first). About ten minutes. It needs Workstation's packages built.
 **Controls:**
-- `GOAL_CONTROL=follow-names-task` (legs a to c): the item's follow names the task that recorded the pull request, as the old workstream's did, so cancelling the task ends it. Must fail `c:check-arrived`.
+- `GOAL_CONTROL=follow-names-task` (legs a to c): the item's follow names the task that recorded the pull request, as before work items, so cancelling the task ends it. Must fail `c:check-arrived`.
 - `GOAL_CONTROL=never-after-close` (leg d): the item's follow is refused once it has heard a close, as the task's own is. Must fail `d:check-arrived`.
 
 ## Verdict log

@@ -1,12 +1,11 @@
 /**
- * Goal check for FIX-3311: in Workstation, on a real model, a workstream's act opens a workgroup of
+ * Goal check for FIX-3311: in Workstation, on a real model, a work item's act opens a workgroup of
  * writer, researcher and reviewer, and its members talk on one message board of their own, each
  * in a session of its own for it, and none of their long sessions gains any of it. See goal.md for
  * the contract.
  *
- * The lab serves its own config (`lab.config.mts`): the workstreams kit with one fixture
- * workstream, whose act opens the workgroup and starts it with a task for writer, filed by chief of
- * staff; and a flow whose `open` opens that workstream by key. Writer's task tells researcher a
+ * The lab serves its own config (`lab.config.mts`): a work item type whose one milestone opens the
+ * workgroup and starts it with a task for writer, filed by chief of staff. Writer's task tells researcher a
  * launch date drawn per run and files reviewer a task naming the workgroup; researcher, woken in
  * its workgroup session, asks reviewer for a budget drawn per run. Graded on the message log, the
  * sessions on the board, each session's requests and the worker sessions view, never a tool's
@@ -22,6 +21,8 @@ import { randomInt } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
+import { oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { workItemView } from "@flow-state-dev/work-items/browser";
 import { createWorkforceClient, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, workerSessionsViewRef } from "@flow-state-dev/workforce/browser";
 import { goal } from "../../lib/goal.mts";
 import { loadFixture, repoPath, stopProcessGroup } from "../../lib/index.mts";
@@ -140,16 +141,21 @@ await goal("workstation-lab › a workgroup talks on its own board", { model: "t
     const longs = new Map<string, string>();
     for (const worker of MEMBERS) longs.set(worker, (await team.ensureWorkerSession({ worker })).id);
 
-    // ---- the app's event opens the workstream; its act opens the workgroup ----------------------
-    const opener = (await me.flow("goal-launch").createSession({})) as { id: string };
-    await me.flow("goal-launch").send("open", { key: `launch-${randomInt(0, 1e9)}` }, { sessionId: opener.id });
+    // ---- the item is started; its orchestrator's act opens the workgroup ------------------------
+    const act = async (action: string, input: unknown) => {
+      const settled = await (await me.flow("work-item").send(action, input, { sessionId: oneOffSessionId() })).result({ timeoutMs: 60_000 });
+      const output = settled.output as { item?: { key: string }; refused?: string };
+      if (output?.item == null) throw new Error(`setup: ${action}: ${JSON.stringify(output?.refused ?? settled.error)}`);
+      return output.item;
+    };
+    const { key } = await act("add", { type: "launch", title: "The launch" });
+    await act("press", { type: "launch", key, press: "start" });
     check("settled", await quiet(me), `still working after ${STEP_MS / 60_000} minutes`);
 
-    // The workgroup's board is named for its workstream, so it is known whatever the members did.
-    const [opened] = (await me.sessions.requests(opener.id, { limit: 5, includeResultOutput: true })) as Array<{ result?: { output?: { sessionId?: string } } }>;
-    const workstream = opened?.result?.output?.sessionId;
-    if (workstream === undefined) throw new Error("setup: `open` returned no workstream");
-    const board = `workgroup:${workstream}`;
+    // The workgroup's board is named for the session that opened it, so it is known whatever the members did.
+    const { value: item } = await me.view(workItemView(), { type: "launch", key });
+    const board = item?.history.map(({ what }) => /opened (workgroup:\S+)/.exec(what)?.[1]).find((found) => found !== undefined);
+    if (board === undefined) throw new Error(`setup: the item never opened its workgroup: ${JSON.stringify(item)}`);
     const on = new Map<string, string>();
     for (const worker of MEMBERS) {
       const session = await team.findWorkerSession({ worker, messageBoardId: board });

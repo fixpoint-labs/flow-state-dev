@@ -2,13 +2,13 @@
 
 **Issue:** FIX-3311 (the FIX-3307 epic)
 
-**Outcome:** In Workstation, on a real model, a workstream's act opens a workgroup of writer, researcher and reviewer, and its members talk on one message board of their own. Each member works in a session of its own for the workgroup: a tell, a question and its answer, and a task filed for a member all land there. None of their long sessions gains any of it.
+**Outcome:** In Workstation, on a real model, a work item's act opens a workgroup of writer, researcher and reviewer, and its members talk on one message board of their own. Each member works in a session of its own for the workgroup: a tell, a question and its answer, and a task filed for a member all land there. None of their long sessions gains any of it.
 
 **Input:** synthetic, `fixtures/input.json`. Each run draws a launch date (`notes/launch.md`), a packaging vendor (`notes/vendor.md`) and a packaging budget (`notes/budget.md`), committed to a fresh working folder. **Held out**: no prompt, worker file or tool text names a date, a vendor or a budget. The kickoff names the tools to use (`tell`, `askSession`, a task's `target`), not what they carry.
 
-**Signal:** Workstation served over a fresh folder with the goal's `lab.config.mts` (the workstreams kit with one fixture workstream, and a flow whose `open` opens it by key, as an app's event would), driven over HTTP. The act calls `openWorkgroup` and starts the workgroup with a task for writer, filed by chief of staff.
+**Signal:** Workstation served over a fresh folder with the goal's `lab.config.mts` (a work item type, `launch`, with one milestone), driven by adding an item and starting it, all over HTTP. The act calls `openWorkgroup` and starts the workgroup with a task for writer, filed by chief of staff.
 
-- **One board with three members:** every message a member sends another from its workgroup session is on the workstream's one `workgroup:` board, and each member has a session on it. Chief of staff filed the first task from its own session and hears it settle there; if it then messages a member itself, what follows belongs on a pair's board and isn't graded.
+- **One board with three members:** every message a member sends another from its workgroup session is on the one `workgroup:` board the item opened, and each member has a session on it. Chief of staff filed the first task from its own session and hears it settle there; if it then messages a member itself, what follows belongs on a pair's board and isn't graded.
 - **Writer's tell:** a message from writer to researcher states the date.
 - **Researcher's ask:** researcher puts a question to reviewer, from researcher's own workgroup session; **reviewer's answer** states the budget. All three are on the workgroup's board.
 - **Researcher's turn** in its workgroup session states the date or the budget.
@@ -40,3 +40,4 @@ Who may ask whom from which turn (a workgroup turn may ask unless it answers a w
 | 2026-12-22 | FIX-3311 branch | lab default | PASS, three runs | Every message sent from the workgroup's sessions on its one board; researcher asked reviewer there and the answer stated the budget |
 | 2026-12-22 | FIX-3311 branch | lab default | control `no-workgroup`: `board` red | `sessions`, `tell`, `ask` and `answer` red with it; `answer` was then missing from the control's allowed set, and is added |
 | 2026-12-22 | main at d53fda2db2, `long-sessions` allowed in the control | lab default | control `no-workgroup`: held, three runs | `board`, `sessions`, `ask` and `tell` red; `long-sessions` stayed green in these three. It went red in two earlier runs, whose stores show the message to researcher's long session described under Controls |
+| 2027-01-01 | FIX-3536, before its PR: the workgroup is opened by a work item's act | lab default | PASS | The members' messages all on the one board the item opened |

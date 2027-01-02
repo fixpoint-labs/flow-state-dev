@@ -1,10 +1,12 @@
 /** What the kit and a type refuse before the app starts, and that a browser can import what's meant for it. */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { handler } from "@flow-state-dev/core";
 import { createFlowState, inMemoryStores } from "@flow-state-dev/engine";
 import { findNodeBuiltinsFromEntry } from "@flow-state-dev/testing/bundle";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { defineWorkItemType, workItems } from "../src/index";
 import { bootApp, changeType } from "./harness";
 
@@ -17,6 +19,20 @@ describe("a work item type", () => {
   it("refuses no outcomes, and one named `cancelled`", () => {
     expect(() => defineWorkItemType({ ...change, outcomes: [] as never })).toThrow(/no outcomes/);
     expect(() => defineWorkItemType({ ...change, outcomes: ["merged", "cancelled"] })).toThrow(/built in/);
+  });
+  const act = handler({ name: "setup-act", inputSchema: z.any(), outputSchema: z.any(), execute: () => null });
+  it.each([
+    ["tools behind a function, which would hide what they store", { tools: () => [] }, /plain list/],
+    ["a plan nobody writes", { plan: { judge: act } }, /no `act` to write it/],
+    ["an empty list of milestones", { milestones: {} }, /leave them out/],
+    ["a milestone under the plan's name", { milestones: { plan: { act } } }, /plan's own name/],
+    ["a name that looks like a number, which would move it to the front", { milestones: { draft: { act }, 2: { act } } }, /"2" looks like a number/],
+    ["a milestone that nothing does or checks", { milestones: { draft: {} } }, /neither an act nor a judge/],
+    ["rounds with nothing to run again", { milestones: { draft: { judge: act, rounds: 2 } } }, /no act to run again/],
+    ["no rounds", { milestones: { draft: { act, rounds: 0 } } }, /1 or more/],
+    ["another word for what follows the rounds", { milestones: { draft: { act, afterRounds: "stop" } } }, /"ask", "moveOn" or a block/],
+  ])("refuses %s", (_what, over, why) => {
+    expect(() => defineWorkItemType({ ...change, ...over } as never)).toThrow(why);
   });
 });
 

@@ -1,0 +1,5 @@
+{
+  "people": ["alice", "bob"],
+  "chief": "teammates.chief-of-staff",
+  "teammate": "teammates.researcher"
+}

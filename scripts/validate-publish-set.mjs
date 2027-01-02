@@ -52,13 +52,11 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
  * over a workspace link. It keeps its publish metadata so the decision is one
  * line to reverse; that metadata is exactly why the flag needs a guard.
  *
- * `packages/workstreams` has no published consumer, and is held back until its design settles.
- *
  * `packages/ui` and `packages/integration-tests` are private for their own
  * reasons (a Vercel-deployed app and a test suite) and are covered by the same
  * check, so removing `private` from either is caught too.
  */
-const NEVER_PUBLISH = ["thought-fabric-core", "workstreams", "ui", "integration-tests"];
+const NEVER_PUBLISH = ["thought-fabric-core", "ui", "integration-tests"];
 
 /**
  * Read the named workspace packages and return the ones that would publish.

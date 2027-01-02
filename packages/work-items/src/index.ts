@@ -6,7 +6,9 @@
  * `openWorkItem` makes or finds an item from a task, `readWorkItem` reads one, and `workItemTools`
  * are a model's four tools, held to what code lets them change.
  */
+export { changeItemTask, fileItemTask, itemTaskResources, itemTasks, type ItemTask, type ItemTaskStatus } from "./filing";
 export { openWorkItem, workItems, type OpeningTask } from "./kit";
+export { actOutputSchema, afterRoundsSchema, judgementSchema, milestoneInputSchema, planOutputSchema, type Accepted, type AfterRounds, type Judgement, type MilestoneInput } from "./milestone";
 export { readWorkItem, workItemResources, type WorkItem, type WorkItemRef } from "./record";
 export { workItemTools, type WorkItemLimit, type WorkItemToolsOptions } from "./tools";
 export { defineWorkItemType, lookInputSchema, type DefinedWorkItemType, type LookAnswer } from "./type";

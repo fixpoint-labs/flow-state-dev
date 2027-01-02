@@ -9,7 +9,7 @@
  * the board's `messageBoardId` (D2): a message is stored once. A pair of
  * workers has one board, `pair:<a>:<b>` with the two ids sorted, created on
  * first use. A workgroup's board has N workers, fixed when the session that
- * opens it (a workstream's) opens it: `workgroup:<that session's id>`
+ * opens it (a work item's orchestrator's) opens it: `workgroup:<that session's id>`
  * (`./workgroup`).
  *
  * Each of its workers has its own session on the board: a worker session whose

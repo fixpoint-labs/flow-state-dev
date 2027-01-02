@@ -94,10 +94,13 @@ type Pressing = z.infer<typeof pressingSchema>;
 
 const buttonFor = (record: Pick<WorkItemRecord, "type" | "key" | "title">, press: Press) => ({ type: record.type, key: record.key, title: record.title, press });
 
+/** What the user typed to start this turn, if they did. */
+type Said = (ctx: BlockContext) => string | undefined;
+const typedHere: Said = (ctx) => (isUserTurn(ctx) ? typedMessageOf(ctx) : undefined);
+
 /** The user's message, once it's sure to ask about this item and no other, or why it isn't. */
-async function theirWord(ctx: BlockContext, record: WorkItemRecord, press: Press): Promise<{ said: string } | { refused: string; buttons: z.infer<typeof buttonSchema>[] }> {
+async function theirWord(ctx: BlockContext, said: string | undefined, record: WorkItemRecord, press: Press): Promise<{ said: string } | { refused: string; buttons: z.infer<typeof buttonSchema>[] }> {
   const no = (refused: string, records: readonly WorkItemRecord[] = [record]) => ({ refused, buttons: records.map((each) => buttonFor(each, press)) });
-  const said = isUserTurn(ctx) ? typedMessageOf(ctx) : undefined;
   if (said === undefined) return no(NEEDS_THEIR_WORD);
   if (said.length > MAX_JUDGED_MESSAGE) return no("Their message is too long to check. Ask for a short one that names the item, or point them to the button.");
   if (!namesItem(said, record)) return no("Their message doesn't name this item, by its number or its title. Ask which one they mean, or point them to the button.");
@@ -110,7 +113,10 @@ async function theirWord(ctx: BlockContext, record: WorkItemRecord, press: Press
 const WORDS: Readonly<Record<Press, string>> = { agree: "agreed to", start: "started", takeOver: "taken over", stop: "stopped", cancel: "cancelled", reopen: "opened again" };
 
 /** Build the tools. */
-export function workItemTools({ types, judgeModel, limit }: WorkItemToolsOptions): readonly BlockDefinition<any, any>[] {
+export const workItemTools = (options: WorkItemToolsOptions): readonly BlockDefinition<any, any>[] => toolsHeard(options, typedHere);
+
+/** The same tools, for a turn that no typed message starts by itself: `said` reads the user's words from where the server keeps them. */
+export function toolsHeard({ types, judgeModel, limit }: WorkItemToolsOptions, said: Said): readonly BlockDefinition<any, any>[] {
   const added = Object.values(types).filter((type) => !readsSource(type));
   const described = Object.values(types).map(({ name, description, parents }) => `- ${name}: ${description}${parents === undefined ? "" : ` Goes under: ${parents.join(", ") || "nothing"}.`}`).join("\n");
   const writerIn = (ctx: BlockContext): Writer => ({ user: false, ...(limit === undefined ? {} : { own: limit.item(ctx), elsewhere: limit.elsewhere }) });
@@ -171,13 +177,13 @@ export function workItemTools({ types, judgeModel, limit }: WorkItemToolsOptions
       const given = CHANGES.filter((each) => (each === "press" ? press : edit[each]) !== undefined);
       if (given.length !== 1) return { item: null, refused: `Change one thing at a time: ${CHANGES.join(", ")}.` };
       const writer = writerIn(ctx);
-      if (press === undefined) return answer(ctx, await editItem(ctx, types, writer, item, { ...edit, why }, isUserTurn(ctx) ? typedMessageOf(ctx) : undefined));
+      if (press === undefined) return answer(ctx, await editItem(ctx, types, writer, item, { ...edit, why }, said(ctx)));
       const written = await pressItem(ctx, types, writer, item, press, { why });
       if (!("refused" in written) || written.refused !== NEEDS_THEIR_WORD) return answer(ctx, written);
       const record = await savedRecord(ctx, item);
       if (record === undefined) return answer(ctx, written);
       if (judgeModel === undefined || (press !== "start" && press !== "cancel" && press !== "reopen")) return { item: null, refused: written.refused, buttons: [buttonFor(record, press)] };
-      const word = await theirWord(ctx, record, press);
+      const word = await theirWord(ctx, said(ctx), record, press);
       if ("refused" in word) return { item: null, ...word };
       return { pressing: { ...item, press, ...(why === undefined ? {} : { why }), said: word.said, called: record.spokenTitle ?? key } };
     },

@@ -59,6 +59,7 @@ import {
 import { taskChainLimitOf } from "../workers/chain-limit";
 import { markRolePiece, takesTasks } from "../worker-roles";
 import type { WorkerInstallation } from "../workers/installation";
+import { TASK_FOR_OWNER_ENTRY, taskForOwnerEntry } from "./task-for-owner";
 import { defineConversationTaskBoard, type RoutedFiling } from "./board";
 import { taskInputSourceOf } from "../task-input/checked-ledger";
 import { CHECK_TASK_ENTRY, DISPATCH_ENTRY, STEER_TURN_ENTRY } from "./board-entries";
@@ -89,6 +90,8 @@ export const workerMessageStateShape = { ...messageHopStateShape, ...messageDeli
  * woken. A scheduled task files through it too.
  */
 const SCREEN_FILING_ACTION = "createTask_tasks";
+/** The board action a screen changes, messages or cancels a task through. */
+const SCREEN_EDITING_ACTION = "updateTask_tasks";
 
 /** {@link workerMessageStateShape}'s fields, for a flow's `session.serverOwned`. */
 const WORKER_MESSAGE_SERVER_OWNED: readonly string[] = Object.keys(workerMessageStateShape);
@@ -361,9 +364,10 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
      * the two a manager is checked for; a check of the session's waiting task
      * (`CHECK_TASK_ENTRY`); the turn a late steer is owed (`STEER_TURN_ENTRY`);
      * a worker's message (`onMessageReceived`), which always wakes its turn;
-     * and a scheduled task's filing (`fileScheduledTask`, or
+     * a scheduled task's filing (`fileScheduledTask`, or
      * `fileWorkerScheduledTask` for a routine a worker made), through the
-     * board's own `createTask_tasks`.
+     * board's own `createTask_tasks`; and the tasks server code files for
+     * something that outlives the filing (`taskForOwner`).
      *
      * @param turns The turns the entries wake ({@link WorkerTaskBoardTurns}).
      */
@@ -411,7 +415,8 @@ export function defineWorkerTaskBoard(options: WorkerTaskBoardOptions) {
               })
             }),
         [FILE_SCHEDULED_TASK_ENTRY]: fileScheduled(false),
-        [FILE_WORKER_SCHEDULED_TASK_ENTRY]: fileScheduled(true)
+        [FILE_WORKER_SCHEDULED_TASK_ENTRY]: fileScheduled(true),
+        [TASK_FOR_OWNER_ENTRY]: taskForOwnerEntry(board.actions[SCREEN_FILING_ACTION]!, board.actions[SCREEN_EDITING_ACTION]!)
       };
     }
   };
