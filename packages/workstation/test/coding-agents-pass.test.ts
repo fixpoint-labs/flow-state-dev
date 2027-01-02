@@ -69,13 +69,13 @@ describe("Workstation's coding agents", () => {
     expect(seen.claude.effort).toBe("high");
   });
 
-  // Codex and Cursor can't be handed it: they say so of themselves, and their runs are told.
-  it("have what Claude Code reads itself checked, and Codex and Cursor told nothing checks what they read", async () => {
+  // Their own web tools are out of the check's reach, and their runs are told that much.
+  it("have what they read themselves checked, all three, and Codex and Cursor told what isn't", async () => {
     const outsideText = utility.outsideTextCheck({ model: "typesafe-ai/jev" });
     const harnesses = (await codingAgents(undefined, [], { outsideText })).harnesses();
-    harnesses.find((harness) => harness.id === "claude-code")!.agent(feeds);
-    expect(seen.claude.outsideText).toBe(outsideText);
-    expect(harnesses.map((harness) => [harness.id, harness.readsUnchecked === true])).toEqual([["claude-code", false], ["codex", true], ["cursor", true]]);
+    for (const harness of harnesses) harness.agent(feeds);
+    expect([seen.claude.outsideText, seen.codex.outsideText, seen.cursor.outsideText]).toEqual([outsideText, outsideText, outsideText]);
+    expect(harnesses.map((harness) => [harness.id, harness.readsUnchecked])).toEqual([["claude-code", undefined], ["codex", ["web search"]], ["cursor", ["web search", "web fetch"]]]);
   });
 
   // Off, a run is the same whoever operates the machine; on, Claude Code reads the operator's own ~/.claude too.
@@ -90,6 +90,41 @@ describe("Workstation's coding agents", () => {
     const on = await claudeRun(true);
     expect(on.settingSources).toEqual(["user", "project"]);
     expect(on.settings.disableAllHooks).toBe(true);
+  });
+
+  // A read-only turn has no shell, so GitHub reads are one tool its host serves; the token stays in the server.
+  it("give Claude Code's runs a GitHub reader only when the setting is on, and no coder's run the token", async () => {
+    vi.stubEnv("GITHUB_TOKEN", "from-the-server-env");
+    const built = async (githubReads?: { token: string | undefined }) => {
+      for (const harness of (await codingAgents(undefined, [], githubReads === undefined ? {} : { githubReads })).harnesses()) harness.agent(feeds);
+      return { claude: seen.claude, codex: seen.codex, cursor: seen.cursor };
+    };
+    const off = await built();
+    expect(off.claude.readTools).toBeUndefined();
+    const on = await built({ token: "ghp_operator" });
+    expect(Object.keys(on.claude.readTools)).toEqual(["github"]);
+    expect(on.claude.readTools.github.tools.map((tool: { name: string }) => tool.name)).toEqual(["readGitHub"]);
+    // Only Claude Code takes one: Codex's and Cursor's read-only runs are still offline.
+    expect(on.codex.readTools).toBeUndefined();
+    expect(on.cursor.readTools).toBeUndefined();
+    for (const env of [on.claude.env, on.codex.client.env, on.cursor.env]) expect(JSON.stringify(env)).not.toContain("ghp_operator");
+  });
+
+  // A `full` run's `gh` acts as the agent account when there is one; a read-only turn reading as the operator would see more than the run that carries its plan out.
+  it("read GitHub as the agents' account when there is one, else as the operator", async () => {
+    const seenAuth: string[] = [];
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => (seenAuth.push((init.headers as Record<string, string>).authorization!), Response.json({})));
+    try {
+      const readAs = async (account?: Parameters<typeof codingAgents>[0]) => {
+        for (const harness of (await codingAgents(account, [], { githubReads: { token: "ghp_operator" } })).harnesses()) harness.agent(feeds);
+        await seen.claude.readTools.github.tools[0].call({ path: "/repos/o/r/pulls/1" }, {});
+        return seenAuth.at(-1);
+      };
+      expect(await readAs()).toBe("Bearer ghp_operator");
+      expect(await readAs({ token: "ghp_agent", name: "Agent", email: "agent@example.com" })).toBe("Bearer ghp_agent");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   // Off, Codex reaches what Claude Code does (Linear, the PR's branch); on, it still commits and has the network, and writes only its own folders.

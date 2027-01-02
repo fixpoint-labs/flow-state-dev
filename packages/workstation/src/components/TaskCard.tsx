@@ -55,29 +55,30 @@ function sinceShort(ms: number): string {
  * optional mark), a mono meta line under it, and what trails it (a pill, buttons).
  */
 export function TaskRow({
-  as: Tag = "div",
   tile,
   mark,
   title,
   meta,
   trailing,
+  wraps = false,
   className,
   ...rest
 }: {
-  as?: "div" | "section";
   tile: ReactNode;
   mark?: ReactNode;
   title: string;
   /** The mono line under the title; left out when `undefined`. */
   meta?: ReactNode;
   trailing: ReactNode;
+  /** In a narrow conversation, put what trails it on a line of its own rather than squeeze the title out. */
+  wraps?: boolean;
 } & Omit<HTMLAttributes<HTMLElement>, "title">) {
   return (
-    <Tag {...rest} className={cn("relative flex w-full items-center gap-3 rounded-xl border border-border bg-card px-3 py-2 text-sm", className)}>
+    <div {...rest} className={cn("relative flex w-full items-center gap-3 rounded-xl border border-border bg-card px-3 py-2 text-sm", wraps && "flex-wrap", className)}>
       <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-md bg-(--wash2) text-text-2">
         {tile}
       </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className={cn("flex flex-1 flex-col gap-0.5", wraps ? "min-w-40" : "min-w-0")}>
         <span className="flex min-w-0 items-center gap-1.5">
           {mark}
           <span className="truncate font-medium text-foreground" title={title}>
@@ -86,8 +87,8 @@ export function TaskRow({
         </span>
         {meta === undefined ? null : <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs text-text-3">{meta}</span>}
       </span>
-      {trailing}
-    </Tag>
+      {wraps ? <span className="ml-auto flex items-center gap-2">{trailing}</span> : trailing}
+    </div>
   );
 }
 

@@ -32,7 +32,7 @@ const RUNS_OWN_COPY: PagePatch[] = [
   {
     file: "src/components/TaskPullRequest.tsx",
     from: "pullRequestStanding(record.facts);",
-    to: 'pullRequestStanding({ state: (pr as never as { seen?: "open" }).seen ?? "open", checks: null, reviews: { said: "none", by: [] } });',
+    to: 'pullRequestStanding({ state: (pr as never as { seen?: "open" }).seen ?? "open", checks: null, conflicts: null, reviews: { said: "none", by: [] } });',
     why: "the badge says that state, not the shared record's",
   },
 ];

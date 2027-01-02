@@ -17,12 +17,11 @@ import { z } from "zod";
 import {
   fifoClaimOrder,
   getOrCreateTaskCollection,
-  taskSchema,
 } from "../../src/tasks";
+import { taskBoardStateSchema } from "../../src/task-board/schemas";
 
-const tasksStateSchema = z.object({
-  tasks: z.record(z.string(), taskSchema).default({}),
-});
+// The board's own state shape: a task that fails `taskSchema` would stop a typed map checkpointing.
+const tasksStateSchema = taskBoardStateSchema;
 
 describe("sequencer-state integration", () => {
   it("getOrCreateTaskCollection works inside a handler with ctx.sequencer", async () => {

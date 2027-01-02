@@ -936,6 +936,53 @@ describe("landing a run whose work moved off its branch", () => {
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 
+  /**
+   * `gh` whose `pr create` opens the pull request on GitHub, then fails the way a created request can
+   * (a label or reviewer that can't be added, a dropped connection): `pr list` finds it from then on.
+   */
+  function ghThatOpensThenFails(output: string) {
+    const opened = `${ghLog}.opened`;
+    writeFileSync(
+      gh,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\n` +
+        `if [ "$2" = "list" ]; then if [ -f '${opened}' ]; then echo '[{"number":42,"url":"${PR_URL}","baseRefName":"main","isCrossRepository":false}]'; else echo '[]'; fi; ` +
+        `else touch '${opened}'; ${output}; fi\n`,
+    );
+  }
+
+  // The pull request exists and holds the run's work, so the landing is that pull request: reported failed, nothing
+  // would record or follow it, and its reviews and failing checks would reach no task.
+  it("takes the pull request a failed `gh pr create` opened anyway, as the landing", async () => {
+    const { h, place } = await runWithCommit();
+    ghThatOpensThenFails("echo 'could not add reviewer: not found' >&2; exit 1");
+
+    const landed = await h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef }, { kind: "pull-request", title: "t", body: "b", gh });
+
+    expect(landed).toEqual({ kind: "pull-request", url: PR_URL, number: 42, branch: "fsd/run-1", base: "main", remote: upstream.url });
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toHaveLength(1);
+  });
+
+  it("takes the pull request `gh pr create` opened but printed no link for", async () => {
+    const { h, place } = await runWithCommit();
+    ghThatOpensThenFails("echo 'created'");
+
+    const landed = await h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef }, { kind: "pull-request", title: "t", body: "b", gh });
+
+    expect(landed).toMatchObject({ kind: "pull-request", url: PR_URL, number: 42 });
+  });
+
+  it("still refuses when `gh pr create` fails and no pull request is open from the branch", async () => {
+    const { h, place } = await runWithCommit();
+    writeFileSync(
+      gh,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\nif [ "$2" = "list" ]; then echo '[]'; else echo 'gh: not permitted' >&2; exit 1; fi\n`,
+    );
+
+    await expect(
+      h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef }, { kind: "pull-request", title: "t", body: "b", gh }),
+    ).rejects.toMatchObject({ reason: "pull-request-failed", message: expect.stringContaining("not permitted") });
+  });
+
   it("refuses, pushing nothing, when GitHub can't say whose pull requests are open from that branch", async () => {
     const { h, place } = await runWithCommit();
     git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");

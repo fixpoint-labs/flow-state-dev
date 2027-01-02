@@ -9,7 +9,9 @@
  * - every task that ran there, and every follow-up of it, ended at least
  *   `afterMs` ago (a plugin or the user still reads a fresh one);
  * - its branch merged (workspace's `workMerged`), or has no commit of its own;
- * - nothing in it is uncommitted, and no run or talk is in it.
+ * - nothing in it is uncommitted, no run or talk is in it, and git ignores
+ *   nothing there but output a build or an install makes again (`node_modules`,
+ *   `dist`, `.next`). A mockup in an ignored folder keeps it.
  *
  * Anything it can't tell is kept. The branch and the coding agent's
  * conversation stay, so a retry, a follow-up or a message makes the worktree
@@ -21,18 +23,20 @@
  * conversation that hears the ending never waits on git or GitHub.
  */
 import { existsSync, realpathSync } from "node:fs";
+import { sep } from "node:path";
 import { handler } from "@flow-state-dev/core";
-import { dispatchThroughSeam, heldSessionReach, requestHostOf } from "@flow-state-dev/core/internal";
+import { dispatchThroughSeam, entriesAcrossSessions, heldSessionReach, requestHostOf } from "@flow-state-dev/core/internal";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { TASK_FOLLOW_UP_INDEX, TASK_RUN_SESSION_INDEX, taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus, type Task } from "@flow-state-dev/orchestration/tasks";
-import { boardEntriesAcrossSessions, CONVERSATION_LEDGER_ID, conversationLedgerResources } from "@flow-state-dev/workforce/internal";
+import { CONVERSATION_LEDGER_ID, conversationLedgerResources } from "@flow-state-dev/workforce/internal";
 import { removeMergedWorktrees, WORKTREES, worktreesCollection, type ListedWorktree, type WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { RUNS, runRecordCollection, type RunRecordState } from "../run-record";
 import { CODER_FLOW } from "../coder-flow-name";
 import { recordedCheckout } from "../restore-checkout";
+import { RUN_FILES_DIR } from "../run-files";
 import { singleFlight } from "../single-flight";
 import { worktreesOf } from "../workspace";
 
@@ -43,7 +47,7 @@ export const REMOVE_WORKTREES = "removeFinishedWorktrees";
 async function runEnded(ctx: BlockContext, record: RunRecordState, before: number): Promise<boolean> {
   if (record.childSessionId == null || record.chainRoot == null) return false;
   const reach = heldSessionReach(ctx);
-  const read = (index: string, value: string) => boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID, { index, value }, undefined, reach);
+  const read = (index: string, value: string) => entriesAcrossSessions(reach, CONVERSATION_LEDGER_ID, { index, value });
   const [ran, followUps] = await Promise.all([read(TASK_RUN_SESSION_INDEX, record.childSessionId), read(TASK_FOLLOW_UP_INDEX, record.chainRoot)]);
   // No task left to ask: nothing says the run is over.
   if (ran.length === 0) return false;
@@ -79,6 +83,8 @@ async function removeFinished(ctx: BlockContext, host: WorkspaceHost, afterMs: n
   const report = await removeMergedWorktrees(host, {
     finished,
     takeUnchanged: true,
+    // The run's own files are the host's, read while it ran: they go with the worktree.
+    rebuildable: [RUN_FILES_DIR.split(sep).join("/")],
     removal: { keepHarnessState: true, ...(worktrees === undefined ? {} : { worktrees }) },
   });
   for (const { outcome, worktree, reason } of report.worktrees) {

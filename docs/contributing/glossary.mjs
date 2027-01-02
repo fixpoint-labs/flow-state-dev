@@ -864,7 +864,7 @@ export const ENTRIES = [
     retires: [],
   },
   // FIX-2775 D3 coins it for the keys route's public names; FIX-2645 renames the MCP vocabulary to it and decides what it retires.
-  { term: "Connector", means: "An outside tool server a host offers its projects' runs, which each user holds their own key for.", decision: "FIX-2775 D3, a working name until FIX-2645", published: false, retires: [] },
+  { term: "Connector", means: "An outside service's tool server, offered to workers. A host offers one to its projects' runs, each user with their own key; a plugin brings one with `defineConnector`, each of its tools held to what the user lets it do.", decision: "FIX-2775 D3, a working name until FIX-2645; FIX-3509 for a plugin's", published: false, retires: [] },
   {
     term: "Project coordinator",
     means: "Cut: no session stands for a project. A worker in any conversation works in one through `setWorkProject`. New code and prose don't name it. Never a room or a talk session.",

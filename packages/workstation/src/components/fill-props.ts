@@ -73,8 +73,8 @@ export interface WorkstationPanelTabProps extends WorkstationLinks {
 }
 
 /**
- * What a `replyButtons` fill is drawn with, once under each finished reply of a conversation: the
- * teammate and its conversation, which reply it is under, and {@link WorkstationLinks}. Every reply draws the fill again, so read
+ * What a `replyButtons` fill is drawn with, once in each finished reply's toolbar in a conversation: the
+ * teammate and its conversation, which reply it is on, and {@link WorkstationLinks}. Every reply draws the fill again, so read
  * one list of the plugin's records (the same `useView` is one read, however many buttons ask) and
  * find the reply's own in it. Draw nothing for a reply it isn't for.
  */
@@ -85,7 +85,7 @@ export interface WorkstationReplyButtonProps extends WorkstationLinks {
   readonly replyId: string;
   /** The reply's Markdown, as Copy copies it. */
   readonly text: string;
-  /** A button with Copy's look, shown when Copy is: the plugin gives its words and its click. */
+  /** A button with Copy's look, shown when Copy is: the fill's `icon`, with the words the plugin gives in a tip. */
   readonly ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }>;
 }
 

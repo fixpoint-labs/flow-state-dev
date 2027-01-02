@@ -375,7 +375,7 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
     }
 
     let terminalPublished = false;
-    // Whether this attempt ran a tool, read off the items it emitted.
+    // Whether this attempt ran a tool.
     let calledTool = false;
     try {
       // Inside the `try`, like the organization check below: a turn check
@@ -425,6 +425,9 @@ export function createFlowJobProcessor(deps: JobProcessorDeps) {
         runtimeConfig,
         startSequenceNumber,
         ...(hold !== undefined ? { signal: lost.signal } : {}),
+        onProviderToolStart: () => {
+          calledTool = true;
+        },
         onItem: (item: OutputItem, kind: "added" | "updated" | "done") => {
           if (saysAToolRan(item)) calledTool = true;
           onItem?.(job.id ?? "unknown", item, kind);
@@ -535,9 +538,10 @@ export function createJobProcessor(options: CreateJobProcessorOptions): Worker {
 
 /**
  * Whether an item says a tool ran. `tool_output` is emitted before a block runs
- * as a tool. The other two are for tools FSD doesn't run itself: `generator_step`
- * follows an answer that called tools, the AI SDK having run its own by then,
- * and a completed `tool_call_progress` names one the provider ran.
+ * as a tool. The other two are for tools the provider runs: `generator_step`
+ * follows an answer that called tools, and a completed `tool_call_progress`
+ * names one whose result came back. A tool the AI SDK runs is reported by
+ * `onProviderToolStart` instead.
  */
 function saysAToolRan(item: { type: string; status?: string }): boolean {
   return (

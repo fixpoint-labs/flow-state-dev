@@ -165,6 +165,7 @@ export interface GitHubTrustedReviewers {
   /**
    * The follower a coding run's pull request is followed through: `followPullRequest`
    * listing the list screen first, taking outsiders, and handing bots on to it.
+   * It delivers every failed check to the run's task (`wakesOnFailedCheck`).
    * `github` must declare the screen (`operatorGitHub({ reviewers })` does).
    */
   follow(github: SubscriptionProvider): (installation: WorkerInstallation) => PullRequestFollower;
@@ -200,14 +201,18 @@ export function githubTrustedReviewers(options: GitHubTrustedReviewersOptions): 
     tool,
     mixin: defineMixin({ name: GITHUB_REVIEWERS_MIXIN, resources, presets: { tool: { tools: [tool] } } }),
     follow: (github) => (installation) =>
-      followPullRequest({
-        providers: [github],
-        installation,
-        // The list screen first: a later screen (FIX-2880's evaluator) goes after it, and sees only senders it passed.
-        screens: [{ screen: "custom", name: GITHUB_REVIEWERS_SCREEN }],
-        // The list screen decides who outside the project is heard, and which bots: no one it doesn't list.
-        outsiders: true,
-        botsScreenedBy: GITHUB_REVIEWERS_SCREEN
-      })
+      Object.assign(
+        followPullRequest({
+          providers: [github],
+          installation,
+          // The list screen first: a later screen (FIX-2880's evaluator) goes after it, and sees only senders it passed.
+          screens: [{ screen: "custom", name: GITHUB_REVIEWERS_SCREEN }],
+          // The list screen decides who outside the project is heard, and which bots: no one it doesn't list.
+          outsiders: true,
+          botsScreenedBy: GITHUB_REVIEWERS_SCREEN
+        }),
+        // The list screen passes every failed check, whichever app ran it.
+        { wakesOnFailedCheck: true as const }
+      )
   };
 }

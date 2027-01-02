@@ -364,6 +364,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
         calls={{
           steer: (message) => actions.steer(task.id, message),
           answer: (text) => actions.answer(task, { text }),
+          decide: (approved) => actions.answer(task, { approved }),
           verdict: async (verdict) => {
             // The board can reach a newer round before the run's feed draws it: a verdict then would approve work
             // nobody on this screen has seen. With no review read, the hold's own prompt shows, so it is the round.
