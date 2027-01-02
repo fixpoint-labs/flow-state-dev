@@ -150,7 +150,7 @@ export function toolsHeard({ types, judgeModel, limit }: WorkItemToolsOptions, s
     name: "addWorkItem",
     description:
       "Add a work item, for work nobody has started. It's proposed until someone agrees to it. An item is a goal to reach, over as many tasks as it takes; to have one thing done now, file a task instead." +
-      (added.length === 0 ? "\nThis app has no type you can add." : `\nThe types you can add:\n${added.map((type) => `- ${type.name}: ${type.description}${type.fields === undefined ? "" : ` Its fields: ${Object.keys(type.fields).join(", ")}.`}`).join("\n")}`),
+      (added.length === 0 ? "\nThis app has no type you can add." : `\nThe types you can add:\n${added.map((type) => `- ${type.name}: ${type.description}${type.fields === undefined ? "" : ` Its fields: ${Object.entries(type.fields).map(([name, schema]) => (schema.description === undefined ? name : `${name} (${schema.description})`)).join(", ")}.`}`).join("\n")}`),
     inputSchema: z
       .object({
         type: text,

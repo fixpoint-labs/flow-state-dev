@@ -112,7 +112,7 @@ describe("a task filed for an item", () => {
   it("is asked about once its conversation is deleted, and filed again only when the user says so", async () => {
     const line = "core.helper: Put the kettle on";
     const { wait, mia, ref, script, runtime } = await boot([line, "core.nobody: Pour it"]);
-    const asked = await wait((now) => now.question, "a question");
+    const asked = await wait((now) => now.question && "task" in now.filed[line]!, "a question");
     const filing = asked.filed[line] as { task: string; session: string };
     await heard(runtime, filing.session);
     await mia.client.sessions.delete(filing.session);
@@ -128,7 +128,7 @@ describe("a task filed for an item", () => {
   it("stays its own user's when somebody else takes the item over, who is asked about each and keeps the item", async () => {
     const line = "core.helper: Put the kettle on";
     const { wait, as, ref, script } = await boot([line], { hold: true });
-    await wait((now) => now.filed[line], "filed");
+    await wait((now) => "task" in (now.filed[line] ?? {}), "filed");
     const leo = as("leo");
     await leo.act("press", { ...ref, press: "takeOver", seen: { goal: 0, criteria: 0 } });
     const asked = await wait((now) => now.question, "a question");
@@ -154,7 +154,7 @@ describe("a task filed for an item", () => {
   it("hears a message and a cancel through its line", async () => {
     const line = "core.helper: Put the kettle on";
     const { wait, mia, ref, script, seen } = await boot([line], { hold: true });
-    await wait((now) => now.filed[line], "filed");
+    await wait((now) => "task" in (now.filed[line] ?? {}), "filed");
     await until(async () => script.turns.length === 1, "the helper at work");
     script.orchestrator.calls.push({ toolName: "changeItemTask", args: { line: "Another line", cancel: true } });
     await mia.act("message", { ...ref, text: "Stop that." });

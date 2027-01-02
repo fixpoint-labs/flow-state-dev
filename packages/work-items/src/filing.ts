@@ -31,6 +31,11 @@ export const TASK_LINK = "workItem:";
 export const itemTaskResources = (installation: WorkerInstallation): DeclaredResources =>
   ({ ...workItemResources, ...installation.resources, ...conversationLedgerResources }) as DeclaredResources;
 
+/** How long a filing may go unanswered. */
+const SENT_AGAIN_MS = 5 * 60_000;
+/** Whether what was sent may still be answered: by this user, and not long ago. Otherwise the line is as good as never filed. */
+const onItsWay = ({ sent, by }: Extract<Filing, { sent: string }>, userId: string): boolean => by === userId && Date.now() - Date.parse(sent) < SENT_AGAIN_MS;
+
 /** A task to file for an item. */
 export interface ItemTask {
   /** What it's for: a line of the plan, or a few words of your own. There's one task for a line. */
@@ -40,6 +45,8 @@ export interface ItemTask {
   readonly goal: string;
   readonly title?: string;
   readonly context?: string;
+  /** A board takes the highest first. 0 when left out. */
+  readonly priority?: number;
   /** What the worker's flow takes, such as a coding task's repository. */
   readonly input?: Readonly<Record<string, unknown>>;
 }
@@ -50,9 +57,9 @@ const NOT_THEIRS = "Somebody else has the item now, so nothing was filed.";
 /** How one of an item's tasks is. */
 export interface ItemTaskStatus {
   readonly line: string;
-  /** `refused`: it was never filed, and `why` says so. `lost`: it was filed, and it's gone, or only the user who filed it can read it. */
+  /** `refused`: it was never filed, and `why` says so. `lost`: it was filed, and it's gone, or only the user who filed it can read it. `open` with no `task`: it was just sent, and nothing has come of it yet. */
   readonly status: "open" | "done" | "failed" | "cancelled" | "lost" | "refused";
-  /** Left out for one that's refused. */
+  /** Left out for one that's refused or on its way. */
   readonly task?: string;
   readonly assignee?: string;
   readonly why?: string;
@@ -75,10 +82,14 @@ async function ask(ctx: BlockContext, installation: WorkerInstallation, item: Wo
  *   the item says what came of it, and its orchestrator runs again then.
  */
 export async function fileItemTask(ctx: BlockContext, installation: WorkerInstallation, item: WorkItemRef, { line, ...file }: ItemTask): Promise<Filing | null> {
+  const { userId } = principalOf(ctx);
   const record = await committedRecord(ctx, item);
-  if (record !== undefined && record.forUser !== principalOf(ctx).userId) return { refused: NOT_THEIRS };
+  if (record !== undefined && record.forUser !== userId) return { refused: NOT_THEIRS };
   const known = record?.filed[line];
-  if (known !== undefined) return known;
+  if (known !== undefined && !("sent" in known)) return known;
+  // The board finds the line's task when it's there, so one that was never answered can be sent again.
+  if (known !== undefined && onItsWay(known, userId)) return null;
+  await saveFiling(ctx, item, line, { sent: new Date().toISOString(), by: userId });
   const refused = await ask(ctx, installation, item, file.assignee, line, { file: { ...file, ...(file.input === undefined ? {} : { input: { ...file.input } }) } });
   if (refused === undefined) return null;
   await saveFiling(ctx, item, line, refused);
@@ -92,8 +103,9 @@ export async function saveFiling(ctx: BlockContext, item: WorkItemRef, line: str
     if (record.forUser !== userId) return { refused: NOT_THEIRS };
     const known = record.filed[line];
     if ("refused" in filing && known !== undefined && "task" in known) return { next: { ...record, note: { text: `The task for "${line}" didn't take that: ${filing.refused}`, at } }, what: `the task for "${line}" refused something: ${filing.refused}` };
+    if ("sent" in filing && known !== undefined && !("sent" in known)) return null;
     if (JSON.stringify(known) === JSON.stringify(filing)) return null;
-    return { next: { ...record, filed: { ...record.filed, [line]: filing } }, what: "task" in filing ? `filed a task: ${line}` : `a task was refused: ${line}: ${filing.refused}` };
+    return { next: { ...record, filed: { ...record.filed, [line]: filing } }, what: "task" in filing ? `filed a task: ${line}` : "sent" in filing ? `sent a task: ${line}` : `a task was refused: ${line}: ${filing.refused}` };
   });
 }
 
@@ -120,9 +132,12 @@ async function taskAt(ctx: BlockContext, { task, session, by }: Extract<Filing, 
  */
 export async function itemTasks(ctx: BlockContext, item: WorkItemRef): Promise<ItemTaskStatus[]> {
   const record = await savedRecord(ctx, item);
+  const { userId } = principalOf(ctx);
+  const filed = Object.entries(record?.filed ?? {}).filter(([, filing]) => !("sent" in filing) || onItsWay(filing, userId));
   return Promise.all(
-    Object.entries(record?.filed ?? {}).map(async ([line, filing]): Promise<ItemTaskStatus> => {
+    filed.map(async ([line, filing]): Promise<ItemTaskStatus> => {
       if ("refused" in filing) return { line, status: "refused", why: filing.refused };
+      if ("sent" in filing) return { line, status: "open" };
       const task = await taskAt(ctx, filing);
       if (task === undefined) return { line, status: "lost", task: filing.task };
       return {
@@ -152,7 +167,7 @@ export async function lostLines(ctx: BlockContext, record: WorkItemRecord): Prom
  */
 export async function changeItemTask(ctx: BlockContext, installation: WorkerInstallation, item: WorkItemRef, line: string, change: { readonly message: string } | { readonly cancel: true }): Promise<string | undefined> {
   const filing = (await savedRecord(ctx, item))?.filed[line];
-  const task = filing === undefined || "refused" in filing ? undefined : await taskAt(ctx, filing);
+  const task = filing === undefined || !("task" in filing) ? undefined : await taskAt(ctx, filing);
   if (task?.assignee === undefined) return `There's no task for "${line}".`;
   return (await ask(ctx, installation, item, task.assignee, line, change))?.refused;
 }

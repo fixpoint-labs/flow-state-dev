@@ -392,6 +392,8 @@ export interface RunDiffOptions {
    * working; a review reads what was committed. Ignored with `head`.
    */
   uncommitted?: boolean;
+  /** How many unchanged lines a patch of committed changes shows around each change. Default git's own, 3. */
+  context?: number;
 }
 
 /** {@link RunDiff}, as a schema: what a review's data and a changes read carry. */
@@ -566,7 +568,7 @@ export async function readRunFilePatch(
     };
     // A changed file too large to copy draws nothing: say it couldn't be read, never that it has no changes.
     const drawn = working === undefined || (await workingPatch(cwd, working, take));
-    if (working === undefined && changed) await git(cwd, ["diff", "--no-renames", "--no-color", start, head, "--", `:(literal)${path}`], take);
+    if (working === undefined && changed) await git(cwd, ["diff", "--no-renames", "--no-color", ...(options.context === undefined ? [] : [`--unified=${options.context}`]), start, head, "--", `:(literal)${path}`], take);
     read = { path, patch, truncated, lines, verified: drawn };
   } catch (error) {
     console.warn(

@@ -43,7 +43,7 @@ import { pullRequestWait, SESSION_PULL_REQUESTS_PAGE, sessionPullRequestOf, type
 import { keepReport, runReport, type RunReport } from "../run-report";
 
 /** The conversation board's ledger id and its `updateTask` action, where a task's own questions are answered. */
-const BOARD = "tasks";
+export const BOARD = "tasks";
 const UPDATE_TASK_ACTION = "updateTask_tasks";
 
 /** One task as the coding board answers it. */

@@ -7,7 +7,7 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { WORK_ITEM_FLOW } from "./names";
-import { itemSessionId, principalOf, type WorkItemRecord, type WorkItemRef } from "./record";
+import { itemSessionId, parentOf, principalOf, refOfId, savedRecord, type WorkItemRecord, type WorkItemRef } from "./record";
 
 /** The internal entry that looks at the source, then passes the news on. */
 export const OPEN_ENTRY = "open";
@@ -52,4 +52,11 @@ export async function tellItem(ctx: BlockContext, record: WorkItemRecord, entry:
   await enterItem(ctx, record, entry, entry === WAKE_ENTRY ? { messages: [] } : {}, "work-item-changed").catch((error: unknown) => {
     console.warn(`[work-items] the orchestrator of ${record.type} "${record.key}" wasn't told that it changed: ${errorText(error)}`);
   });
+}
+
+/** Tell the item above that this one ended, or opened again: its own work may wait on that. */
+export async function tellAbove(ctx: BlockContext, record: WorkItemRecord): Promise<void> {
+  const parent = parentOf(record);
+  const above = parent === null ? undefined : await savedRecord(ctx, refOfId(parent));
+  if (above !== undefined) await tellItem(ctx, above);
 }

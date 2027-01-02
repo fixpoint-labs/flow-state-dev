@@ -28,7 +28,7 @@ import {
   type Written,
 } from "./record";
 import { readsSource, type DefinedWorkItemType } from "./type";
-import { OPEN_ENTRY, tellItem, WAKE_ENTRY } from "./wake";
+import { OPEN_ENTRY, tellAbove, tellItem, WAKE_ENTRY } from "./wake";
 
 /** The types an app has, by name. */
 export type WorkItemTypes = Readonly<Record<string, DefinedWorkItemType>>;
@@ -49,8 +49,15 @@ export type Writer =
 
 /** Save a change, then tell the item's orchestrator, unless it's the one that made it: that one reads the item again by itself. */
 async function change(ctx: BlockContext, writer: Writer, item: WorkItemRef, by: string, next: Parameters<typeof writeRecord>[3], entry: string = WAKE_ENTRY): Promise<Written> {
-  const written = await writeRecord(ctx, item, by, next);
-  if (!("refused" in written) && limitOf(writer) !== itemId(item)) await tellItem(ctx, written.record, entry);
+  let turned = false;
+  const written = await writeRecord(ctx, item, by, (record, at) => {
+    const changed = next(record, at);
+    turned = changed !== null && "next" in changed && isOpen(record) !== isOpen(changed.next);
+    return changed;
+  });
+  if ("refused" in written) return written;
+  if (limitOf(writer) !== itemId(item)) await tellItem(ctx, written.record, entry);
+  if (turned) await tellAbove(ctx, written.record);
   return written;
 }
 
@@ -122,8 +129,9 @@ export async function addItem(ctx: BlockContext, types: WorkItemTypes, writer: W
     title: input.title,
     spokenTitle: input.title,
     goals: input.goal === undefined ? [] : [{ text: input.goal, by, at }],
-    criteria: input.criteria === undefined ? [] : [{ items: [...input.criteria], by, at }],
-    priority: input.priority ?? null,
+    criteria: input.criteria === undefined ? [] : [{ items: [...input.criteria], by, at, from: writer.user ? "user" : "orchestrator", why: null }],
+    looked: { goal: input.goal === undefined ? 0 : 1 } as never,
+    priority: input.priority ?? type.priority ?? null,
     fields: checked.fields,
     added: { by, at, item: own, task: null },
     edges: edges as never,
@@ -147,8 +155,41 @@ export interface WorkItemEdit {
   readonly request?: string;
 }
 
-/** A change somebody asks for. */
-const requested = (record: WorkItemRecord, text: string, by: string, at: string): WorkItemRecord => ({ ...record, requests: [...record.requests, { text, by, at }], ...ROUNDS_AGAIN });
+/** A change somebody asks for. Planned work is planned again with it. */
+const requested = (type: DefinedWorkItemType | undefined, record: WorkItemRecord, text: string, by: string, at: string): WorkItemRecord => {
+  const next = { ...record, requests: [...record.requests, { text, by, at }] };
+  return type?.plan === undefined ? { ...withoutOldQuestion(next), ...ROUNDS_AGAIN } : startsOver(type, next);
+};
+/** A goal a user wrote or confirmed. What's under way starts over for it. */
+const withGoal = (type: DefinedWorkItemType | undefined, record: WorkItemRecord, goal: WorkItemRecord["goals"][number]): WorkItemRecord =>
+  startsOver(type, { ...record, goals: [...record.goals, goal], proposedGoal: null });
+/** A new version of the criteria. */
+export const withCriteria = (record: WorkItemRecord, items: readonly string[], written: Omit<WorkItemRecord["criteria"][number], "items">): WorkItemRecord => ({
+  ...record,
+  criteria: [...record.criteria, { ...written, items: [...items] }],
+});
+/** Without a question that a new goal, a request or new criteria already answers. An unclear criterion is asked about again, if it's still there. */
+const withoutOldQuestion = (record: WorkItemRecord): WorkItemRecord => {
+  const { about } = record;
+  if (about === null || !["step", "returned", "criteria", "unclear"].includes(about.why)) return record;
+  return { ...record, question: null, about: null, proposedCriteria: null, unclear: about.why === "unclear" ? [about.line!, ...record.unclear] : record.unclear };
+};
+const startsOver = (type: DefinedWorkItemType | undefined, record: WorkItemRecord): WorkItemRecord => ({
+  ...withoutOldQuestion(type === undefined || record.status === "proposed" || record.status === "defined" ? record : { ...replan(type, record), judged: null }),
+  ...ROUNDS_AGAIN,
+});
+
+/** Go back to the plan, or to the first milestone of a type without one, with every count starting over but how often that happened. */
+export const replan = (type: DefinedWorkItemType, record: WorkItemRecord): WorkItemRecord => ({
+  ...record,
+  ...withoutRefusals(record),
+  status: type.plan === undefined ? "inProgress" : "defined",
+  milestone: null,
+  finished: false,
+  rounds: {},
+  extraRounds: {},
+  movedOn: {},
+});
 
 /**
  * Change what an item says. A goal from anyone but the user the item is for, and from any model,
@@ -173,21 +214,44 @@ export async function editItem(ctx: BlockContext, types: WorkItemTypes, writer: 
     if (edit.goal !== undefined) {
       if (record.forUser === null) return refuse("It's for nobody yet. Whoever starts it writes its goal.");
       const goal = { text: edit.goal, by, at };
-      if (writer.user && theirs) return { next: { ...record, goals: [...record.goals, goal], proposedGoal: null, ...ROUNDS_AGAIN }, what: "wrote the goal" };
+      if (writer.user && theirs) return { next: withGoal(type, record, goal), what: "wrote the goal" };
       return { next: { ...record, proposedGoal: { ...goal, why: edit.why ?? null, replaces: record.goals.length } }, what: "proposed a goal" };
     }
     if (edit.criteria !== undefined) {
       if (record.forUser === null) return refuse("It's for nobody yet. Whoever starts it writes its criteria.");
       if (!writer.user || !theirs) return refuse(`Only ${record.forUser} can change its criteria. Ask them to.`);
-      return { next: { ...record, criteria: [...record.criteria, { items: [...edit.criteria], by, at }] }, what: "wrote the criteria" };
+      const written = withCriteria(withoutOldQuestion(record), edit.criteria, { by, at, from: "user", why: null });
+      return { next: { ...written, unclear: [], refusedCriteria: [], looked: { ...record.looked, goal: record.goals.length } }, what: "wrote the criteria" };
     }
     if (edit.request !== undefined) {
       if (!writer.user && (said === undefined || !plain(said).includes(plain(edit.request)))) {
         return refuse("A request goes on an item only in the user's own words, on a turn their message started. Quote what they typed.");
       }
-      return { next: requested(record, edit.request, by, at), what: "asked for a change" };
+      return { next: requested(type, record, edit.request, by, at), what: "asked for a change" };
     }
     return refuse("Say what to change.");
+  });
+}
+
+/** The user's answer to a goal somebody proposed, under the text they read. */
+export interface GoalAnswer {
+  readonly text: string;
+  /** How many versions the goal had when it was proposed. */
+  readonly replaces: number;
+  readonly yes: boolean;
+}
+
+/** Take or leave a proposed goal, as the user the item is for. It counts only for the exact text they read, over the goal it was written for. */
+export async function answerGoal(ctx: BlockContext, types: WorkItemTypes, item: WorkItemRef, { text, replaces, yes }: GoalAnswer): Promise<Written> {
+  const { userId: by } = principalOf(ctx);
+  return change(ctx, { user: true }, item, by, (record, at): Change => {
+    if (!isOpen(record)) return refuse(closed(record));
+    if (record.forUser !== by) return refuse(`Only ${record.forUser ?? "the user it's for"} can answer. It's for them.`);
+    const { proposedGoal } = record;
+    if (proposedGoal === null || proposedGoal.text !== text || proposedGoal.replaces !== replaces) return refuse("That isn't the goal that waits for an answer now. Read it again.");
+    if (!yes) return { next: { ...record, proposedGoal: null }, what: `kept the goal, and not: ${text}` };
+    if (record.goals.length !== replaces) return refuse("The goal changed since this one was proposed. Have it proposed again.");
+    return { next: withGoal(typeNamed(types, item.type), record, { text, by, at }), what: "confirmed the goal" };
   });
 }
 const plain = (text: string): string => text.toLowerCase().replace(/\s+/g, " ").trim();
@@ -227,7 +291,10 @@ export async function pressItem(ctx: BlockContext, types: WorkItemTypes, writer:
     if (press === "reopen") {
       if (isOpen(record)) return refuse("It's open.");
       if (record.outcome !== null && type !== undefined && readsSource(type)) return refuse(`It's ${record.outcome}, and only its source can open it again.`);
-      return { next: { ...record, ...OPEN_AGAIN }, what: "opened it again" };
+      // Planned work is planned again: what it was planned for is done.
+      const planned = type?.plan === undefined || record.status === "proposed" ? record : replan(type, record);
+      const requests = options.why === undefined ? record.requests : [...record.requests, { text: options.why, by, at }];
+      return { next: { ...planned, ...OPEN_AGAIN, requests, looked: { ...record.looked, work: null } }, what: "opened it again" };
     }
     if (!isOpen(record)) return refuse(closed(record));
     if (press === "cancel") return { next: { ...record, ...LET_GO, cancelled: { by, at, why: options.why ?? null } }, what: "cancelled it" };
@@ -263,7 +330,7 @@ export async function closeItem(ctx: BlockContext, types: WorkItemTypes, item: W
 }
 
 /** A refused line may be filed again once the plan changes or somebody starts the item again. */
-export const withoutRefusals = (record: WorkItemRecord): Pick<WorkItemRecord, "filed"> => ({ filed: Object.fromEntries(Object.entries(record.filed).filter(([, filing]) => "task" in filing)) });
+export const withoutRefusals = (record: WorkItemRecord): Pick<WorkItemRecord, "filed"> => ({ filed: Object.fromEntries(Object.entries(record.filed).filter(([, filing]) => !("refused" in filing) || filing.left === true)) });
 
 /**
  * A write from a run that holds an item. `start` is the number the item had when the run started
@@ -298,13 +365,14 @@ export const withQuestion = (record: WorkItemRecord, text: string, options: read
   questions: record.questions + 1,
   question: { number: record.questions + 1, text, options: [...options], at },
   about,
+  proposedCriteria: null,
 });
 
 /** Save a run's progress. */
 export async function saveProgress(ctx: BlockContext, types: WorkItemTypes, item: WorkItemRef, start: number, progress: WorkItemProgress): Promise<Written> {
   const { userId: by } = principalOf(ctx);
   return writeAsHolder(ctx, item, start, (record, at): Change => {
-    const plan = progress.plan === undefined ? record.plan : { lines: [...progress.plan], by, at };
+    const plan = progress.plan === undefined ? record.plan : { lines: [...progress.plan], after: {}, by, at };
     const status = progress.status ?? record.status;
     if (status === "planned" && plan === null) return refuse("It has no plan yet.");
     const milestones = typeNamed(types, item.type)?.milestones ?? {};
@@ -322,7 +390,7 @@ export async function saveProgress(ctx: BlockContext, types: WorkItemTypes, item
       rounds: progress.rounds === undefined ? record.rounds : { ...record.rounds, [milestone!]: progress.rounds },
       note: progress.note === undefined ? record.note : { text: progress.note, at },
     };
-    const next = progress.question === undefined ? kept : progress.question === null ? { ...kept, question: null, about: null } : withQuestion(kept, progress.question.text, progress.question.options, at);
+    const next = progress.question === undefined ? kept : progress.question === null ? { ...kept, question: null, about: null, proposedCriteria: null } : withQuestion(kept, progress.question.text, progress.question.options, at);
     const what = [
       next.status === record.status ? "" : next.status,
       progress.plan === undefined ? "" : "wrote the plan",

@@ -122,9 +122,9 @@ export type Call = { toolName: string; args: Record<string, unknown> };
 
 /** A model that makes the calls it's given, one a turn, and an evaluator that says what it's told of the message it reads. */
 function scriptedModel(hold?: Promise<void>) {
-  const script = { calls: [] as Call[], turns: [] as string[], results: [] as any[], orchestrator: { calls: [] as Call[], results: [] as any[], heard: [] as string[], tools: [] as string[] }, tools: [] as string[], judged: [] as string[], says: { asked: 0.95, injected: 0.02 } };
+  const script = { calls: [] as Call[], turns: [] as string[], results: [] as any[], orchestrator: { calls: [] as Call[], results: [] as any[], heard: [] as string[], tools: [] as string[] }, tools: [] as string[], judged: [] as string[], /** The questions whose judge is down. */ judgeFails: [] as string[], says: { asked: 0.95, injected: 0.02, stillMet: 0.95, dropped: 0.03, hardToUndo: 0.05, worthTelling: 0.9, serves: 0.95 } as Record<string, number>, /** What a block that writes a shape answers, by the block's name, and each thing it was given. */ writes: {} as Record<string, (given: string) => unknown>, wrote: [] as { block: string; given: string }[] };
   let ids = 0;
-  const step = (block: string | undefined, o: { tools?: { name: string }[]; messages?: { role?: string; content?: unknown }[] }) => {
+  const step = async (block: string | undefined, o: { tools?: { name: string }[]; messages?: { role?: string; content?: unknown }[] }) => {
     const last = o.messages?.at(-1);
     if (block?.endsWith("-orchestrator-answer") === true) {
       const { calls, results, heard } = script.orchestrator;
@@ -133,6 +133,11 @@ function scriptedModel(hold?: Promise<void>) {
       else heard.push(JSON.stringify(last?.content));
       const next = last?.role === "tool" ? undefined : calls.shift();
       return next === undefined ? { text: "Noted.", finishReason: "stop" as const } : { toolCalls: [{ toolCallId: `call_${++ids}`, ...next }], finishReason: "tool-calls" as const };
+    }
+    if (block !== undefined && Object.hasOwn(script.writes, block)) {
+      const given = JSON.stringify(o.messages);
+      script.wrote.push({ block, given });
+      return { text: "", structuredOutput: await script.writes[block]!(given), finishReason: "stop" as const };
     }
     if (block !== "agent-answer") return { text: "ok", finishReason: "stop" as const };
     if (!JSON.stringify(o).includes("You are Helper")) script.turns.push("core.lead");
@@ -152,7 +157,7 @@ function scriptedModel(hold?: Promise<void>) {
         script.turns.push("core.helper");
         await hold;
       }
-      const result = step(block, o);
+      const result = await step(block, o);
       if ("text" in result) yield { type: "text_delta", textDelta: result.text };
       for (const call of ("toolCalls" in result ? result.toolCalls : undefined) ?? []) {
         yield { type: "tool_call_delta", toolCallDelta: { toolCallId: call.toolCallId, toolName: call.toolName, argsDelta: JSON.stringify(call.args) } };
@@ -167,14 +172,15 @@ function scriptedModel(hold?: Promise<void>) {
     supportedQuestionTypes: ["choice", "score", "boolean"],
     async doEvaluate(call: { state: unknown; questions?: unknown }) {
       script.judged.push(JSON.stringify(call));
-      return { answers: { asked: { type: "boolean", probability: script.says.asked }, injected: { type: "boolean", probability: script.says.injected } }, usage: {}, warnings: [] };
+      if (script.judgeFails.some((name) => name in ((call.questions ?? {}) as object))) throw new Error("the judge is down");
+      return { answers: Object.fromEntries(Object.keys((call.questions ?? {}) as object).map((name) => [name, { type: "boolean", probability: script.says[name] ?? 0.02 }])), usage: {}, warnings: [] };
     },
   };
   return { script, modelResolver: Object.assign(model, { resolveId: (id: string) => id, resolveEvaluationModel: () => judge }) };
 }
 
 /** Boot the app. Helper answers nothing until `hold` settles. `also` are blocks the desk runs, by their names. `stores` may be an earlier app's, for one that starts again with other types. */
-export async function bootApp(options: { hold?: Promise<void>; stores?: ReturnType<typeof inMemoryStores>; types?: (source: { current: Source }, reads: Read[]) => Record<string, DefinedWorkItemType>; also?: readonly BlockDefinition<any, any>[] } = {}) {
+export async function bootApp(options: { hold?: Promise<void>; stores?: ReturnType<typeof inMemoryStores>; types?: (source: { current: Source }, reads: Read[]) => Record<string, DefinedWorkItemType>; also?: readonly BlockDefinition<any, any>[]; coding?: unknown } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "work-items-"));
   mkdirSync(join(directory, "workforce/teams/core/workers/lead"), { recursive: true });
   writeFileSync(join(directory, "workforce/teams/core/workers/lead/WORKER.md"), "---\nname: Lead\ndescription: Lead.\ndelegates: [core.helper]\nmixins:\n  workItems: [tools]\n---\nYou are Lead.");
@@ -226,7 +232,7 @@ export async function bootApp(options: { hold?: Promise<void>; stores?: ReturnTy
 
   const state = createFlowState({
     // The kit is listed before the one it needs: order doesn't matter.
-    kits: [workItems({ judgeModel: "test/judge", model: "test/scripted", contact: "core.lead" }), workforce({ agent: { model: "test/scripted" }, internalEvents: { topics: { [TOPIC]: { kinds: ["moved"], description: "A change moved." } } } })],
+    kits: [workItems({ judgeModel: "test/judge", model: "test/scripted", contact: "core.lead", ...(options.coding === undefined ? {} : { coding: options.coding as never }) }), workforce({ agent: { model: "test/scripted" }, internalEvents: { topics: { [TOPIC]: { kinds: ["moved"], description: "A change moved." } } } })],
     folders: { scopes: [{ path: directory, scope: "folder" }], trusted: (root: string) => root === directory },
     fill: { [workItems.slots.types]: options.types?.(source, reads) ?? { change, report: reportType() }, [workforce.slots.flows]: { desk } },
     stores: { default: { primary: stores } },

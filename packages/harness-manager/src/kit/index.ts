@@ -11,4 +11,5 @@ export { codingDrainBudgetMs, type CoderFlowOptions, type CoderWorkerExtension }
 export { workDestinationSchema, type LandOn, type WorkDestination, type WorkIn } from "../work-destination";
 export type { CoderModels, ModelsByHarness, TaskComplexity } from "./coder-models";
 export { KIT_MODE, type CoderMode, type CodingTaskInputField } from "./coder-modes";
+export { codingTaskChanges } from "./coding-task-changes";
 export { codingTaskInputSchema, isCheckedCodingTask, type CodingTaskInput } from "./coding-task-input";

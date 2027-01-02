@@ -26,8 +26,8 @@ export type MilestoneInput = z.infer<typeof milestoneInputSchema>;
  */
 export const actOutputSchema = z.string().min(1).nullable();
 
-/** What a plan's act answers: the plan, a line for each step, or null when there's nothing to plan until something changes. */
-export const planOutputSchema = z.array(z.string().min(1)).min(1).nullable();
+/** What a plan's act answers: the plan, a line for each step (with the lines it waits for, when it waits for any), or null when there's nothing to plan until something changes. */
+export const planOutputSchema = z.array(z.string().min(1).or(z.object({ line: z.string().min(1), after: z.array(z.string()) }))).min(1).nullable();
 
 /** What a judge answers. */
 export const judgementSchema = z.object({

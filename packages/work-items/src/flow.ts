@@ -42,9 +42,9 @@ import {
 import { passOn, runEnded, runsTaskBoard, runsResources, unheardSchema } from "./runs";
 import { answerItem } from "./steps";
 import { workItemTools } from "./tools";
-import { lookInputSchema, readsSource, type DefinedWorkItemType, type LookInput } from "./type";
-import { enterItem, FILED_ENTRY, OPEN_ENTRY, WAKE_ENTRY, wakeInputSchema, type ItemMessage } from "./wake";
-import { closeItem, editItem, pressItem, pressSchema, saveProgress, seenSchema, type WorkItemTypes } from "./writes";
+import { builtBlock, lookInputSchema, readsSource, type DefinedWorkItemType, type LookInput } from "./type";
+import { enterItem, FILED_ENTRY, OPEN_ENTRY, tellAbove, WAKE_ENTRY, wakeInputSchema, type ItemMessage } from "./wake";
+import { answerGoal, closeItem, editItem, pressItem, pressSchema, saveProgress, seenSchema, type WorkItemTypes } from "./writes";
 
 /** How many times a look reads again when a newer one saved while it was reading. */
 const READS_AGAIN = 3;
@@ -104,12 +104,13 @@ function readerOf(type: DefinedWorkItemType, installation: WorkerInstallation): 
       return record === undefined ? { failed: UNREADABLE } : { facts: await itemOf(ctx, record, type) };
     },
   });
+  const acceptBlock = builtBlock(type.accept, installation);
   const accept = router({
     name: `${type.name}-accept`,
     inputSchema: z.object({ facts: z.unknown() }),
     outputSchema: z.object({ facts: z.unknown(), outcome: z.enum(type.outcomes as unknown as [string, ...string[]]).nullable() }),
-    routes: [type.accept] as never,
-    execute: ({ facts }) => type.accept.connectInput(() => facts).connectOutput((answer: unknown) => {
+    routes: [acceptBlock] as never,
+    execute: ({ facts }) => acceptBlock.connectInput(() => facts).connectOutput((answer: unknown) => {
       // What's still missing is for an orchestrator. To a look, it's "not yet".
       const outcome = acceptAnswer(type).parse(answer);
       return { facts: source === undefined ? null : facts, outcome: typeof outcome === "string" ? outcome : null };
@@ -210,7 +211,8 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
         if (looking.own) await saveLook(ctx, looking, looking.saves, result, hasSource(looking.type));
         return { ...looking, reads, done: true, failed: result.failed };
       }
-      const saved = await saveLook(ctx, looking, looking.saves, result as LookResult, hasSource(looking.type));
+      const { saved, turned } = await saveLook(ctx, looking, looking.saves, result as LookResult, hasSource(looking.type));
+      if (turned) await tellAbove(ctx, (await committedRecord(ctx, looking))!);
       return { ...looking, reads, done: saved || reads > READS_AGAIN };
     },
   });
@@ -324,6 +326,9 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
           await say(ctx, item, [said]);
           return { record };
         }),
+      ),
+      answerGoal: byHand(
+        write("work-item-answer-goal", workItemRefSchema.extend({ text: z.string(), replaces: z.number().int(), yes: z.boolean() }).strict(), ({ type, key, ...given }, ctx) => answerGoal(ctx, types, { type, key }, given)),
       ),
       close: byHand(write("work-item-close", workItemRefSchema.extend({ outcome: text }).strict(), ({ outcome, ...item }, ctx) => closeItem(ctx, types, item, outcome))),
     },

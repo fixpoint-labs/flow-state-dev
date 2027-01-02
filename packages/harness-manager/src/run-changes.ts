@@ -22,7 +22,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { tasksInSession } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
 import { effectiveCut, readRunChanges, readRunCommits, runChangesSchema, runCommitEntrySchema } from "@flow-state-dev/workspace";
-import { RUNS, runRecordCollection } from "./run-record";
+import { RUNS, runRecordCollection, type RunRecordState } from "./run-record";
 import { readSessionRunRecord, refuseBoardOption, sessionTask, type SessionDoorTaskBoard } from "./session-door";
 import { singleFlight } from "./single-flight";
 
@@ -70,6 +70,17 @@ export class HarnessRunChangesRefused extends Error {
   }
 }
 
+/** Where a run's commits are read, and against what. */
+export async function runCommitsAt(workspacePath: string, record: RunRecordState) {
+  // The cut the settle read against, re-guarded by the same rule: the recorded cut, or a tip the base came in from since.
+  // Once a finished run's worktree is removed, its commits are read on its branch, in the repository that keeps it.
+  const gone = !existsSync(workspacePath) && record.repository != null && record.branch != null;
+  const cwd = gone ? record.repository! : workspacePath;
+  const head = gone ? { head: `refs/heads/${record.branch}` } : {};
+  const cut = gone ? (record.effectiveCut ?? record.baseCommit ?? null) : await effectiveCut(cwd, record.baseCommit ?? null, record.effectiveCut ?? null);
+  return { cwd, baseRef: record.baseRef ?? null, cut, head };
+}
+
 /**
  * The `changes` session view a coding flow declares beside its door:
  * `views: { changes: harnessRunChangesView({ taskBoard }) }`.
@@ -111,13 +122,7 @@ export function harnessRunChangesView(options: HarnessRunChangesViewOptions) {
           ? { taskId: row.id, diff: { files: [], fileCount: 0, added: 0, removed: 0, verified }, patch: null, commits: { count: 0, subjects: [], verified } }
           : { taskId: row.id, diff: null, patch: { path: input.path, patch: "", truncated: false, lines: 0, verified }, commits: null };
       }
-      // The cut the settle read against, re-guarded by the same rule: the recorded cut, or a tip the base came in from since.
-      // Once a finished run's worktree is removed, its commits are read on its branch, in the repository that keeps it.
-      const gone = !existsSync(record.workspacePath) && record.repository != null && record.branch != null;
-      const cwd = gone ? record.repository! : record.workspacePath;
-      const head = gone ? { head: `refs/heads/${record.branch}` } : {};
-      const cut = gone ? (record.effectiveCut ?? record.baseCommit ?? null) : await effectiveCut(cwd, record.baseCommit ?? null, record.effectiveCut ?? null);
-      const baseRef = record.baseRef ?? null;
+      const { cwd, baseRef, cut, head } = await runCommitsAt(record.workspacePath, record);
       const read = await shared(JSON.stringify([cwd, baseRef, cut, at, head]), async () => ({
         ...(await readRunChanges(cwd, baseRef, cut, { ...at, ...head })),
         commits: input.path === undefined ? await readRunCommits(cwd, baseRef, cut, { cut: record.baseCommit ?? null, log: true, ...head }) : null,

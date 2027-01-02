@@ -7,7 +7,7 @@ import { itemRenderers } from "@flow-state-dev/app/kit";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORED, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
-import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
+import { CODER_FLOW, codingDrainBudgetMs, codingTaskChanges, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
@@ -170,7 +170,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
       hire: { models, routeOrder, routeFirst: options.routeFirst }, messages: { resolveSession: mainSessionResolver(() => installation) },
     }),
-    workItems({ judgeModel: options.judgeModel ?? JUDGE_MODEL, contact: LEAD_WORKER }),
+    workItems({ judgeModel: options.judgeModel ?? JUDGE_MODEL, contact: LEAD_WORKER, ...(coding.on ? { coding: { flow: CODER_FLOW, changes: codingTaskChanges() } } : {}) }),
     gitHubKit({ provider: github, poll: true }),
     harnesses({
       ...(coding.on ? { workspace } : {}),
