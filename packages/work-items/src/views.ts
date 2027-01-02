@@ -20,10 +20,10 @@ import { DEFAULT_ROUNDS, readsSource } from "./type";
 import type { WorkItemTypes } from "./writes";
 
 /** How many done and observed items a screen gets at a time. */
-export const LIST_PAGE = 50;
+const LIST_PAGE = 50;
 
 /** The most items one read may name. */
-export const MOST_NAMED = 200;
+const MOST_NAMED = 200;
 
 /** One item in the list. */
 const listedItemSchema = workItemSchema.pick({ type: true, key: true, status: true, outcome: true, title: true, facts: true, priority: true, forUser: true, holder: true, milestone: true }).extend({

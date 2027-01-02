@@ -56,7 +56,7 @@ export function WorkSidebar({ openPage, page }: WorkstationSidebarProps) {
         stale ? null : <Loading label="Loading your work" />
       ) : (
         <>
-          {list.open.length === 0 ? <p className="px-2 text-xs text-text-3">Nothing is open. Start an issue here, or ask your chief of staff for one.</p> : null}
+          {list.open.length === 0 ? <p className="px-2 text-xs text-text-3">Nothing is open. Start an issue here, or ask Lead for one.</p> : null}
           {groupsOf(list).map(({ type, items }) => (
             <section key={type} aria-labelledby={`work-type-${type}`} data-work-type={type}>
               <h3 id={`work-type-${type}`} className="px-2 pb-1 text-xs font-medium tracking-wide text-text-2 uppercase">

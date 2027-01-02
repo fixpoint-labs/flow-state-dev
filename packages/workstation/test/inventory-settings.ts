@@ -69,6 +69,7 @@ export const workstation: AppInventory = {
     ],
     "src/lib/conversation-look.ts": [{ name: "ConversationLook", reason: "How this viewer has conversations drawn, kept in this browser as the theme is; no server read." }],
     "src/lib/sidebar-look.ts": [{ name: "SidebarLook", reason: "How this viewer has the right sidebar's tasks drawn, kept in this browser as the theme is; no server read." }],
+    "src/lib/work-items.ts": [{ name: "TaskItem", reason: "What `useTaskItems` joins from a task's links and its item: the item's page and the name a group of tasks goes under." }],
     "src/lib/work-type.ts": [{ name: "WorkType", reason: "Which icon a compact task card shows, read off the words of the row's `statusNote`; no server read." }],
     "src/lib/files.ts": [
       { name: "AppConnection", reason: "The page's own base path and fetch, which `fsdev dev` serves it with, for reading a line's files outside the client; no server read." },

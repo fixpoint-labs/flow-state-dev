@@ -89,7 +89,7 @@ export function needsOf(inbox: Pick<InboxViewValue, "items" | "tasks"> | undefin
 }
 
 /** The work items that wait on you, as needs of the lead's: an item has no teammate of its own, and the lead's conversation is where its card is. */
-export const itemNeedsOf = (items: readonly { id: string; why: string; item: string }[]): Need[] => items.map(({ id, why, item }) => ({ key: `item:${id}`, text: why, kind: "item", sessionId: "", worker: LEAD_WORKER, item }));
+const itemNeedsOf = (items: readonly { id: string; why: string; item: string }[]): Need[] => items.map(({ id, why, item }) => ({ key: `item:${id}`, text: why, kind: "item", sessionId: "", worker: LEAD_WORKER, item }));
 
 /** {@link needsOf} and {@link itemNeedsOf}, live; `undefined` until both are read. The same list while their answers hold. */
 export function useNeeds(): readonly Need[] | undefined {

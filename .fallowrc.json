@@ -36,6 +36,7 @@
     // Workstation's built-in fills: the workstationSidebar and coder kits name each by path as a
     // fill's entry, and the host builds it with bundleEntry at start; nothing imports them.
     "packages/workstation/src/sidebar-fills/*.ts",
+    "packages/workstation/src/work-fills/*.ts",
     "packages/workstation/src/coder-fills/*.ts",
     "packages/workstation/src/devtool-fills/*.ts",
     // The script of Workstation's second page, `devtool.html`; only `index.html` is followed on its own.
