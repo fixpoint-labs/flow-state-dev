@@ -4,7 +4,7 @@
  */
 import { useEffect, useMemo, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
-import type { FileSource } from "@flow-state-dev/core/items";
+import type { FileSource } from "@flow-state-dev/core/attachments";
 import { useClient, useView } from "@flow-state-dev/react";
 import { mentionsView } from "../../server/mentions-ref.ts";
 import { namedViewRef } from "../../server/named-view-ref.ts";

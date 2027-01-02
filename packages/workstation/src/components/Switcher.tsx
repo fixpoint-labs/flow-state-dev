@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { useCommandState } from "cmdk";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
-import type { FileSource } from "@flow-state-dev/core/items";
+import type { FileSource } from "@flow-state-dev/core/attachments";
 import { useFoundItems } from "../lib/mentions";
 import { displayName } from "../lib/roster";
 import { tabId, type RailTab } from "./rail-tabs";

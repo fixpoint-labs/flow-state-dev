@@ -2,14 +2,13 @@ export type {
   Content,
   ContentBase,
   FileContent,
-  FileSource,
   OutputAudioContent,
   OutputTextContent,
   ReasoningTextContent,
   RefusalContent
 } from "./content";
 
-export { fileContentFrom, isEphemeralContent } from "./content";
+export { isEphemeralContent } from "./content";
 
 export { ITEM_UPDATE_INVARIANT_KEYS, SESSION_RUNS_PAGE } from "./events";
 

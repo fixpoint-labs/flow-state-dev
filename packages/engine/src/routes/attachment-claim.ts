@@ -8,8 +8,8 @@
  * claimed.
  */
 import { randomUUID } from "node:crypto";
-import { attachmentLimitRefusal } from "@flow-state-dev/core/attachments";
-import { fileContentFrom, type FileContent } from "@flow-state-dev/core/items";
+import { attachmentLimitRefusal, fileContentFrom } from "@flow-state-dev/core/attachments";
+import type { FileContent } from "@flow-state-dev/core/items";
 import { claimAttachments, confirmAttachments, releaseAttachments, sessionBlobOwner } from "../blobs/attachments";
 import type { BlobUploader } from "../blobs/types";
 import { resolveSessionStorageKey } from "../stores/scope-keys";

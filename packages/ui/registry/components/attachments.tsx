@@ -18,7 +18,7 @@
  */
 
 import type { ClipboardEvent, DragEvent, ReactNode, RefObject } from "react";
-import type { FileContent, FileSource } from "@flow-state-dev/core/items";
+import type { FileContent } from "@flow-state-dev/core/items";
 
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
@@ -31,6 +31,7 @@ import {
   isTextAttachmentType,
   normalizeMediaType,
   parseBlobRef,
+  type FileSource,
 } from "@flow-state-dev/core/attachments";
 import { FileIcon, PlusIcon, XIcon } from "lucide-react";
 import { nanoid } from "nanoid";
@@ -324,7 +325,7 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
     [maxFileBytes, refuse, update],
   );
 
-  /** The line for one more file of `kind` than a message takes, or `undefined` while there is room. */
+  /** The line for one more file of `kind` than a message takes, or `undefined` while one more still fits. */
   const overLimit = useCallback(
     (kind: "image" | "document", { images, documents }: { images: number; documents: number }) =>
       maxFiles !== undefined && images + documents >= maxFiles

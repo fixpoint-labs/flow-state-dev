@@ -9,8 +9,8 @@
  * Browser-safe: it imports no server module, so `@flow-state-dev/workforce/browser`
  * exports it.
  */
-import { parseBlobRef } from "@flow-state-dev/core/attachments";
-import { fileContentFrom, type FileContent } from "@flow-state-dev/core/items";
+import { parseBlobRef, fileContentFrom } from "@flow-state-dev/core/attachments";
+import type { FileContent } from "@flow-state-dev/core/items";
 import { taskHoldSchema, taskView, type TaskHold, type TaskViewInput } from "@flow-state-dev/orchestration/inbox";
 import { taskSpendViewSchema, type TaskSpendView } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";

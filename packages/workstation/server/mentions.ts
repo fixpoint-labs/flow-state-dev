@@ -3,9 +3,9 @@
  * which draws them in its @ list and ⌘K. A fill names two views, and a view can read every resource
  * of its flow, so the start refuses a fill whose flow holds a resource that isn't `userVisible`.
  */
+import { slotFills } from "@flow-state-dev/app/host";
 import { defineFlow, defineKit, defineView, handler, type KitInstance } from "@flow-state-dev/core";
 import type { FlowInstance } from "@flow-state-dev/core/types";
-import { planKits } from "@flow-state-dev/engine/internal";
 import { z } from "zod";
 import { workstation } from "../kit.mts";
 import { MENTIONS_FLOW } from "./mentions-ref.ts";
@@ -54,7 +54,7 @@ function noting(kit: KitInstance, givenBy: Map<string, string>): KitInstance {
  */
 export function offeredMentions(kits: readonly KitInstance[], fill: Readonly<Record<string, unknown>>): KitInstance {
   const givenBy = new Map<string, string>();
-  const offered = (planKits(kits.map((kit) => noting(kit, givenBy)), fill).slots.get(SLOT) ?? {}) as Offered;
+  const offered = (slotFills(kits.map((kit) => noting(kit, givenBy)), SLOT, fill) ?? {}) as Offered;
   const check = (flow: FlowInstance<any, any>) => {
     const internal = Object.entries(flow.resources ?? {}).flatMap(([name, resource]) => ((resource as { userVisible?: boolean }).userVisible === true ? [] : [`"${name}"`]));
     if (internal.length === 0) return flow;

@@ -10,8 +10,8 @@
  * that is a resource's content has its own owner and its own one reader
  * (`resources/resource-content.ts`).
  */
-import { fileContentFrom, type FileContent } from "@flow-state-dev/core/items";
-import { ATTACHMENT_LIMITS, normalizeMediaType, parseBlobRef, toBlobRef } from "@flow-state-dev/core/attachments";
+import type { FileContent } from "@flow-state-dev/core/items";
+import { ATTACHMENT_LIMITS, fileContentFrom, normalizeMediaType, parseBlobRef, toBlobRef } from "@flow-state-dev/core/attachments";
 import { uint8ArrayToBase64 } from "../streaming/binary";
 import { isPdfTextBlobId, pdfTextBlobId } from "./pdf-text";
 import { newBlobId, uploadedBy } from "./shared";

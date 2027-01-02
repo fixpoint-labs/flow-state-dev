@@ -1,7 +1,8 @@
 "use client";
 
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
-import type { FileContent, FileSource, MessageItem } from "@flow-state-dev/core/items";
+import type { FileSource } from "@flow-state-dev/core/attachments";
+import type { FileContent, MessageItem } from "@flow-state-dev/core/items";
 
 import { Button } from "@/components/ui/button";
 import {
