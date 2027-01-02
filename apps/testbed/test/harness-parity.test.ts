@@ -564,7 +564,7 @@ describe("the contract every harness owes a host", () => {
       mode: "claude-code",
       pkg: "claude-code",
       sdk: "@anthropic-ai/claude-agent-sdk",
-      below: "0.3.315",
+      below: "0.3.357",
       above: "0.4.0",
       ready: async (read: unknown) => {
         const { checkClaudeCodeReadiness } = await entryOf("@flow-state-dev/claude-code");
@@ -575,8 +575,8 @@ describe("the contract every harness owes a host", () => {
       mode: "codex",
       pkg: "codex",
       sdk: "@openai/codex-sdk",
-      below: "0.163.0",
-      above: "0.164.1",
+      below: "0.179.0",
+      above: "0.180.1",
       ready: async (read: unknown) => {
         const { checkCodexReadiness } = await entryOf("@flow-state-dev/codex");
         return checkCodexReadiness({ env: {}, timeoutMs: 1, readInstalledSdkVersion: read });

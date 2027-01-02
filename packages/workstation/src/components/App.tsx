@@ -15,6 +15,7 @@ import { TeammatePanel } from "./TeammatePanel";
 import { CONVERSATION, TeammateScreen, useContentTabs } from "./TeammateScreen";
 import { WorkersList } from "./WorkersList";
 import { PageScreen } from "./PageScreen";
+import { PluginChatProvider } from "./PluginChat";
 import { useRailTabs, type RailTab } from "./rail-tabs";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
 import { DEFAULT_SIDEBAR, railPins, SESSIONS_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins, type RailPin } from "../lib/rail";
@@ -28,6 +29,7 @@ import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { lookOf as lookOfRow } from "../lib/looks";
 import { displayName, isTeammate, LEAD_WORKER, leadFirst, listOf, settingOf, takesTasks, teammateLists, useWorkforce } from "../lib/roster";
 import { sessionName, useSessionCalls, WorkerSessionsFollower } from "../lib/sessions";
+import { unreadIn, useSeen } from "../lib/unread";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
 import { PluginsScreen } from "./PluginsScreen";
@@ -114,7 +116,7 @@ const refreshedAtStart = new WeakSet<object>();
 export function App() {
   const calls = useConversationCalls();
   const sessionCalls = useSessionCalls();
-  const { client, pollIntervalMs } = useAppClient();
+  const { client, pollIntervalMs, conversations: followed } = useAppClient();
   // FIX-3442: a merge or close the server missed reads open until something reads it again: once, as the page starts.
   useEffect(() => {
     if (refreshedAtStart.has(client)) return;
@@ -132,6 +134,10 @@ export function App() {
   const [open, setOpen] = useState<Open>({ beside: {} });
   const openNow = useRef(open);
   openNow.current = open;
+  // Held here, as both the sidebar's unread counts and what a pick opens go by it.
+  const [seen, markSeen] = useSeen();
+  const seenNow = useRef(seen);
+  seenNow.current = seen;
   const selected = open.worker;
   // A screen open in the conversation's place: Settings, or a plugin's page.
   const [screen, setScreen] = useState<Screen>();
@@ -290,10 +296,13 @@ export function App() {
   const selectWorker = useCallback((id: string, session?: string) => {
     how.current = "push";
     setScreen(undefined);
+    // A teammate's unread count is its main session's: a pick that left another one open would leave the count too.
+    const main = conversations.current[id];
+    if (session === undefined && main !== undefined && openNow.current.beside[id] !== undefined && unreadIn(followed.read(main)?.view?.lines ?? [], seenNow.current[id]) > 0) session = main;
     openAt(id, session);
     const sessionId = session ?? openNow.current.beside[id] ?? conversations.current[id];
     if (sessionId !== undefined) focusComposer(sessionId);
-  }, [openAt]);
+  }, [openAt, followed]);
   /** A tab over a teammate's conversation, on `item` or on none. */
   const openTab = useCallback((id: string, tab: string, item?: string) => {
     how.current = "push";
@@ -551,6 +560,7 @@ export function App() {
       {/* What the panel shows, for the task popup to dock beside. */}
       <TaskAnchorsProvider>
         <FillLinksProvider value={links}>
+        <PluginChatProvider workers={workers} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding}>
         {/* Clipped, not hidden: a hidden box still scrolls when something in it is brought into view, and takes the whole app with it. Relative, so what a plugin takes out of the flow is clipped here too. */}
         <div
           className="relative grid h-full grid-rows-[minmax(0,1fr)] overflow-clip"
@@ -567,6 +577,8 @@ export function App() {
             workers={teammates}
             mains={mains}
             open={open.beside}
+            seen={seen}
+            onSeen={markSeen}
             selected={screen ? undefined : worker?.id}
             nameOf={nameOf}
             lookOf={lookOf}
@@ -618,6 +630,7 @@ export function App() {
                 key={sessionId}
                 worker={worker}
                 sessionId={sessionId}
+                main={sessionId === mains[worker.id]}
                 nameOf={nameOf}
                 lookOf={lookOf}
                 isCoding={isCoding}
@@ -713,6 +726,7 @@ export function App() {
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
           <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} filer={workers.find((w) => w.id === filer)} workers={workers} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
         </div>
+        </PluginChatProvider>
         </FillLinksProvider>
       </TaskAnchorsProvider>
     </SessionOverlayProvider>

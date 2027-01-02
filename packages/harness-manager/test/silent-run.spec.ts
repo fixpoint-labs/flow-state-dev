@@ -23,7 +23,7 @@ import { createFlowState, inMemoryStores, runAction } from "@flow-state-dev/engi
 import { defineTaskCollection, type Task } from "@flow-state-dev/orchestration/tasks";
 import { taskBoard } from "@flow-state-dev/orchestration/task-board";
 import { worktreeLockPath } from "@flow-state-dev/workspace";
-import { harnessManager, harnessStub, harnessTaskInputSchema, runOwnerClaimOrder } from "../src";
+import { harnessManager, harnessStub, harnessTaskInputSchema, runOwnerClaimOrder, type PromptRunContext } from "../src";
 import { harnessTaskId } from "../src/workspace";
 import { heard } from "./heard";
 import { seedRepo } from "./fixtures";
@@ -43,7 +43,15 @@ afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-function host(options: { harness: (feeds: HarnessFeeds) => HarnessBlock; idleTimeoutMs?: number; runTimeoutMs?: number }) {
+function host(options: {
+  harness: (feeds: HarnessFeeds) => HarnessBlock;
+  idleTimeoutMs?: number;
+  runTimeoutMs?: number;
+  /** Follow the pull requests runs record, with a follower that does nothing: `woken` says a failed check wakes the task. */
+  follower?: "woken" | "plain";
+  /** Handed each attempt's prompt context, as the mode's instructions see it. */
+  onPrompt?: (run: PromptRunContext) => void;
+}) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-silent-"));
   dirs.push(dir);
   const sourceRepo = join(dir, "repo");
@@ -55,7 +63,17 @@ function host(options: { harness: (feeds: HarnessFeeds) => HarnessBlock; idleTim
     boardCollectionId: BOARD_ID,
     boardCollection: ledger,
     tenant: undefined,
-    mode: { name: PHASE, instructions: async (run) => `Work on ${run.issue}.`, doneWhen: { check: async () => true } },
+    mode: {
+      name: PHASE,
+      instructions: async (run) => {
+        options.onPrompt?.(run);
+        return `Work on ${run.issue}.`;
+      },
+      doneWhen: { check: async () => true },
+    },
+    ...(options.follower === undefined
+      ? {}
+      : { onPullRequestRecorded: Object.assign(() => undefined, options.follower === "woken" ? { wakesOnFailedCheck: true as const } : {}) }),
     workspace: localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }),
     ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
     ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
@@ -226,6 +244,69 @@ describe("a coding run whose harness goes silent", () => {
     } finally {
       await h.dispose();
     }
+  }, 30_000);
+});
+
+// FIX-3569.
+describe("a coding run that goes quiet waiting on CI", () => {
+  // It says it is polling CI in the background, then sends nothing, as Claude
+  // Code does while its session waits on a background command.
+  const pollsCiInTheBackground = (feeds: HarnessFeeds): HarnessBlock =>
+    handler({
+      name: "background-ci-harness",
+      inputSchema: harnessRunInputSchema,
+      outputSchema: harnessRunHandleSchema,
+      execute: async (_input, ctx) => {
+        await feeds.cwd(ctx as never);
+        const say = (activity: Parameters<NonNullable<HarnessFeeds["onActivity"]>>[0]) => {
+          feeds.onEvent?.(ctx as never);
+          feeds.onActivity?.(activity, ctx as never);
+        };
+        say({ kind: "tool", name: "Bash", arguments: JSON.stringify({ command: "until gh pr checks 7229; do sleep 60; done", run_in_background: true }) });
+        say({ kind: "message", text: "Polling CI in the background. I'll report once the checks settle." });
+        await new Promise<never>((_resolve, reject) => {
+          const timer = setTimeout(() => undefined, FOREVER);
+          ctx.signal.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(ctx.signal.reason);
+          });
+        });
+        throw new Error("unreachable");
+      },
+    }) as unknown as HarnessBlock;
+
+  it("fails in words that name its last step and what it last said, so a person and its retry see what it waited on", async () => {
+    const h = host({ harness: pollsCiInTheBackground, idleTimeoutMs: 1_000 });
+    try {
+      await h.act("seed");
+      void h.act("drain");
+      const ended = await h.until(settled, "the run to end");
+      expect(ended).toMatchObject({
+        status: "failed",
+        error:
+          "No output from the stub harness for 1 second; stopped. Its last step: Running until gh pr checks 7229; do sleep 60; done. " +
+          "It last said: Polling CI in the background. I'll report once the checks settle.",
+      });
+    } finally {
+      await h.dispose();
+    }
+  }, 30_000);
+
+  // The brief's "don't wait on CI" rests on a failed check reaching the task, which only the follower knows it does.
+  it("is told a failed check wakes it only when its follower says so", async () => {
+    const seen: Array<true | undefined> = [];
+    for (const follower of ["woken", "plain", undefined] as const) {
+      const stub = harnessStub({ steps: ["done"] });
+      const h = host({ harness: stub.slot, ...(follower === undefined ? {} : { follower }), onPrompt: (run) => seen.push(run.wakesOnFailedCheck) });
+      try {
+        await h.act("seed");
+        void h.act("drain");
+        await h.until(settled, "the run to end");
+      } finally {
+        await h.dispose();
+      }
+    }
+    expect(seen).toEqual([true, undefined, undefined]);
   }, 30_000);
 });
 

@@ -40,19 +40,21 @@ import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE 
 import { movedLine } from "../lib/model-moves";
 import { OUTSIDE_TEXT, readOutsideTextNotice } from "../lib/outside-text";
 import { takesTasks } from "../lib/roster";
+import { WAITING_CARD_DATA_TYPE } from "../lib/waiting-card";
 import { workerOf } from "../lib/task";
 import { useStale } from "../lib/use-watch";
 import { Avatar } from "./Avatar";
 import { SuspensionCard } from "@flow-state-dev/ui/components/suspension-card.tsx";
-import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
+import { ApprovalLine, conversationLineRenderers, useLineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { FoldTrigger, SentLine, sentWords, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
-import { clockTime, LineTime } from "./LineTime";
+import { clockTime, LineTime, SaidAt, SaidTime } from "./LineTime";
 import { PluginChangeCard } from "./PluginChangeCard";
 import { PluginDraftCard } from "./PluginDraftCard";
 import { RailTips } from "./RailTip";
 import { ReplyButtons, ToolbarButton } from "./ReplyButtons";
+import { Steps } from "./step-words";
 import { TaskCard } from "./TaskCard";
 import { TaskLanded, TaskReply } from "./TaskResult";
 import { CHEVRON, toggleOnHeader, WorkEntry, type EntryState } from "./WorkEntry";
@@ -96,20 +98,25 @@ export const filesOf = (item: MessageItem): FileContent[] => item.content.filter
 function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   const { readFile } = useLineContext();
   const compact = useContext(InPopup);
+  // In a plugin's chat the time stands beside your words, in view where the chat says so.
+  const beside = useContext(SaidAt) !== undefined;
   if (line?.kind === "user") {
     const files = filesOf(item);
     const text = textOf(item);
     const at = clockTime(item.ts);
     return (
-      <div className="group/mine relative flex flex-col items-end gap-1.5">
+      <div className={cn("group/mine relative flex", beside ? "items-baseline-last justify-end gap-2" : "flex-col items-end gap-1.5")}>
+        {beside ? <SaidTime /> : null}
+        <div className={beside ? "flex max-w-[min(560px,85%)] min-w-0 flex-col items-end gap-1.5" : "contents"}>
         {files.length > 0 ? <MessageFiles files={files} readFile={readFile} /> : null}
         {/* A line of files alone has no words to box. */}
         {text !== "" || files.length === 0 ? (
-          <div className="max-w-[min(560px,85%)] rounded-xl bg-(--mine) px-4 py-2.5 text-base leading-[1.5] wrap-anywhere whitespace-pre-wrap text-(--on-mine)" data-entry="user">
+          <div className={cn("rounded-xl bg-(--mine) px-4 py-2.5 text-base leading-[1.5] wrap-anywhere whitespace-pre-wrap text-(--on-mine)", beside ? "max-w-full" : "max-w-[min(560px,85%)]")} data-entry="user">
             {text}
           </div>
         ) : null}
-        {at === undefined ? null : (
+        </div>
+        {beside || at === undefined ? null : (
           <time dateTime={new Date(item.ts).toISOString()} className={"absolute top-full right-1 pt-1 font-mono text-xs text-text-3 opacity-0 transition-opacity group-hover/mine:opacity-100 pointer-coarse:static pointer-coarse:pt-0 pointer-coarse:opacity-100"} data-part="time">
             {at}
           </time>
@@ -125,6 +132,8 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
       <MarkdownText compact={compact} text={text} />
       {incomplete ? <span className="mt-1 block text-xs text-text-3">Incomplete</span> : null}
       {moved === undefined ? null : <span className="mt-1 block text-xs text-text-3" data-part="model-moved">{moved}</span>}
+      {/* Under the words, since that is when they ended. One out of view takes no room. */}
+      {incomplete || item.status === "in_progress" ? null : <SaidTime className="pointer-events-none absolute top-full left-0 group-data-timed/line:static group-data-timed/line:mt-1 group-data-timed/line:block" />}
       {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
       {compact || text.trim() === "" ? null : (
         // Runs the reply's height, so the toolbar stays on screen while a reply taller than the screen is read.
@@ -578,13 +587,14 @@ function ResultLine({ item }: { item: DataItem }) {
 /**
  * Whether the lab's look draws `line`: a stretch of thinking with no tool call
  * draws nothing (the compact steps show calls only), nor does a wait that
- * isn't for you (a block's own `ctx.suspend`), nor an item {@link workstationRenderers} turns off (a status, a
- * source, a trace). What reads what is on screen reads this: the unread
- * count, the answering line, the empty conversation.
+ * isn't for you (a block's own `ctx.suspend`), nor where a worker showed a waiting task's card (the conversation
+ * draws the card there itself), nor an item {@link workstationRenderers} turns off (a status, a source, a trace).
+ * What reads what is on screen reads this: the answering line, the empty conversation.
  */
 export function drawsLine(line: ItemLine): boolean {
   if (line.kind === "steps") return line.items.some((item) => item.type === "tool_output");
   if (line.kind === "suspension") return suspendForUserKindOf(line.item) !== undefined;
+  if (line.kind === "data") return line.item.dataType !== WAITING_CARD_DATA_TYPE;
   if (line.kind === "item") return (workstationRenderers as Record<string, unknown>)[line.item.type] !== false;
   return true;
 }
@@ -796,7 +806,7 @@ const ANSWERED: Partial<Record<string, { said: string; verb: string; Icon: typeo
 
 /**
  * An approval you answered, as one quiet line: how you answered and what
- * was asked. It unfolds to what the answer let through: the call it held
+ * was asked, by its first line. It unfolds to what the answer let through: the call it held
  * (its tool, then each argument) when the conversation has it, else the
  * stop's own details.
  */
@@ -809,11 +819,14 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
   const { approveOptions: _options, ...data } = (item.data ?? {}) as Record<string, unknown>;
   const details = call !== undefined ? detailsOf(argumentsOf(call)) : detailsOf(data);
   const opens = call !== undefined || details.length > 0;
+  const asked = item.message?.split("\n").find((line) => line.trim() !== "");
+  // An MCP tool's own name is for machines: the approval's title says the service and the tool in words.
+  const tool = call?.toolCall.name.startsWith("mcp__") === true ? item.title : undefined;
   const label = (
     <>
       <answer.Icon aria-hidden className={cn("size-3.5 shrink-0", answer.tone)} />
       <span className="shrink-0 font-medium text-text-2">{answer.said}</span>
-      {item.message ? <span className="min-w-0 truncate">{item.message}</span> : null}
+      {asked === undefined ? null : <MarkdownText inline text={asked} className="size-auto min-w-0" />}
     </>
   );
   return (
@@ -836,7 +849,7 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
             {call === undefined ? null : (
               <div>
                 <dt className="text-xs text-text-3">Tool</dt>
-                <dd className="font-mono text-xs">{call.toolCall.name}</dd>
+                {tool === undefined ? <dd className="font-mono text-xs">{call.toolCall.name}</dd> : <dd>{tool}</dd>}
               </div>
             )}
             {details.map(({ path, label: name, value }) => (
@@ -878,6 +891,8 @@ export const workstationRenderers: RendererRegistry = {
     [PLUGIN_CHANGE_DATA_TYPE]: ChangeLine,
     [CLAUDE_CODE_LOADED]: LoadedLine,
     [OUTSIDE_TEXT]: OutsideTextLine,
+    // Kept as a line for its place alone: the conversation draws the task's card there (`waitingCards`).
+    [WAITING_CARD_DATA_TYPE]: () => null,
   },
 };
 
@@ -916,7 +931,7 @@ export function PluginCards({ children }: { children?: ReactNode }) {
  * streamed chunk redraws only the line that changed.
  */
 export const Line = memo(function Line({ line }: { line: ItemLine }): ReactNode {
-  return <ItemsRenderer lines={[line]} toolGroupRenderer={CompactSteps} />;
+  return <ItemsRenderer lines={[line]} toolGroupRenderer={Steps} />;
 });
 
 /** {@link linesNames}, kept one object while its inputs don't change. */

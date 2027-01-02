@@ -19,7 +19,8 @@
  *   trusted only while the stamp names the row's current flow and declaration.
  * - **Claim** ({@link claimInput}): the stored row, its
  *   server-owned values filled again when its stamp is stale (`at: "claim"`),
- *   then the schema. A row that doesn't fit fails its attempt, `Nothing ran.`
+ *   then the schema. A row that doesn't fit ends its task on that attempt (no
+ *   retry reads it differently), saying to file a follow-up, `Nothing ran.`
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { deepEqual, isPlainObject } from "@flow-state-dev/contracts/helpers/deep-equal";
@@ -246,7 +247,7 @@ export async function claimInput(run: ClaimInput): Promise<TaskInputRecord> {
   const worker = assertClaimAuthority(run);
   // Only a missing input reads as none: a stored `null` fails the attempt, as a filing refuses one.
   const raw = asRecord(task.input === undefined ? {} : task.input);
-  if (raw === undefined) throw notRunnable(flow, "the input is not an object");
+  if (raw === undefined) throw unfit(flow, "the input is not an object");
   let input = raw;
   if (!stampMatches(task, flow, declaration) && declaration.serverOwned.length > 0) {
     const owned = new Set(declaration.serverOwned);
@@ -258,7 +259,7 @@ export async function claimInput(run: ClaimInput): Promise<TaskInputRecord> {
     input = { ...filerFields, ...filled };
   }
   const parsed = declaration.schema.safeParse(input);
-  if (!parsed.success) throw notRunnable(flow, issueText(parsed.error.issues[0]));
+  if (!parsed.success) throw unfit(flow, issueText(parsed.error.issues[0]));
   return parsed.data;
 }
 
@@ -277,6 +278,26 @@ function misfit(assignee: string, flow: string, what: string): TaskWriteRefusedE
 
 function notRunnable(flow: string, what: string): TaskWriteRefusedError {
   return new TaskWriteRefusedError("input_refused", `this task's input no longer fits what flow "${flow}" takes: ${what}. Nothing ran.`);
+}
+
+/**
+ * The claim's refusal of a stored input that doesn't fit: decided by the row
+ * alone, so every attempt would be refused the same, and the claim ends the
+ * task on this one. Any other refusal at claim (a `fill` hook's) stays an
+ * ordinary failure, which a retry may clear.
+ */
+export class StoredInputUnfitError extends TaskWriteRefusedError {
+  constructor(flow: string, what: string) {
+    super(
+      "input_refused",
+      `this task's input no longer fits what flow "${flow}" takes: ${what}. To carry on its work, file a follow-up of it with input that fits. Nothing ran.`
+    );
+    this.name = "StoredInputUnfitError";
+  }
+}
+
+function unfit(flow: string, what: string): StoredInputUnfitError {
+  return new StoredInputUnfitError(flow, what);
 }
 
 /** One zod issue, in the refusal's words: where, and what was expected. */
