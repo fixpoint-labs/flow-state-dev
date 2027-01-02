@@ -55,9 +55,9 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
     const latest = new Map(since.flatMap((entry) => (entry.kind === "reply" && entry.value.to === undefined ? [[entry.value.by, entry.id] as const] : [])));
     return new Set([...latest.values(), ...(since.at(-1)?.kind === "picked" ? [since.at(-1)!.id] : [])]);
   }, [entries, quiet]);
-  const send = async (text: string, files: readonly unknown[]) => {
+  const send = async (text: string) => {
     setProblem(undefined);
-    const response = await client.flow(FLOW).send("respond", { message: checkText(text, files.length) }, { sessionId: chat.id, stream: true });
+    const response = await client.flow(FLOW).send("respond", { message: checkText(text) }, { sessionId: chat.id, stream: true });
     refresh();
     return response;
   };
@@ -91,6 +91,7 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
           cards={CARDS}
           onLines={setLines}
           onSend={send}
+          files={false}
           busy={speaking.length > 0 || round.state === "choosing" || round.state === "answering"}
           onStop={stop}
           placeholder="Message the group, or @ someone"

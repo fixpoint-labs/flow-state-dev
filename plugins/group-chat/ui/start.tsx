@@ -19,9 +19,9 @@ export function Start({ team, first, onOpen }: { team: Team; first: boolean; onO
   const [group, setGroup] = useState(picked);
   const pick = (next: Group) => setGroup((picked = next));
   const wrong = wrongWith(group, team);
-  const start = async (text: string, files: readonly unknown[]) => {
+  const start = async (text: string) => {
     if (wrong !== undefined) throw new Refused(wrong);
-    const message = checkText(text, files.length);
+    const message = checkText(text);
     const id = await openChat(client, group);
     picked = NOBODY;
     await client.flow(FLOW).send("respond", { message }, { sessionId: id });
@@ -51,7 +51,7 @@ export function Start({ team, first, onOpen }: { team: Team; first: boolean; onO
         ) : null}
       </div>
       <div className="gc-first">
-        <Chat worker={HOST} name="New group chat" draftId="group-chat:new" people={group.people.map(inChat(team, group)).map(member)} placeholder="What should they talk about?" onSend={start} notes={wrong} />
+        <Chat worker={HOST} name="New group chat" draftId="group-chat:new" people={group.people.map(inChat(team, group)).map(member)} placeholder="What should they talk about?" onSend={start} files={false} notes={wrong} />
       </div>
     </div>
   );

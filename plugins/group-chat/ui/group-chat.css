@@ -20,12 +20,6 @@
   gap: 3px;
 }
 
-/* `Screen` gives `--accent` the plugin's color, and the chat reads it for what is pointed at. */
-.gc-chat,
-.gc-first {
-  --accent: var(--wash2);
-}
-
 /* The chat fills the page: bar, what was said, message box. */
 .gc-chat {
   display: flex;

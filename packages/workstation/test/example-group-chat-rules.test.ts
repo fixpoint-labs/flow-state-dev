@@ -178,8 +178,7 @@ describe("group chat rules", () => {
 });
 
 describe("what the message box gives", () => {
-  it("says why instead of sending a part of it: files aren't dropped, and a long message isn't cut", () => {
-    expect(() => checkText("Look at this.", 1)).toThrow("A group chat can't take files yet.");
+  it("says why instead of cutting a long message", () => {
     expect(() => checkText("a".repeat(LONGEST + 1))).toThrow("A message holds at most 6,000 characters. This one has 6,001.");
     expect(checkText(" Look at this. ")).toBe("Look at this.");
   });

@@ -69,6 +69,15 @@ const said = async (who: string, text: string) => {
 };
 
 describe("group-chat screens", () => {
+  it("offers no files, which it couldn't pass on, when a chat is started and in it", async () => {
+    await draw({ choose: once(WRITER) });
+    const attach = () => screen.queryByRole("button", { name: "Attach files" });
+    expect(await screen.findByRole("button", { name: "Send" }, SLOW)).toBeTruthy();
+    expect(attach()).toBeNull();
+    await start("Hello");
+    expect(attach()).toBeNull();
+  }, 60_000);
+
   it("goes on to the next one when an answer is done, not once the app has saved its memory of it", async () => {
     let saved = () => {};
     const saving = new Promise<void>((resolve) => (saved = resolve));

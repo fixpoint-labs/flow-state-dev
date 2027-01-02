@@ -44,8 +44,7 @@ function checkGroup({ people, setup: setup2 }, own) {
   }
   return { people: each, setup: kept };
 }
-var checkText = (text, files = 0) => {
-  if (files > 0) throw new Refused("A group chat can't take files yet. Take them out to send your words.");
+var checkText = (text) => {
   const said = text.trim();
   if (said === "") throw new Refused("Write something first.");
   if (said.length > LONGEST) throw new Refused(`A message holds at most ${LONGEST.toLocaleString("en-US")} characters. This one has ${said.length.toLocaleString("en-US")}.`);
