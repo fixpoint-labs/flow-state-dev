@@ -7,7 +7,7 @@ import { createWorkforceClient, ROSTER_FLOW } from "@flow-state-dev/workforce/br
 import { FlowProvider, useClient, useFlowContext, type ItemLine } from "@flow-state-dev/react";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { Chat, ChatSpeaker, type ChatProps, Screen, Split, SplitToggle, useSplit } from "../plugin-ui";
-import { parkedOn, stepsFirst, timedLines } from "../src/components/ConversationBody";
+import { parkedOn, stepsFirst, timedLines, writesAnswer } from "../src/components/ConversationBody";
 import { callTool, closePlugins, onPage, openPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const WRITER = "teammates.writer";
@@ -193,6 +193,16 @@ describe("a chat's lines", () => {
     // Each 50 seconds after the last: counted from the line before, not from the last time in view.
     const lines = [at("first", 30, 9, 0), at("50s", 30, 9, 0, 50), at("100s", 30, 9, 1, 40), at("minute later", 30, 9, 2, 40), at("late", 30, 23, 59, 50), at("new day", 31, 0, 0, 5)];
     expect([...timedLines(lines)]).toEqual(["first", "minute later", "late", "new day"]);
+  });
+  it("say the answer is being written only once it has words and no tool runs", () => {
+    const answer = (text: string) => line("assistant", "a", "a1", { item: { content: [{ type: "text", text }] } });
+    const steps = (status: string) => line("steps", "a", "s1", { items: [{ type: "tool_output", status }] });
+    const user = line("user", "a", "u1");
+    // The answer's message is opened, empty, before the tool runs: it is still to come while the teammate thinks after it.
+    expect(writesAnswer([user, answer(""), steps("completed")])).toBe(false);
+    expect(writesAnswer([user, answer("I'll look."), steps("in_progress")])).toBe(false);
+    expect(writesAnswer([user, answer("Two are"), steps("completed")])).toBe(true);
+    expect(writesAnswer([user, steps("completed")])).toBe(false);
   });
   it("name every turn that waits for a teammate, not one that waits for the user or ended", () => {
     const waits = (requestId: string, reason: string, more = {}) => line("suspension", requestId, `w-${requestId}`, { item: { reason }, ...more });
