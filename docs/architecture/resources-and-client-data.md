@@ -55,7 +55,7 @@ type ResourceConfig = {
 
 Marks a resource or a collection as one that users may be offered, such as notes or documents. Default `false`: it is internal, such as memory, an index or a log, so a forgotten mark hides something and never shows it. It grants nothing. `client` decides what a screen can read, `llmReadable` and the flow's `resourceVisibility` what a model can, and `secret` what never leaves the server.
 
-`GET /debug/resources` reports it for each stored resource. Where flows share one stored resource, it is `true` only when every one of them marks it.
+`GET /debug/resources` reports it for each stored resource. Where flows share one stored resource, it is `true` only when every one that the caller may use marks it. A flow that refuses the caller isn't counted, here or in `declaredBy`, because the list says nothing about such a flow.
 
 ### `flowIsolation`
 
