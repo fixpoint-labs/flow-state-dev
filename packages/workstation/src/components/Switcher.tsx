@@ -2,7 +2,9 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { useCommandState } from "cmdk";
 import { MessageSquareTextIcon, UserPlusIcon } from "lucide-react";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
+import type { FileSource } from "@flow-state-dev/core/attachments";
 import type { Look } from "../lib/looks";
+import { useFoundItems } from "../lib/mentions";
 import { displayName } from "../lib/roster";
 import { age } from "../lib/use-watch";
 import { cn } from "../lib/utils";
@@ -35,16 +37,32 @@ type Scope = "All" | "Teammates" | "Sessions" | "Pages";
 
 /** A group of results, and the best any of them does for a search. */
 interface Results {
-  readonly name: "Teammates" | "Sessions" | "Pages" | "Actions";
+  /** Its heading too, unless `title` is given. */
+  readonly name: string;
+  readonly title?: string;
   readonly best: (search: string) => number;
   readonly list: ReactNode;
 }
 
-/** The groups with the best match first, as Enter takes the first result; ties keep their order. cmdk orders results only within a group. */
-function BestFirst({ groups }: { groups: readonly Results[] }) {
+/** The groups, with one for each plugin whose items match when `onPickItem` takes them, the best match first, as Enter takes the first result; ties keep their order. cmdk orders results only within a group. */
+function BestFirst({ groups, onPickItem }: { groups: readonly Results[]; onPickItem?: (item: FileSource) => void }) {
   const search = useCommandState((state) => state.search);
-  const ordered = search === "" ? groups : [...groups].sort((a, b) => b.best(search) - a.best(search));
-  return ordered.map(({ name, list }) => <CommandGroup key={name} heading={name}>{list}</CommandGroup>);
+  const items = useFoundItems(search.trim() === "" || onPickItem === undefined ? undefined : search).map(({ key, title, items: some }): Results => {
+    // The plugin found them for what was typed, in their titles or not: the words are theirs too.
+    const keywords = ({ title: called }: FileSource) => [called, search];
+    return {
+      name: `mentions/${key}`,
+      title,
+      best: () => best(some.map(({ source }) => match(source.item, search, keywords(source)))),
+      list: some.map(({ source }) => (
+        <CommandItem key={source.item} value={`${key}/${source.item}`} keywords={keywords(source)} onSelect={() => onPickItem?.(source)}>
+          <span className="truncate font-medium">{source.title}</span>
+        </CommandItem>
+      )),
+    };
+  });
+  const ordered = search === "" ? groups : [...groups, ...items].sort((a, b) => b.best(search) - a.best(search));
+  return ordered.map(({ name, title = name, list }) => <CommandGroup key={name} heading={title}>{list}</CommandGroup>);
 }
 const HIRE = "Hire a teammate";
 const wordsOf = (w: RosterEntry) => [displayName(w), w.description ?? ""];
@@ -75,7 +93,7 @@ export interface SwitcherScreen {
  * ⌘K: every teammate, found by its name, its role or its id, every session, closed ones too, by its
  * name or its teammate's, every page by its title, plugins' tabs on the rail
  * and then Workstation's own screens, and *Hire a teammate*, each in its
- * group. Tab narrows the results to one group and comes round to all of them. A `>` typed first turns the
+ * group. Once something is typed, the items plugins offer to mention too. Tab narrows the results to one group and comes round to all of them. A `>` typed first turns the
  * box into a line to `message`'s teammate. Focus goes back where it was when it closes without a pick.
  */
 export function Switcher({
@@ -89,6 +107,7 @@ export function Switcher({
   onPickTab,
   screens = [],
   onPickScreen,
+  onPickItem,
   onPick,
   onHire,
   message,
@@ -105,6 +124,8 @@ export function Switcher({
   onPickTab?: (tab: RailTab) => void;
   screens?: readonly SwitcherScreen[];
   onPickScreen?: (key: string) => void;
+  /** Open one of a plugin's items. */
+  onPickItem: (item: FileSource) => void;
   onPick: (worker: string) => void;
   onHire: () => void;
   /** Who `>` writes to; with none, `>` is searched for like anything else. */
@@ -122,13 +143,13 @@ export function Switcher({
         <DialogTitle className="sr-only">Switch to a teammate</DialogTitle>
         <DialogDescription className="sr-only">Find a teammate, a session or a page by name, or hire a teammate.</DialogDescription>
         {/* Drawn only while open, so each opening starts on everything. */}
-        <Palette {...{ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, screens, onPickScreen, onPick, onHire, message }} onPicked={focus.picked} onClose={() => onOpenChange(false)} />
+        <Palette {...{ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, screens, onPickScreen, onPickItem, onPick, onHire, message }} onPicked={focus.picked} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function Palette({ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, screens, onPickScreen, onPick, onHire, message, onPicked, onClose }: {
+function Palette({ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, screens, onPickScreen, onPickItem, onPick, onHire, message, onPicked, onClose }: {
   teammates: RosterEntry[];
   lookOf: (worker: string) => Look;
   sessions: readonly SwitcherSession[];
@@ -137,6 +158,8 @@ function Palette({ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, 
   onPickTab?: (tab: RailTab) => void;
   screens: readonly SwitcherScreen[];
   onPickScreen?: (key: string) => void;
+  /** Open one of a plugin's items. */
+  onPickItem: (item: FileSource) => void;
   onPick: (worker: string) => void;
   onHire: () => void;
   message?: QuickMessageTo;
@@ -290,7 +313,17 @@ function Palette({ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, 
       </div>
       <CommandList key={scope} className="max-h-[min(26rem,55vh)]">
         <CommandEmpty>{scope === "All" ? "Nothing matches." : `Nothing in ${scope} matches. Press Tab for the others.`}</CommandEmpty>
-        <BestFirst groups={shown} />
+        <BestFirst
+          groups={shown}
+          onPickItem={
+            scope === "All"
+              ? (item) => {
+                  onPicked();
+                  onPickItem(item);
+                }
+              : undefined
+          }
+        />
       </CommandList>
       <p className="flex gap-4 border-t px-3 py-2 text-xs text-muted-foreground">
         <span><kbd className="font-mono">Tab</kbd> filter by group</span>

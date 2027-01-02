@@ -16,6 +16,8 @@
     // turbo's `^build`).
     "paths": {
       "@/*": ["../packages/workstation/src/*"],
+      // A fixture plugin page imports it, as an installed plugin does; Workstation is not a dependency here.
+      "@flow-state-dev/workstation/plugin-ui": ["../packages/workstation/plugin-ui/index.ts"],
       // Harnesses copied into testbed import these. That app depends on
       // them; this project does not. The mapping typechecks the same modules.
       "@ai-sdk/gateway": ["../apps/testbed/node_modules/@ai-sdk/gateway/dist/index.d.ts"],

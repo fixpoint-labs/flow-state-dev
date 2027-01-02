@@ -24,6 +24,7 @@ import { boardWorkers, bootBoardHost, ORG, type BoardHost, type BoardHostOptions
 import { SENT_MESSAGE_DATA_TYPE } from "../src/messages/keys";
 import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY, FILING_WORKER_STATE_KEY } from "../src/workers/keys";
 import { WORKER_MESSAGES_PATTERN } from "../src/messages/message-log";
+import { COLLEAGUE_RULE } from "../src/messages/worker-identity";
 import { pairBoardId } from "../src/messages/message-board";
 import { deriveWorkerSessionId } from "../src/workers/derive-session-id";
 import { createWorkerInstallation } from "../src/workers/installation";
@@ -258,6 +259,34 @@ describe("askSession", { timeout: 40_000 }, () => {
     const outputs = await toolOutputs(h, otto);
     expect(outputs.filter((o) => /one_wait_per_turn/.test(String(o.error)))).toEqual([]);
     expect(outputs.at(-1)).toEqual({ status: "answered", sent: expect.stringMatching(/^msg_/), answer: "The codename is Bluebird." });
+  });
+
+  // FIX-3589: a worker that could file no task on a teammate told the user the teammate wasn't available.
+  it("tells a worker to ask a teammate that isn't its delegate, unless all of them take its tasks or it is answering a question", async () => {
+    const systems: string[] = [];
+    const lead = mockGenerator({ script: [{ when: () => true, then: { text: "Bluebird." } }] });
+    const { model } = ottoModel({ "Ask the lead": () => [{ to: "lead", prompt: "What is the codename?" }] });
+    const watched: GeneratorModel = {
+      ...model,
+      generateStep: (options) => {
+        systems.push(JSON.stringify(options.messages));
+        return model.generateStep!(options);
+      }
+    };
+    const { h, otto } = await boot(watched, { judgment: lead });
+    await h.post("alice", otto, "respond", { message: "Ask the lead for the codename" }, "agent");
+    expect(await until(async () => (await ottoTurns(h, otto))[0]?.status === "completed")).toBe(true);
+    await h.settled();
+    expect(systems[0]).toContain(JSON.stringify(COLLEAGUE_RULE).slice(1, -1));
+    expect(JSON.stringify(lead.calls)).not.toContain(JSON.stringify(COLLEAGUE_RULE).slice(1, -1));
+    await h.dispose();
+
+    systems.length = 0;
+    const everyone = boardWorkers({ otto: { delegates: "all" } });
+    const all = await boot(watched, { judgment: lead, standard: everyone });
+    await all.h.post("alice", all.otto, "respond", { message: "Hello" }, "agent");
+    expect(await until(async () => (await ottoTurns(all.h, all.otto))[0]?.status === "completed")).toBe(true);
+    expect(systems[0]).not.toContain(JSON.stringify(COLLEAGUE_RULE).slice(1, -1));
   });
 
   it("is offered on a long session's turn and not on the answering turn, which also files and tells nothing", async () => {
