@@ -9,8 +9,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { coderLabel } from "../lib/coders";
-import { canHandTo, settingsWithTick } from "../lib/coder-ticks";
-import { handsOutTasks, takesTasks, useWorkforce } from "../lib/roster";
+import { canHandTo } from "../lib/delegate-ticks";
+import { onTeamFlow, takesTasks, useWorkforce } from "../lib/roster";
+import { DelegateTicks } from "./delegates-setting";
 import type { WorkstationWorkerSettingsProps } from "./fill-props";
 import { Field, field } from "./TeammateForms";
 
@@ -22,27 +23,14 @@ export function CodersSetting({ workerId, settings, saved, setSetting }: Worksta
   const coders = roster.filter(takesTasks);
   // Unset while hiring: a hire runs on the team's own flow, which takes it.
   const worker = roster.find((each) => each.id === workerId);
-  if (coders.length === 0 || (worker !== undefined && !handsOutTasks(worker))) return null;
-  const tick = (id: string, on: boolean) => {
-    const next = settingsWithTick(saved, settings, id, on);
-    setSetting("delegates", next.delegates);
-    setSetting("delegatesExcept", next.delegatesExcept);
-  };
+  if (coders.length === 0 || (worker !== undefined && !onTeamFlow(worker))) return null;
   const ticked = coders.filter((coder) => canHandTo(settings, coder.id));
   // A preference for a coder no longer ticked counts for nothing, so it reads as none.
   const preferred = ticked.find((coder) => coder.id === settings.preferredCoder)?.id ?? "";
   const prefer = (id: string) => setSetting("preferredCoder", id === (saved.preferredCoder ?? "") ? undefined : id === "" ? null : id);
   return (
     <>
-      <fieldset className="flex flex-col gap-1.5">
-        <legend className="mb-1 text-xs font-medium text-text-2">Can hand coding to</legend>
-        {coders.map((coder) => (
-          <label key={coder.id} className="flex items-center gap-2">
-            <input type="checkbox" checked={canHandTo(settings, coder.id)} onChange={(event) => tick(coder.id, event.target.checked)} className="size-4 accent-brand" />
-            {coderLabel(coder)}
-          </label>
-        ))}
-      </fieldset>
+      <DelegateTicks legend="Can hand coding to" workers={coders} labelOf={coderLabel} settings={settings} saved={saved} setSetting={setSetting} />
       {ticked.length === 0 ? null : (
         <Field label="Preferred coder" hint="Where a coding task goes when you name no coder.">
           <select aria-label="Preferred coder" value={preferred} onChange={(event) => prefer(event.target.value)} className={field}>

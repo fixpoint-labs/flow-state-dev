@@ -449,6 +449,12 @@ function ownProjectIn(input: unknown, own: ProjectAddressRef | undefined): unkno
   return { ...input, project: own };
 }
 
+// FIX-3583.
+/** What to do about a worker the list leaves out. A model told only who is listed sends the work as a tell. */
+const NOT_LISTED =
+  "If the worker the user asked for isn't listed here under any id, tell them so, and that they can add it to your " +
+  "delegates; don't send the work as a tell, which nothing tracks";
+
 /** A roster over the session's task-taking delegates, naming why each other one can't take a task. */
 function rosterOf(delegates: TaskDelegates): AssigneeRoster {
   return {
@@ -456,17 +462,9 @@ function rosterOf(delegates: TaskDelegates): AssigneeRoster {
     describe: () => {
       const available = [...delegates.available.keys()];
       const listed = available.length > 0 ? available.join(", ") : "(no delegate in this conversation takes a task)";
-      if (delegates.unavailable.size === 0) return listed;
       const why = [...delegates.unavailable].map(([worker, reason]) => `${worker}: ${reason}`).join("; ");
-      return `${listed}. Not taking tasks now: ${why}`;
+      return `${listed}${why === "" ? "" : `. Not taking tasks now: ${why}`}. ${NOT_LISTED}`;
     },
-    // FIX-3583. A delegate that can't take one now has its reason above. Any other name may be a worker
-    // this one can tell, so the refusal says who can change that, and that a tell is no way round it.
-    refusalHint: (name) =>
-      delegates.unavailable.has(name)
-        ? undefined
-        : `"${name}" isn't one of your delegates, and you can file only for those. If the user asked for it by name, tell the user ` +
-          "nothing was filed and that they can let you hand it tasks in your settings; don't send the work as a tell, which nothing tracks.",
     // The same default the guarded `createTask` gives an unassigned row: the
     // conversation's only task-taking delegate, or none.
     soleAssignee: () => soleTaskDelegate(delegates)
@@ -488,7 +486,6 @@ export function withSelf(roster: AssigneeRoster, self: string): AssigneeRoster {
     describe: () =>
       `${roster.describe()}. Yourself ("${SELF_ASSIGNEE}"): a step of your own, worked in a session of yours once its deps end; ` +
       "when the last one you filed ends, you are woken to answer with what they produced",
-    ...(roster.refusalHint === undefined ? {} : { refusalHint: roster.refusalHint }),
     ...(roster.soleAssignee === undefined ? {} : { soleAssignee: roster.soleAssignee }),
     // What the board does with a task naming nobody is the board's, so a turn keeps it (FIX-2735).
     ...(roster.claimsUnassigned === undefined ? {} : { claimsUnassigned: roster.claimsUnassigned })

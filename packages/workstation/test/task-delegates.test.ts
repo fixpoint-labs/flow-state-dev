@@ -13,7 +13,7 @@ import { expect, it } from "vitest";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
 import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
 import { scriptedModels } from "../../../labs/test-support/contract";
-import { settingsWithTick } from "../src/lib/coder-ticks";
+import { settingsWithTick } from "../src/lib/delegate-ticks";
 import { openHost, scratch } from "./scripted-host.ts";
 
 const NOTION = "notion.assistant";
@@ -49,12 +49,12 @@ function lab() {
     });
     const host = await openHost(s, { on: false, repository: null, reason: "no repository", remedy: "Make one." }, {}, { folders, modelResolver: modelResolver as never });
     /** Ask Notion Assistant for a document by Maker: what its filing answered. */
-    const ask = async () => {
+    const haveMaker = async () => {
       const session = await host.workforce.ensureWorkerSession({ worker: NOTION });
       await (await host.client.flow(session.flowId ?? session.flowKind).send("respond", { message: "Have Maker make a brief." }, { sessionId: session.id })).wait();
       return filings.at(-1)!;
     };
-    return { ...host, ask, heard };
+    return { ...host, haveMaker, heard };
   };
   return { open, remove: (id: string) => rmSync(dirname(fileOf(id)), { recursive: true }) };
 }
@@ -77,10 +77,10 @@ async function tasksOf(host: Host, worker: string) {
 
 it("files a tracked task for the teammate the user ticked, in the conversation already open, and hears its result", async () => {
   const host = await lab().open();
-  expect(await host.ask()).toContain("unknown_assignee");
+  expect(await host.haveMaker()).toContain("unknown_assignee");
 
   await allow(host, NOTION, MAKER);
-  expect(await host.ask()).toContain('"ok":true');
+  expect(await host.haveMaker()).toContain('"ok":true');
   await expect.poll(() => tasksOf(host, NOTION), { timeout: 10_000 }).toEqual([expect.objectContaining({ assignee: MAKER, title: "Brief", status: "done" })]);
   // Maker's answer wakes the conversation that asked, with the task it was for.
   await expect.poll(() => host.heard.at(-1), { timeout: 10_000 }).toContain(BRIEF);
@@ -90,10 +90,9 @@ it("refuses a teammate the user didn't tick, files nothing, and says what the us
   const host = await lab().open();
   // A tick for another teammate lets in that one alone.
   await allow(host, NOTION, WRITER);
-  const refused = await host.ask();
+  const refused = await host.haveMaker();
   expect(refused).toContain("unknown_assignee");
-  expect(refused).toContain("isn't one of your delegates");
-  expect(refused).toContain("tell the user");
+  expect(refused).toContain("they can add it to your delegates");
   expect(await tasksOf(host, NOTION)).toEqual([]);
 });
 
@@ -104,8 +103,7 @@ it("says a ticked teammate is gone when its plugin was removed, and still starts
   await (before.flowState as unknown as { dispose(): Promise<void> }).dispose();
   at.remove(MAKER);
   const host = await at.open();
-  const refused = await host.ask();
+  const refused = await host.haveMaker();
   expect(refused).toMatch(/Not taking tasks now: artifacts\.maker: No worker .{0,4}artifacts\.maker.{0,4} on your roster/);
-  expect(refused).not.toContain("isn't one of your delegates");
   expect(await tasksOf(host, NOTION)).toEqual([]);
 });

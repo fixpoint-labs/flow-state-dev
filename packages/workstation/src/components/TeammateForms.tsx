@@ -17,9 +17,7 @@
  *
  * The model is what the teammate's own replies run on: the teammate's setting,
  * saved through the roster's `settingsPatch` so the settings the page doesn't
- * show (Lead's `delegates`, its mixins) are left as they were.
- *
- * *Can hand tasks to* is which other teammates it files tasks for (`delegates-setting.tsx`).
+ * show (Lead's mixins) are left as they were.
  *
  * A plugin adds a part of either form with the `workerSettings` slot, and
  * stages values the form's one save writes with its own.
@@ -54,7 +52,7 @@ export const shortModelName = (model: string) => {
   return rest.slice(rest.lastIndexOf("/") + 1) || model;
 };
 
-/** What a teammate's settings fields choose from: the lab's models, with their routes, and the teammates it may hand tasks to. */
+/** What a teammate's settings fields choose from: the lab's models, with their routes, and the teammates you talk to, which it may be let hand tasks to. */
 export type SettingsChoices = {
   models?: AppContext["models"];
   teammates?: readonly RosterEntry[];

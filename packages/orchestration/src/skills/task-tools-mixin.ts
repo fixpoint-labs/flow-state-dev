@@ -259,8 +259,6 @@ export interface AssigneeRoster {
   has(assignee: string): boolean;
   /** Roster rendered for an error message, e.g. `researcher (…), fetch (tool)`. */
   describe(): string;
-  /** What to do about `assignee`, which `has` refused: a sentence or two the refusal ends with. */
-  refusalHint?(assignee: string): string | undefined;
   /** The one participant a task with no assignee goes to, when there is exactly one. */
   soleAssignee?(): string | undefined;
   /**
@@ -286,19 +284,15 @@ async function rosterFor(
   return typeof source === "function" ? source(ctx) : source;
 }
 
-const unknownAssigneeError = (assignee: string, roster: AssigneeRoster) => {
-  const hint = roster.refusalHint?.(assignee);
-  return {
-    ok: false as const,
-    error:
-      `unknown_assignee: "${assignee}" is not on this board's team. ` +
-      `Available: ${roster.describe()}. ` +
-      (roster.claimsUnassigned === true
-        ? `Name one of these exactly, or leave assignee unset to run the task on the default worker.`
-        : `Name one of these exactly.`) +
-      (hint === undefined ? "" : ` ${hint}`),
-  };
-};
+const unknownAssigneeError = (assignee: string, roster: AssigneeRoster) => ({
+  ok: false as const,
+  error:
+    `unknown_assignee: "${assignee}" is not on this board's team. ` +
+    `Available: ${roster.describe()}. ` +
+    (roster.claimsUnassigned === true
+      ? `Name one of these exactly, or leave assignee unset to run the task on the default worker.`
+      : `Name one of these exactly.`),
+});
 
 /**
  * Who a model's task with no assignee goes to, at its filing and at its release; an unassigned

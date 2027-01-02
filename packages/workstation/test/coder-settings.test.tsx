@@ -13,7 +13,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
-import { settingsForCoders } from "../src/lib/coder-ticks";
+import { settingsWithTick } from "../src/lib/delegate-ticks";
 import type { WorkstationWorkerSettingsProps } from "../kit.mts";
 import { scriptedServer, ScriptedProvider } from "./scripted-server";
 import { setUiFills } from "./ui-fills";
@@ -261,19 +261,32 @@ describe("a plugin's part of the forms", () => {
   });
 });
 
-describe("the settings a set of ticks comes to", () => {
-  const to = (start: Record<string, unknown>, ticked: string[]) => settingsForCoders(start, ["c.one", "c.two"], new Set(ticked));
+describe("the settings a form's ticks come to", () => {
+  /** Ticks and unticks in turn, each over what the ones before it staged, as the form does. */
+  const after = (saved: Record<string, unknown>, ...ticks: Array<[id: string, on: boolean]>) =>
+    ticks.reduce<Record<string, unknown>>((staged, [id, on]) => {
+      const shown = { ...saved, ...Object.fromEntries(Object.entries(staged).filter(([, value]) => value !== undefined)) };
+      return settingsWithTick(saved, shown, id, on);
+    }, {});
 
-  it("adds a coder to a written list, keeping who is on it", () => {
-    expect(to({ delegates: ["t.scout"] }, ["c.one"])).toEqual({ delegates: ["t.scout", "c.one"], delegatesExcept: undefined });
+  it("adds a worker to a written list, keeping who is on it", () => {
+    expect(after({ delegates: ["t.scout"] }, ["c.one", true])).toEqual({ delegates: ["t.scout", "c.one"], delegatesExcept: undefined });
   });
 
-  it("takes an exception off when its coder is ticked, and keeps the others", () => {
-    expect(to({ delegates: "all", delegatesExcept: ["t.scout", "c.one"] }, ["c.one", "c.two"])).toEqual({ delegates: undefined, delegatesExcept: ["t.scout"] });
-    expect(to({ delegates: "all", delegatesExcept: ["t.scout"] }, ["c.one"])).toEqual({ delegates: undefined, delegatesExcept: ["t.scout", "c.two"] });
+  it("takes an exception off when its worker is ticked, and keeps the others", () => {
+    expect(after({ delegates: "all", delegatesExcept: ["t.scout", "c.one"] }, ["c.one", true])).toEqual({ delegates: undefined, delegatesExcept: ["t.scout"] });
+    expect(after({ delegates: "all", delegatesExcept: ["t.scout"] }, ["c.two", false])).toEqual({ delegates: undefined, delegatesExcept: ["t.scout", "c.two"] });
   });
 
-  it("swaps one coder for another", () => {
-    expect(to({ delegates: "all", delegatesExcept: ["c.one"] }, ["c.one"])).toEqual({ delegates: undefined, delegatesExcept: ["c.two"] });
+  it("swaps one worker for another, in either order", () => {
+    const saved = { delegates: "all", delegatesExcept: ["c.one"] };
+    const swapped = { delegates: undefined, delegatesExcept: ["c.two"] };
+    expect(after(saved, ["c.one", true], ["c.two", false])).toEqual(swapped);
+    expect(after(saved, ["c.two", false], ["c.one", true])).toEqual(swapped);
+  });
+
+  it("has nothing to save once a tick is put back", () => {
+    expect(after({ delegates: ["t.scout"] }, ["c.one", true], ["c.one", false])).toEqual({ delegates: undefined, delegatesExcept: undefined });
+    expect(after({ delegates: "all" }, ["c.one", false], ["c.one", true])).toEqual({ delegates: undefined, delegatesExcept: undefined });
   });
 });

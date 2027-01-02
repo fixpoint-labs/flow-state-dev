@@ -12,7 +12,7 @@ import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf } from "../lib/roster";
+import { displayName, isTeammate, settingOf } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
 import { useNow } from "../lib/use-watch";
@@ -265,7 +265,7 @@ export function Conversation({
         onOpenChange={(open) => setPanel(open ? "edit" : undefined)}
         worker={worker}
         look={lookOf(worker.id)}
-        choices={{ models: context?.models, teammates: workers }}
+        choices={{ models: context?.models, teammates: workers.filter(isTeammate) }}
         defaults={{ model: context?.model }}
       />
       {/* A stopped feed comes back with the page: every conversation's feed reopens on load. */}
