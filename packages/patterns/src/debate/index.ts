@@ -1,44 +1,10 @@
 /**
- * Debate pattern — multi-round adversarial argumentation with assigned
- * stances and a single judge that runs once at the end.
+ * Debate pattern: debaters with assigned stances argue over several rounds, and a
+ * judge runs once at the end.
  *
- * Has two operating modes:
- *
- *   1. **No moderator (default).** Every debater speaks every round in
- *      declared order. The loop terminates at `maxRounds`, or earlier
- *      if `terminateWhen(ctx)` returns true. Identical to historical
- *      behavior.
- *   2. **With a `moderator` block.** The moderator opens each round:
- *      it picks who speaks, can supply a `briefing` (e.g. research
- *      synthesized from tool calls) and a `newAngle` for the round,
- *      and may flag `done: true` to make this round the last. With
- *      the moderator at the top, every decision drives a real round —
- *      there are no orphan decisions before the judge.
- *
- * Pipeline (no moderator):
- *   sequencer
- *     .tap(initTranscript)
- *     .tap(stampQuestion)
- *     .step(incrementRound)                          ← loopBack target
- *     .step(debater[0]).tap(record[0])
- *     ...
- *     .step(debater[N-1]).tap(record[N-1])
- *     .loopBack(incrementRound, { when: round < maxRounds && !terminateWhen })
- *     .step(judge)
- *     .map(...)                                       ← assemble raw output
- *     [.step(synthesizer)]
- *
- * Pipeline (with moderator):
- *   sequencer
- *     .tap(initTranscript)
- *     .tap(stampQuestion)
- *     .step(incrementRound)                          ← loopBack target
- *     .step(moderator).tap(stashModeratorDecision)   // opens the round
- *     .forEach(decision => decision.nextSpeakers, dispatchByName, { maxConcurrency: 1 })
- *     .loopBack(incrementRound, { when: round < maxRounds && !last.done && !terminateWhen })
- *     .step(judge)
- *     .map(...)                                       ← assemble raw output
- *     [.step(synthesizer)]
+ * Without a `moderator`, every debater speaks every round in declared order. With
+ * one, the moderator opens each round: it picks who speaks, may give a `briefing`
+ * and a `newAngle`, and may set `done: true` to make the round the last.
  */
 import { sequencer, handler, utility } from "@flow-state-dev/core";
 import type {
@@ -102,24 +68,20 @@ export { createRecordArgument } from "./blocks/record-argument";
 /** A single debater worker. */
 export interface DebaterConfig {
   /**
-   * Stable name used for attribution and as the audit task's
-   * `assignee`. Must be unique within the debaters array.
+   * Used for attribution and as the audit task's `assignee`. Must be unique within the
+   * debaters.
    */
   name: string;
-  /**
-   * Assigned position the debater argues. Required — Debate does not
-   * derive stances from the question.
-   */
+  /** The position the debater argues. */
   stance: string;
   /**
-   * Optional persona description injected into the default debater's
-   * prompt (e.g. "skeptical engineer"). Ignored if `block` is provided.
+   * Persona for the default debater's prompt (e.g. "skeptical engineer"). Ignored if
+   * `block` is provided.
    */
   role?: string;
   /**
-   * Optional override block. Replaces the default LLM debater. Must
-   * produce a string or `{ text: string }`; other shapes are coerced
-   * via `String()` and a one-time warning is emitted.
+   * Replaces the default LLM debater. Must produce a string or `{ text: string }`;
+   * other shapes are coerced via `String()` with a one-time warning.
    */
   block?: BlockDefinition<any, any>;
 }
@@ -131,45 +93,29 @@ export interface DebateConfig<TOutputSchema extends ZodTypeAny = ZodTypeAny> {
   /** Default 2. >4 emits a one-time warning about diminishing returns. */
   maxRounds?: number;
   /**
-   * Judge override. Receives `{ question }` (and reads the transcript
-   * resource) and must produce
-   * `{ verdict: string, winner: string | null, reasoning: string }`.
-   * Pass `false` is NOT permitted — the verdict is Debate's identity.
+   * Judge override. Receives `{ question }` (and reads the transcript resource)
+   * and must produce `{ verdict: string, winner: string | null, reasoning: string }`.
+   * Cannot be `false`.
    */
   judge?: BlockDefinition<any, any>;
   /** Optional final synthesizer. Pass `false` to return the raw shape. */
   synthesizer?: BlockDefinition<any, any> | false;
   /**
-   * Optional moderator block. When provided, opens each round: it picks
-   * which debaters speak that round, may supply a `briefing` and
-   * `newAngle` that those debaters see, and may set `done: true` to
-   * make this the last round (the round still runs; the loop exits
-   * after). Sees the full transcript of all PRIOR rounds — the current
-   * round's speakers haven't run yet when the moderator decides. When
-   * omitted, the debate runs in fixed declared-roster order — every
-   * debater every round.
-   *
-   * Pass `false` is NOT permitted; use `undefined` to opt out.
+   * Opens each round: picks the speakers, may supply a `briefing` and `newAngle`
+   * they see, and may set `done: true` to make this the last round (it still
+   * runs). Sees the transcript of prior rounds only. Cannot be `false`.
    */
   moderator?: BlockDefinition<any, any>;
   /**
-   * Optional shared transcript resource. When omitted, the pattern
-   * creates its own internal instance via `createDebateTranscript()`.
-   *
-   * Pass an external instance when a custom `moderator`, `judge`, or
-   * `synthesizer` block declares the same transcript resource on its
-   * own `resources:` slot — they must share the resource reference,
-   * otherwise the framework's resource-merge rejects two
-   * `defineResource()` instances declared against the same key.
+   * Shared transcript resource. Default: an internal `createDebateTranscript()`.
+   * Pass one when a custom `moderator`, `judge`, or `synthesizer` declares the
+   * transcript on its own `resources:` slot: two `defineResource()` instances
+   * under one key are rejected.
    */
   transcript?: DefinedResource;
   /**
-   * Optional runtime predicate evaluated after each round completes.
-   * Return true to exit the loop before `maxRounds` is reached. Useful
-   * for session-state-driven early exits independent of the moderator.
-   *
-   * Should be a pure, total function. A throwing predicate surfaces as
-   * a loop runtime error.
+   * Evaluated after each round; return true to exit before `maxRounds`. Should be
+   * pure and total: a throw surfaces as a loop runtime error.
    */
   terminateWhen?: (ctx: BlockContext) => boolean;
   outputSchema?: TOutputSchema;
@@ -184,14 +130,13 @@ export interface DebateConfig<TOutputSchema extends ZodTypeAny = ZodTypeAny> {
   synthesizerVisibility?: ItemVisibility;
   debaterVisibility?: ItemVisibility;
   /**
-   * Strip debater names from the judge's view of the transcript.
-   * Stances are retained. Default `true`. Mitigates identity-driven
-   * self-bias when the judge model is the same as a debater model.
+   * Strip debater names (not stances) from the judge's view of the transcript.
+   * Default `true`. Mitigates self-bias when the judge and a debater share a model.
    */
   anonymizeTranscript?: boolean;
   /**
-   * Shuffle argument order within each round when rendered for the
-   * judge. Default `true`. Mitigates LLM-judge position bias.
+   * Shuffle argument order within each round for the judge. Default `true`. Mitigates
+   * position bias.
    */
   shuffleForJudge?: boolean;
   /** Stable id for the audit `TaskCollection`. Defaults to `name`. */
@@ -199,9 +144,12 @@ export interface DebateConfig<TOutputSchema extends ZodTypeAny = ZodTypeAny> {
 }
 
 /**
- * Build a Debate coordination pattern. Returns a sequencer block that
- * takes `{ question: string }` and returns the synthesizer's output
- * (or `DebateRawOutput` if `synthesizer: false`).
+ * Build a Debate coordination pattern. Returns a sequencer block that takes
+ * `{ question: string }` and returns the synthesizer's output (or
+ * `DebateRawOutput` if `synthesizer: false`).
+ *
+ * @throws On fewer than 2 debaters, a missing name or stance, a duplicate name,
+ *   a `maxRounds` of 0 or less, or an `outputSchema` with `synthesizer: false`.
  */
 export function debate<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
   config: DebateConfig<TOutputSchema>,
@@ -248,7 +196,6 @@ export function debate<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
     throw new Error(`[debate] maxRounds must be > 0 in "${name}"`);
   }
   if (maxRounds > 4) {
-    // One-time warning per factory call. Not blocking.
     // eslint-disable-next-line no-console
     console.warn(
       `[debate] maxRounds=${maxRounds} in "${name}" is unusually high; ` +
@@ -293,9 +240,7 @@ export function debate<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
     },
   });
 
-  // Returns the new round number so this is a real `.step()` step
-  // (BP-014: never return input as output). Debaters ignore this input
-  // and read question + round from the outer sequencer state.
+  // Debaters ignore this output and read question + round from the outer sequencer state.
   const incrementRound = handler({
     name: `${name}-increment-round`,
     inputSchema: z.any(),
@@ -326,13 +271,9 @@ export function debate<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
     });
 
   /**
-   * Live-progress hint emitted before each debater starts. Renderers
-   * use it to draw a "{agentName} is composing..." row so the UI
-   * doesn't sit silent during the debater's tool loop and content
-   * generation. Persisted (not transient) so React clients that
-   * default `useSession({ includeTransient: false })` still receive
-   * it — the renderer hides the pending row once the matching
-   * persisted `debate-turn` lands via count-matching.
+   * Live-progress hint emitted before each debater starts. Persisted, not
+   * transient, so React clients with `includeTransient: false` receive it; the
+   * renderer hides it once the matching `debate-turn` lands.
    */
   const makePendingTurnTap = (agentName: string, stance: string) =>
     handler({
@@ -349,9 +290,7 @@ export function debate<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
       },
     });
 
-  // Emit the judge's verdict as a renderable data record right after
-  // the judge runs, so the closing card streams into the debate
-  // container before the synthesizer (if any) projects to a final shape.
+  // Emitted before the synthesizer, so the closing card streams as soon as the judge is done.
   const emitVerdictTap = handler({
     name: `${name}-emit-verdict`,
     inputSchema: z.any(),
@@ -417,9 +356,7 @@ export function debate<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
     .tap(stampQuestion)
     .step(incrementRound);
 
-  // ---------------------------------------------------------------------
-  // Path 1: no moderator — preserved historical pipeline (plus terminateWhen).
-  // ---------------------------------------------------------------------
+  // No moderator: every debater, every round.
   if (config.moderator === undefined) {
     let pipeline = start;
     for (const entry of debaters) {
@@ -473,22 +410,11 @@ export function debate<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
     return finalize(pipeline, judgeBlock);
   }
 
-  // ---------------------------------------------------------------------
-  // Path 2: with moderator — dynamic per-round dispatch.
-  // ---------------------------------------------------------------------
-
-  // Build per-debater sub-sequencers (debater + recordTap) up front and
-  // index them by debater name. `.forEach`'s factory picks the right
-  // sub-sequencer for each moderator-named speaker.
+  // With a moderator: one sub-sequencer per debater, dispatched by name.
   //
-  // IMPORTANT: the per-speaker sub-sequencer must NOT declare a
-  // `stateSchema`. `ctx.sequencer` resolution walks the parent chain
-  // looking for a sequencer whose `parentStateContainer` is set, and
-  // that container is only created when the sequencer declared a
-  // `stateSchema`. Omitting it here keeps the inner sub-sequencer
-  // transparent so `recordTap`'s `ctx.sequencer` resolves to the outer
-  // debate sequencer (where `round` lives and the task collection is
-  // backed).
+  // The sub-sequencer must not declare a `stateSchema`: with one, `recordTap`'s
+  // `ctx.sequencer` would resolve to it instead of the outer debate sequencer,
+  // where `round` and the task collection live.
   const speakerBlocks: Record<string, BlockDefinition<any, any>> = {};
   for (const entry of debaters) {
     const debaterBlock =
@@ -546,8 +472,7 @@ export function debate<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
         moderatorDecisions: [...(state.moderatorDecisions ?? []), decision],
       });
 
-      // Renderable snapshot of the moderator's decision. The renderer
-      // shows this as the opener of the round.
+      // The renderer shows this as the opener of the round.
       ctx.emit.data("debate-decision", decision, {
         key: `decision-${state.round}`,
         itemVisibility: { client: true, history: false },
@@ -555,10 +480,7 @@ export function debate<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
     },
   });
 
-  // Per-iteration dispatch by debater name. The forEach feeds each
-  // speaker name as the router's input; `utility.keyedRouter` looks
-  // the name up in `speakerBlocks` and throws (with the registered
-  // list) if the moderator returned an unknown debater.
+  // Throws, listing the registered names, if the moderator returned an unknown debater.
   const dispatchByName = utility.keyedRouter({
     name: `${name}-dispatch-speaker`,
     blocks: speakerBlocks,
@@ -566,15 +488,9 @@ export function debate<TOutputSchema extends ZodTypeAny = ZodTypeAny>(
   });
 
   const pipeline = start
-    // Moderator opens each round: it picks speakers, optionally supplies
-    // a briefing and angle for the debaters, and may flag this as the
-    // last round. With the moderator at the top, every decision drives
-    // a real round — there are no orphan decisions before the judge.
     .step(config.moderator)
     .tap(stashModeratorDecision)
-    // `maxConcurrency: 1` is load-bearing: it makes within-round speakers
-    // sequential, so later speakers see the freshly recorded transcript
-    // entries of earlier ones. Without it `.forEach` defaults to parallel.
+    // Sequential, so later speakers see the entries earlier ones just recorded.
     .forEach(
       (decision: DebateModeratorOutput) => decision.nextSpeakers ?? debaters.map((d) => d.name),
       dispatchByName,

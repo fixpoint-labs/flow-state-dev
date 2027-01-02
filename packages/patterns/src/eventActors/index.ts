@@ -1,32 +1,9 @@
-// FIX-443.
 /**
- * eventActors pattern — stigmergic multi-agent coordination on the
- * unified TaskCollection substrate.
- *
- * Actors subscribe to entry topics via glob patterns. When an entry is
- * emitted, every actor whose `watch` matches gets a Task; the
- * substrate's `taskBoard` drains them concurrently. With `reEmit`,
- * actor outputs that conform to the entry shape are appended back to
- * the workspace and dispatched again as new tasks (depth-capped via
- * `maxDepth`).
- *
- * The entry log lives as a sibling writable resource — Tasks are about
- * actor invocations, not entry storage. This matches the audit
- * call: "TaskCollection drives actor-dispatch; entry log stays as content."
- *
- * Pipeline shape (per `eventActors.emit` invocation):
- *
- *   sequencer
- *     .tap(appendEntry)            // append the seed entry to workspace
- *     .tap(spawnInitialTasks)      // one Task per matching actor (depth=1)
- *     .step(taskBoard.drain)       // drain — workers re-emit recursively
- *
- * Each worker (the actor body wrapped):
- *
- *   .tap(stashTaskId)              // remember the worker task id
- *   .map(unwrapToEntry)            // pass entry to user actor body
- *   .step(actor.block)             // user code
- *   .tap(reEmitIfEnabled)          // append entries from output, spawn next-depth tasks
+ * eventActors pattern: actors subscribe to entry topics through glob patterns.
+ * Each emitted entry files one task per matching actor, and a `taskBoard` drains
+ * them concurrently. With `reEmit`, entries an actor outputs are appended and
+ * dispatched in turn, up to `maxDepth`. The entry log is a separate writable
+ * resource; tasks record only actor invocations.
  */
 import { handler, sequencer } from "@flow-state-dev/core";
 import type { SequencerDefinition } from "@flow-state-dev/core";
@@ -63,16 +40,11 @@ export type { EventActorsWorkspaceState } from "./schemas";
 export { matchTopic, compilePattern } from "./match-topic";
 export { createAppendEntry } from "./blocks/append-entry";
 
-// ---------------------------------------------------------------------------
-// Entry normalization
-// ---------------------------------------------------------------------------
-
 type EntryLike = { type: string; topic: string; body: unknown };
 
 /**
- * Normalises actor body output into an array of entry objects suitable
- * for re-emission. Returns only objects that have `type` (string),
- * `topic` (string), and `body` fields. Non-entry values are dropped.
+ * Normalizes actor output (an entry, an array, or `{ entries }`) into the entries
+ * it holds. Values without a string `type`, a string `topic` and a `body` are dropped.
  */
 export function normalizeToEntries(output: unknown): EntryLike[] {
   if (output == null) return [];
@@ -97,32 +69,23 @@ export function normalizeToEntries(output: unknown): EntryLike[] {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Actor
-// ---------------------------------------------------------------------------
-
 export interface ActorConfig {
-  /** Unique name for this actor — also the worker-registry key. */
+  /** Unique name for this actor; also the worker-registry key. */
   name: string;
 
   /**
-   * Glob patterns over `${type}:${topic}` that this actor subscribes to.
-   * Must have at least one pattern. `*` matches a single segment, `**`
-   * matches any number of segments.
+   * Glob patterns over `${type}:${topic}`; at least one. `*` matches a single
+   * segment, `**` any number.
    */
   watch: string[];
 
-  /**
-   * Block to execute when a matching entry is emitted. Receives the
-   * entry as input (NOT TaskWorkerInput — the wrapper unwraps it). Can
-   * be any block kind.
-   */
+  /** Runs when a matching entry is emitted, with the entry itself as input. Any block kind. */
   block: BlockDefinition<any, any>;
 }
 
 export type Actor = Readonly<ActorConfig>;
 
-/** Frozen actor descriptor. */
+/** Freeze an actor descriptor. Throws without a `watch` pattern. */
 export function actor(config: ActorConfig): Actor {
   if (config.watch.length === 0) {
     throw new Error(
@@ -132,24 +95,16 @@ export function actor(config: ActorConfig): Actor {
   return Object.freeze({ ...config });
 }
 
-// ---------------------------------------------------------------------------
-// Workspace factory
-// ---------------------------------------------------------------------------
-
 export interface EventActorsWorkspaceConfig {
-  /** Workspace name — used as resource-name prefix. */
+  /** Workspace name. */
   name: string;
-  /**
-   * Zod schema describing entry shape. Stored as documentation; the
-   * resource itself stores entries as `z.any()` to avoid generic depth
-   * issues.
-   */
+  /** Entry shape, as documentation only: entries are stored unvalidated. */
   entries: ZodTypeAny;
 }
 
 /**
- * Creates an eventActors workspace — the writable resource that stores
- * the entry log. Pair with `eventActors({ workspace, actors, ... })`.
+ * Creates the writable resource that stores the entry log, passed to
+ * `eventActors` as `workspace`.
  */
 export function createEventActorsWorkspace(
   _config: EventActorsWorkspaceConfig
@@ -157,47 +112,34 @@ export function createEventActorsWorkspace(
   return { workspace: createEventActorsWorkspaceResource() };
 }
 
-// ---------------------------------------------------------------------------
-// eventActors factory
-// ---------------------------------------------------------------------------
-
 export interface EventActorsConfig {
   /** Pattern instance name. Block-name prefix and TaskCollection id. */
   name: string;
 
-  /** Workspace — result of `createEventActorsWorkspace(...)`. */
+  /** Result of `createEventActorsWorkspace(...)`. */
   workspace: { workspace: DefinedResource };
 
-  /**
-   * Actors to register. Each actor's `watch` patterns determine which
-   * entries trigger its `body` block. Must have at least one actor.
-   */
+  /** Actors to register; at least one. */
   actors: Actor[];
 
-  /** Maximum concurrent workers in the underlying taskBoard. Default: 16. */
+  /** Maximum concurrent workers in the underlying taskBoard. Default: 4. */
   concurrency?: number;
 
   /**
-   * When true, actor body outputs that conform to the entry shape
-   * (`{ type, topic, body }`) are automatically appended to the
-   * workspace and dispatched as new tasks to matching actors —
-   * creating recursive reactive chains.
+   * Append entries actors output to the workspace and dispatch them to matching actors.
+   * Default: false.
    */
   reEmit?: boolean;
 
   /**
-   * Maximum re-emission depth. Only meaningful when `reEmit` is true.
-   * At `maxDepth`, actor bodies still run but their output is appended
-   * without further dispatch. Default: 3.
+   * Maximum re-emission depth. At `maxDepth`, actors still run but their output is
+   * appended without further dispatch. Default: 3.
    */
   maxDepth?: number;
 
-  // FIX-931.
   /**
-   * Creation bounds for the internal board. Defaults 500/100 —
-   * unchanged behavior when unset. A long-running reactive chain can
-   * legitimately exceed them, so both are reachable here: raise the number, or
-   * pass `null` for explicitly unbounded on that axis.
+   * Creation bounds for the internal board. Defaults 500 total, 100 enqueued; `null` for
+   * unbounded on that axis.
    */
   maxTotalTasks?: number | null;
   maxEnqueuedTasks?: number | null;
@@ -212,19 +154,11 @@ export interface EventActorsHandle {
   actors: readonly Actor[];
 }
 
-/**
- * Wires actors to a workspace and returns the `emit` block. Internally
- * composes `taskBoard` for the concurrent drain.
- */
+/** Wires actors to a workspace and returns the `emit` block. Throws without an actor. */
 export function eventActors(config: EventActorsConfig): EventActorsHandle {
   const {
     name,
     actors,
-    // FIX-660: default lowered from 16 → 4 to align with peer patterns
-    // (taskBoard=4, supervisor=3, parallelTasks=3). The 16 default
-    // predated the `.waitForCondition` wiring; once wake-storm costs
-    // were exposed, 16 was a 4× outlier with no architectural rationale.
-    // Callers who want more can still pass `concurrency: 16` explicitly.
     concurrency = 4,
     reEmit = false,
     maxDepth = 3,
@@ -241,20 +175,9 @@ export function eventActors(config: EventActorsConfig): EventActorsHandle {
   const RESOURCE_KEY = "eventedActors";
   const appendEntry = createAppendEntry(name, workspaceResource, RESOURCE_KEY);
 
-  // ONE definition of this board's creation bounds (FIX-931), spread into both
-  // the board below and `getCollection` here. Actor spawning resolves the
-  // board's ledger into its own `TaskCollectionRef`, and the caps are closed
-  // over per-ref — so a resolver built without them writes past the bounds the
-  // board advertises. Resolved up here rather than read off `board.caps`
-  // because `getCollection` is declared before the board is built.
-  // The retry budget (FIX-948) is explicitly OPTED OUT, not merely left
-  // unexposed. An `eventActors` board builds its task inits directly and never
-  // stamps a `maxAttempts`, so its tasks cannot retry and a budget here has no
-  // subject. Omission would not refuse it: this object is spread into BOTH the
-  // collection constructor and `taskBoard` below, and each of those defaults an
-  // absent axis again — so the board would carry an inert, non-configurable cap
-  // that starts binding the moment this surface gains `maxAttempts`. `null` is
-  // the value that survives defaulting.
+  // Spread into both the board below and `getCollection`: each ref enforces only
+  // the caps it was built with. The retry budget is opted out explicitly, because
+  // these tasks set no `maxAttempts` and an omitted axis would be defaulted.
   const boardCaps = resolveTaskCapDefaults(`[eventActors] "${name}"`, {
     maxTotalTasks: config.maxTotalTasks,
     maxEnqueuedTasks: config.maxEnqueuedTasks,
@@ -270,12 +193,9 @@ export function eventActors(config: EventActorsConfig): EventActorsHandle {
     });
   }
 
-  // FIX-931.
   /**
-   * The `TaskInit`s one entry would spawn — built, not inserted, so a caller
-   * handling several entries can submit them as ONE batch. Separating
-   * "what to create" from "create it" is what lets the unit of atomicity be the
-   * caller's, rather than being fixed at one entry.
+   * The tasks one entry would spawn, built but not inserted, so several entries go in one
+   * batch.
    */
   function taskInitsFor(entry: EntryLike, depth: number): TaskInit[] {
     const topicKey = `${entry.type ?? ""}:${entry.topic ?? ""}`;
@@ -289,7 +209,6 @@ export function eventActors(config: EventActorsConfig): EventActorsHandle {
       }));
   }
 
-  // Top-of-emit: append the seed entry, spawn depth-1 tasks for matching actors.
   const spawnInitialTasks = handler({
     name: `${name}-spawn-initial`,
     inputSchema: z.any(),
@@ -306,7 +225,6 @@ export function eventActors(config: EventActorsConfig): EventActorsHandle {
     _taskId: z.string().optional(),
   });
 
-  // Build the worker registry — one wrapped block per actor.
   const workerRegistry: TaskWorkerRegistry = {};
   for (const a of actors) {
     workerRegistry[a.name] = buildActorWorker(a);
@@ -334,12 +252,8 @@ export function eventActors(config: EventActorsConfig): EventActorsHandle {
 
         const workspaceRef = ctx.resources[RESOURCE_KEY];
 
-        // The unit of atomicity is the whole RE-EMISSION, not one entry
-        // (FIX-931). Making a single entry's actors atomic still left the loop
-        // across entries partial: with the budget nearly full, entry one commits
-        // and entry two throws, so the source task errors with part of its
-        // output already dispatched. Everything this output wants to spawn goes
-        // in ONE `createTasks`, submitted before any state is committed.
+        // One `createTasks` for the whole output: one call per entry could leave the
+        // output partly dispatched when the board's bound is reached.
         const seen = new Set(
           workspaceRef.state.entries.map(
             (e: Record<string, unknown>) => JSON.stringify([e.type, e.topic]),
@@ -348,37 +262,19 @@ export function eventActors(config: EventActorsConfig): EventActorsHandle {
         const toAppend: EntryLike[] = [];
         const inits: TaskInit[] = [];
         for (const entry of entries) {
-          // Dedup on type+topic, WITHIN this batch as well as against what the
-          // workspace already holds — the old loop got the within-batch half for
-          // free by re-reading state after each `patchState`.
+          // Dedup on type+topic, within this batch and against the workspace.
           const key = JSON.stringify([entry.type, entry.topic]);
           if (!seen.has(key)) {
             seen.add(key);
             toAppend.push(entry);
           }
-          // Deliberately NOT gated on the dedup: a repeated entry still spawns
-          // its actors, exactly as before.
+          // Not gated on the dedup: a repeated entry still spawns its actors.
           if (depth + 1 <= maxDepth) inits.push(...taskInitsFor(entry, depth + 1));
         }
 
-        // WORKSPACE FIRST, then one atomic dispatch.
-        //
-        // `createTasks` publishes pending tasks and emits their task-change items,
-        // so an idle board worker can claim and run an actor the moment it
-        // returns. Anything that actor needs in the shared log must already be
-        // there. Dispatching first raced on every re-emission under
-        // `concurrency > 1`; the original per-entry loop appended before
-        // spawning, and this keeps that ordering while strengthening it —
-        // EVERY entry is visible before ANY task is dispatched, where the old
-        // loop only guaranteed it for the entry it was on.
-        //
-        // The cost is the reverse case: a re-emission refused by the creation
-        // bound leaves entries recorded whose actors never ran. That is the
-        // better trade. It happens only at the bound rather than on every
-        // re-emission, the workspace is an observation log (the actor really
-        // did emit those entries), and the source task errors loudly at the
-        // same moment — where the racing worker fails silently, with a
-        // half-populated log that looks legitimate.
+        // Append before dispatching: an idle worker can run an actor the moment
+        // `createTasks` returns, and it must see every entry. A dispatch refused at
+        // the creation bound therefore leaves entries whose actors never ran.
         for (const entry of toAppend) {
           const wsState = workspaceRef.state;
           await workspaceRef.patchState({ entries: [...wsState.entries, entry] });
@@ -418,8 +314,6 @@ export function eventActors(config: EventActorsConfig): EventActorsHandle {
   const board = taskBoard({
     name: `${name}-board`,
     collection: { collectionId },
-    // Same resolved bounds `getCollection` uses — spread rather than restated,
-    // so the board and the actor-spawn writer can never disagree (FIX-931).
     ...boardCaps,
     workers: workerRegistry,
     concurrency,
