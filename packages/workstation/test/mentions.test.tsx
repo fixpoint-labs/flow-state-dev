@@ -95,6 +95,40 @@ describe("an @ in a teammate's message box", () => {
     expect(await screen.findByText("Reading n1")).toBeTruthy();
   });
 
+  it("shows a few of each kind for a bare @, so a long team doesn't push the plugins' items out, and all that match once a letter is typed", async () => {
+    await started({ "workstation-mentions/offered": { notes: { title: "Notes", page: "notebook", find: "note-finder/find", read: "note-finder/read" } } });
+    cleanup();
+    const team = ["Ann", "Anders", "Anja", "Anton", "Anvi", "Bo"].map((name) => ({ id: name, name }));
+    render(<ScriptedProvider server={scriptedServer()}><Composer workerName="Lead" running={false} teammates={team} onStop={() => {}} onSend={async () => {}} /></ScriptedProvider>);
+    const box = screen.getByLabelText("Message Lead") as HTMLTextAreaElement;
+    type(box, "Ask @");
+    await waitFor(() => expect(offered()).toEqual({ "Teammates · type for more": ["Ann", "Anders", "Anja"], Notes: ["Pricing", "Price objections", "Writer's voice"] }));
+    type(box, "Ask @an");
+    await waitFor(() => expect(offered()).toEqual({ Teammates: ["Ann", "Anders", "Anja", "Anton", "Anvi"] }));
+  });
+
+  it("shows the whole team for a bare @ when there is nothing else to offer", () => {
+    const team = ["Ann", "Bo", "Cy", "Di", "Eve"].map((name) => ({ id: name, name }));
+    render(<ScriptedProvider server={scriptedServer()}><Composer workerName="Lead" running={false} files={false} teammates={team} onStop={() => {}} onSend={async () => {}} /></ScriptedProvider>);
+    type(screen.getByLabelText("Message Lead") as HTMLTextAreaElement, "@");
+    expect(offered()).toEqual({ Teammates: ["Ann", "Bo", "Cy", "Di", "Eve"] });
+  });
+
+  it("keeps the chosen line in sight as the arrows move it", async () => {
+    const { box } = await open();
+    type(box, "Draft the mail from @pric");
+    await waitFor(() => expect(offered()).toEqual({ Notes: ["Pricing", "Price objections"], Drawings: ["Price page"] }));
+    const brought = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    const last = () => (brought.mock.contexts.at(-1) as Element | undefined)?.textContent;
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(last()).toBe("Price objections");
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(last()).toBe("Price page");
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(last()).toBe("Pricing");
+    brought.mockRestore();
+  });
+
   it("names a teammate in plain words, and a finished name offers nothing more", async () => {
     const { lab, box } = await open();
     type(box, "Ask @wri");

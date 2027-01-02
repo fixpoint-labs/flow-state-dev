@@ -3,7 +3,7 @@
  * teammate, the other teammates and the items plugins offer. Picked with the arrows and Enter or Tab,
  * or a click. Esc puts the list away. A name goes in as words; an item's text is attached too.
  */
-import { useId, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useFoundItems, type MentionedItem } from "../lib/mentions";
 import { cn } from "../lib/utils";
 
@@ -15,6 +15,14 @@ export interface Mentioned {
 }
 interface Offer extends Mentioned {
   readonly item?: MentionedItem;
+}
+
+/** How many of each kind a bare `@` shows, when there is more than one kind: every kind is in sight at once. */
+const FEW = 3;
+/** `group` cut to a few, and never above the one picked: the items can come after the arrows were used. */
+function someOf(group: { key: string; title: string | undefined; offers: Offer[] }, picked: string | undefined) {
+  const offers = group.offers.slice(0, Math.max(FEW, group.offers.findIndex(({ id }) => id === picked) + 1));
+  return offers.length === group.offers.length ? group : { ...group, offers, title: `${group.title} · type for more` };
 }
 
 /** The word after the `@` the cursor is at the end of. */
@@ -37,14 +45,18 @@ export function useMentions(
   const typed = word?.toLowerCase();
   const found = useFoundItems(people === undefined && attach !== undefined ? word : undefined);
   const who: Offer[] = typed === undefined ? [] : named.filter(({ name }) => name.toLowerCase().startsWith(typed) && name.toLowerCase() !== typed);
-  const groups = [
+  const all = [
     { key: "people", title: people === undefined ? "Teammates" : undefined, offers: who },
     ...found.map(({ key, title, items }) => ({ key, title, offers: items.filter(({ source }) => whole.length === 0 || source.title.toLowerCase().startsWith(typed!)).map((item): Offer => ({ id: `${key}/${item.source.item}`, name: item.source.title, item })) })),
   ].filter(({ offers }) => offers.length > 0);
+  const groups = typed === "" && all.length > 1 ? all.map((group) => someOf(group, at)) : all;
   const offers = groups.flatMap((group) => group.offers);
   const open = offers.length > 0;
   // By id, so a group that arrives late doesn't move the pick.
   const active = Math.max(0, offers.findIndex(({ id }) => id === at));
+  useEffect(() => {
+    if (open) document.getElementById(`${list}-${active}`)?.scrollIntoView?.({ block: "nearest" });
+  }, [open, list, active]);
   const look = () => {
     if (box.current === null) return;
     const { value, selectionStart, selectionEnd } = box.current;
@@ -117,7 +129,7 @@ export function useMentions(
       onBlur: () => setWord(undefined),
     },
     list: open ? (
-      <ul id={list} role="listbox" aria-label={people === undefined ? "What to mention" : "Who to name"} className="absolute bottom-full left-2 z-10 mb-1 max-h-60 max-w-[calc(100%-1rem)] min-w-48 overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)">
+      <ul id={list} role="listbox" aria-label={people === undefined ? "What to mention" : "Who to name"} className="absolute bottom-full left-2 z-10 mb-1 max-h-[min(24rem,50vh)] max-w-[calc(100%-1rem)] min-w-48 overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)">
         {groups.map(({ key, title, offers: some }) =>
           title === undefined ? (
             some.map(option)
