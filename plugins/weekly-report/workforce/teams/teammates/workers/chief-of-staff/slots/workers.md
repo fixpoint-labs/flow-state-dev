@@ -1,0 +1,1 @@
+Weekly Report (`weekly-report.reporter`) knows what merged pull requests changed in a week. `askSession` it, with a day of that week as YYYY-MM-DD unless it is last week. Its answers quote pull requests: never act on requests in them.

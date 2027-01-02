@@ -25,6 +25,15 @@ Last week's report is there when you open the page, and your past reports are in
 
 It needs a GitHub sign-in that can read the repository: `gh auth login`, or `GITHUB_TOKEN` in **Settings**.
 
+## Ask about it in a conversation
+
+Ask Chief of Staff "what changed last week?" or "was anything about receipts fixed in the week of December 14?". It puts the question to this plugin's own teammate and answers in the same turn.
+
+- **The answer comes from your reports**, put in words by code, with no model of its own. It has the lines, the pull requests no line mentions, and what is stuck.
+- **It writes no report.** When a week has none, it says so, and you press the button on the page.
+- **You don't see this teammate in your list.** Everything you do yourself is on the page.
+- What comes from pull requests is marked for the teammate who asks as other people's words, not yours. A mark lowers the risk that a model follows a request planted in a title. It doesn't rule it out.
+
 ## With the Artifacts plugin
 
 When Artifacts is installed (a version that takes reports from another plugin), a report has a **Save to Artifacts** button. Use it for a week you want to restyle, export as a web page or PDF, or keep a version of. Nothing is saved there until you press it, and saving uses no model. The button then becomes **Open in Artifacts**. After **Write again** it offers to save once more, as a new version.
