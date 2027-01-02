@@ -13,7 +13,7 @@
  */
 import { DropdownMenu } from "radix-ui";
 import { AlertTriangleIcon, DownloadIcon, EllipsisIcon, PlusIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAction, useView } from "@flow-state-dev/react";
 import { PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, usePluginChanges, type KeysAnswer, type PluginChange } from "@flow-state-dev/app/react";
 import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
@@ -28,7 +28,9 @@ import { useAppClient } from "../app";
 import { clearPluginsRequest, pluginsRequest, takeSignInAnswer } from "../lib/address";
 import type { Look } from "../lib/looks";
 import { groupsOf } from "../lib/plugin-groups";
-import { displayName, titleOf } from "../lib/roster";
+import { displayName, isTeammate, titleOf } from "../lib/roster";
+import { useWorkerSessions } from "../lib/sessions";
+import { useNeeds } from "../lib/status";
 import { cn } from "../lib/utils";
 import { useRestart } from "./AppScreen";
 import { KeyRow } from "./KeyRow";
@@ -36,11 +38,13 @@ import { Avatar } from "./Avatar";
 import { ConnectorTools } from "./ConnectorTools";
 import { DiscoverPlugins } from "./DiscoverPlugins";
 import { EditTeammateDialog } from "./EditTeammateDialog";
+import { FillLinksProvider, useFillLinks } from "./fill-links";
 import { InstallPluginDialog } from "./InstallPluginDialog";
 import { PluginTile, Tag } from "./PluginTile";
 import { inUpdateAll, UpdateButton, updateWords } from "./PluginUpdate";
 import { TabIcon } from "./TabIcon";
 import { Toggle } from "./Toggle";
+import { PageChat } from "../../plugin-ui/chat";
 import { plain, primary, type SettingsChoices } from "./TeammateForms";
 
 /** One plugin as the settings view lists it. */
@@ -636,13 +640,52 @@ function Card({ mark, title, line, children }: { mark: ReactNode; title: ReactNo
   );
 }
 
+/**
+ * *Needs you*, on the card of a teammate on no list, while something waits on the user with it: the conversation that
+ * waits longest, to answer there. Its plugin's page may no longer open that one, such as when what it was about was deleted.
+ */
+function AnswerTeammate({ worker }: { worker: RosterEntry }) {
+  const sessions = useWorkerSessions(worker.id);
+  const waiting = useNeeds()?.find((need) => need.worker === worker.id || sessions?.some((session) => session.id === need.sessionId))?.sessionId;
+  // Kept while it is open, so the answer's effect shows.
+  const [answering, setAnswering] = useState<string>();
+  const Chat = useContext(PageChat)?.Chat;
+  const links = useFillLinks();
+  const inDialog = useMemo(() => ({ ...links, openTask: (task: Parameters<typeof links.openTask>[0]) => (setAnswering(undefined), links.openTask(task)) }), [links]);
+  const name = displayName(worker);
+  if (Chat === undefined) return null;
+  return (
+    <>
+      {waiting === undefined ? null : (
+        <button type="button" aria-label={`Answer ${name}`} className={cn(primary, "ml-auto shrink-0 text-xs")} onClick={() => setAnswering(waiting)}>
+          Needs you
+        </button>
+      )}
+      <Dialog open={answering !== undefined} onOpenChange={(open) => !open && setAnswering(undefined)}>
+        <DialogContent className="flex h-[min(44rem,85vh)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+          <div className="border-b border-border px-5 py-4">
+            <DialogTitle className="text-base">{name}</DialogTitle>
+            <DialogDescription className="text-sm text-text-2">The conversation that waits on you.</DialogDescription>
+          </div>
+          {answering === undefined ? null : (
+            <FillLinksProvider value={inDialog}>
+              <Chat worker={worker.id} sessionId={answering} />
+            </FillLinksProvider>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 /** *Edit*, on the card of a teammate the plugin came with. Nothing until the roster has it. */
 function EditTeammate({ worker, look, choices, defaults }: { worker: RosterEntry | undefined; look: Look; choices: SettingsChoices | undefined; defaults: { model?: string } | undefined }) {
   const [editing, setEditing] = useState(false);
   if (worker === undefined) return null;
   return (
     <>
-      <button type="button" aria-label={`Edit ${displayName(worker)}`} className={cn(plain, "ml-auto shrink-0 bg-card text-xs")} onClick={() => setEditing(true)}>
+      {isTeammate(worker) ? null : <AnswerTeammate worker={worker} />}
+      <button type="button" aria-label={`Edit ${displayName(worker)}`} className={cn(plain, "ml-auto shrink-0 bg-card text-xs [button+&]:ml-0")} onClick={() => setEditing(true)}>
         Edit
       </button>
       <EditTeammateDialog worker={worker} look={look} choices={choices} defaults={defaults} open={editing} onOpenChange={setEditing} />
