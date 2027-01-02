@@ -43,6 +43,12 @@ export interface CodingBriefParts {
 const DEFAULT_CONVENTIONS =
   "Follow the repository's own conventions: read its AGENTS.md or CLAUDE.md first, if it has one.";
 
+/** For a run a failed check wakes (`wakesOnFailedCheck`): end the turn with CI pending, since a run left polling sends nothing and is stopped. */
+const WAIT_ON_NO_CI =
+  "Don't wait on CI. When your work is committed (and pushed, if you push it), end your turn and report GitHub's checks as pending: " +
+  "a check that fails on the pull request comes back to this task as a message and wakes it. Never leave a command polling or " +
+  "watching CI, in the background or not: the run sends nothing while it waits, and a run that sends nothing is stopped.";
+
 /**
  * The most of each of `deps` and `priorWork` a brief carries, in characters of
  * its JSON, so a large dependency output can't push the rest of the brief
@@ -103,6 +109,7 @@ export function codingBrief(run: PromptRunContext, parts: CodingBriefParts): str
             `latest commit, and your accepted commits are pushed to it. Don't open another pull request. If you push, push to that one, never forced: ` +
             `git push ${run.pullRequest.baseRef.slice(0, -run.pullRequest.branch.length - 1)} HEAD:${run.pullRequest.branch}`,
         ]),
+    ...(run.wakesOnFailedCheck === true ? [WAIT_ON_NO_CI] : []),
     ...(parts.terms ?? []),
     ...(run.replyFolder === undefined
       ? []
