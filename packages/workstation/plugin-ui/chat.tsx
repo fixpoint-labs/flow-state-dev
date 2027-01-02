@@ -32,8 +32,11 @@ export interface ChatProps {
    * Sends a message, when it takes more than sending it to `sessionId`: making the conversation first, or
    * an action of the plugin's own flow. Answer with the streamed response, if there is one, and the reply
    * shows as it is written. Rejecting leaves the message in the box, with the reason.
+   *
+   * `files` is what the message carries. `originals` are the files as the user picked them, one for each, in the
+   * same order: a large picture is made smaller for the message, and `files` can't be read before it is sent.
    */
-  readonly onSend?: (text: string, files: readonly FileContent[]) => Promise<Response | void>;
+  readonly onSend?: (text: string, files: readonly FileContent[], originals: readonly File[]) => Promise<Response | void>;
   /** How this chat draws the plugin's own data, by its `dataType`, over how Workstation draws it. Pass a stable object. */
   readonly cards?: Readonly<Record<string, ComponentType<{ item: any }>>>;
   /** Reads what the plugin put before the user's words when it sent them: `about` is said over the message, `words` are theirs. Pass a stable function. */

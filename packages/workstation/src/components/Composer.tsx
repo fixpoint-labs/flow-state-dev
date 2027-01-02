@@ -4,7 +4,22 @@ import { AtSignIcon } from "lucide-react";
 import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { useMentions, type Mentioned } from "./Mentions";
-import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
+import { AttachButton, AttachmentStrip, downscaleImage, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
+
+/** The file the user picked, by what was made of it: the smaller copy that is uploaded, then the uploaded file's reference. */
+const pickedAs = new WeakMap<object, File>();
+async function prepare(file: File): Promise<Blob> {
+  const blob = await downscaleImage(file);
+  pickedAs.set(blob, file);
+  return blob;
+}
+const keepingPicked = (uploader: AttachmentUploader): AttachmentUploader => ({
+  async upload(request) {
+    const uploaded = await uploader.upload(request);
+    pickedAs.set(uploaded, pickedAs.get(request.data)!);
+    return uploaded;
+  },
+});
 
 /**
  * Where you type to the open worker. Enter or Cmd+Enter (Ctrl+Enter) sends,
@@ -100,14 +115,14 @@ export function Composer({
   onStop: () => void;
   /** Where an attached file is stored. With none, a file is refused with a line that says so. */
   uploader?: AttachmentUploader;
-  /** Resolves once the line has landed; rejects with why it didn't. */
-  onSend: (text: string, attachments: FileContent[]) => Promise<void>;
+  /** Resolves once the line has landed; rejects with why it didn't. `originals` are the files as picked, one for each attachment. */
+  onSend: (text: string, attachments: FileContent[], originals: File[]) => Promise<void>;
   /** Words to add to the box, once per `n`. */
   prefill?: { text: string; n: number };
   /** Called once `prefill`'s words are in the box, for the parent to drop them. */
   onPrefilled?: () => void;
 }) {
-  const attachments = useAttachments({ client: uploader, sessionId: draft });
+  const attachments = useAttachments({ client: uploader && keepingPicked(uploader), prepare, sessionId: draft });
   const labelId = useId();
   const { text, setText, sending: busy, failure: error, submit, canSend } = useDraftSend("workstation:draft", draft, attachments);
   const current = useRef(text);
@@ -140,7 +155,7 @@ export function Composer({
   const send = () => {
     if (!canSend || busy) return;
     mentions.close();
-    void submit(onSend);
+    void submit((line, files) => onSend(line, files, files.map((file) => pickedAs.get(file)!)));
   };
   // *Mention* starts a teammate's name where the cursor is: the teammate reads "@writer" as words, like the rest of the line.
   const mention = () => {

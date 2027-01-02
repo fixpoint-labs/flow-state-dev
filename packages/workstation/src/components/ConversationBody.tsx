@@ -163,7 +163,7 @@ export function ConversationBody({
   renderers?: RendererRegistry;
   readSent?: ReadSent;
   /** Sends a line, in place of the plain send to the session. */
-  onSend?: (text: string, files: FileContent[]) => Promise<void>;
+  onSend?: (text: string, files: FileContent[], originals: File[]) => Promise<void>;
   /** Stops what `busy` says runs elsewhere. */
   onStop?: () => Promise<unknown>;
   /** Something answers that isn't a turn of this session. */
@@ -381,10 +381,10 @@ export function ConversationBody({
         armed={keys.armed}
         onStop={stop}
         uploader={calls}
-        onSend={async (text, attachments) => {
+        onSend={async (text, attachments, originals) => {
           // Your own line takes you to the end, wherever you had scrolled to.
           feed.sent();
-          if (onSend !== undefined) await onSend(text, attachments);
+          if (onSend !== undefined) await onSend(text, attachments, originals);
           else if (sessionId !== undefined) await calls.send(sessionId, text, attachments);
         }}
       />

@@ -12,6 +12,8 @@ import { callTool, closePlugins, onPage, openPlugin, say, scriptedModel } from "
 
 const WRITER = "teammates.writer";
 const SLOW = { timeout: 10_000 };
+/** A picture of one pixel. */
+const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
 beforeEach(() => {
   for (const name of Object.keys(process.env)) if (/^(FSDEV|WORKSTATION)_|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
 });
@@ -20,6 +22,8 @@ afterEach(async () => {
   localStorage.clear();
   await closePlugins();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** A screen whose first message starts a conversation with Writer, as a plugin's does. */
@@ -107,6 +111,26 @@ describe("a plugin's chat", () => {
     await send("Shorter, please");
     expect(await screen.findByText(/The note was deleted\./, {}, SLOW)).toBeTruthy();
     expect(box().value).toBe("Shorter, please");
+  }, 60_000);
+
+  it("hands over the picture as the user picked it, beside the smaller copy the message carries", async () => {
+    // A browser that makes each picture smaller, as it does a long screenshot.
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 1440, height: 5000, close() {} }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const shrink = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(new Blob([PNG.slice(0, 8)], { type: "image/png" })));
+    const onSend = vi.fn<NonNullable<ChatProps["onSend"]>>().mockRejectedValueOnce(new Error("Not now.")).mockResolvedValue(undefined);
+    await draw({ onSend });
+    const picked = [new File([PNG], "long.png", { type: "image/png" }), new File([PNG], "second.png", { type: "image/png" })];
+    fireEvent.change(screen.getByLabelText("Upload files"), { target: { files: picked } });
+    await send("Improve these");
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }, SLOW));
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2), SLOW);
+    expect(shrink).toHaveBeenCalledTimes(2);
+    for (const [, files, originals] of onSend.mock.calls) {
+      expect(files.map(({ filename }) => filename)).toEqual(["long.png", "second.png"]);
+      expect(originals).toHaveLength(2);
+      originals.forEach((file, n) => expect(file).toBe(picked[n]));
+    }
   }, 60_000);
 
   it("puts the plugin's words in the box once for each time it asks", async () => {

@@ -85,8 +85,8 @@ function Followed({
     follow(early.current);
     early.current = undefined;
   }, [follow]);
-  const send = async (text: string, files: FileContent[]) => {
-    const response = await onSend!(text, files);
+  const send = async (text: string, files: FileContent[], originals: File[]) => {
+    const response = await onSend!(text, files, originals);
     if (!response) return;
     if (!response.ok) throw new Error("It wasn't taken. Try again in a moment.");
     take(response);
