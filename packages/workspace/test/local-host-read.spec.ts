@@ -177,13 +177,18 @@ describe("what a read returns, and the caps it is held to", () => {
   });
 
   it("reads a grep's output as it comes, so a cut past any buffer is still exact", async () => {
-    // Each match is ~1 KB of output (the path is long), so 300,000 matches is
-    // ~300 MB: past what buffering git's output whole would hold.
-    const deep = Array.from({ length: 4 }, (_, i) => `${i}${"d".repeat(240)}`).join("/");
-    remote.commit("main", `${deep}/hits.txt`, "hit\n".repeat(300_000));
+    // Each match is ~0.8 KB of output (the path is long), so 400,000 matches is
+    // ~310 MB: past the 256 MiB the host's read buffer holds, and so past what
+    // buffering git's output whole would hold. Three folders of the longest
+    // name a disk takes keep the checkout's path under macOS's 1024-byte limit.
+    const deep = Array.from({ length: 3 }, (_, i) => `${i}${"d".repeat(249)}`).join("/");
+    const matches = 400_000;
+    const outputBytes = matches * `${deep}/hits.txt:${matches}:hit\n`.length;
+    expect(outputBytes).toBeGreaterThan(256 * 1024 * 1024);
+    remote.commit("main", `${deep}/hits.txt`, "hit\n".repeat(matches));
     const grep = await host().readSource!(repo(), { kind: "grep", pattern: "^hit$" });
 
-    expect(grep).toMatchObject({ kind: "grep", dialect: "extended-regex", cut: { left: 300_000 - 200, by: "matches" } });
+    expect(grep).toMatchObject({ kind: "grep", dialect: "extended-regex", cut: { left: matches - 200, by: "matches" } });
     if (grep.kind !== "grep") throw new Error("expected a grep");
     expect(grep.matches).toHaveLength(200);
     expect(grep.matches[199]).toEqual({ path: `${deep}/hits.txt`, line: 200, snippet: "hit" });
