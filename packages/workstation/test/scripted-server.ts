@@ -97,6 +97,8 @@ export interface ScriptedOptions {
   plugins?: Record<string, string>;
   /** Each plugin's icon, by plugin name. Default none. */
   pluginIcons?: Record<string, string>;
+  /** The app kit's settings view, which lists the plugins installed. Default none. */
+  appSettings?: Record<string, unknown>;
   /** What each plugin adds to the rail, by plugin name. Default none. */
   pluginAdds?: PluginAdds;
   /** Every read of a conversation's items fails, as a server that can't read the session's history does. */
@@ -880,6 +882,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     const path = new URL(url, "http://x").pathname;
     // The UI slots' fills view: the sidebar's tabs, items and sheets, as `ui-fills.ts` stands them in.
     if (path.endsWith("/app-ui/views/fills")) return json({ output: listedFills((JSON.parse(String(init?.body)) as { input: { slot: string } }).input.slot), topics: [] });
+    if (options.appSettings !== undefined && path.endsWith("/app-admin/views/settings")) return json({ output: options.appSettings, topics: [] });
     const plugin = await pluginViewAt(path, () => (JSON.parse(String(init?.body)) as { input: unknown }).input);
     if (plugin !== undefined) return json({ output: plugin, topics: [] });
     const blob = /\/api\/flows\/blobs\/([^/]+)$/.exec(path);

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// FIX-3593.
+// FIX-3593, FIX-3596.
 /**
  * A plugin's teammate that is on neither list (`userSession: none`) has its plugin's page in the
  * list's place, so nothing it needs from the user may go unseen: a link to it opens the page, what
@@ -40,9 +40,16 @@ afterEach(() => {
   Reflect.deleteProperty(document, "visibilityState");
 });
 
+/** Contracts as the Plugins screen lists it. */
+const INSTALLED = {
+  app: null, changed: false, canRestart: true, lastFailure: null, folderSettingsFile: "/w/.flow-state/settings.json", canStageGit: true, folderTrusted: true,
+  plugins: [{ name: "contracts", scope: "folder", key: "plugins.contracts", state: "ready", problem: null, config: null, value: null, version: "1.0.0", category: "productivity", enabled: { hash: "aaaa1111" } }],
+};
+
 async function open() {
   const server = scriptedServer({
     speed: 0.05,
+    appSettings: INSTALLED,
     userSessions: { [WRITER]: "none" },
     plugins: { [WRITER]: "contracts" },
     pluginAdds: { contracts: [{ kind: "page", key: "contracts", title: "Contracts" }] },
@@ -78,6 +85,23 @@ describe("a plugin's teammate on no list", () => {
     expect(rail.querySelectorAll("[data-rail-waiting]")).toHaveLength(1);
     await waitFor(() => expect(document.title).toBe("(1) Workstation"), WAIT);
     expect(sent).toEqual(["Writer needs your OK: Publish the draft to the team page?"]);
+  });
+
+  it("waiting in a conversation its page no longer opens: answered from its plugin's panel, and then nothing waits", { timeout: 15_000 }, async () => {
+    setUiFills([PAGE, ASK]);
+    const { server, rail } = await open();
+    fireEvent.click(tab(rail, "Plugins"));
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Productivity" }, WAIT)).findByText("Contracts"));
+    await screen.findByRole("button", { name: "Edit Writer" }, WAIT);
+    expect(screen.queryByRole("button", { name: "Answer Writer" })).toBeNull();
+    await act(async () => void (await server.send(server.conversationOf(WRITER), "Publish the draft.")));
+    fireEvent.click(await screen.findByRole("button", { name: "Answer Writer" }, WAIT));
+    const dialog = await screen.findByRole("dialog", { name: "Writer" }, WAIT);
+    fireEvent.click(await within(dialog).findByRole("button", { name: "Approve" }, WAIT));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Answer Writer", hidden: true })).toBeNull(), WAIT);
+    await waitFor(() => expect(document.title).toBe("Workstation"), WAIT);
+    // What the answer set off is still there to read.
+    expect(screen.getByRole("dialog", { name: "Writer" })).toBeTruthy();
   });
 
   it("a tab whose plugin counts for itself shows the larger of the two, so one thing is never counted twice", { timeout: 15_000 }, async () => {
