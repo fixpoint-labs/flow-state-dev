@@ -47,6 +47,8 @@ export interface ChatProps {
   readonly reply?: Response;
   /** What the next message is about, over the box. */
   readonly about?: ReactNode;
+  /** `false` when it takes no files: the box then has no button for them, and refuses one that is pasted or dropped. */
+  readonly files?: boolean;
   /** More buttons in the box. `add` attaches files, as the box's own button does. */
   readonly tools?: (add: (files: File[]) => void) => ReactNode;
   /** Puts words in the box for the user to go on with, once for each new `n`. With no words, it only moves the cursor there. */

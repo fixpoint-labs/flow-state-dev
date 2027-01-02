@@ -80,6 +80,7 @@ export function Composer({
   about,
   tools,
   notes,
+  files = true,
 }: {
   /** What its draft is kept under: the session's id, where there is one from the start. */
   draft?: string;
@@ -94,6 +95,8 @@ export function Composer({
   about?: ReactNode;
   /** More buttons beside the one that attaches files, which can attach some themselves. */
   tools?: (add: (files: File[]) => void) => ReactNode;
+  /** Whether it takes files. Without them there is no button for it, and a pasted or dropped one is refused. */
+  files?: boolean;
   /** Said beside Stop and Send. */
   notes?: ReactNode;
   sessionMenu?: ReactNode;
@@ -122,7 +125,7 @@ export function Composer({
   /** Called once `prefill`'s words are in the box, for the parent to drop them. */
   onPrefilled?: () => void;
 }) {
-  const attachments = useAttachments({ client: uploader && keepingPicked(uploader), prepare, sessionId: draft });
+  const attachments = useAttachments({ client: files && uploader ? keepingPicked(uploader) : undefined, prepare, sessionId: draft });
   const labelId = useId();
   const { text, setText, sending: busy, failure: error, submit, canSend } = useDraftSend("workstation:draft", draft, attachments);
   const current = useRef(text);
@@ -188,7 +191,8 @@ export function Composer({
     }
   };
   return (
-    <form onSubmit={onSubmit} className={compact ? "px-3 pb-3" : "px-7 pb-4"}>
+    // A plugin's page sets `--accent` to its own color, too loud for what is only pointed at here.
+    <form onSubmit={onSubmit} className={cn("[--accent:var(--wash2)]", compact ? "px-3 pb-3" : "px-7 pb-4")}>
       <div data-column className="mx-auto max-w-(--thread-width)">
         <div
           {...attachments.dropTarget}
@@ -219,10 +223,12 @@ export function Composer({
             className="block field-sizing-content max-h-48 min-h-14 w-full resize-none overflow-y-auto bg-transparent px-4 pt-3 pb-1 text-base leading-[1.6] outline-none placeholder:text-text-3"
           />
           <div className="flex items-center gap-1 px-2 pb-2">
-            <AttachButton
-              attachments={attachments}
-              className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            />
+            {files ? (
+              <AttachButton
+                attachments={attachments}
+                className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              />
+            ) : null}
             {/* Beside a plugin's own content one teammate answers, so there is nobody to name. */}
             {compact && people === undefined ? null : (
             <button

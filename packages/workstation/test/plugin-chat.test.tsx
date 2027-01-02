@@ -133,6 +133,15 @@ describe("a plugin's chat", () => {
     }
   }, 60_000);
 
+  it("takes no files where the plugin says so: no button, and a pasted one is refused", async () => {
+    await draw({ files: false });
+    expect(screen.queryByRole("button", { name: "Attach files" })).toBeNull();
+    const file = new File([PNG], "one.png", { type: "image/png" });
+    fireEvent.paste(box(), { clipboardData: { items: [{ kind: "file", getAsFile: () => file }], types: ["Files"] } });
+    expect(await screen.findByText("Attachments aren't available here")).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "one.png" })).toBeNull();
+  }, 60_000);
+
   it("puts the plugin's words in the box once for each time it asks", async () => {
     const { rerender } = await draw({ prefill: { text: "Change the second line: ", n: 1 } });
     await waitFor(() => expect(box().value).toBe("Change the second line: "));

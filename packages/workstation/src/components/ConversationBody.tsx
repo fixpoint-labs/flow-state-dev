@@ -146,7 +146,7 @@ export function ConversationBody({
   /** Shown while nothing was said. */
   empty?: ReactNode;
   /** The message box's own. */
-  composer?: Partial<Pick<Box, "draft" | "seed" | "prefill" | "onPrefilled" | "codingOff" | "sessionMenu" | "label" | "placeholder" | "about" | "tools" | "notes">>;
+  composer?: Partial<Pick<Box, "draft" | "seed" | "prefill" | "onPrefilled" | "codingOff" | "sessionMenu" | "label" | "placeholder" | "about" | "tools" | "notes" | "files">>;
   /** Drawn after the last line. */
   children?: ReactNode;
   /** What the worker is called here, when that isn't its name. */

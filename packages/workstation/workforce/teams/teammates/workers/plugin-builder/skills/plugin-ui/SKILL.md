@@ -149,7 +149,8 @@ const split = useSplit("notes");
   makes it with `createWorkforceClient(client).startSession(worker)`, keeps its id in your data, and
   returns what `.send(id, text, { stream: true })` answers, so the reply shows as it is written.
 - To keep a picture the user sends, take `onSend`'s third argument, `originals`: the files as picked. The
-  message's own `files` are smaller copies, and can't be read until the message is sent.
+  message's own `files` are smaller copies, and can't be read until the message is sent. If your chat takes
+  no files, say `files={false}`, so the box doesn't offer them.
 - `cards` draws your own data items, by `dataType`. `readSent` takes off what you put before the
   user's words. Keep both outside the component, or in `useMemo`.
 - Several teammates in one chat: give `people`. The box offers them after an `@`, and `<ChatSpeaker who
