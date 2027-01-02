@@ -201,6 +201,27 @@ describe("accepting a run by opening a pull request", () => {
   });
 });
 
+// FIX-3567: the login git sends is the user's to change, so the landing must say so and never go back to the run.
+describe("a push GitHub refuses for its login", () => {
+  it("is refused as push-denied, saying why and what to do, with the commit still on its branch", async () => {
+    const { h, place, commit } = await runWithCommit();
+    const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    const bin = tempDir("land-denied-git");
+    writeFileSync(
+      join(bin, "git"),
+      `#!/bin/sh\nfor arg in "$@"; do if [ "$arg" = push ]; then echo 'remote: Permission to acme/widgets.git denied to someone-else.' >&2; echo "fatal: unable to access 'https://github.com/acme/widgets.git/': The requested URL returned error: 403" >&2; exit 128; fi; done\nexec '${realGit}' "$@"\n`,
+    );
+    chmodSync(join(bin, "git"), 0o755);
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+
+    const landing = h.land!({ cwd: place.cwd, branch: "fsd/run-1" }, { kind: "pull-request", title: "t", body: "b", gh });
+
+    await expect(landing).rejects.toMatchObject({ reason: "push-denied", message: expect.stringContaining("denied to someone-else") });
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(commit);
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+  });
+});
+
 /**
  * `pullRequestsAs`: a host whose coding agents have a GitHub account of their
  * own pushes a run's branch and opens its pull request as that account, so

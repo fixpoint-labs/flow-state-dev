@@ -165,6 +165,11 @@ function readFetchPins(repo: string): FetchPins {
 /** Where a host keeps the fetch settings it pinned, in its root. Dot-prefixed, so no place is named over it. */
 const FETCH_PINS_DIR = ".fetch-pins";
 
+/** The file in `root` that holds what a host there pinned of `repo`. */
+function pinFile(root: string, repo: string): string {
+  return path.join(root, FETCH_PINS_DIR, `${createHash("sha256").update(repo).digest("hex").slice(0, 16)}.json`);
+}
+
 /**
  * How a host start waits for another start's pin write. A hold is one small
  * read and write, so a holder still there after this long is gone.
@@ -187,8 +192,8 @@ export interface KeptFetchPins extends FetchPins {
  */
 export function pinFetchSettings(root: string, repo: string): KeptFetchPins {
   const live = readFetchPins(repo);
-  const dir = path.join(root, FETCH_PINS_DIR);
-  const file = path.join(dir, `${createHash("sha256").update(repo).digest("hex").slice(0, 16)}.json`);
+  const file = pinFile(root, repo);
+  const dir = path.dirname(file);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
   const unreadable = (why: string): KeptFetchPins => {
@@ -236,6 +241,22 @@ export function pinFetchSettings(root: string, repo: string): KeptFetchPins {
     },
     `the fetch pins in ${file}`,
   );
+}
+
+/**
+ * What a host on `root` would call `repo`'s remotes, pinning nothing: the ones it pinned, less any a run repointed
+ * since, which a host refuses to reach. The live ones only when no host has started there, so no run has either.
+ */
+export function readPinnedRemotes(root: string, repo: string): Pick<FetchPins, "remotes" | "credentialHelpers"> {
+  const live = readFetchPins(repo);
+  let remotes: FetchPins["remotes"] = new Map();
+  try {
+    const kept = parsePins(readFileSync(pinFile(root, repo), "utf8"), repo).remotes;
+    remotes = new Map([...kept].filter(([name, url]) => withoutCredential(live.remotes.get(name) ?? "") === url));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") remotes = live.remotes;
+  }
+  return { remotes, credentialHelpers: live.credentialHelpers };
 }
 
 /** A pin file's contents. Maps, so a remote named `__proto__` is a key like any other. */

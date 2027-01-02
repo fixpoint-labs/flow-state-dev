@@ -1005,6 +1005,7 @@ const UNFIXABLE_LANDINGS = new Set([
   "no-push-remote",
   "no-pull-request-repo",
   "remote-repointed",
+  "push-denied",
   "base-unknown",
   "base-gone",
   "pull-request-failed",

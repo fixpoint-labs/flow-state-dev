@@ -3,10 +3,11 @@
  * opened. On in a repository with git; off with no git, saying git isn't installed and how to install it.
  * With coding off, `doctor` checks no coding agent and loads none of their packages; with it on, each
  * agent's row is its own check, with the keys the `pass` setting names. Its web search row is ready once one
- * search provider's key is set, and says where to put one when none is.
+ * search provider's key is set, and says where to put one when none is. Its GitHub row isn't ready when the login git
+ * pushes with is turned away, though a token reads GitHub.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { grantTrust } from "@flow-state-dev/app/host";
@@ -105,5 +106,29 @@ describe("doctor's web search row", () => {
     noSearchKeys();
     vi.stubEnv("BRAVE_API_KEY", "a-key");
     expect((await webSearchEntry())?.ready).toBe(false);
+  }, 60_000);
+});
+
+describe("doctor's GitHub row", () => {
+  // The token only reads. Every coding task's push was refused while this row said GitHub worked. FIX-3567
+  it("isn't ready when the folder's remote refuses the login git pushes with, though there is a token", async () => {
+    vi.stubEnv("GITHUB_TOKEN", "a-token");
+    const root = folder();
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
+    git("init", "-q");
+    git("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first");
+    const github = async () => (await workstationReadiness(root)).find((check) => check.label === "GitHub");
+    expect((await github())?.ready).toBe(true);
+
+    git("remote", "add", "origin", "git@git.acme.test:acme/widgets.git");
+    const bin = folder();
+    writeFileSync(join(bin, "ssh"), "#!/bin/sh\necho 'ERROR: Permission to acme/widgets.git denied to someone-else.' >&2\nexit 1\n");
+    chmodSync(join(bin, "ssh"), 0o755);
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    expect(await github()).toMatchObject({ ready: false, reason: expect.stringContaining("denied to someone-else") });
+
+    // With an account of their own, the agents' pushes never use that login.
+    vi.stubEnv("WORKSTATION_AGENT_GITHUB_TOKEN", "agents-token");
+    expect((await github())?.ready).toBe(true);
   }, 60_000);
 });

@@ -73,6 +73,7 @@ export {
 } from "./checkout-commands";
 export type { CheckoutCommandResult, RunCheckoutCommandsOptions } from "./checkout-commands";
 export { pullRequestHead, readPullRequest, recordBranchPullRequests } from "./branch-pull-requests";
+export { checkPushAccess } from "./push-access";
 export { mergeTarget, remoteDefaultBranch, removeMergedWorktrees, workMerged } from "./merged";
 export type { MergedProof, MergeTarget, RemoveMergedOptions, RemoveMergedReport, SweptWorktree, UnmergedCode, WorkMergedOptions } from "./merged";
 export type {
