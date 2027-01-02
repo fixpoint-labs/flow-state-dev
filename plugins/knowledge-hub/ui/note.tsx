@@ -1,10 +1,10 @@
 /** One note: its text, what it was made from, what it leads to, and its earlier versions. */
 import { type FormEvent, type ReactNode, useState } from "react";
-import { Button, Loading, newId, Problem } from "@flow-state-dev/workstation/plugin-ui";
+import { Button, Loading, newId, Problem, UseInConversation } from "@flow-state-dev/workstation/plugin-ui";
 import { ago, capital, exactly, hasDraft, useDraft, useHubPage, useNote } from "./api";
 import { CaptureCard } from "./capture";
 import { Markdown } from "./document";
-import { type Capture, type Head, LONGEST, many, type Note, type Past, TYPES } from "./rules";
+import { type Capture, goesAlong, type Head, LONGEST, many, type Note, type Past, TYPES } from "./rules";
 
 export function NoteView({ id }: { id: string }) {
   const { value, failed, refresh } = useNote(id);
@@ -47,7 +47,10 @@ export function NoteView({ id }: { id: string }) {
             {note.version === 1 ? "Written" : "Changed"} by {note.by === "you" ? "you" : "the Librarian"} {ago(note.changed)}
           </time>
         </span>
-        <Button onClick={() => setEditing(true)}>Edit</Button>
+        <span className="kh-acts">
+          {goesAlong(note) ? <UseInConversation mention="knowledge-hub" item={note.id} title={note.title} /> : null}
+          <Button onClick={() => setEditing(true)}>Edit</Button>
+        </span>
       </header>
       {yours ? null : (
         <p className="kh-team">

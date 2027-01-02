@@ -164,6 +164,15 @@ describe("knowledge-hub screens", () => {
     expect(chat.queryByText("About “Market”")).toBeNull();
   }, 30_000);
 
+  it("has the button to use a note in a conversation, but not while the note is being edited", async () => {
+    const app = await openPlugin(SLUG);
+    await run(app, "edit", { do: "newNote", id: "n-1", type: "topic", about: "", tags: [], title: "Kitchens", body: "Two." });
+    await open(app, "n-1");
+    expect(await main().findByRole("button", { name: "Use in a conversation" })).toBeTruthy();
+    fireEvent.click(main().getByRole("button", { name: "Edit" }));
+    expect(main().queryByRole("button", { name: "Use in a conversation" })).toBeNull();
+  });
+
   it("keeps a reply once, and then leads to it", async () => {
     const app = await openPlugin(SLUG);
     const Button = await loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx");

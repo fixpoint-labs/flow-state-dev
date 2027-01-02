@@ -1,5 +1,6 @@
 /** The `knowledge-hub` example plugin in the real Workstation host: what it keeps, how it files, and what the team gets of it. Its screens: `example-knowledge-hub-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { evaluation, keep, librarianModel, map, read, run, show, SLUG } from "./example-knowledge-hub-host";
 import { besideNote } from "../../../plugins/knowledge-hub/ui/rules";
@@ -15,6 +16,27 @@ describe("knowledge-hub plugin", () => {
     expect(built).toEqual(committed);
     expect(files).toContain("icon.svg");
     expect(files).not.toContain("screenshot.png");
+  });
+
+  it("offers the user's notes to mention, as they stand, and no capture, no sample and no one else's", async () => {
+    const app = await openPlugin(SLUG);
+    const { value: offered } = await app.client().view(viewRef("workstation-mentions", "offered"), {} as never);
+    expect(offered).toEqual({ "knowledge-hub": { title: "Notes", page: "knowledge-hub", find: "knowledge-hub-mentions/find", read: "knowledge-hub-mentions/read" } });
+    const offer = async (name: "find" | "read", input: object, user?: string) => (await app.client(user).view(viewRef("knowledge-hub-mentions", name), input as never)).value;
+    await run(app, "loadSample");
+    expect((await show(app)).notes.length).toBeGreaterThan(0);
+    expect(await offer("find", { words: "" })).toEqual([]);
+
+    await edit(app, { do: "newNote", id: "n-1", title: "Pricing", body: "One plan.", ...byHand });
+    await edit(app, { do: "newNote", id: "n-2", title: "Market", body: "Three rivals.", ...byHand });
+    await edit(app, { do: "newNote", id: "n-3", title: "Only a title", body: "", ...byHand });
+    await keep(app, "Pricing is not settled");
+    expect(await offer("find", { words: "" })).toEqual([{ id: "n-2", title: "Market" }, { id: "n-1", title: "Pricing" }]);
+    expect(await offer("find", { words: "PRIC" })).toEqual([{ id: "n-1", title: "Pricing" }]);
+    expect(await offer("read", { id: "n-1" })).toEqual({ title: "Pricing", text: "One plan." });
+
+    expect(await offer("find", { words: "" }, "bob")).toEqual([]);
+    await expect(offer("read", { id: "n-1" }, "bob")).rejects.toThrow();
   });
 
   it("files what waits into notes, sets the rest aside, and only suggests work", async () => {

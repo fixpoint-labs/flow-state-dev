@@ -61,9 +61,9 @@ function holds(text, words, weight) {
 function ranked(all, question, parts, at) {
   const words = wordsOf(question);
   if (words.length === 0) return [];
-  const read = all.map((one) => ({ one, parts: parts(one) }));
-  const weight = new Map(words.map((word) => [word, Math.log(1 + all.length / (1 + read.filter((each) => each.parts.some(([text]) => ` ${plainWords(text)}`.includes(` ${word}`))).length)) + 0.1]));
-  return read.map((each) => ({ one: each.one, score: each.parts.reduce((sum, [text, worth]) => sum + worth * holds(text, words, weight), 0) })).filter((each) => each.score > 0).sort((a, b) => b.score - a.score || at(b.one) - at(a.one)).map((each) => each.one);
+  const read2 = all.map((one) => ({ one, parts: parts(one) }));
+  const weight = new Map(words.map((word) => [word, Math.log(1 + all.length / (1 + read2.filter((each) => each.parts.some(([text]) => ` ${plainWords(text)}`.includes(` ${word}`))).length)) + 0.1]));
+  return read2.map((each) => ({ one: each.one, score: each.parts.reduce((sum, [text, worth]) => sum + worth * holds(text, words, weight), 0) })).filter((each) => each.score > 0).sort((a, b) => b.score - a.score || at(b.one) - at(a.one)).map((each) => each.one);
 }
 var findNotes = (notes, question) => ranked(notes, question, (note) => [[note.title, 5], [note.tags.join(" "), 4], [note.about, 3], [note.body ?? "", 1]], (note) => note.changed);
 var findCaptures = (captures, question) => ranked(captures, question, (one) => [[one.text, 2], [one.situation, 1], [one.topic, 1]], (one) => one.at);
@@ -259,6 +259,7 @@ var dayOf = (at) => {
   const day2 = new Date(at);
   return `${day2.getFullYear()}-${String(day2.getMonth() + 1).padStart(2, "0")}-${String(day2.getDate()).padStart(2, "0")}`;
 };
+var goesAlong = (note) => !note.sample && note.body.trim() !== "";
 
 // ../../plugins/knowledge-hub/ui/sample.ts
 var DAY = 24 * 60 * 6e4;
@@ -437,6 +438,7 @@ var chartSchema = z.object({
   placed: z.record(z.string(), z.number()),
   trouble: z.string()
 });
+var noteResources = { knowledgeHubNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/notes/*", prefetchMode: "lazy", stateSchema: noteSchema, userVisible: true }) };
 var overview = { knowledgeHubOverview: defineResource({ ref: "knowledge-hub/overview", scope: "user", flowIsolation: false, stateSchema: z.object({ text: z.string() }), default: { text: "" } }) };
 var resources = {
   ...overview,
@@ -444,7 +446,7 @@ var resources = {
   knowledgeHubHeard: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/heard/*", prefetchMode: "lazy", stateSchema: heardSchema }),
   knowledgeHubDesk: defineResource({ ref: "knowledge-hub/desk", scope: "user", flowIsolation: false, stateSchema: deskSchema, default: EMPTY_DESK }),
   knowledgeHubCaptures: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/captures/*", prefetchMode: "lazy", stateSchema: captureSchema }),
-  knowledgeHubNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/notes/*", prefetchMode: "lazy", stateSchema: noteSchema })
+  ...noteResources
 };
 var keyOf = (prefix, given) => `${prefix}-${given}`.replace(/[^\w-]/g, "-").slice(0, 120);
 var held = (ctx) => ctx.resources;
@@ -1289,7 +1291,7 @@ var editInput = z6.discriminatedUnion("do", [
   z6.object({ do: z6.literal("knowTeam"), team: z6.array(mateSchema).max(200) })
 ]);
 async function named(ctx, own2, title) {
-  if ((await notesOf(ctx)).some((one) => one.id !== own2 && sameTitle(one.title, title))) throw new Refused(`There is a note called \u201C${title}\u201D already.`);
+  if ((await notesOf(ctx)).some((one) => one.id !== own2 && !one.sample && sameTitle(one.title, title))) throw new Refused(`There is a note called \u201C${title}\u201D already.`);
 }
 async function worded(ctx, own2, given) {
   const title = oneLine(given.title, LONGEST.title);
@@ -1680,18 +1682,52 @@ var knowsHub = defineMixin({
   }
 });
 
-// ../../plugins/knowledge-hub/kit/results.ts
-import { handler as handler8 } from "@flow-state-dev/core";
+// ../../plugins/knowledge-hub/kit/mentions.ts
+import { defineFlow as defineFlow2, defineView as defineView2, handler as handler8 } from "@flow-state-dev/core";
 import { z as z9 } from "zod";
-var settled = z9.object({
-  notice: z9.object({ taskId: z9.string(), ending: z9.string(), output: z9.unknown().optional() }).passthrough(),
-  task: z9.object({ title: z9.string().optional(), assignee: z9.string().optional(), metadata: z9.record(z9.string(), z9.unknown()).optional() }).passthrough().optional(),
-  board: z9.object({ session: z9.string() }).passthrough()
+var FLOW = "knowledge-hub-mentions";
+var FOUND = 20;
+var find = defineView2({
+  scope: "user",
+  description: "The notes whose title holds the words, newest change first.",
+  block: handler8({
+    name: "find",
+    inputSchema: z9.object({ words: z9.string() }),
+    outputSchema: z9.array(z9.object({ id: z9.string(), title: z9.string() })),
+    resources: noteResources,
+    execute: async ({ words }, ctx) => (await notesOf(ctx)).filter((one) => goesAlong(one) && one.title.toLowerCase().includes(words.toLowerCase())).sort((a, b) => b.changed - a.changed).slice(0, FOUND).map(({ id: id2, title }) => ({ id: id2, title }))
+  })
 });
-var takeResult = handler8({
+var read = defineView2({
+  scope: "user",
+  description: "A note's title and its text, as it stands.",
+  block: handler8({
+    name: "read",
+    inputSchema: z9.object({ id: z9.string() }),
+    outputSchema: z9.object({ title: z9.string(), text: z9.string() }),
+    resources: noteResources,
+    execute: async ({ id: id2 }, ctx) => {
+      const note = await noteOf(ctx, id2);
+      if (note === void 0 || !goesAlong(note)) throw new Refused("That note isn't here any more.");
+      return { title: note.title, text: note.body };
+    }
+  })
+});
+var mentions = { title: "Notes", page: "knowledge-hub", find: `${FLOW}/find`, read: `${FLOW}/read` };
+var mentionsFlow = defineFlow2({ kind: FLOW, actions: {}, views: { find, read } })({ id: FLOW });
+
+// ../../plugins/knowledge-hub/kit/results.ts
+import { handler as handler9 } from "@flow-state-dev/core";
+import { z as z10 } from "zod";
+var settled = z10.object({
+  notice: z10.object({ taskId: z10.string(), ending: z10.string(), output: z10.unknown().optional() }).passthrough(),
+  task: z10.object({ title: z10.string().optional(), assignee: z10.string().optional(), metadata: z10.record(z10.string(), z10.unknown()).optional() }).passthrough().optional(),
+  board: z10.object({ session: z10.string() }).passthrough()
+});
+var takeResult = handler9({
   name: "takeHubResult",
   inputSchema: settled,
-  outputSchema: z9.object({}),
+  outputSchema: z10.object({}),
   resources,
   execute: async ({ notice, task: ended, board }, ctx) => {
     const work = readDesk(ctx).work.find((one) => one.session === board.session);
@@ -1712,7 +1748,7 @@ var takeResult = handler8({
 });
 
 // ../../plugins/knowledge-hub/kit/index.ts
-var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars", replyButtons: "workstation.replyButtons" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sidebars: "workstation.sidebars", replyButtons: "workstation.replyButtons", mentions: "workstation.mentions" } };
 var WORKFORCE = { kitName: "workforce", slots: { workerFlows: "workforce.workerFlows", uses: "workforce.uses", requestFinished: "workforce.hooks.requestFinished", taskSettled: "workforce.hooks.taskSettled" } };
 var ui = (file2) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file2);
 var TAB = { title: "Knowledge Hub", icon: "book-open" };
@@ -1723,12 +1759,13 @@ var index_default = defineKit({
     [WORKSTATION.slots.pages]: { "knowledge-hub": { ...TAB, entry: ui("main-page.tsx") } },
     [WORKSTATION.slots.sidebars]: { "knowledge-hub": { ...TAB, waiting: "knowledge-hub/needsYouCount", opens: "knowledge-hub", entry: ui("main-list.tsx") } },
     [WORKSTATION.slots.replyButtons]: { "knowledge-hub": { title: "Keep in Knowledge Hub", icon: TAB.icon, entry: ui("reply-button.tsx") } },
+    [WORKSTATION.slots.mentions]: { "knowledge-hub": mentions },
     [WORKFORCE.slots.workerFlows]: { [LIBRARIAN2]: librarian },
     [WORKFORCE.slots.uses]: [knowsHub],
     [WORKFORCE.slots.requestFinished]: [hear],
     [WORKFORCE.slots.taskSettled]: [takeResult]
   }),
-  install: () => ({ flows: [createFlow()] })
+  install: () => ({ flows: [createFlow(), mentionsFlow] })
 });
 export {
   index_default as default

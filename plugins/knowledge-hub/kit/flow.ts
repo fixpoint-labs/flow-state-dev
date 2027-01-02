@@ -48,7 +48,7 @@ type Edit = z.infer<typeof editInput>;
 
 /** Refuses a title another note than `own` has. No two notes go by one, because filing and links find them by it. */
 async function named(ctx: BlockContext, own: string, title: string) {
-  if ((await notesOf(ctx)).some((one) => one.id !== own && sameTitle(one.title, title))) throw new Refused(`There is a note called “${title}” already.`);
+  if ((await notesOf(ctx)).some((one) => one.id !== own && !one.sample && sameTitle(one.title, title))) throw new Refused(`There is a note called “${title}” already.`);
 }
 /** What a note says, tidied, or a refusal. */
 async function worded(ctx: BlockContext, own: string, given: { title: string; about: string; tags: string[]; body: string; type: Note["type"] }) {

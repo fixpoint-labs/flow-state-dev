@@ -84,6 +84,8 @@ export const chartSchema = z.object({
   trouble: z.string(),
 }) satisfies z.ZodType<Chart, z.ZodTypeDef, unknown>;
 
+/** The notes: the one thing here the user may name in any conversation. */
+export const noteResources = { knowledgeHubNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/notes/*", prefetchMode: "lazy", stateSchema: noteSchema, userVisible: true }) } as const;
 /** What every teammate is told of the hub, ready to be read at the start of each turn. */
 export const overview = { knowledgeHubOverview: defineResource({ ref: "knowledge-hub/overview", scope: "user", flowIsolation: false, stateSchema: z.object({ text: z.string() }), default: { text: "" } }) } as const;
 export const resources = {
@@ -92,7 +94,7 @@ export const resources = {
   knowledgeHubHeard: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/heard/*", prefetchMode: "lazy", stateSchema: heardSchema }),
   knowledgeHubDesk: defineResource({ ref: "knowledge-hub/desk", scope: "user", flowIsolation: false, stateSchema: deskSchema, default: EMPTY_DESK as z.infer<typeof deskSchema> }),
   knowledgeHubCaptures: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/captures/*", prefetchMode: "lazy", stateSchema: captureSchema }),
-  knowledgeHubNotes: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "knowledge-hub/notes/*", prefetchMode: "lazy", stateSchema: noteSchema }),
+  ...noteResources,
 } as const;
 
 /** An id from elsewhere as a record's key. */

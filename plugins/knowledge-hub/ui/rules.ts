@@ -547,3 +547,6 @@ export function inShort({ captures, aside, notes, work }: Filed): string {
   const parts = [fresh > 0 ? many(fresh, "new note") : "", notes.length > fresh ? `${many(notes.length - fresh, "note")} updated` : "", work > 0 ? `${work} to do` : "", aside > 0 ? `${aside} set aside` : ""].filter((part) => part !== "");
   return `Filed ${many(captures, "capture")}${parts.length === 0 ? "." : `: ${parts.join(", ")}.`}`;
 }
+
+/** Whether a note can be given to a conversation: the sample is made up, and a title alone tells nothing. */
+export const goesAlong = (note: Pick<Note, "sample" | "body">): boolean => !note.sample && note.body.trim() !== "";

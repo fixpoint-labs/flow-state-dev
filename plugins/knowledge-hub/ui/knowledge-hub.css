@@ -240,6 +240,11 @@
 .kh-note > header > .kh-meta {
   grid-row: 2;
 }
+@media (max-width: 640px) {
+  .kh-note > header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .kh-heads button {
   width: 100%;
   padding: var(--s2) var(--s3);
