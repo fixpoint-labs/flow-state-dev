@@ -18,7 +18,7 @@
  * text on record is the text the task reads.
  */
 import { handler, sequencer } from "@flow-state-dev/core";
-import { errorText, sleep } from "@flow-state-dev/core/helpers";
+import { errorText, mergeRetryPolicy, runWithRetryPolicy, sleep } from "@flow-state-dev/core/helpers";
 import { MAX_SUBSCRIPTION_EVENT_TEXT, type BlockContext, type BlockDefinition } from "@flow-state-dev/core/types";
 import { appReviewResources, appReviewsOf, claimAppReview, matchAppReview, type AppReview } from "@flow-state-dev/workforce/internal";
 import { MAX_DIFF_FILES, MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
@@ -91,30 +91,30 @@ export const shortSha = (head: string) => head.slice(0, 7);
 const list = (value: unknown): Array<Record<string, unknown>> => (Array.isArray(value) ? value.filter((v) => typeof v === "object" && v !== null) : []);
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 
-/** How long a read waits before each next try. */
-const RETRY_WAITS_MS = [500, 1_500, 4_000];
+/** GitHub gave no answer, and may give one in a moment. */
+class NoAnswer extends Error {}
+/** How a read is tried again. Reads only: a POST that got no answer may have landed. */
+const RETRY = mergeRetryPolicy({ maxAttempts: 4, baseDelayMs: 500, retryableErrors: [NoAnswer] }, undefined);
 /** What GitHub answers when it, not the request, is at fault. */
 const BUSY = new Set([502, 503, 504]);
+/** What `fetch` throws when the connection drops or times out. */
+const DROPPED = new Set(["TypeError", "TimeoutError"]);
 
-/** Run `attempt` again for a few seconds while it throws or its answer is `unanswered`, then answer whatever the last try did. Reads only: a POST that got no answer may have landed. */
-async function patiently<T>(ctx: BlockContext, attempt: () => T | Promise<T>, unanswered: (value: T) => boolean): Promise<T> {
-  for (const wait of RETRY_WAITS_MS) {
-    try {
-      const value = await attempt();
-      if (!unanswered(value)) return value;
-    } catch (error) {
-      if (ctx.signal?.aborted === true) throw error;
-    }
-    await sleep(wait, ctx.signal);
-  }
-  return attempt();
-}
-
-/** `call`, tried again when the connection drops or GitHub answers 502, 503 or 504. */
+/** `call`, tried again when the connection drops or GitHub answers 502, 503 or 504. @throws when it still does. */
 export const patientCall =
   (call: GitHubCall): GitHubCall =>
   (ctx, path, etag) =>
-    patiently(ctx, () => call(ctx, path, etag), (res) => res !== undefined && BUSY.has(res.status));
+    runWithRetryPolicy(
+      async () => {
+        const res = await Promise.resolve(call(ctx, path, etag)).catch((error: unknown) => {
+          throw error instanceof Error && DROPPED.has(error.name) ? new NoAnswer(error.message) : error;
+        });
+        if (res !== undefined && BUSY.has(res.status)) throw new NoAnswer(`GitHub ${path.split("?")[0]} answered ${res.status}`);
+        return res;
+      },
+      RETRY,
+      { signal: ctx.signal },
+    );
 
 /** One GitHub read's JSON. @throws when it can't be read. */
 async function readJson(call: GitHubCall, ctx: BlockContext, path: string): Promise<unknown> {
@@ -360,9 +360,16 @@ export function reviewing(name: string, reviewers: Reviewers, github: ReviewGitH
         if (now.head !== head) return { nothing: `commit ${shortSha(now.head)} came while ${shortSha(head)} was reviewed` };
         // Run again after a stop, or another session's landed: what was posted before counts.
         if ((await appReviewed(read, ctx, pr, head)) && (!again || ((await lastAppReview(ctx, pr))?.at ?? 0) >= began)) return { nothing: `commit ${shortSha(head)} was already reviewed` };
-        const account = await patiently(ctx, () => github.self?.(ctx, { sessionId: by }), (login) => login === undefined);
-        if (account === undefined) throw new Error("GitHub didn't say whose account posts the review");
-        if (await claimAppReview(ctx, threadOf(pr), { userId, head, account, text: body, findings: found.length, worst, by }, again)) break;
+        const account = await runWithRetryPolicy(
+          async () => {
+            const login = await github.self?.(ctx, { sessionId: by });
+            if (login === undefined) throw new NoAnswer("GitHub didn't say whose account posts the review");
+            return login;
+          },
+          RETRY,
+          { signal: ctx.signal },
+        );
+        if (await claimAppReview(ctx, threadOf(pr), { userId, head, account, text: body, findings: found.length, worst, unread: unread.length + unlisted, by }, again)) break;
         // Another session is posting its own: wait until that one is on GitHub, or its claim lapses.
         await sleep(CLAIMED_WAIT_MS, ctx.signal, { onAbort: () => new Error("the review was stopped") });
       }

@@ -39,6 +39,8 @@ const appReviewSchema = z.object({
   findings: z.number().int().nonnegative(),
   /** The most urgent of them, or null without any. */
   worst: z.enum(["P0", "P1", "P2", "P3"]).nullable(),
+  /** How many changed files it didn't read. */
+  unread: z.number().int().nonnegative(),
   /** The object id of the review it was matched to (`review:<id>`), or null before one was. */
   object: z.string().min(1).nullable(),
   /** The session posting it, and when it put it on record: its claim on the head ({@link claimAppReview}). */

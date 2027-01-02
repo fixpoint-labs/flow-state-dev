@@ -210,7 +210,7 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
       const say = checksSay(facts);
       if ("missing" in say) return notYet(say.missing, { back: CHECKS });
       const latest = reviewed ? await reviewOfLatest(ctx, given) : undefined;
-      const unreviewed = latest === undefined ? " Nobody reviewed it: no reviewer is installed." : latest.current ? "" : " Its latest commit wasn't reviewed.";
+      const unreviewed = latest === undefined ? " Nobody reviewed it: no reviewer is installed." : !latest.current ? " Its latest commit wasn't reviewed." : latest.last!.unread > 0 ? ` Its review couldn't read ${latest.last!.unread} of the changed files.` : "";
       return notYet(`${facts?.conflicts === true ? "It conflicts with its base branch." : "GitHub hasn't said it's merged."}${unreviewed}`);
     },
   });

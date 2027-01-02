@@ -48,7 +48,7 @@ function boot({ findings = 1, answerLost = false, poll }: { findings?: number; a
         await follow(ctx, pr, ran);
         const userId = ctx.session.identity.userId!;
         const review: Posted = { id: 9_001 + posted.length, body: `Review of ${userId}'s commit.\n\n- P1 \`src/a.ts:1\`: ${SAYS}`, by: `${userId}-gh` };
-        const claimed = await claimAppReview(ctx, PR(pr.number), { userId, head: "a".repeat(40), account: review.by, text: review.body, findings, worst: findings === 0 ? null : "P1", by: ctx.session.identity.id });
+        const claimed = await claimAppReview(ctx, PR(pr.number), { userId, head: "a".repeat(40), account: review.by, text: review.body, findings, worst: findings === 0 ? null : "P1", unread: 0, by: ctx.session.identity.id });
         if (!claimed) return;
         posted.push(review);
         if (!answerLost) await matchAppReview(ctx, PR(pr.number), { object: `review:${review.id}`, account: review.by, text: review.body });

@@ -36,13 +36,14 @@ const sha = (n: number) => String(n).padStart(7, "0").padEnd(40, "0");
 const found = (...priorities: Priority[]): PullRequestReview => ({ summary: "Read it.", findings: priorities.map((priority, n) => ({ priority, path: "src/a.ts", line: n + 1, text: `Problem ${n + 1}.` })) });
 
 /** acme/api#412 as GitHub has it. */
-const source = { pr: {} as Json, reviews: [] as Json[], runs: [] as Json[], files: [] as Json[], asked: [] as string[], /** Runs as a review is posted, before GitHub has it. */ posting: undefined as (() => void) | undefined };
+const source = { pr: {} as Json, reviews: [] as Json[], runs: [] as Json[], files: [] as Json[], asked: [] as string[], /** What the next reads of the pull request answer instead, in turn. */ failing: [] as Array<() => Response>, /** Runs as a review is posted, before GitHub has it. */ posting: undefined as (() => void) | undefined };
 beforeEach(() => {
   source.pr = { title: "Rename the handler", body: "For the new API.", html_url: "https://github.com/acme/api/pull/412", head: { sha: sha(1) }, base: { ref: "main" }, state: "open", draft: false, merged: false, mergeable: true, changed_files: 1, user: { login: "alice-gh" } };
   source.reviews = [];
   source.runs = [{ id: 1, name: "ci", status: "in_progress", conclusion: null, app: { id: 1 } }];
   source.files = [{ filename: "src/a.ts", status: "modified", changes: 1, patch: "@@ -1 +1 @@\n-a\n+b" }];
   source.asked = [];
+  source.failing = [];
   source.posting = undefined;
 });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -59,6 +60,7 @@ const fakeFetch = (async (url: string, init?: RequestInit) => {
   if (path === "/user") return json({ login: "alice-gh" });
   if (path === "/repos/acme/api") return json({ private: false });
   if (path === "/repos/acme/api/pulls") return json([]);
+  if (path === "/repos/acme/api/pulls/412/files" && source.failing.length > 0) return source.failing.shift()!();
   if (path === "/repos/acme/api/pulls/412") return json(source.pr);
   if (path === "/repos/acme/api/pulls/412/reviews") return json(source.reviews);
   if (path === "/repos/acme/api/pulls/412/files") return json(source.files);
@@ -291,6 +293,31 @@ describe("a pull request a coding task opened", () => {
     await app.push(2);
     await app.until(({ milestone }) => milestone === "checks");
     expect(heads()).toEqual(["0000001", "0000001", "0000002"]);
+  });
+
+  it("with files its review couldn't read isn't held up, and says so while it waits to be merged", async () => {
+    green();
+    source.files.push({ filename: "logo.png", status: "added", changes: 0 });
+    source.pr = { ...source.pr, changed_files: 3 };
+    const app = await boot({ r: () => found() });
+    await app.act("desk", "record");
+    const waits = await app.until(({ milestone, judged }) => milestone === "merged" && judged?.milestone === "merged");
+    expect(waits.judged?.reason).toBe("GitHub hasn't said it's merged. Its review couldn't read 2 of the changed files.");
+  });
+
+  it("reads again when GitHub is busy or the connection drops, and not when the answer is no", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const dropped = () => { throw new TypeError("fetch failed"); };
+    source.failing = [() => json({}, 502), dropped];
+    const app = await boot({ r: () => found("P1") });
+    await app.act("desk", "record");
+    await app.until(({ rounds }) => rounds.reviewed === 1, "the review");
+    const files = () => source.asked.filter((path) => path.endsWith("/files")).length;
+    expect(files()).toBe(3);
+    source.failing = [() => { throw new Error("no such key"); }];
+    await app.push(2);
+    expect((await app.until(({ question }) => question !== null)).question?.text).toContain("no such key");
+    expect(files()).toBe(4);
   });
 
   it("with no reviewer goes straight to its checks, and says nobody reviewed it", async () => {
