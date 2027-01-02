@@ -202,8 +202,8 @@ export interface TaskTransitionOptions {
    */
   viaTool?: boolean;
   /**
-   * @internal Refuse the write while the row has `"any"` open hold (a lease renewal) or an open
-   * `"task"` hold (the claim gate's mirror of its run's stop).
+   * @internal Refuse the write `open-question` while the row has `"any"` open hold (a lease
+   * renewal) or an open `"task"` hold (the claim gate's mirror of its run's stop).
    */
   refuseWithOpenHold?: "any" | "task";
   /**
@@ -424,8 +424,8 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
       leaseUntil?: number;
       answer?: { output: unknown };
       /**
-       * With a wait: the run's stop for a person, mirrored as a suspension hold. Refused while an
-       * own hold is open.
+       * With a wait: the run's stop for a person, mirrored as a suspension hold. Refused
+       * `open-question` while an own hold is open.
        */
       hold?: SuspensionHold;
       /** With `null`: the run's own resume, which closes the mirror. */
@@ -444,8 +444,8 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
   /**
    * Ask questions midway: open own holds, drop the lease and end the turn unsettled, in one write.
    * The row is `waiting` until every question is answered (or a host deadline passes), then `queued`
-   * for a turn on the same attempt. Fenced like {@link linkRun}; declines while a stop for a person
-   * holds the row, and `steer-limit`. Publishes `asked`. Optional.
+   * for a turn on the same attempt. Fenced like {@link linkRun}; declines `open-question` while a
+   * stop for a person holds the row, and `steer-limit`. Publishes `asked`. Optional.
    */
   ask?(
     id: string,
