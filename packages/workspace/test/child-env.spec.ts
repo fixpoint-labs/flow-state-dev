@@ -9,6 +9,7 @@
  * child that writes back the names it was started with, and reads that,
  * never what the package says it would pass.
  */
+import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +21,12 @@ import { tempDir } from "./git-fixtures";
 
 /** A node one-liner printing the child's environment as JSON. */
 const PRINT_ENV = ["-e", "process.stdout.write(JSON.stringify(process.env))"];
+
+/** The names the operating system gives a process however it was started (macOS adds `__CF_USER_TEXT_ENCODING`). */
+function namesAnyChildStartsWith(): string[] {
+  const started = spawnSync(process.execPath, PRINT_ENV, { env: {}, encoding: "utf8" });
+  return Object.keys(JSON.parse(started.stdout) as Record<string, string>);
+}
 
 let dir: string;
 
@@ -68,8 +75,8 @@ describe("a child the workspace starts", () => {
 
     expect(seen.PASSED_ON_PURPOSE).toBe("yes");
     expect(seen.SET_BY_CALLER).toBe("1");
-    // Node may add a few of its own at start; none of them is the host's.
-    const allowed = new Set<string>([...WORKSPACE_BASE_PASS, "PASSED_ON_PURPOSE", "SET_BY_CALLER"]);
+    // Node and the system may add a few names of their own at start (read off a child given nothing); none of them is the host's.
+    const allowed = new Set<string>([...WORKSPACE_BASE_PASS, "PASSED_ON_PURPOSE", "SET_BY_CALLER", ...namesAnyChildStartsWith()]);
     const extra = Object.keys(seen).filter((name) => !allowed.has(name) && process.env[name] !== undefined && seen[name] === process.env[name]);
     expect(extra).toEqual([]);
   });
