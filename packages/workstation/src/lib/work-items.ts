@@ -55,7 +55,8 @@ export const isOpenItem = ({ status }: Pick<WorkItem, "status">): boolean => sta
 /** Where a listed item is: "P1 · Built, round 2 of 3". */
 export function placeWords(item: ListedWorkItem): string {
   const { milestone, round, priority } = item;
-  const at = milestone === null || !isOpenItem(item) ? statusWord(item) : `${milestoneLabel(milestone)}${round === null || round.now === 0 ? "" : `, round ${round.now} of ${Math.max(round.most, round.now)}`}`;
+  // One nobody here started is open at its source, and that's all.
+  const at = item.forUser === null && isOpenItem(item) ? "Open" : milestone === null || !isOpenItem(item) ? statusWord(item) : `${milestoneLabel(milestone)}${round === null || round.now === 0 ? "" : `, round ${round.now} of ${Math.max(round.most, round.now)}`}`;
   return priority === null ? at : `${priority} · ${at}`;
 }
 

@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { WorkItemViews } from "../src/views";
-import { workItemListView, workItemsNeedYouView, workItemConversationView, workItemTasksView } from "../src/browser";
+import { namedWorkItemsView, workItemListView, workItemsNeedYouView, workItemConversationView, workItemTasksView } from "../src/browser";
 import { bootApp, changeType, essaySteps, essayType, reportType, until, type EssaySteps } from "./harness";
 
 const apps: Awaited<ReturnType<typeof bootApp>>[] = [];
@@ -40,6 +40,8 @@ describe("the list", () => {
     expect(open.find(({ key }) => key === report.key)).toMatchObject({ status: "defined", holder: null, waits: null });
     expect(closed.items.map(({ title, status }) => [title, status])).toEqual([["Old", "cancelled"]]);
     expect((await list(mia, { closed: 0 })).closed.items).toEqual([]);
+    const named = (await mia.client.view(namedWorkItemsView, { items: [{ type: "report", key: gone.key }, { type: "report", key: "none" }] } as never)).value!;
+    expect(named.map(({ title }) => title)).toEqual(["Old"]);
   });
 
   it("says there are more than it was asked for, and keeps another organization's out", async () => {

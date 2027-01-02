@@ -110,6 +110,16 @@ It comes down to whether everything you asked for has a place.
 - **Opening the *Pull Requests* tab makes the missing items** for those still open. One that was closed
   before the upgrade keeps its last saved line, which can't change any more.
 
+**What the build changed**
+
+- **The Inbox is the chief of staff's conversation.** Workstation has no Inbox screen yet (FIX-3273). What
+  tasks wait on you for is shown as cards at the end of that conversation, so the items' questions are cards
+  there too, and count with them. D1 holds: the same question, in the place where the others are.
+- **A coder has no panel of its own.** A coder's tasks are in the conversation they were filed in, the chief of
+  staff's for an item's, so that panel is where they're grouped.
+- ***Refresh* on the *Pull Requests* tab stays,** as a look at each open one's shared record. What went is the
+  pass over every run's own copy, and the one the page made at each start.
+
 ## Considered and dropped
 
 | Alternative | Why not |

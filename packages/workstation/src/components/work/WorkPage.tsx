@@ -233,7 +233,7 @@ function Top({ item, type, me }: { item: WorkItem; type: ItemType | undefined; m
       <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-text-2">
         <span>{typeLabel(item.type)}</span>
         <span aria-hidden>·</span>
-        <select aria-label="Priority" value={item.priority ?? ""} disabled={busy || !open} onChange={(e) => void edit({ priority: e.target.value === "" ? null : e.target.value })} className="cursor-pointer rounded-sm bg-transparent hover:bg-accent disabled:cursor-default disabled:opacity-100 focus-visible:outline-2 focus-visible:outline-ring">
+        <select aria-label="Priority" value={item.priority ?? ""} disabled={busy || !open} onChange={(e) => void edit({ priority: e.target.value === "" ? null : e.target.value })} className="field-sizing-content cursor-pointer rounded-sm bg-transparent hover:bg-accent disabled:cursor-default disabled:opacity-100 focus-visible:outline-2 focus-visible:outline-ring">
           <option value="">No priority</option>
           {PRIORITIES.map((each) => (
             <option key={each}>{each}</option>
@@ -367,7 +367,7 @@ function Criteria({ item, fixed }: { item: WorkItem; fixed: boolean }) {
   );
 }
 
-const TASK_WORDS: Readonly<Record<string, string>> = { queued: "Queued", active: "Running", in_progress: "Running", done: "Done", completed: "Done", failed: "Failed", errored: "Failed", cancelled: "Cancelled" };
+const TASK_WORDS: Readonly<Record<string, string>> = { queued: "Queued", active: "Running", running: "Running", in_progress: "Running", done: "Done", completed: "Done", failed: "Failed", errored: "Failed", cancelled: "Cancelled" };
 
 /** The user's own tasks for it, and a line for each that's somebody else's, which only they can open. */
 function Tasks({ item, me, openTask }: { item: WorkItem; me: string } & Pick<Opens, "openTask">) {

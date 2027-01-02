@@ -38,11 +38,11 @@ function ItemCard({ of }: { of: WorkItemRef }) {
     <section aria-label={`${nameOfItem(item)} waits for you`} data-waiting="open" data-waiting-item={itemIdOf(item)} className="flex flex-col gap-2 rounded-lg border border-border bg-card px-3.5 py-3 text-base shadow-(--shadow-card)">
       <div className="flex min-w-0 items-center gap-2">
         <span className="shrink-0 rounded-full bg-attention px-1.5 font-mono text-xs leading-4 font-semibold text-attention-foreground">Needs you</span>
-        <span className="min-w-0 flex-1 truncate font-semibold">{nameOfItem(item)}</span>
-        <Button size="xs" variant="ghost" onClick={() => openPage(WORK_PAGE, itemIdOf(item))}>
+                <Button size="xs" variant="ghost" className="ml-auto" onClick={() => openPage(WORK_PAGE, itemIdOf(item))}>
           Open
         </Button>
       </div>
+      <p className="font-semibold">{nameOfItem(item)}</p>
       {item.question !== null ? <ItemQuestion item={item} me={client.userId} /> : <ProposedGoal item={item} me={client.userId} />}
     </section>
   );

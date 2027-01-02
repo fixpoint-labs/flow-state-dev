@@ -334,6 +334,8 @@ function appOf(host: Host, options: AppOptions, runtime: any, router: any) {
       }
     },
     stores: runtime.stores,
+    /** The app itself, for a goal that serves it to a browser. */
+    host,
     close: () => host.dispose()
   };
   return app;
