@@ -2,7 +2,7 @@
  * `defineConnector`: an outside service's MCP server as tools for a teammate, each held to what the
  * user set for it. A tool the server marks as reading runs by itself, any other asks the user first,
  * and the user can change that for each one, or turn it off. A turn that answers another worker's
- * question is given only the tools marked as reading, whatever the user set.
+ * message is given only the tools marked as reading, whatever the user set.
  */
 import { defineMixin, FlowError, handler, utility, type DefinedMixin, type GeneratorTool } from "@flow-state-dev/core";
 import { logicalBlockIdOf, turnOnlyReads } from "@flow-state-dev/core/internal";
@@ -290,7 +290,7 @@ export function defineConnector({ name, title, server, signIn = false, tools: pi
             // One that is off isn't given at all, and is refused if it is called anyway. While a call of it waits for an
             // answer it is given, so the turn can go on from there; any other call is still refused.
             const left = permissionOf(record, originalName, readOnly) === "off" && !waiting.has(askedName(name, originalName));
-            // A turn that answers a question only reads (FIX-3589).
+            // A turn that answers another worker's message only reads (FIX-3589).
             return tool === undefined || left || (!readOnly && turnOnlyReads(ctx)) ? [] : [held(tool, originalName, readOnly)];
           });
         },

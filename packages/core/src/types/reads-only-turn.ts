@@ -1,7 +1,7 @@
 // FIX-3589.
 /**
  * The mark of a turn that may read but not change anything outside the app: a
- * worker answering another worker's question. The server writes it on the
+ * worker answering another worker's message on the board they share. The server writes it on the
  * turn's request state as the turn starts, and a tool that changes something
  * in an outside service reads it here (`@flow-state-dev/tools/connectors`).
  */

@@ -88,7 +88,7 @@ function retiredOptionRefusal(input: Record<string, unknown>): string | undefine
   if (named.length === 0) return undefined;
   return (
     `tell_wants_no_reply: ${TELL_TOOL} takes no ${named.join(" or ")}. A tell is news: it wants no reply and nothing waits on it. ` +
-    "For work a teammate can do (a fact to find, a lookup, copy to draft), file a task on them with createTask: its result comes back to you when it ends. " +
+    "For work a delegate of yours can do (a fact to find, a lookup, copy to draft), file a task on them with createTask: its result comes back to you when it ends. " +
     "Nothing was sent."
   );
 }
@@ -108,7 +108,7 @@ const tellOutputSchema = z.union([z.object({ sent: z.string() }), z.object({ ok:
 const BASE_DESCRIPTION =
   "Tell another worker on your team something it should know: news, an FYI, a heads-up, a change of plan. It goes on " +
   "the message board you share with that worker, where both of you read what each said, and wakes it. A tell wants no reply, and nothing waits on it: if the worker has something " +
-  "to say back, it tells you, which wakes you. A tell never carries work. Anything a teammate can do (find a fact, look " +
+  "to say back, it tells you, which wakes you. A tell never carries work. Anything a delegate of yours can do (find a fact, look " +
   "something up, draft or tighten copy) is a task for them: file it with createTask, and its result comes back to you " +
   "when the task ends. Ask the user only what no teammate or tool can answer. To answer a message you were told, pass its " +
   "id as inReplyTo. To tell the session working a task, send to { task: id }: it lands there after its current turn, " +
