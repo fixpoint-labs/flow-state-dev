@@ -1,0 +1,100 @@
+/* Try it. Workstation draws the section's frame and title for every task; with nothing to try, the frame goes. */
+[data-result-section="try-it"]:has(.ti-none) {
+  display: none;
+}
+.ti-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  overflow-wrap: anywhere;
+}
+.ti-section:focus {
+  outline: none;
+}
+.ti-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.ti-row a {
+  text-decoration: none;
+}
+.ti-quiet {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ti-section code,
+.ti-log pre {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.ti-risk,
+.ti-newer {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+  font-size: 13px;
+}
+.ti-newer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.ti-state {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.ti-state i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.ti-state:not([data-step="running"]) i {
+  animation: ti-breathe 1.2s ease-in-out infinite;
+}
+@keyframes ti-breathe {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ti-state i {
+    animation: none !important;
+  }
+}
+.ti-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.ti-form label {
+  margin-top: var(--s2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.ti-form .ti-row {
+  margin-top: var(--s3);
+}
+.ti-form .wsp-field {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.ti-log summary {
+  width: fit-content;
+  color: var(--ink3);
+  font-size: 13px;
+  cursor: pointer;
+}
+.ti-log pre {
+  max-height: 220px;
+  margin: var(--s2) 0 0;
+  padding: var(--s3);
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+  white-space: pre-wrap;
+}

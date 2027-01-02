@@ -104,6 +104,15 @@ describe("listCursorModels", () => {
     expect(list).toEqual({ status: "models", models: [{ id: "m", label: "M", isDefault: false, variants: [] }] });
   });
 
+  // Cursor's real answer is over 100 KB, more than a pipe holds at once. Cut short, it isn't JSON, and the whole list was lost.
+  it("lists every model of an answer longer than a pipe holds", async () => {
+    const list = await listCursorModels({
+      env: ENV,
+      sdkModule: sdk(`return Array.from({ length: 2000 }, (_, i) => ({ id: "m" + i, displayName: "M" + i, description: "x".repeat(1000) }));`),
+    });
+    expect(list.status === "models" ? list.models.length : list).toBe(2000);
+  });
+
   it("answers every failure with a reason, and never throws", async () => {
     const missing = await listCursorModels({ env: ENV, sdkModule: "@cursor/no-such-sdk" });
     expect(missing).toEqual({ status: "failed", reason: expect.stringMatching(/Cursor SDK could not be loaded.*no-such-sdk/) });

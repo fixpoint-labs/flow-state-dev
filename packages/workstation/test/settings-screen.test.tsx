@@ -634,7 +634,7 @@ describe("the Settings screen", () => {
     const { root } = await drawn(<SettingsScreen />, { scripted: true });
     await openSection("Coding");
     const choice = (label: string) => screen.getByLabelText(label) as HTMLSelectElement;
-    await waitFor(() => expect([...choice("Codex: Default").options].map((option) => option.textContent)).toEqual(["codex m1 · default", "codex m1", "codex m2"]), LOAD);
+    await waitFor(() => expect([...choice("Codex: Default").options].map((option) => option.textContent)).toEqual(["Its own default (codex m1)", "codex m1", "codex m2"]), LOAD);
     fireEvent.change(choice("Codex: Default"), { target: { value: "codex-m2" } });
     fireEvent.change(choice("Codex: Simple tasks"), { target: { value: "codex-m1" } });
     fireEvent.change(choice("Cursor: Complex tasks"), { target: { value: "cursor-m2" } });
@@ -674,6 +674,16 @@ describe("the Settings screen", () => {
     fireEvent.click(box);
     saveAll();
     await waitFor(() => expect(savedSettings(root).codexSandbox).toBe(true), LOAD);
+  });
+
+  it("lets read-only runs read GitHub only once it is switched on", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    await openSection("Coding");
+    const box = await toggle("Let read-only runs read GitHub");
+    expect(isOn(box)).toBe(false);
+    fireEvent.click(box);
+    saveAll();
+    await waitFor(() => expect(savedSettings(root).githubReads).toBe(true), LOAD);
   });
 
   it("turns the DevTool on, off until then, with nothing left to confirm in a terminal", async () => {

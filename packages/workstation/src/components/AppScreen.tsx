@@ -53,7 +53,7 @@ export function ScreenSection({ title, description, children, className, ref }: 
  * resolves with its output. Each run is a request of its own, in no conversation (`oneOffSessionId`).
  * @throws With the action's own error when it doesn't complete.
  */
-export function useAdminAction<O = unknown>(action: string, flowKind: string = APP_ADMIN_FLOW): (input: unknown) => Promise<O> {
+function useAdminAction<O = unknown>(action: string, flowKind: string = APP_ADMIN_FLOW): (input: unknown) => Promise<O> {
   const { execute } = useAction({ flowKind, action, result: true });
   return useCallback(
     async (input: unknown) => {
