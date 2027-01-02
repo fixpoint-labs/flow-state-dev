@@ -1,5 +1,5 @@
 /**
- * The Plugins screen, in the conversation's place (`?screen=plugins`): every plugin the app kit's
+ * The Plugins screen, in the conversation's place (`?screen=plugins`): on *Installed*, every plugin the app kit's
  * settings view lists, under its category (*Connectors* first), each with what it adds (the rail tabs and
  * pages its kit filled at this start, the teammates it came with), whether it is on, and what needs
  * a look. Picking one opens its panel beside the list: its switch, what it adds, the plugins it
@@ -9,32 +9,39 @@
  * top counts and *Review and restart* approves in the app kit's `PluginApproval`, through
  * `usePluginChanges` (one stage, one Apply), then Workstation's restart. *Install plugin* opens
  * `InstallPluginDialog`, which reads packs or a git address into the same batch, so several
- * installs and the other changes wait together for one approval and one restart.
+ * installs wait for one approval and one restart. `DiscoverPlugins` and `PluginUpdate` add to it too.
  */
 import { DropdownMenu } from "radix-ui";
-import { AlertTriangleIcon, DownloadIcon, EllipsisIcon, PlusIcon, PuzzleIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
+import { AlertTriangleIcon, DownloadIcon, EllipsisIcon, PlusIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useView } from "@flow-state-dev/react";
-import { PLUGIN_CATEGORIES, PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, usePluginChanges, type KeysAnswer, type PluginChange } from "@flow-state-dev/app/react";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { useAction, useView } from "@flow-state-dev/react";
+import { PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, usePluginChanges, type KeysAnswer, type PluginChange } from "@flow-state-dev/app/react";
+import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
+import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { appContextView } from "../../flows/lab-context-ref.mts";
+import { CONNECTORS_FLOW } from "../../server/connectors-ref.ts";
 import { adminKeysView } from "../../server/admin-ref.ts";
 import type { PluginAdd } from "../../server/plugin-adds.ts";
 import { pluginAddsView } from "../../server/plugin-adds-ref.ts";
 import { useAppClient } from "../app";
-import { clearPluginsRequest, pluginsRequest } from "../lib/address";
+import { clearPluginsRequest, pluginsRequest, takeSignInAnswer } from "../lib/address";
 import type { Look } from "../lib/looks";
-import { titleOf } from "../lib/roster";
+import { groupsOf } from "../lib/plugin-groups";
+import { displayName, titleOf } from "../lib/roster";
 import { cn } from "../lib/utils";
 import { useRestart } from "./AppScreen";
 import { KeyRow } from "./KeyRow";
 import { Avatar } from "./Avatar";
 import { ConnectorTools } from "./ConnectorTools";
+import { DiscoverPlugins } from "./DiscoverPlugins";
+import { EditTeammateDialog } from "./EditTeammateDialog";
 import { InstallPluginDialog } from "./InstallPluginDialog";
+import { PluginTile, Tag } from "./PluginTile";
+import { inUpdateAll, UpdateButton, updateWords } from "./PluginUpdate";
 import { TabIcon } from "./TabIcon";
 import { Toggle } from "./Toggle";
-import { plain, primary } from "./TeammateForms";
+import { plain, primary, type SettingsChoices } from "./TeammateForms";
 
 /** One plugin as the settings view lists it. */
 export type Listed = NonNullable<ReturnType<typeof useAppSettings>["plugins"]>[number];
@@ -58,14 +65,6 @@ export function standingOf(listed: Listed): Standing {
 /** A plugin's id in the list: a name can be in both scopes. */
 const idOf = (listed: { scope: string; name: string }) => `${listed.scope}/${listed.name}`;
 
-/** `plugins` under their categories, in the categories' own order, the ones that name none last. A category with none is left out. */
-function groupsOf(plugins: readonly Listed[]) {
-  return [...Object.entries(PLUGIN_CATEGORIES), ["other", "Other"] as const].flatMap(([category, title]) => {
-    const rows = plugins.filter((listed) => (listed.category ?? "other") === category);
-    return rows.length === 0 ? [] : [{ category, title, rows }];
-  });
-}
-
 /** What a change waiting for approval does, as the bar and a row say it. */
 const changeWords = (change: PluginChange) => (change.kind === "install" ? `${change.version} is installed` : change.kind === "off" ? "turns off" : change.kind === "on" ? "turns on" : "is removed");
 
@@ -82,9 +81,14 @@ export interface PluginsScreenProps {
   /** A teammate's name and look, by worker id, for the teammates a plugin came with. */
   readonly nameOf: (id: string) => string;
   readonly lookOf: (id: string) => Look;
+  /** The roster, for editing a teammate a plugin came with: the only place to, for one on no list. */
+  readonly workers?: readonly RosterEntry[];
+  /** What a teammate's model is picked from, and the lab's own, which one with none runs on. */
+  readonly choices?: SettingsChoices;
+  readonly defaults?: { model?: string };
 }
 
-export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
+export function PluginsScreen({ nameOf, lookOf, workers = [], choices, defaults }: PluginsScreenProps) {
   const { client, pollIntervalMs } = useAppClient();
   const settings = useAppSettings();
   const restart = useRestart();
@@ -105,8 +109,28 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   const [selected, setSelected] = useState<string>();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<"installed" | "discover">("installed");
+  /** The plugin being read into the batch, and those *Update all* couldn't read, with why. */
+  const [reading, setReading] = useState<string>();
+  const [unread, setUnread] = useState<readonly { name: string; reason: string }[]>([]);
 
   const plugins = settings.plugins ?? [];
+  /** The connector whose service sent the browser back from its sign-in page: its plugin opens. */
+  const [signedInTo, setSignedInTo] = useState<string>();
+  const finishSignIn = useAction({ flowKind: CONNECTORS_FLOW, action: "finishSignIn", result: true });
+  useEffect(() => {
+    // Taken off the address in the same step, so a second run of this effect finds none.
+    const answer = takeSignInAnswer();
+    if (answer === undefined) return;
+    const { code, ...rest } = answer;
+    setSignedInTo(answer.connector);
+    void busyWhile(async () => {
+      if (code === undefined) throw new Error("The sign-in was stopped, so nothing changed.");
+      const ended = await finishSignIn.execute({ ...rest, code }, oneOffSessionId());
+      if (ended.status !== "completed") throw new Error(ended.error?.message ?? "The sign-in didn't finish.");
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only what the page loaded with.
+  }, []);
   /** The teammates each plugin came with, by plugin name. */
   const teammatesOf = useMemo(() => {
     const by: Record<string, string[]> = {};
@@ -147,6 +171,31 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   };
   const remove = (listed: Listed, withOthers = false) => queue({ kind: "remove", ...shown(listed), ...(withOthers ? { alsoRemove: listed.removeOffers ?? [] } : {}) });
 
+  // What another window staged is only in the server's one slot, which reading another plugin would replace.
+  const held = batch.some((change) => change.kind === "install" && change.from === undefined);
+  /** The folder's version of each of `named` joins the batch, one at a time as the server stages them; with `review`, its approval opens. One that can't be read is named, and the rest go on. */
+  const takeOffered = (named: readonly { scope: Listed["scope"]; name: string }[], review: boolean) =>
+    busyWhile(async () => {
+      setUnread([]);
+      let read = 0;
+      for (const [at, { scope, name }] of named.entries()) {
+        setReading(named.length === 1 ? titleOf(name) : `${titleOf(name)} (${at + 1} of ${named.length})`);
+        try {
+          queue(await steps.stagedInstall({ offered: name, scope }));
+          read += 1;
+        } catch (error) {
+          setUnread((before) => [...before, { name, reason: errorText(error) }]);
+        }
+      }
+      setReading(undefined);
+      if (review && read > 0) setReviewing(true);
+    });
+  const setUpdates = (listed: Listed, on: boolean) =>
+    busyWhile(async () => {
+      await steps.setUpdates({ scope: listed.scope, name: listed.name }, on);
+      settings.refresh();
+    });
+
   /** Make the batch's changes, then restart; what stops is left in the batch, with why. */
   const approve = async () => {
     setProblem(undefined);
@@ -169,11 +218,12 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   const matches = (listed: Listed) =>
     (filter === "all" || standingOf(listed) === filter) && (words === "" || [listed.name, titleOf(listed.name), listed.description ?? ""].some((text) => text.toLowerCase().includes(words)));
   const groups = groupsOf(plugins.filter(matches));
-  const open = plugins.find((listed) => idOf(listed) === selected);
+  const toUpdate = plugins.filter((listed) => inUpdateAll(listed) && queuedFor(listed) === undefined);
+  const open = plugins.find((listed) => (selected === undefined ? signedInTo !== undefined && addsOf(listed.name).some((add) => add.kind === "connector" && add.key === signedInTo) : idOf(listed) === selected));
   const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
 
   return (
-    <main aria-label="Plugins" className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
+    <main aria-label="Plugins" data-screen tabIndex={-1} className="flex h-full min-h-0 flex-col overflow-hidden bg-background outline-none">
       <header className={cn("mx-auto flex w-full items-start gap-4 px-6 pt-8 pb-4", open === undefined && "max-w-4xl")}>
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold text-foreground">Plugins</h1>
@@ -181,6 +231,11 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
             What extends this team{settings.plugins === undefined ? "" : `: ${counts.all} installed, ${counts.on} on`}. A change applies on the restart you approve.
           </p>
         </div>
+        {toUpdate.length === 0 ? null : (
+          <button type="button" className={cn(primary, "text-sm")} disabled={busy || held} onClick={() => void takeOffered(toUpdate, true)}>
+            Update all ({toUpdate.length})
+          </button>
+        )}
         {settings.folderTrusted ? (
           <button type="button" className={cn(plain, "flex items-center gap-1.5 bg-card text-sm font-medium")} disabled={busy} onClick={() => setInstalling(true)}>
             <PlusIcon aria-hidden className="size-4" />
@@ -193,6 +248,17 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
         {settings.plugins !== undefined && !settings.folderTrusted ? <p role="status" className="text-sm text-text-2">This folder isn't trusted, so no plugin installs into it. Trust it with init first.</p> : null}
         <WaitingBar batch={batch} busy={busy} onDiscard={() => setBatch([])} onOpenReview={() => setReviewing(true)} />
         {restartNeeded && batch.length === 0 ? <p role="status" className="text-xs text-text-3">Approved. The plugins change when Workstation next restarts.</p> : null}
+        {reading === undefined ? null : <p role="status" className="text-sm text-text-3">Reading {reading}…</p>}
+        {unread.length === 0 ? null : (
+          <ul role="alert" className="flex flex-col gap-1 text-sm text-destructive">
+            {unread.map(({ name, reason }) => (
+              <li key={name} data-plugin-unread={name} className="break-words whitespace-pre-wrap">
+                <span className="font-medium">{titleOf(name)}</span> wasn't added: {reason}
+              </li>
+            ))}
+          </ul>
+        )}
+        {settings.canDiscover && open === undefined ? <ScreenTabs tab={tab} onTab={setTab} /> : null}
         {problem === undefined || reviewing || installing ? null : (
           <p role="alert" data-plugin-problem="" className="text-sm whitespace-pre-wrap text-destructive">
             {problem}
@@ -201,6 +267,14 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
       </div>
       {settings.plugins === undefined ? (
         <p className="mx-auto w-full max-w-4xl px-6 pt-4 text-sm text-text-3">{settings.failure !== undefined ? `The plugins didn't load: ${settings.failure}` : "Loading…"}</p>
+      ) : tab === "discover" && open === undefined ? (
+        <DiscoverPlugins
+          waiting={(name) => batch.some((change) => change.kind === "install" && change.scope === "folder" && change.name === name)}
+          canInstall={settings.folderTrusted && !held}
+          busy={busy}
+          onInstall={(name) => void takeOffered([{ scope: "folder", name }], false)}
+          onDrop={(name) => unqueue({ scope: "folder", name })}
+        />
       ) : (
         <div className={cn("mx-auto flex min-h-0 w-full flex-1 gap-0 px-6 pt-3", open === undefined ? "max-w-4xl flex-col" : "flex-row")}>
           <div className={cn("flex min-h-0 flex-col gap-3", open === undefined ? "flex-1" : "w-72 shrink-0 border-r border-border pr-4")}>
@@ -235,6 +309,8 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
                             neededBy={listed.stopsLoading ?? []}
                             waiting={queuedFor(listed)}
                             busy={busy}
+                            held={held}
+                            onUpdate={() => void takeOffered([listed], true)}
                             onOpen={() => setSelected(idOf(listed))}
                             onFlip={() => flip(listed)}
                             onTurnOn={() => void turnOn(listed, true)}
@@ -246,7 +322,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
                     ) : (
                       <ul className="flex flex-col gap-0.5">
                         {rows.map((listed) => (
-                          <CompactRow key={idOf(listed)} listed={listed} waiting={queuedFor(listed)} on={idOf(listed) === selected} onOpen={() => setSelected(idOf(listed))} />
+                          <CompactRow key={idOf(listed)} listed={listed} waiting={queuedFor(listed)} on={listed === open} onOpen={() => setSelected(idOf(listed))} />
                         ))}
                       </ul>
                     )}
@@ -265,9 +341,15 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
               teammates={teammatesOf[open.name] ?? []}
               nameOf={nameOf}
               lookOf={lookOf}
+              workers={workers}
+              choices={choices}
+              defaults={defaults}
               waiting={queuedFor(open)}
               busy={busy}
-              onClose={() => setSelected(undefined)}
+              held={held}
+              onUpdate={() => void takeOffered([open], true)}
+              onAutoUpdate={(next) => void setUpdates(open, next)}
+              onClose={() => (setSelected(undefined), setSignedInTo(undefined))}
               onFlip={() => flip(open)}
               onTurnOn={() => void turnOn(open, true)}
               onRemove={(withOthers) => remove(open, withOthers)}
@@ -344,6 +426,19 @@ function WaitingBar({ batch, busy, onDiscard, onOpenReview }: { batch: readonly 
   );
 }
 
+/** Installed and Discover: the plugins here, and those Workstation's own folder has. */
+function ScreenTabs({ tab, onTab }: { tab: "installed" | "discover"; onTab: (next: "installed" | "discover") => void }) {
+  return (
+    <div role="tablist" aria-label="Plugins" className="flex gap-4 border-b border-border">
+      {(["installed", "discover"] as const).map((key) => (
+        <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => onTab(key)} className={cn("-mb-px border-b-2 border-transparent px-1 pb-2 text-sm text-text-2 hover:text-foreground", tab === key && "border-foreground font-medium text-foreground")}>
+          {key === "installed" ? "Installed" : "Discover"}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** All, On and Needs a look, each with its count. */
 function FilterTabs({ filter, counts, onFilter }: { filter: Filter; counts: Record<Filter, number>; onFilter: (next: Filter) => void }) {
   const tabs: readonly [Filter, string][] = [
@@ -370,33 +465,6 @@ function FilterTabs({ filter, counts, onFilter }: { filter: Filter; counts: Reco
   );
 }
 
-/** A plugin's icon in a tile: its own picture, else the same puzzle piece for every plugin without one. */
-function PluginTile({ icon, size = "md" }: { icon?: string; size?: "sm" | "md" | "lg" }) {
-  const box = size === "lg" ? "size-12" : size === "md" ? "size-9" : "size-7";
-  const mark = size === "lg" ? "size-6" : "size-4";
-  return (
-    <span aria-hidden className={cn("flex shrink-0 items-center justify-center rounded-md border border-border bg-card text-text-2", box)}>
-      {icon === undefined ? <PuzzleIcon data-plugin-icon="none" className={mark} /> : <img src={icon} alt="" data-plugin-icon="own" className={cn("rounded-sm", mark)} />}
-    </span>
-  );
-}
-
-/** A small rounded tag: what a plugin adds, or who needs it. */
-function Tag({ children, tone = "plain" }: { children: ReactNode; tone?: "plain" | "attention" | "danger" }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs whitespace-nowrap",
-        tone === "plain" && "border-border-strong text-text-2",
-        tone === "attention" && "border-transparent bg-attention font-medium text-attention-foreground",
-        tone === "danger" && "border-transparent bg-warning-soft font-medium text-warning-text",
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
 /** The `name · version` line under a plugin's title; one of your own, which follows you to every folder, says so. */
 const idLine = (listed: Listed) => [listed.name, listed.version, listed.scope === "user" ? "your own" : undefined].filter(Boolean).join(" · ");
 
@@ -410,6 +478,10 @@ interface RowActions {
   readonly listed: Listed;
   readonly waiting: PluginChange | undefined;
   readonly busy: boolean;
+  /** Another window's staged plugin waits, so none can be read from the folder until it is approved or discarded. */
+  readonly held: boolean;
+  /** The folder's version of it joins the batch, and the approval opens. */
+  readonly onUpdate: () => void;
   readonly onFlip: () => void;
   readonly onTurnOn: () => void;
   readonly onRemove: (withOthers: boolean) => void;
@@ -489,7 +561,9 @@ function PluginRow({ adds, neededBy, onOpen, ...actions }: RowActions & { adds: 
         </span>
         <span className="block truncate font-mono text-xs text-text-3">{idLine(listed)}</span>
         {look || standing === "untrusted" ? <span className={cn("block text-xs", look ? "text-warning-text" : "text-text-3")}>{lookWords(listed)}</span> : null}
+        {updateWords(listed) === undefined ? null : <span data-plugin-update="" className="block text-xs text-text-2">{updateWords(listed)}</span>}
       </button>
+      {actions.waiting === undefined ? <UpdateButton listed={listed} disabled={actions.busy || actions.held} onUpdate={actions.onUpdate} /> : null}
       <span className="hidden shrink-0 flex-wrap items-center justify-end gap-1.5 md:flex">
         {adds.map((add, at) => (
           <Tag key={at}>
@@ -548,8 +622,8 @@ function PartHeading({ children, note }: { children: ReactNode; note?: ReactNode
   );
 }
 
-/** A card in the panel: a mark, a title and a line under it. */
-function Card({ mark, title, line }: { mark: ReactNode; title: ReactNode; line: ReactNode }) {
+/** A card in the panel: a mark, a title and a line under it, and what it offers at its end. */
+function Card({ mark, title, line, children }: { mark: ReactNode; title: ReactNode; line: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2.5">
       {mark}
@@ -557,7 +631,22 @@ function Card({ mark, title, line }: { mark: ReactNode; title: ReactNode; line: 
         <p className="text-sm font-medium text-foreground">{title}</p>
         <p className="truncate text-xs text-text-2">{line}</p>
       </div>
+      {children}
     </div>
+  );
+}
+
+/** *Edit*, on the card of a teammate the plugin came with. Nothing until the roster has it. */
+function EditTeammate({ worker, look, choices, defaults }: { worker: RosterEntry | undefined; look: Look; choices: SettingsChoices | undefined; defaults: { model?: string } | undefined }) {
+  const [editing, setEditing] = useState(false);
+  if (worker === undefined) return null;
+  return (
+    <>
+      <button type="button" aria-label={`Edit ${displayName(worker)}`} className={cn(plain, "ml-auto shrink-0 bg-card text-xs")} onClick={() => setEditing(true)}>
+        Edit
+      </button>
+      <EditTeammateDialog worker={worker} look={look} choices={choices} defaults={defaults} open={editing} onOpenChange={setEditing} />
+    </>
   );
 }
 
@@ -568,15 +657,23 @@ function PluginPanel({
   teammates,
   nameOf,
   lookOf,
+  workers,
+  choices,
+  defaults,
   onClose,
   onSaved,
+  onAutoUpdate,
   ...actions
 }: RowActions & {
+  onAutoUpdate: (next: boolean) => void;
   plugins: readonly Listed[];
   adds: readonly PluginAdd[];
   teammates: readonly string[];
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
+  workers: readonly RosterEntry[];
+  choices: SettingsChoices | undefined;
+  defaults: { model?: string } | undefined;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -630,6 +727,17 @@ function PluginPanel({
         </div>
       </div>
 
+      {listed.standing === undefined ? null : (
+        <div data-plugin-updates="" className="mt-3 flex items-center gap-4 rounded-lg border border-border bg-surface px-4 py-3">
+          {listed.standing.follows ? <Toggle on={listed.standing.autoUpdate} label="Update automatically" disabled={busy} onChange={onAutoUpdate} /> : null}
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium text-foreground">{listed.standing.follows ? "Update automatically" : "Doesn't update by itself"}</p>
+            <p className="text-xs text-text-2">{updateWords(listed) ?? (listed.standing.follows ? "A new version goes in when Workstation starts after a pull." : "It has the newest version there is.")}</p>
+          </div>
+          {waiting === undefined ? <UpdateButton listed={listed} disabled={busy || actions.held} onUpdate={actions.onUpdate} /> : null}
+        </div>
+      )}
+
       <div className="mt-6 grid gap-6 lg:grid-cols-2">
         <div>
           <PartHeading>What it adds</PartHeading>
@@ -641,7 +749,9 @@ function PluginPanel({
                 <Card key={`${add.kind}:${add.key}`} mark={<span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card"><TabIcon icon={add.icon ?? (add.kind === "connector" ? "globe" : undefined)} title={add.title} /></span>} title={ADD_WORDS[add.kind]} line={add.title} />
               ))}
               {teammates.map((id) => (
-                <Card key={id} mark={<Avatar look={lookOf(id)} />} title="Teammate" line={nameOf(id)} />
+                <Card key={id} mark={<Avatar look={lookOf(id)} />} title="Teammate" line={nameOf(id)}>
+                  <EditTeammate worker={workers.find((w) => w.id === id)} look={lookOf(id)} choices={choices} defaults={defaults} />
+                </Card>
               ))}
             </div>
           )}
@@ -691,7 +801,7 @@ function PluginPanel({
           <PartHeading>Installed</PartHeading>
           <dl className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-surface md:grid-cols-4">
             <Fact term="Where">{listed.scope === "folder" ? "This folder" : "Your own"}</Fact>
-            <Fact term="From">{listed.developer === true ? "Its author's folder" : (listed.enabled?.source ?? "Not recorded")}</Fact>
+            <Fact term="From">{listed.developer === true ? "Its author's folder" : (listed.source ?? listed.enabled?.source ?? "Not recorded")}</Fact>
             <Fact term="Tree" mono>{listed.enabled === undefined ? "Off" : listed.enabled.hash.slice(0, 8)}</Fact>
             <Fact term="Settings key" mono>{listed.key}</Fact>
           </dl>

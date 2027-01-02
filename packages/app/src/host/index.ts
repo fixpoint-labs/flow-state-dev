@@ -18,7 +18,7 @@ export { readKeys, writeKey, writeKeys, launchEnv, FOLDER_ENV_REFUSED, type Read
 export { resolveTrust, grantTrust, enablePlugin, disablePlugin, readEnables, type PluginEnable, type TrustedKit } from "../trust";
 export type { SettingsScope, SettingsPrincipal, FolderTrust, Where, ReadFrom } from "../where";
 export { buildUiFills, serveUiFills, type UiFills, type BuildUiFillsOptions } from "./ui-fills";
-export { listSlots, type ListedSlot } from "./slots";
+export { listSlots, slotFills, type ListedSlot } from "./slots";
 // The admin flows (mechanism row app-admin): an app's settings and keys, for its operator only; restart and
 // the plugin changes behind the start secret too (FIX-3227).
 export { appAdmin, type AppAdmin, type AppAdminOptions } from "../admin/flow";
@@ -41,6 +41,7 @@ export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
 // Plugins (FIX-3173): package.json and the walk's plugin answer, the bundled kits the gate passed, and pack, share and add.
 export { checkPlugin, hostLibrariesFrom, pluginIcons, pluginKits, type PluginKit } from "./plugins/manifest";
 export { startPlugins, type PluginStart, type PluginTurnedOff } from "./plugins/start-plugins";
+export type { PluginUpdates } from "./plugins/offered";
 export { pluginTrustedKits } from "./plugins/trusted";
 export { startSources } from "./plugins/sources";
 export { admittedRemote } from "./plugins/fetch-tree";

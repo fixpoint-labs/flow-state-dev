@@ -51,6 +51,14 @@ describe("composeToolGroupLabel", () => {
     ).toBe("Wrote a file, ran 2 searches, and fetched a page");
   });
 
+  // A server has many tools with long wire names: naming each one is noise.
+  it("merges one MCP server's calls, whichever of its tools they used", () => {
+    expect(composeToolGroupLabel(["mcp__linear__SearchEntities"])).toBe("Used Linear");
+    expect(
+      composeToolGroupLabel(["mcp__linear__SearchEntities", "Read", "mcp__linear__RetrieveEntities", "mcp__linear__UpdateIssue", "mcp__google_calendar__list_events"])
+    ).toBe("Used Linear 3 times, read a file, and used Google Calendar");
+  });
+
   it("collapses to 'Ran N tools' above the distinct-clause cap", () => {
     const names = [
       "web_search",

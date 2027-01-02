@@ -50,6 +50,7 @@ import {
   harnessModelSchema,
   harnessRunInputSchema,
   narrowestAccess,
+  pullRequestNumberOfKey,
   refuseUnacceptedAttachments,
 } from "@flow-state-dev/core/harness";
 import { withTimeout, errorText } from "@flow-state-dev/core/helpers";
@@ -134,6 +135,7 @@ import {
   runTopic,
   writeRunRecord,
   type AttemptIdentity,
+  type CollectionHoldingContext,
   type HeldRecord,
   type PlaceStatus,
   type RunRecordWrite,
@@ -169,6 +171,7 @@ import { harnessUsageCollection, recordHarnessUsage } from "./harness-usage";
 import { HARNESS_USAGE } from "./usage-keys";
 import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySchema, runDiffSchema, type RunCommits, type RunDiff } from "@flow-state-dev/workspace";
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
+import { pullRequestText, readPullRequestTemplate } from "./pull-request-text";
 import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
 import { dropEndedTasksScreenshots, dropTaskScreenshots, keepTaskResult, TASK_RESULTS, taskResultCollection, type TaskResultAt } from "./task-result";
@@ -301,6 +304,12 @@ export interface PromptRunContext extends ModeRunContext {
    * (`./replies`): set only when the manager has a poster (`replies`).
    */
   replyFolder?: string;
+  /**
+   * Set when the manager's follower delivers a failed check on the run's pull
+   * request to its task (`PullRequestFollower.wakesOnFailedCheck`), so the run
+   * need not wait on CI. Absent for a run in a folder.
+   */
+  wakesOnFailedCheck?: true;
 }
 
 /**
@@ -739,6 +748,8 @@ const managerStateSchema = z.object({
   runModel: harnessModelSchema.nullable().default(null),
   /** The task's goal, as handed to this attempt. */
   goal: z.string().nullable().default(null),
+  /** The task's title, as handed to this attempt; `null` when it has none. What its pull request is titled. */
+  title: z.string().nullable().default(null),
   /** The external wait this turn is the wake of (`awaitPullRequests`); its answer reaches the run as pull-request news. */
   wake: z.string().nullable().default(null),
   /**
@@ -1036,27 +1047,6 @@ function openPullRequestLine(open: ExistingPullRequest, tip: ExistingPullRequest
     return `Pull request #${open.number}, open from ${open.branch} (${open.url}), has commits the run's branch doesn't, so nothing is pushed to it: a push wouldn't fast-forward. Ask for changes to reconcile them, or accept without landing.`;
   }
   return `Pull request #${open.number} is already open from ${open.branch}: ${open.url}. An accept that lands as a pull request puts the work on it; no second pull request is opened.`;
-}
-
-/** The most characters a pull request's title keeps. */
-const PULL_REQUEST_TITLE_CHARS = 72;
-
-/** An accepted run's pull request title and body. */
-function pullRequestText(
-  state: ManagerState,
-  decision: NonNullable<ManagerState["decided"]>,
-): { title: string; body: string } {
-  const subjects = decision.changes?.subjects ?? [];
-  const goal = (state.goal ?? "").trim();
-  const first = subjects.length === 1 ? subjects[0]! : (goal.split("\n")[0] ?? "").trim() || (subjects[0] ?? `Changes on ${state.branch}`);
-  const title = first.length > PULL_REQUEST_TITLE_CHARS ? `${first.slice(0, PULL_REQUEST_TITLE_CHARS - 1)}…` : first;
-  const body: string[] = [];
-  if (goal !== "") body.push(goal, "");
-  if (subjects.length > 0) body.push("Commits:", ...subjects.map((subject) => `- ${subject}`), "");
-  const checks = decision.checks ?? null;
-  if (checks !== null && checks.length > 0) body.push(`${commandChecksSummary(checks)}.`, "");
-  body.push("Opened from a coding run a person reviewed and accepted.");
-  return { title, body: body.join("\n") };
 }
 
 /** Whether a run's branch has commits of its own; commits that couldn't be read count as some. */
@@ -1824,6 +1814,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         attempt: input.attempts,
         ticket,
         goal: input.goal,
+        title: input.title?.trim() || null,
         decided: null,
         wake: null,
         wakeNews: null,
@@ -2066,7 +2057,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const kept = recorded.pullRequest ?? null;
       if (asked === undefined || asked === kept?.number) return kept;
       const own = [
-        ...(recorded.landedPullRequests ?? []).map((key) => Number(key.slice(key.lastIndexOf("/") + 1))),
+        ...(recorded.landedPullRequests ?? []).flatMap((key) => pullRequestNumberOfKey(key) ?? []),
         ...(await taskPullRequests(ctx, recorded.requestIds ?? [])).map((pr) => pr.number),
       ];
       if (own.includes(asked)) return kept;
@@ -2219,6 +2210,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         // Named only in the prompt: the harness offers no other seam for a question.
         askMarkerPath: askMarkerPath(state.workspacePath, input.attempts, state.run!),
         ...(replies === undefined ? {} : { replyFolder: replyFolderPath(state.workspacePath, input.attempts, state.run!) }),
+        ...(onPullRequestRecorded?.wakesOnFailedCheck !== true || state.folder !== null ? {} : { wakesOnFailedCheck: true as const }),
       };
 
       // **Bounded**, as `harnessDrainBudgetMs` counts it.
@@ -2317,7 +2309,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const briefPrompt = news.length === 0 ? withSteers : `${withSteers}\n\n${renderSteers(news, state.wakeNews ?? PULL_REQUEST_NEWS)}`;
       return {
         // What a contained run can do, and where its work goes, before anything else.
-        prompt: [...(level === "contained" && state.folder === null ? [CONTAINED_LEAD] : []), ...destinationLead(state), briefPrompt].join("\n\n"),
+        prompt: [...(level === "contained" && state.folder === null ? [CONTAINED_LEAD] : []), ...destinationLead(state, await lastLanded(ctx, state)), briefPrompt].join("\n\n"),
         ...(attachments.length > 0 ? { attachments: [...attachments] } : {}),
       };
     },
@@ -2811,8 +2803,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       lockRefreshedAt.set(requestId, now);
       refreshCheckout(lease);
     },
-    // The step's notes, throttled, onto the task's `statusNote`.
+    // The step's notes, throttled, onto the task's `statusNote`, and to its stops.
     onActivity: (activity, ctx) => {
+      harnessStops.did(ctx, activity);
       const note = progressNoteOf(activity);
       if (note !== null) progressNotes.get(ctx.request.identity.id)?.report(note);
     },
@@ -3225,11 +3218,12 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const probeOpen = async (): Promise<Probed> => {
         if (host.existingPullRequest === undefined || !ways.includes("pull-request")) return { open: null, unread: null, notOurs: null };
         try {
-          const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, pullRequest: state.pullRequest?.number ?? null };
+          // The run's own landed pull requests: one stacked on another's branch is found by them.
+          const landed = (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? [];
+          const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests: landed, pullRequest: state.pullRequest?.number ?? null };
           const open = await host.existingPullRequest(target);
           if (open === null) return { open: null, unread: null, notOurs: null };
           const link = pullRequestRefFromUrl(open.url);
-          const landed = (await readRunRecord(ctx, state.topic!))?.landedPullRequests ?? [];
           const ours = link !== null && landed.includes(pullRequestKey(link));
           return ours ? { open, unread: null, notOurs: null } : { open: null, unread: null, notOurs: open };
         } catch (error) {
@@ -3532,7 +3526,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           const unasked = !askedPerson && !filed;
           const onNamed = !unasked && answer.land === "pull-request" && named !== null;
           // Once per round, so a resume that runs this again doesn't push or merge twice.
-          const outcome = await landOnce(ctx, state, decision, answer.land!, `land:${state.steerSteps ?? 0}:${round}`, unasked || onNamed);
+          const outcome = await landOnce(ctx, state, decision, answer.land!, `land:${state.steerSteps ?? 0}:${round}`, askedPerson, unasked || onNamed);
           if ("error" in outcome) {
             if ((unasked || onNamed) && outcome.reason === "pull-request-gone") workPullRequest = null;
             // The pull request the review named closed since: asked again without it, so an accept may open one.
@@ -3757,6 +3751,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     decision: NonNullable<ManagerState["decided"]>,
     how: LandHow,
     key: string,
+    accepted: boolean,
     onlyExisting = false,
   ): Promise<{ landed: Landed } | { error: string; reason?: string }> => {
     const attempt = async (): Promise<{ landed: Landed } | { error: string; reason?: string }> => {
@@ -3780,7 +3775,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             ? await host.land(target, { kind: "merge" })
             : await host.land(target, {
                 kind: "pull-request",
-                ...pullRequestText(state, decision),
+                ...pullRequestText(state, decision, accepted, {
+                  answer: decision.output.answer,
+                  // The repository's own format, as the run's checkout has it; none read is a plain body.
+                  template: await readPullRequestTemplate(state.workspacePath).catch(() => null),
+                }),
                 ...(onlyExisting ? { onlyExisting: true } : {}),
               });
         return { landed };
@@ -4671,7 +4670,7 @@ const STEERS_IN_BRIEF =
 /** The lead a wake's words open with while the task's pull request is still open. */
 const PULL_REQUEST_NEWS =
   "News on your pull request, which is still open. Your checkout and your earlier work are as you left them. " +
-  "Act on what it says, then push your changes to the pull request's branch:";
+  "Act on what it says and commit what you change; your commits reach the pull request when you finish:";
 
 /** Whether `steer` is words someone sent the run: a person's, or the filer's on their behalf. A service's delivery or the board's deadline is news, not a message to answer. */
 function spokenToTheRun(steer: Pick<TaskSteer, "from">): boolean {
@@ -4709,8 +4708,30 @@ const CONTAINED_LEAD =
 /** The coding tools' own folders at a checkout's root, whose hooks a tool rewrites as a run starts. */
 const TOOL_FOLDERS = /^\.(claude|codex|cursor)\//;
 
-/** What a run is told, before its brief, of where it works and where its commits go; nothing for a task that chose neither. */
-function destinationLead(state: ManagerState): string[] {
+/**
+ * The number of the pull request an accept on this task last landed on
+ * (`landedPullRequests`), or `null` when none did or the record can't be read:
+ * {@link destinationLead} words what it says so that it is true either way.
+ */
+async function lastLanded(ctx: CollectionHoldingContext, state: Pick<ManagerState, "topic">): Promise<number | null> {
+  if (state.topic == null) return null;
+  const keys = (await readRunRecord(ctx, state.topic).catch(() => undefined))?.landedPullRequests ?? [];
+  const last = keys[keys.length - 1];
+  return last === undefined ? null : pullRequestNumberOfKey(last);
+}
+
+/**
+ * What a run is told, before its brief, of where it works and where its
+ * commits go; nothing for a task that chose neither. A worktree run's commits
+ * are pushed for it: onto the task's pull request while it is open, else into
+ * a new one. `landed` names the one an accept last landed on
+ * ({@link lastLanded}); it may have merged or closed since, so the run is told
+ * both ways, never one that can turn out false.
+ */
+export function destinationLead(
+  state: Pick<ManagerState, "folder" | "workspacePath" | "live" | "branch" | "landOn" | "pullRequest">,
+  landed: number | null = null,
+): string[] {
   if (state.folder !== null) {
     return [
       `You are in an empty folder of your own, ${state.workspacePath}, for work that changes no code. Write every file you make in it, and nothing outside it. ` +
@@ -4731,9 +4752,13 @@ function destinationLead(state: ManagerState): string[] {
   const goes =
     state.landOn === "local-branch"
       ? " Your commits stay on your branch: don't push them or open a pull request."
-      : state.pullRequest === null
-        ? " Don't push or open a pull request yourself: one is opened from your commits when you finish."
-        : "";
+      : state.pullRequest !== null
+        ? ""
+        : " Don't push or open a pull request yourself: when you finish, your commits are pushed for you to " +
+          (landed === null ? "this task's pull request if one is open" : `this task's pull request #${landed} if it is still open`) +
+          ", and otherwise one is opened from your commits. Say that when you report, never that nothing is pushed. " +
+          "Open your last message with a line `Title: …`, the title a reviewer should see for that pull request, under 72 characters; " +
+          "your report becomes its description.";
   return [`Commit only the files you changed, by name: a tool may have rewritten its own files here as you started.${goes}`];
 }
 

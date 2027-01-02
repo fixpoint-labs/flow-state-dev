@@ -19,12 +19,19 @@ const anyApp = (names: readonly string[]) => names.map((context) => ({ context, 
 
 /** acme/api as the reader sees it, one pull request at a time. */
 function scriptedGitHub() {
-  const prs = new Map<number, { head: string; runs: Array<{ id: number; name: string; head: string; status: string; conclusion: string | null; app: { id: number } }>; statuses: Array<{ context: string; head: string; state: string }> }>();
+  const prs = new Map<number, { head: string; runs: Array<{ id: number; name: string; head: string; status: string; conclusion: string | null; app: { id: number; slug?: string }; check_suite?: { id: number } }>; statuses: Array<{ context: string; head: string; state: string }> }>();
   let runId = 0;
+  /** The workflow runs on a head, each with the check suite its jobs report in. */
+  const workflowRuns: Array<{ id: number; head_sha: string; workflow_id: number; event: string; head_repository: { id: number } | null; head_branch: string; check_suite_id: number; status: string; conclusion: string | null; run_started_at: string; pull_requests: Array<{ number: number }> }> = [];
+  /** When the next attempt starts, a minute after the last. */
+  const nextStart = (() => {
+    let minute = 0;
+    return () => new Date(Date.UTC(2027, 0, 1, 0, minute++)).toISOString();
+  })();
   /** What the base branch requires: by classic protection, by its rulesets' active rules, and what this token can't read. */
   let classic: Array<{ context: string; app_id: number | null }> = anyApp(REQUIRED);
   let rules: Array<Record<string, unknown>> = [];
-  const unreadable = new Set<"branch" | "rules">();
+  const unreadable = new Set<"branch" | "rules" | "actions">();
   const pr = (n: number) => {
     if (!prs.has(n)) prs.set(n, { head: sha(n * 100 + 1), runs: [], statuses: [] });
     return prs.get(n)!;
@@ -62,6 +69,10 @@ function scriptedGitHub() {
       const latest = new Map([...prs.values()].flatMap((p) => p.statuses).filter((s) => s.head === m![1]).map((s) => [s.context, s]));
       return json({ total_count: latest.size, statuses: [...latest.values()] });
     }
+    if (at === "actions/runs") {
+      if (unreadable.has("actions")) return json({ message: "Resource not accessible by personal access token" }, 403);
+      return json({ workflow_runs: workflowRuns.filter((run) => run.head_sha === /[?&]head_sha=([0-9a-f]{40})/.exec(path)?.[1]) });
+    }
     return json({ message: "Not Found" }, 404);
   };
   return {
@@ -69,8 +80,20 @@ function scriptedGitHub() {
     pr,
     /** What `main` requires from here on: by classic protection (a bare name: from any app), and by rulesets. */
     requires: (by: { classic?: Array<string | { context: string; app_id: number | null }>; rules?: Array<Record<string, unknown>> }) => void ([classic, rules] = [(by.classic ?? []).flatMap((check) => (typeof check === "string" ? anyApp([check]) : [check])), by.rules ?? []]),
-    unreadable: (what: "branch" | "rules") => void unreadable.add(what),
+    unreadable: (what: "branch" | "rules" | "actions") => void unreadable.add(what),
     check: (n: number, name: string, status: "in_progress" | "completed", conclusion: string | null = null, app = ACTIONS) => void pr(n).runs.push({ id: ++runId, name, head: pr(n).head, status, conclusion, app: { id: app } }),
+    /** A GitHub Actions workflow started on the head: its later jobs, and how it ended, are the returned calls. */
+    workflow: (n: number, { workflow = 1, event = "pull_request", from = 1, pulls = [n] }: { workflow?: number; event?: string; from?: number | null; pulls?: number[] } = {}) => {
+      const suite = 9_000 + workflowRuns.length;
+      const run = { id: suite, head_sha: pr(n).head, workflow_id: workflow, event, head_repository: from === null ? null : { id: from }, head_branch: "fix", check_suite_id: suite, status: "in_progress", conclusion: null as string | null, run_started_at: nextStart(), pull_requests: pulls.map((number) => ({ number })) };
+      workflowRuns.push(run);
+      return {
+        job: (name: string, conclusion: string | null) => void pr(n).runs.push({ id: ++runId, name, head: pr(n).head, status: conclusion === null ? "in_progress" : "completed", conclusion, app: { id: ACTIONS, slug: "github-actions" }, check_suite: { id: suite } }),
+        ends: (conclusion: string) => void Object.assign(run, { status: "completed", conclusion }),
+        /** Re-run: the same run and suite, whose jobs report again. */
+        reruns: () => void Object.assign(run, { status: "in_progress", conclusion: null, run_started_at: nextStart() }),
+      };
+    },
     /** A legacy commit status on the head, as an external CI posts one. */
     status: (n: number, context: string, state: "pending" | "success" | "failure") => void pr(n).statuses.push({ context, head: pr(n).head, state }),
   };
@@ -147,6 +170,86 @@ describe("a pull request's checks, read from GitHub", () => {
     expect(await checks(gh, 422)).toBe("red");
     gh.check(422, "ci", "completed", "success", 123);
     expect(await checks(gh, 422)).toBe("green");
+  });
+
+  // FIX-3566: closed and reopened on one commit, GitHub cancels the workflow run and starts another.
+  describe("once a newer run of the same workflow replaces a failed one on the head", () => {
+    const reopened = (required: string[]) => {
+      const gh = scriptedGitHub();
+      gh.requires({ classic: required });
+      const old = gh.workflow(430);
+      old.job("unit", "cancelled");
+      old.job("ci / test", "failure");
+      old.ends("cancelled");
+      return gh;
+    };
+
+    it.each([["a required check", ["ci / test"]], ["every check, when none is required", []]])("reads as running, for %s, until the newer run ends", async (_what, required) => {
+      const gh = reopened(required);
+      expect(await checks(gh, 430)).toBe("red");
+      // Queued: it has reported no job yet.
+      const next = gh.workflow(430);
+      expect(await checks(gh, 430)).toBe("running");
+      next.job("unit", "success");
+      expect(await checks(gh, 430)).toBe("running");
+      next.job("ci / test", "success");
+      next.ends("success");
+      expect(await checks(gh, 430)).toBe("green");
+    });
+
+    it("is red again when the newer run fails, and never hides another workflow's or another event's failure", async () => {
+      const gh = reopened(["ci / test"]);
+      gh.workflow(430, { workflow: 2 });
+      gh.workflow(430, { event: "push" });
+      expect(await checks(gh, 430)).toBe("red");
+      gh.workflow(430).job("ci / test", "failure");
+      expect(await checks(gh, 430)).toBe("red");
+    });
+
+    it.each([["going", false], ["ended", true]])("isn't replaced by a fork's run on the same commit and branch name, %s", async (_what, ended) => {
+      const gh = reopened([]);
+      gh.check(430, "preview", "completed", "success");
+      for (const from of [2, null]) {
+        const fork = gh.workflow(430, { from });
+        if (ended) fork.ends("success");
+      }
+      expect(await checks(gh, 430)).toBe("red");
+    });
+
+    it("counts an older run that was re-run after the newer one passed: its failure is the later answer", async () => {
+      const gh = scriptedGitHub();
+      gh.requires({});
+      const old = gh.workflow(430);
+      old.job("unit", "failure");
+      old.ends("failure");
+      const next = gh.workflow(430);
+      next.job("unit", "success");
+      next.ends("success");
+      expect(await checks(gh, 430)).toBe("green");
+      old.reruns();
+      old.job("unit", "failure");
+      old.ends("failure");
+      expect(await checks(gh, 430)).toBe("red");
+    });
+
+    it.each([["each run names its own", [[430], [431]]], ["both runs name both", [[430, 431], [430, 431]]]])("keeps the failure when the branch has two pull requests and %s", async (_what, [first, second]) => {
+      const gh = scriptedGitHub();
+      gh.requires({});
+      const old = gh.workflow(430, { pulls: first });
+      old.job("migrations", "failure");
+      old.ends("failure");
+      const other = gh.workflow(430, { pulls: second });
+      other.job("unit", "success");
+      other.ends("success");
+      expect(await checks(gh, 430)).toBe("red");
+    });
+
+    it("keeps the failure when it can't read the workflow runs", async () => {
+      const gh = reopened(["ci / test"]);
+      gh.workflow(430);
+      gh.unreadable("actions");
+      expect(await checks(gh, 430)).toBe("red");
+    });
   });
 
   it("counts every check on the head when nothing is required, and says there are none while nothing has reported", async () => {

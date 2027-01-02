@@ -42,6 +42,7 @@ type ResourceConfig = {
   content?: string;             // Optional definition-time content body
   contentFile?: string;         // Optional path to initial content template
   render?: (content: string, state: JsonObject) => string | Promise<string>; // Optional renderer
+  userVisible?: boolean;        // Default false (internal). Users may be offered it in a list or a search
   llmReadable?: boolean;        // Allows read tool access when readResourceContentTool is installed
   llmWritable?: boolean;        // Allows write tool access when writeResourceContentTool is installed
   writable?: boolean;           // Allow mutation from blocks
@@ -49,6 +50,14 @@ type ResourceConfig = {
   metadata?: Record<string, unknown>;
 };
 ```
+
+### `userVisible`
+
+Marks a resource or a collection as one that users may be offered, such as notes or documents. Default `false`: it is internal, such as memory, an index or a log, so a forgotten mark hides something and never shows it. It grants nothing. `client` decides what a screen can read, `llmReadable` and the flow's `resourceVisibility` what a model can, and `secret` what never leaves the server.
+
+An app that offers items checks the mark itself. Workstation's `mentions` slot names the views that find and read a plugin's items, and a view can read every resource of its flow, so its start refuses a fill whose flow holds a resource without the mark.
+
+`GET /debug/resources` reports it for each stored resource, and a session's debug manifest for each of its own, which the DevTool marks *internal* without it. Where flows share one stored resource, it is `true` only when every one that the caller may use marks it. A flow that refuses the caller isn't counted, here or in `declaredBy`, because the list says nothing about such a flow.
 
 ### `flowIsolation`
 
@@ -141,7 +150,7 @@ The `Resource*Ref` API is unchanged; this is an internal storage relocation. The
 A resource (or collection) can opt into a typed-edge graph by declaring `edges: true | { vocabulary?, maxEdges? }` on `defineResource` / `defineResourceCollection`. This is part of the resource contract, not a separate store:
 
 - **State field injection.** `defineResource` extends the resource's `stateSchema` (and default) with an `edges: Edge[]` field unless the schema already declares one; `defineResourceCollection` does the same for each instance schema. Edges therefore live *inside* the resource's own state `JsonObject` and persist through the same per-key `ResourceStateStore` path as any other state — no new storage key, no store-adapter change. The graph is opaque to the store (it's just an array in the value), so traversal is in-memory.
-- **`.edges` ref API.** When `edges` is declared, the live `ResourceRef` / `ResourceContext` (and each collection-instance ref) gains an `.edges` accessor: `add`, `supersede` (bi-temporal close, never a hard delete), `remove`, `all({ at? })`, `neighbors`, `egoGraph`, `shortestPath`, and `pruneDangling`. Mutators route through the resource's existing `updateState`, so edge writes emit the same `resource_change` events as any state write. The edge schema and pure traversal helpers are the reusable `@flow-state-dev/core/graph` primitive; the slot is what wires them onto the resource.
+- **`.edges` ref API.** When `edges` is declared, the live `ResourceRef` / `ResourceContext` (and each collection-instance ref) gains an `.edges` accessor: `add`, `supersede` (bi-temporal close, never a hard delete), `remove`, `all({ at? })`, `neighbors`, `egoGraph`, `shortestPath`, and `pruneDangling`. Mutators route through the resource's existing `updateState`, so edge writes emit the same `resource_change` events as any state write. `add` of an active edge with the same `from`, `to` and `type` returns the one that's there and stores nothing; the check runs inside the write, so callers don't need their own. The edge schema and pure traversal helpers are the reusable `@flow-state-dev/core/graph` primitive; the slot is what wires them onto the resource.
 - **Bounding.** `maxEdges` caps growth; the cull drops superseded tombstones first, then lowest-confidence active edges, and never evicts the edge just added (so `add()` always returns a stored edge).
 
 The first consumer is the memory `relations` tier (see `apps/docs/docs/memory/relations.md`), which stores typed relationships between fact subjects on the semantic resource's edge slot.

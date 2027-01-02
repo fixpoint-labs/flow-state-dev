@@ -69,6 +69,16 @@ export function listSlots(kits: readonly KitInstance[], fill?: Readonly<Record<s
   return listed;
 }
 
+/**
+ * What fills `slot` (`<kit>.<slot>`) in code, each kit's and the app's own `fill` merged, or
+ * `undefined` when no kit declares it: for an app that serves a slot's values itself.
+ *
+ * @throws What `createFlowState` would refuse at construction, such as two fills under one key.
+ */
+export function slotFills(kits: readonly KitInstance[], slot: string, fill?: Readonly<Record<string, unknown>>): unknown {
+  return planKits(kits, fill).slots.get(slot);
+}
+
 /** What fills a slot, from its merged value. */
 function filledBy(slot: string, declaration: SlotDeclaration, merged: unknown): ListedSlot["filled"] {
   if (declaration.kind === "keyed") return { keys: Object.keys((merged ?? {}) as Record<string, unknown>) };

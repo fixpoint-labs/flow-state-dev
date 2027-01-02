@@ -59,7 +59,7 @@ const nameOf = (id: string, offered: HarnessModels | undefined) => {
 function unsetText(tier: Tier, inherited: string | undefined, offered: HarnessModels | undefined): string {
   if (inherited !== undefined) return `${nameOf(inherited, offered)} · from your user settings`;
   if (tier !== "default") return "Same as the default";
-  return offered?.ownDefault ? `${nameOf(offered.ownDefault, offered)} · default` : "Its own default";
+  return offered?.ownDefault ? `Its own default (${nameOf(offered.ownDefault, offered)})` : "Its own default";
 }
 
 /** One model of `offered`. A saved one the agent doesn't list stays the current choice, and says so once the list is read. */
