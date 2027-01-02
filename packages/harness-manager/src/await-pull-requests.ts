@@ -15,8 +15,6 @@
  *   back to the record; unreadable when any one can't be read.
  * - {@link readClosedPullRequest}: one entry read again when the close of a
  *   pull request the session follows is heard, its state and title written back.
- * - {@link refreshOpenPullRequests}: every not-ended entry of every one of the
- *   user's sessions read again, for a missed close (the Workstation list's refresh).
  * - {@link pullRequestsVerdict}: hold, complete, or cancel.
  */
 import {
@@ -242,56 +240,6 @@ export async function readClosedPullRequest(
   const outcome = options.outcome === "merged" || options.outcome === "closed" ? options.outcome : undefined;
   if (outcome === undefined) throw new Error(read.unreadable);
   await writeOutcome(ctx, prs[0]!, outcome);
-}
-
-/** What {@link refreshOpenPullRequests} came to: how many entries it read, and how many GitHub couldn't be asked about. */
-export interface OpenPullRequestsRefresh {
-  readonly read: number;
-  readonly unreadable: number;
-}
-
-// FIX-3442.
-/**
- * Read again from GitHub every pull request any of the user's run sessions
- * still records as not ended (`open`, a draft, or no state named), and write
- * each one's state back to its own session's record. A close the follow heard
- * but couldn't deliver, or one that came while nothing was listening, otherwise
- * leaves the entry `open` for good. Entries already `merged` or `closed` are
- * never asked about: neither comes back. Reads run one after another inside
- * one deadline of `timeoutMs`; one that can't be read is counted and leaves its
- * entry as it was. Only `github.com` or the operator's `GH_HOST` is asked
- * (`askableHost`). It records nothing the record didn't hold, so it follows
- * nothing and wakes no task.
- */
-export async function refreshOpenPullRequests(
-  ctx: Pick<BlockContext, "resources">,
-  options: { readonly cwd: string; readonly timeoutMs: number; readonly signal?: AbortSignal },
-): Promise<OpenPullRequestsRefresh> {
-  const open: Array<{ session: string; pr: TaskPullRequest }> = [];
-  for (const entry of await entriesAcrossSessions(ctx.resources, OBSERVED_PULL_REQUESTS)) {
-    if (entry.value.state === "merged" || entry.value.state === "closed") continue;
-    const pr = pullRequestOf(entry.value);
-    if (pr !== undefined) open.push({ session: entry.session, pr });
-  }
-  const deadline = Date.now() + options.timeoutMs;
-  const bySession = new Map<string, PullRequestRead[]>();
-  let read = 0;
-  let unreadable = 0;
-  for (const { session, pr } of open) {
-    if (options.signal?.aborted || Date.now() >= deadline) {
-      unreadable += 1;
-      continue;
-    }
-    try {
-      const now = await readOne(pr, { cwd: options.cwd, timeoutMs: Math.max(1, deadline - Date.now()) });
-      bySession.set(session, [...(bySession.get(session) ?? []), now]);
-      read += 1;
-    } catch {
-      unreadable += 1;
-    }
-  }
-  for (const [session, reads] of bySession) await writeReads({ resources: ctx.resources.at({ session }) as BlockContext["resources"] }, reads);
-  return { read, unreadable };
 }
 
 /** `pr`'s state as its close named it, written to the record with nothing GitHub said: no title, no head. */

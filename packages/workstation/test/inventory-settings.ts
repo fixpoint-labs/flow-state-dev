@@ -21,9 +21,10 @@ export const workstation: AppInventory = {
    * content, not glue: capping them pushes nothing into packages, so they
    * count as content. The code stays capped, so reusable behaviour still
    * can't settle in the app. Raised from 255 to 275 for the `coder` kit
-   * and its `workerSettings` slot: a kit is declared in `kit.mts`.
+   * and its `workerSettings` slot: a kit is declared in `kit.mts`;
+   * and to 290 for the `work` kit, a page and a list.
    */
-  configLines: 275,
+  configLines: 290,
   instructions: "content",
   /**
    * The `flow-state` command's install shell: the command and its bin
@@ -68,6 +69,7 @@ export const workstation: AppInventory = {
     ],
     "src/lib/conversation-look.ts": [{ name: "ConversationLook", reason: "How this viewer has conversations drawn, kept in this browser as the theme is; no server read." }],
     "src/lib/sidebar-look.ts": [{ name: "SidebarLook", reason: "How this viewer has the right sidebar's tasks drawn, kept in this browser as the theme is; no server read." }],
+    "src/lib/work-items.ts": [{ name: "TaskItem", reason: "What `useTaskItems` joins from a task's links and its item: the item's page and the name a group of tasks goes under." }],
     "src/lib/work-type.ts": [{ name: "WorkType", reason: "Which icon a compact task card shows, read off the words of the row's `statusNote`; no server read." }],
     "src/lib/files.ts": [
       { name: "AppConnection", reason: "The page's own base path and fetch, which `fsdev dev` serves it with, for reading a line's files outside the client; no server read." },

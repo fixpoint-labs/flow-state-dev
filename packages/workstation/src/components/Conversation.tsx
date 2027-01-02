@@ -5,7 +5,7 @@ import type { AppContext } from "../../flows/lab-context.mts";
 import { useConversation } from "../app";
 import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf } from "../lib/roster";
+import { displayName, LEAD_WORKER, settingOf } from "../lib/roster";
 import { PLAIN, useStatus } from "../lib/status";
 import { cn } from "../lib/utils";
 import type { Prefill } from "./Composer";
@@ -15,6 +15,7 @@ import { namesGateway } from "../../server/model-list.ts";
 import { ConnectionBanner, isFeedStale } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { OtherSessionsWaits } from "./OtherSessionsWaits";
+import { ItemWaits } from "./work/ItemWaits";
 import type { Popup } from "./Popups";
 import { ConversationBody } from "./ConversationBody";
 import { useDelegates } from "../lib/coders";
@@ -252,6 +253,7 @@ export function Conversation({
             onOpen={(at, taskId) => onOpen({ kind: "task", sessionId: at, taskId })}
           />
         ) : null}
+        {main && worker.id === LEAD_WORKER ? <ItemWaits /> : null}
       </ConversationBody>
     </main>
   );

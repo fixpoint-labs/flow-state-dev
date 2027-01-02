@@ -1,0 +1,13 @@
+{
+  "people": ["alice", "bob"],
+  "titles": ["Exports open with no warning", "Search finds a name typed without its accent", "A slow upload says how far it is", "The invoice keeps its currency", "Dates read the same in every country"],
+  "goal": "Somebody who does it once knows that it worked",
+  "criteria": ["It works the first time", "Nothing else changed"],
+  "tasks": ["Change what it does", "Say so on the screen", "Cover it with a test"],
+  "questions": [
+    { "text": "Which separator should it use?", "options": ["A comma", "A semicolon"] },
+    { "text": "Should the old ones change too?", "options": ["Yes, all of them", "Only new ones"] },
+    { "text": "Who should be told?", "options": ["Everyone", "Only whoever asked"] }
+  ],
+  "stranger": "Bump a package nobody here uses"
+}

@@ -11,11 +11,11 @@ import { taskSettledHook, type TaskSettledValue } from "@flow-state-dev/orchestr
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { z } from "zod";
-import { TASK_LINK, taskLinkKey, type WorkItemTaskLink } from "./filing";
+import { linkedItem, taskLinkKey, type WorkItemTaskLink } from "./filing";
 import { workItemFlow } from "./flow";
 import { WORK_ITEM_FLOW } from "./names";
 import { orchestratorFlow } from "./orchestrator";
-import { isOpen, itemsWaitingOn, makeOrFind, principalOf, refOfId, workItemRefSchema, workItemResources, type WorkItemRef } from "./record";
+import { isOpen, itemsWaitingOn, makeOrFind, principalOf, workItemRefSchema, workItemResources, type WorkItemRef } from "./record";
 import { ORCHESTRATOR_FLOW } from "./runs";
 import { workItemTools } from "./tools";
 import { ISSUE, issueType, type CodingOptions } from "./issue";
@@ -32,10 +32,9 @@ const tellItsItem = handler({
   inputSchema: taskSettledHook.inputSchema,
   execute: async ({ task }: TaskSettledValue, ctx) => {
     for (const [key, link] of Object.entries(task.metadata ?? {})) {
-      if (!key.startsWith(TASK_LINK) || link !== ("for" satisfies WorkItemTaskLink)) continue;
-      const item = workItemRefSchema.safeParse(refOfId(key.slice(TASK_LINK.length)));
+      const item = link === ("for" satisfies WorkItemTaskLink) ? linkedItem(key) : undefined;
       // A wake that fails doesn't keep the ending owed: whatever wakes the item next reads its tasks again.
-      if (item.success) await enterItem(ctx, item.data, WAKE_ENTRY, { messages: [] }, "work-item-task-ended").catch((error: unknown) => console.warn(`[work-items] task ${task.id} ended, and its item wasn't told: ${errorText(error)}`));
+      if (item !== undefined) await enterItem(ctx, item, WAKE_ENTRY, { messages: [] }, "work-item-task-ended").catch((error: unknown) => console.warn(`[work-items] task ${task.id} ended, and its item wasn't told: ${errorText(error)}`));
     }
     return {};
   },
@@ -126,8 +125,8 @@ export async function openWorkItem(ctx: BlockContext, item: WorkItemRef, task?: 
 /** The item a task says it's `for`, when it says one. It points and proves nothing, so what's done with it is checked there. */
 async function itemAbove(task: OpeningTask | undefined, opened: WorkItemRef): Promise<WorkItemRef | null> {
   const metadata = (await task?.metadata?.().catch(() => undefined)) ?? {};
-  const named = Object.entries(metadata).filter(([key, link]) => key.startsWith(TASK_LINK) && key !== taskLinkKey(opened) && link === ("for" satisfies WorkItemTaskLink));
-  return named.length === 1 ? (workItemRefSchema.safeParse(refOfId(named[0]![0].slice(TASK_LINK.length))).data ?? null) : null;
+  const named = Object.entries(metadata).flatMap(([key, link]) => (key !== taskLinkKey(opened) && link === ("for" satisfies WorkItemTaskLink) ? (linkedItem(key) ?? []) : []));
+  return named.length === 1 ? named[0]! : null;
 }
 
 /**

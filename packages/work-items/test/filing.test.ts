@@ -8,6 +8,8 @@ import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineWorkItemType, fileItemTask, itemTaskResources, itemTasks, milestoneInputSchema, type ItemTaskStatus } from "../src/index";
+import { workItemTasksView } from "../src/browser";
+import { linkedItem, taskLinkKey } from "../src/filing";
 import { bootApp, gate, until } from "./harness";
 
 type App = Awaited<ReturnType<typeof bootApp>>;
@@ -88,7 +90,7 @@ const heard = (runtime: App["runtime"], session: string) =>
 
 describe("a task filed for an item", () => {
   it("is there once however often it's filed, and its ending brings the item on", async () => {
-    const { wait, seen, runtime, script } = await boot(["core.helper: Put the kettle on"], { repeat: 3 });
+    const { wait, seen, runtime, script, mia, as, ref } = await boot(["core.helper: Put the kettle on"], { repeat: 3 });
     const done = await wait((now) => now.outcome, "done");
     const filing = done.filed["core.helper: Put the kettle on"] as { task: string; session: string };
     expect(filing.task).toMatch(/^task_/);
@@ -100,6 +102,14 @@ describe("a task filed for an item", () => {
     expect(script.turns).toEqual(["core.helper"]);
     // Asking again was no refusal either.
     expect(done.note).toBeNull();
+    // Its user's screens find the task by the item, with what the item is called. Nobody else's do.
+    expect((await mia.client.view(workItemTasksView, {})).value).toMatchObject([{ task: filing.task, session: filing.session, status: "done", items: [{ ...ref, link: "for", title: "Tea" }] }]);
+    expect((await as("noa").client.view(workItemTasksView, {})).value).toEqual([]);
+  });
+
+  it("links a task to nothing through a key that names no item, as a model may have written", () => {
+    expect(linkedItem(taskLinkKey({ type: "change", key: "x#1%" }))).toEqual({ type: "change", key: "x#1%" });
+    for (const key of ["workItem:change:100%", "workItem:change", "workItem::x", "workItem:change:", "workItem:", "other:change:x"]) expect(linkedItem(key)).toBeUndefined();
   });
 
   it("says on the item why it was refused, and asks the user", async () => {

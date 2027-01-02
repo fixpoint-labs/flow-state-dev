@@ -15,7 +15,7 @@ const root = flag === -1 ? resolve(dirname(fileURLToPath(import.meta.url)), ".."
 // Every built-in fill `kit.mts` can name (the sidebar's sections, the coder ticks, the DevTool's page), read off their sources so a fill
 // added later is required too, without loading the kit and its dependencies here.
 // With no fill sources to read, nothing says which fills must be built: refuse rather than pass.
-const fills = ["sidebar-fills", "coder-fills", "devtool-fills"].flatMap((folder) => {
+const fills = ["sidebar-fills", "coder-fills", "devtool-fills", "work-fills"].flatMap((folder) => {
   const sources = resolve(root, "src", folder);
   if (!existsSync(sources)) {
     console.error(`@flow-state-dev/workstation: refusing to publish: no ${sources}, so the built-in fills it must ship can't be read.`);

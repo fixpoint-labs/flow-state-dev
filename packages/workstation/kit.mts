@@ -1,12 +1,13 @@
 /**
  * `@flow-state-dev/workstation/kit`: `workstation`, its UI slots (`server/slots.ts`), filled only by a kit that requires it,
- * `coder`, the coding part of the teammate forms, `devtool`, the DevTool's tab, and `workstationSidebar`, which fills `sections` with the built-in ones. An app withholds a built-in with
+ * `coder`, the coding part of the teammate forms, `work`, the *Work* tab, `devtool`, the DevTool's tab, and `workstationSidebar`, which fills `sections` with the built-in ones. An app withholds a built-in with
  * `workstationSidebar().without(workstation.slots.sections, key)`.
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
+import { workItems } from "@flow-state-dev/work-items";
 import { configSchema } from "./server/config-schema.ts";
 import { slots } from "./server/slots.ts";
 export type { OpenPage, WorkstationCardProps, WorkstationContentTabProps, WorkstationLinks, WorkstationPageProps, WorkstationPanelTabProps, WorkstationReplyButtonProps, WorkstationResultSectionProps, WorkstationSheetProps, WorkstationSidebarProps, WorkstationWorkerSettingsProps } from "./src/components/fill-props.ts";
@@ -39,6 +40,19 @@ export const coder = defineKit({
   name: "coder",
   requires: [workstation, harnesses],
   contributes: () => ({ [workstation.slots.workerSettings]: { coder: { title: "Can hand coding to", order: 10, entry: fill("coders", "coder-fills") } } }),
+  install: () => ({ flows: [] }),
+});
+
+// FIX-3539.
+const WORK = { title: "Work", icon: "kanban", order: 10 } as const;
+/** The *Work* tab: the list of work items and a page for each. Its count is what waits on the user. */
+export const work = defineKit({
+  name: "workstation-work",
+  requires: [workstation, workItems],
+  contributes: () => ({
+    [workstation.slots.pages]: { work: { ...WORK, entry: fill("page", "work-fills") } },
+    [workstation.slots.sidebars]: { work: { ...WORK, opens: "work", waiting: "work-item/needsYouCount", entry: fill("sidebar", "work-fills") } },
+  }),
   install: () => ({ flows: [] }),
 });
 

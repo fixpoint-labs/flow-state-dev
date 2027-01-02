@@ -629,12 +629,12 @@ describe("its files and its setting", () => {
     const page = readFileSync(fileURLToPath(new URL("../../app/src/react/host-libraries.ts", import.meta.url)), "utf8");
     const table = /table = \{([\s\S]*?)\};/.exec(page)?.[1];
     expect(table, "the page's host library table").toBeDefined();
-    // And what Workstation's own page adds; `workstation/sidebar` and `workstation/coder` are only its built-in fills'.
+    // And what Workstation's own page adds; `workstation/sidebar`, `workstation/coder` and `workstation/work` are only its built-in fills'.
     const added = /provideHostLibraries\(\{([\s\S]*?)\}\);/.exec(readFileSync(fileURLToPath(new URL("../src/main.tsx", import.meta.url)), "utf8"))?.[1];
     expect(added, "the libraries Workstation's page adds").toBeDefined();
     const supplied = [...`${table!}\n${added!}`.matchAll(/^\s*(?:"([^"]+)"|(\w+))\s*[:,]/gm)].map((m) => m[1] ?? m[2]!);
     // jsx-runtime is what the build emits for JSX, never written by hand.
-    const offered = supplied.filter((name) => !["react/jsx-runtime", "@flow-state-dev/workstation/sidebar", "@flow-state-dev/workstation/coder"].includes(name));
+    const offered = supplied.filter((name) => !["react/jsx-runtime", "@flow-state-dev/workstation/sidebar", "@flow-state-dev/workstation/coder", "@flow-state-dev/workstation/work"].includes(name));
     const skill = skillText("plugin-ui");
     const section = /## What a component may import\n([\s\S]*?)\n## /.exec(skill)?.[1] ?? "";
     // Package names in the section's bullets; the hook names beside them are camelCase.
