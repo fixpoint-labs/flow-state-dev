@@ -29,6 +29,7 @@ import { codersMixin, codingPlaceOf, type CodingPlaceOptions } from "./server/co
 import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { LOOK, openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
+import { offeredMentions } from "./server/mentions.ts";
 import { mainSessionResolver, sessionMixins } from "./server/main-session.ts";
 import { canReply, namesGateway } from "./server/model-list.ts";
 import { JUDGE_MODEL, MODEL_NAME, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
@@ -196,7 +197,7 @@ export async function openWorkstation(options: WorkstationOptions) {
   const ui = serveUiFills(await buildUiFills(kits, options.uiFillsDir ?? join(dirname(options.runsRoot), "ui-fills"), { fill }));
   team.listSlots(kits, fill, options.kits ?? []); // what Plugin Manager's slot tools list
   const state = createFlowState({
-    kits: [...kits, ui.kit],
+    kits: [offeredMentions(kits, fill), ...kits, ui.kit], // first: see there
     folders,
     fill,
     flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], pass: passedKeys(options.pass), model: options.model, models: models(), routeOrder, routeFirst: options.routeFirst, delegates: team.delegates, plugins: team.plugins, pluginsTurnedOff: [...(options.pluginsTurnedOff ?? [])], pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],

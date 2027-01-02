@@ -32,8 +32,11 @@ export interface ChatProps {
    * Sends a message, when it takes more than sending it to `sessionId`: making the conversation first, or
    * an action of the plugin's own flow. Answer with the streamed response, if there is one, and the reply
    * shows as it is written. Rejecting leaves the message in the box, with the reason.
+   *
+   * `files` is what the message carries. `originals` are the files as the user picked them, one for each, in the
+   * same order: a large picture is made smaller for the message, and `files` can't be read before it is sent.
    */
-  readonly onSend?: (text: string, files: readonly FileContent[]) => Promise<Response | void>;
+  readonly onSend?: (text: string, files: readonly FileContent[], originals: readonly File[]) => Promise<Response | void>;
   /** How this chat draws the plugin's own data, by its `dataType`, over how Workstation draws it. Pass a stable object. */
   readonly cards?: Readonly<Record<string, ComponentType<{ item: any }>>>;
   /** Reads what the plugin put before the user's words when it sent them: `about` is said over the message, `words` are theirs. Pass a stable function. */
@@ -44,6 +47,8 @@ export interface ChatProps {
   readonly reply?: Response;
   /** What the next message is about, over the box. */
   readonly about?: ReactNode;
+  /** `false` when it takes no files: the box then has no button for them, and refuses one that is pasted or dropped. */
+  readonly files?: boolean;
   /** More buttons in the box. `add` attaches files, as the box's own button does. */
   readonly tools?: (add: (files: File[]) => void) => ReactNode;
   /** Puts words in the box for the user to go on with, once for each new `n`. With no words, it only moves the cursor there. */
@@ -78,18 +83,27 @@ export interface ChatSpeakerProps {
   readonly children?: ReactNode;
 }
 
+export interface UseInConversationProps {
+  /** Which of the plugin's fills of the `mentions` slot the item is of, by its key. */
+  readonly mention: string;
+  /** The item, by the id its `find` and `read` views know it by. */
+  readonly item: string;
+  readonly title: string;
+}
+
 /** What the page draws for a plugin. */
 export interface ChatParts {
   readonly Chat: ComponentType<ChatProps>;
   readonly Speaker: ComponentType<ChatSpeakerProps>;
   readonly Face: ComponentType<{ who: ChatPerson }>;
   readonly Time: ComponentType;
+  readonly UseInConversation: ComponentType<UseInConversationProps>;
 }
 /** The page's own. Not for plugins. */
 export const PageChat = createContext<ChatParts | undefined>(undefined);
 function useParts(): ChatParts {
   const parts = useContext(PageChat);
-  if (parts === undefined) throw new Error("A chat is drawn by Workstation's page, and this screen isn't on one.");
+  if (parts === undefined) throw new Error("This is drawn by Workstation's page, and this screen isn't on one.");
   return parts;
 }
 
@@ -119,4 +133,14 @@ export function ChatTime() {
 export function ChatFace(props: { readonly who: ChatPerson }) {
   const { Face } = useParts();
   return <Face {...props} />;
+}
+
+/**
+ * *Use in a conversation*, for one item on the plugin's own screen: the user picks a recent
+ * conversation or a teammate, and it opens with the item's text attached in the message box, as an `@`
+ * attaches it. Draws nothing while `mention` isn't a fill of the `mentions` slot.
+ */
+export function UseInConversation(props: UseInConversationProps) {
+  const { UseInConversation: Page } = useParts();
+  return <Page {...props} />;
 }

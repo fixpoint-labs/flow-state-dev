@@ -33,7 +33,7 @@ import {
   type MessageReceived
 } from "@flow-state-dev/workforce";
 import { workItems } from "@flow-state-dev/work-items";
-import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
+import { workerRoutineActions } from "@flow-state-dev/workforce/internal";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { github as gitHubKit, operatorGitHub } from "@flow-state-dev/github";
 import { z } from "zod";
@@ -223,7 +223,7 @@ export async function openHost(options: {
         resources: { ...installation.resources, ...workerMessagesResources, ...subscriptionResources },
         actions: {
           respond: { inputSchema: z.object({ message: z.string() }), block: door, userMessage: (input: { message: string }) => input.message },
-          ...((save) => ({ [save.name]: { inputSchema: save.inputSchema, block: save } }))(workerRoutineVerbs(installation).saveRoutine)
+          saveRoutine: workerRoutineActions(installation).actions.saveRoutine!
         },
         internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower", turn: heard }) } },
         task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }

@@ -138,7 +138,8 @@ export type ConversationScrollButtonProps = ComponentProps<typeof Button> & {
 
 /**
  * Jump to latest: shown while there is more below the view. It takes no
- * height when it shows, so showing it never moves the feed.
+ * height when it shows, so showing it never moves the feed. It sticks to the
+ * bottom of the view, past the space the feed keeps under a sent line.
  */
 export const ConversationScrollButton = ({
   className,
@@ -154,7 +155,7 @@ export const ConversationScrollButton = ({
   if (shown.atEnd) return null;
 
   return (
-    <div className="pointer-events-none sticky bottom-0 z-10 flex h-0 items-end justify-center">
+    <div className="pointer-events-none sticky z-10 flex h-0 items-end justify-center" style={{ bottom: "calc(-1 * var(--feed-space, 0px))" }}>
       <Button
         aria-label="Jump to latest"
         className={cn(

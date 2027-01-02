@@ -1,35 +1,10 @@
 /**
- * Handler block factory for bash tool blocks.
+ * Factory for the bash tool blocks: `bashCommand`, `bashReadFile`, `bashWriteFile`.
  *
- * Creates `bashCommand`, `bashReadFile`, and `bashWriteFile` handler blocks
- * that participate in the framework's block system (lifecycle hooks, items
- * log) rather than running as opaque AI SDK tools inside a generator.
- *
- * The blocks manage a per-session sandbox. On first access the sandbox is
- * auto-populated from the block's resource context: every
- * `ResourceCollectionRef` present on the unified `ctx.resources` registry
- * is mounted at its pattern prefix (e.g. `artifacts/**` at
- * `/workspace/artifacts/`, `skills/**` at `/workspace/skills/`). Writes
- * are routed back to the owning collection on flush based on longest
- * path-prefix match.
- *
- * Files written outside any mount's prefix, except for the conventional
- * scratch directory `./tmp/`, are dropped on flush with a console warning.
- *
- * @example
- * ```ts
- * import { createBashBlocks } from "@flow-state-dev/tools/bash";
- *
- * // Zero config — the just-bash emulator, mounting whatever collections are
- * // installed on the block.
- * const { bashCommand } = createBashBlocks();
- *
- * // The host shell is an explicit choice. Narrow the mounts explicitly too:
- * const { bashCommand } = createBashBlocks({
- *   provider: { type: "local" },
- *   collections: ["artifacts", { key: "skills", writable: false }],
- * });
- * ```
+ * The blocks share one sandbox per scope. On first use every mounted collection's entries
+ * are laid in at its pattern prefix (`artifacts/**` at `/workspace/artifacts/`). On flush,
+ * a file goes back to the collection with the longest matching prefix. Files outside every
+ * mount are dropped with a warning, except under the scratch directory `./tmp/`.
  */
 
 import { handler, sequencer, type utility } from "@flow-state-dev/core";
@@ -76,69 +51,49 @@ import { purgeOldRuns, stopMoatRun, writeFileWithinMoatMount } from "./adapters/
 // Types
 // ---------------------------------------------------------------------------
 
-/**
- * A collection selection entry. A bare string is shorthand for `{ key, writable: true }`.
- */
+/** A collection to mount. A bare string is shorthand for `{ key, writable: true }`. */
 export type BashCollectionSpec = string | { key: string; writable?: boolean };
 
 export interface CreateBashBlocksOptions {
   /**
-   * Explicit list of collections to mount. Each entry is either a key (string)
-   * or `{ key, writable }`. When provided, ONLY these collections are mounted
-   * and `exclude` is ignored.
-   *
-   * When omitted (the default), bash auto-discovers every collection present
-   * on the block's runtime resource context — any `ResourceCollectionRef` on
-   * `ctx.resources` is mounted at its pattern prefix.
+   * The collections to mount, and only these; `exclude` is then ignored. Omitted, every
+   * `ResourceCollectionRef` on `ctx.resources` is mounted.
    */
   collections?: BashCollectionSpec[];
 
-  /**
-   * Keys to skip during auto-discovery. Useful when you want "everything
-   * except X". Ignored when `collections` is set explicitly.
-   */
+  /** Keys to skip when `collections` is omitted. */
   exclude?: string[];
 
   /**
-   * Sandbox provider. Default: `{ type: "just-bash" }`, the in-process
-   * emulator. The host shell (`{ type: "local" }`) runs real commands on the
-   * host and is only ever an explicit choice.
+   * Sandbox provider. Default `{ type: "just-bash" }`, the in-process emulator;
+   * `{ type: "local" }` runs real commands on the host.
    */
   provider?: SandboxProvider;
 
   /**
-   * Virtual workspace root visible to the LLM. Defaults to `"/workspace"`
-   * for most providers; for the Vercel adapter the default is
-   * `"/vercel/sandbox/workspace"` because the sandbox's `vercel-sandbox`
-   * runtime user can't `mkdir` outside `/vercel/sandbox` (its home).
-   * `writeFiles` extracts tarballs at `/`, so any absolute path outside
-   * the user's home fails with `Cannot mkdir: Permission denied` at tar
-   * extraction time.
+   * Workspace root the model sees. Default `"/workspace"`, or `"/vercel/sandbox/workspace"` on
+   * Vercel, where a root outside `/vercel/sandbox` can't be written.
    */
   destination?: string;
 
   /**
-   * Extra resource state to stamp on each file written back to a collection.
-   * Receives the workspace-relative path (e.g. `artifacts/notes.md`).
-   *
-   * The workspace sets `path`, `hash`, and `updatedAt`. A value returned
-   * for one of those keys is ignored. Default: `() => ({})`.
+   * Extra resource state to stamp on each file written back to a collection, given its
+   * workspace-relative path. `path`, `hash` and `updatedAt` are set by the workspace and
+   * can't be overridden.
    */
   createState?: (relativePath: string) => ProjectedEntryExtra;
 
   /**
-   * How far the workspace's commands and its write tool reach: the level a
-   * coding harness is fed. `read-only` changes nothing; `contained` changes
-   * nothing outside `destination`; `full`, or unset, is as without a level.
-   * A provider that can't hold the level (`BASH_ACCESS`) runs no command,
-   * read or write: each call is refused with the reason. Default: unset.
+   * How far commands and the write tool reach. `read-only` changes nothing; `contained`
+   * changes nothing outside `destination`; `full`, or unset, sets no limit. With a provider
+   * that can't hold the level (`BASH_ACCESS`), every call is refused with the reason.
    */
   access?: HarnessAccess;
 
   /**
-   * Checks what a command printed for attempts to misuse the model that reads
-   * it (`utility.outsideTextCheck`), when the command runs `gh`, `curl` or
-   * `wget`: a guess, which a script or a saved file gets past. Unset: not checked.
+   * Checks the output of a command that runs `gh`, `curl` or `wget` for attempts to misuse
+   * the model reading it (`utility.outsideTextCheck`). A guess, which a script or a saved
+   * file gets past. Unset: not checked.
    */
   outsideText?: utility.OutsideTextCheck;
 }
@@ -181,12 +136,8 @@ const bashWriteFileInputSchema = z.object({
 
 const bashWriteFileOutputSchema = z.object({
   /**
-   * Whether the file reached its collection.
-   *
-   * The workspace write always lands — the workspace is the run's own. What
-   * can be refused is the durable half, when another run holds the entry or
-   * changed it underneath this one. Reporting that as success is how a model
-   * moves on believing an artifact was saved.
+   * Whether the file reached its collection. The workspace write always lands; the durable
+   * one is refused when another run holds the entry or changed it.
    */
   success: z.boolean(),
   /** Why the durable write was refused, or `null` when it was not. */
@@ -200,9 +151,9 @@ const bashWriteFileOutputSchema = z.object({
 /** A single mounted collection inside the bash workspace. */
 interface Mount {
   collection: ResourceCollectionRef<JsonObject>;
-  /** What the collection is durably — see `Mount.collectionId` in the projection. */
+  /** The collection's durable id; see `Mount.collectionId` in the projection. */
   collectionId: string;
-  /** Registered accessor key on ctx.resources. Used for logging/diagnostics. */
+  /** Accessor key on `ctx.resources`, for diagnostics. */
   key: string;
   /** Pattern prefix — the collection's natural path inside the workspace. */
   prefix: string;
@@ -220,51 +171,37 @@ interface SandboxEntry {
 }
 
 /**
- * Registry value: either a resolved entry or a pending-promise wrapper. The
- * pending wrapper closes a check-then-set race in `getOrCreate`: without it,
- * two concurrent callers for the same key both see a miss, both spawn a
- * sandbox, and the second `set` clobbers the first — leaking the original
- * (unreachable via `releaseBashSandbox`). Harmless for cheap adapters,
- * orphans whole containers under the MOAT adapter.
+ * A resolved entry, or a creation in flight. Without the pending form, two concurrent
+ * callers would each create a sandbox and leak one.
  */
 type RegistryValue = SandboxEntry | { pending: Promise<SandboxEntry> };
 
-// Module-level registry keyed by scope+scopeId. Entries are released eagerly
-// via `releaseBashSandbox`, typically wired through the bash mixin's
-// `cleanupBlock` into `defineFlow({ request: { hooks: { requestFinished: [cleanupBlock] } } })`, and otherwise
-// once no command has used them for `SANDBOX_IDLE_RELEASE_MS`.
+// Keyed by scope and identity. Entries go through `releaseBashSandbox`, usually from a
+// `requestFinished` hook, or after `SANDBOX_IDLE_RELEASE_MS` without a command.
 const registry = new Map<string, RegistryValue>();
 
 /**
- * How long a sandbox may go without a command before it is released on its
- * own. Releasing stops what the sandbox left running (a local sandbox's
- * background jobs, a MOAT container), so a flow that never wires cleanup
- * does not keep them forever.
+ * How long a sandbox may go without a command before it is released, which stops what it
+ * left running (background jobs, a MOAT container).
  */
 export const SANDBOX_IDLE_RELEASE_MS = 30 * 60 * 1000;
 
 /**
- * One idle timer per registry key, re-armed on every use. `finalStop` is set
- * when the sandbox's runtime outlives a release (a persisting MOAT container):
- * the timer then stays armed past an explicit release, and stops the runtime
- * itself when it fires.
+ * One idle timer per registry key, re-armed on every use. `finalStop` is set when the
+ * runtime outlives a release (a persisting MOAT container): the timer then stays armed
+ * past an explicit release and stops the runtime itself.
  */
 const idleTimers = new Map<
   string,
   { timer: ReturnType<typeof setTimeout>; finalStop: (() => Promise<void>) | null }
 >();
 
-/**
- * Commands running right now, per registry key. A command may run longer than
- * the idle window (`execTimeoutMs` is not capped by it), so while any runs the
- * idle timer does nothing; the command re-arms the clock when it finishes.
- */
+/** Commands running now, per registry key. The idle timer does nothing while one runs. */
 const runningCommands = new Map<string, number>();
 
 /**
- * Idle teardowns in progress, per registry key. Once a teardown is past its
- * check it cannot be called off, so a command returning to the key waits for
- * it and then starts fresh, rather than reconnecting to a runtime being stopped.
+ * Idle teardowns in progress, per registry key. A command returning to the key waits for
+ * one, then starts fresh, rather than reconnecting to a runtime being stopped.
  */
 const idleTeardowns = new Map<string, Promise<void>>();
 
@@ -302,38 +239,16 @@ function isPending(value: RegistryValue): value is { pending: Promise<SandboxEnt
 }
 
 /**
- * Per-session host dir backing the container's `/workspace`, mirroring
- * `local`'s layout — tenant prefix included, for the same reason: `sessionId`
- * comes off the request body, so without it two tenants naming one session
- * share a directory of files.
- */
-/**
- * The MOAT run name a workspace defaults to, derived from the same identity as
- * its directory.
+ * The MOAT run name a workspace defaults to. `resolveMoatSandbox` reconnects by name alone
+ * and `purgeOldRuns` spares a container by name, so both must use this one.
  *
- * One definition because it has two readers that must agree. `resolveMoatSandbox`
- * reconnects by run name ALONE, and `purgeOldRuns` is told which name to spare —
- * so a name computed one way for the sandbox and another for the purge leaves
- * the live container unprotected, eligible for oldest-first destruction while a
- * request is reconnecting to it.
- *
- * Built from a digest of the framed key, not from the path segments joined up.
- * A run name is one flat string with no separator to spare, so joining
- * components on `-` loses their boundaries: tenant `a-b` with session `c` and
- * tenant `a` with session `b-c` both spell `fsdev-a-b-c`, and reconnecting by
- * name alone hands the second principal the first's container. The digest is
- * over the same framed key the registry uses, so two identities that differ at
- * all differ here. The readable half is a convenience for whoever reads
- * `moat ls`; the digest is what makes the name mean one workspace.
+ * The digest is over the framed registry key. Joining the ids on `-` would give tenant `a-b`
+ * with session `c` and tenant `a` with session `b-c` the same container.
  */
 function defaultMoatRunName(identity: ScopePrincipal): string {
   const { key } = resolveScopeKey("session", identity);
   const digest = segmentDigest(key);
-  // `readableSegment`, not the folder encoder. That one ends in a digest of the
-  // session id alone, and truncating its output to fit a run name cut that
-  // digest off again — a hash computed and thrown away, and the wrong hash
-  // regardless: a container must be unique per (tenant, session), which only
-  // the digest below carries.
+  // `readableSegment` is only for whoever reads `moat ls`; the digest makes the name unique.
   return `fsdev-${readableSegment(identity.sessionId).slice(0, 20)}-${digest}`;
 }
 
@@ -342,38 +257,23 @@ function defaultMoatWorkspace(root: string, identity: ScopePrincipal): string {
 }
 
 /**
- * Provider-aware default for the virtual workspace root.
- *
- * Vercel Sandbox runs as the unprivileged `vercel-sandbox` user whose home
- * is `/vercel/sandbox`. The SDK's `writeFiles` extracts its tarball at `/`
- * (see `@vercel/sandbox`'s `Sandbox.writeFiles`), so any absolute path
- * outside the user's home triggers `tar: <dir>: Cannot mkdir: Permission
- * denied`. Anchor the workspace inside the home so tar's intermediate
- * `mkdir`s land somewhere the user owns. Subsequent shell commands run
- * with `cwd = /vercel/sandbox` so `cd /vercel/sandbox/workspace` works.
- *
- * Other providers default to `/workspace` to preserve the existing
- * convention.
+ * The default workspace root for a provider. Vercel Sandbox runs as a user whose home is
+ * `/vercel/sandbox`, and its `writeFiles` extracts at `/`, so a root outside that home fails
+ * with `Cannot mkdir: Permission denied`.
  */
 export function defaultDestinationFor(provider: SandboxProvider | undefined): string {
   if (provider?.type === "vercel") return "/vercel/sandbox/workspace";
   return "/workspace";
 }
 
-/**
- * The default MOAT run name. Exported for the test that pins two identities
- * against sharing one container; the derivation itself is internal.
- */
+/** The default MOAT run name, for tests. */
 export function resolveMoatRunNameForTest(
   identity: Pick<ScopePrincipal, "requestId" | "sessionId"> & Partial<ScopePrincipal>,
 ): string {
   return defaultMoatRunName(identity as ScopePrincipal);
 }
 
-/**
- * The registry key a scope resolves to. Exported for the test that pins two
- * different principals against sharing one live sandbox.
- */
+/** The registry key a scope resolves to, for tests. */
 export function resolveRegistryKeyForTest(
   scope: WorkspaceScope,
   identity: Pick<ScopePrincipal, "requestId" | "sessionId"> & Partial<ScopePrincipal>,
@@ -381,10 +281,7 @@ export function resolveRegistryKeyForTest(
   return resolveScopeKey(scope, identity as ScopePrincipal).key;
 }
 
-/**
- * The workspace directory a scope resolves to. Exported for the tests that pin
- * containment of caller-supplied ids; the resolution itself is internal.
- */
+/** The workspace directory a scope resolves to, for tests. */
 export function resolveWorkspaceCwdForTest(
   scope: WorkspaceScope,
   identity: Pick<ScopePrincipal, "requestId" | "sessionId"> & Partial<ScopePrincipal>,
@@ -394,55 +291,25 @@ export function resolveWorkspaceCwdForTest(
 }
 
 /**
- * The scope a provider actually works in.
- *
- * Only `local` takes a `scope`; every other provider gets one sandbox per
- * session. Read in three places — the registry key, the cold-path predicate,
- * and cleanup — and they have to agree: a cleanup that resolved a different
- * scope than the lookup did would release nothing and leak the sandbox.
+ * The scope a provider works in; only `local` takes one. The registry key, the cold check
+ * and cleanup must all read it here, or cleanup would miss the sandbox and leak it.
  */
 function effectiveScope(provider: SandboxProvider): WorkspaceScope {
   return provider.type === "local" ? (provider.scope ?? "session") : "session";
 }
 
-// BP-031.
 /**
- * The registry key a scope resolves to. Its folder comes from the same
- * components through `scopeFolder` (see `workspaceFolder`).
+ * The registry key a scope resolves to.
  *
- * Which identities namespace a scope is not a free choice — the framework
- * already answers it. `tenantId` "namespaces session storage … so two tenants
- * sharing a session id never share data", while "user and org scopes stay
- * shared across tenants by design" (`core`'s `ScopeIdentity`). So:
+ * `run` and `session` are namespaced by tenant: their ids arrive on the request body, so
+ * without it two tenants naming the same one would share a live sandbox. `user` and `org`
+ * are shared across tenants, so they are keyed on that identity alone; when it is absent
+ * they fall back to the session id, with its tenant.
  *
- * - `run` and `session` are namespaced by tenant. Their ids arrive on the
- *   request body — the action route validates only that they are strings — so
- *   without it two tenants naming the same one share a live sandbox and a
- *   directory of files.
- * - `user` and `org` are keyed on the identity they are named for, and nothing
- *   else. Adding the tenant, or the user to an org scope, would split the very
- *   sharing those scopes exist to provide.
- *
- * The fallback to `sessionId` when `userId`/`orgId` is absent takes the tenant
- * with it, because that id is caller-supplied again.
- *
- * Components are length-framed rather than delimiter-joined. Raw ids joined on
- * `:` collide — `(org "a", user "b:c", request "d")` and `(org "a:b", user
- * "c", request "d")` both spell `run:a:b:c:d` — and the collision is on the
- * REGISTRY key, so the second principal is handed the first's live sandbox
- * before its own directory is ever created.
- *
- * Tenant ABSENCE is framed too, rather than written as a value. A sentinel
- * like `"-"` is a tenant id the engine accepts — `extractTenantId` rejects
- * only the empty string and anything containing `":"` — so a request with no
- * tenant and a request whose tenant IS `"-"` would resolve to one key and one
- * directory. Presence is its own component in the key, and the directory uses
- * a segment the folder encoder can never emit (`scopeFolder` in workspace).
+ * Components are length-framed, because raw ids joined on `:` can collide. An absent tenant
+ * is framed too: any sentinel such as `"-"` is a valid tenant id.
  */
 function resolveScopeKey(scope: WorkspaceScope, identity: ScopePrincipal): { key: string } {
-  // The components come from core's own rule rather than a second copy of it
-  // here — the tenant boundary was wrong once already because two derivations
-  // of one identity drifted.
   return { key: frameComponents([scope, ...scopeComponents(coreScope(scope), identity)]) };
 }
 
@@ -451,16 +318,12 @@ function coreScope(scope: WorkspaceScope): ScopeName {
   return scope === "run" ? "request" : scope;
 }
 
-/** The folder a scope's files live in, under the app's data root: workspace's rule, so the path is written once. */
+/** The folder a scope's files live in, under the app's data root. */
 function workspaceFolder(root: string, scope: WorkspaceScope, identity: ScopePrincipal): string {
   return scopeFolder(root, coreScope(scope), identity);
 }
 
-/**
- * The data root the scope folders and the run ledger sit under: the one the
- * block's context carries, or, on a context no engine built, the engine's own
- * fallback (`defaultDataRoot`).
- */
+/** The context's data root, or the engine's own fallback on a context no engine built. */
 function dataRootOf(ctx: Pick<BlockContext, "dataRoot"> | undefined): string {
   return ctx?.dataRoot ?? defaultDataRoot(process.cwd());
 }
@@ -504,18 +367,14 @@ async function createScopedSandbox(
     cwd = workspaceFolder(root, effectiveScope(provider), identity);
   }
 
-  // MOAT defaults: per-session runName + workspace + persist=true.
-  // Workspace mirrors `local`'s layout. Persist avoids per-tool-call
-  // cold boots (~10–30s) and the apple-runtime mount race that
-  // surfaces as `ls` EPERM. `frameworkManaged` lets the resolver
-  // overwrite our own yaml freely.
+  // MOAT defaults: a run name and workspace per session, persisted to avoid a cold boot per
+  // tool call (~10–30s) and an apple-runtime mount race that makes `ls` fail with EPERM.
+  // `frameworkManaged` lets the resolver overwrite our own yaml.
   let frameworkManaged = false;
   if (provider.type === "moat") {
     const overrides: Partial<typeof provider> = {};
-    // Derived from the same identity as the workspace below. `resolveMoatSandbox`
-    // reconnects by run name alone, so a name built from the session id while
-    // the directory is tenant-namespaced attaches the second principal's
-    // projection to the first principal's live container.
+    // From the same identity as the workspace below: the resolver reconnects by name alone,
+    // so a name without the tenant would attach to another principal's container.
     if (!provider.runName) overrides.runName = defaultMoatRunName(identity);
     if (!provider.workspace) {
       overrides.workspace = defaultMoatWorkspace(root, identity);
@@ -541,17 +400,9 @@ async function createScopedSandbox(
 
 
 /**
- * Provider types whose sandbox is *not* immediately reachable on every
- * call — they need an explicit "ensure the sandbox is up" step before
- * the first command can run. `local` and `just-bash` are always
- * reachable (host filesystem or in-process WASM); `moat` and `vercel` need
- * to spin up a container or instance.
- *
- * Drives the block-factory decision: setup-needing providers compose
- * their blocks as `sequencer().tapIf(isCold, ensureSandbox).step(leaf)`
- * so the user sees status updates during the cold path. Other providers
- * return leaf handlers directly — no sequencer wrapper, no extra trace
- * node, no per-call probe.
+ * Whether the provider must bring a container or instance up before the first command. Its
+ * blocks then run a setup step on the cold path, which shows a status message; the others
+ * are plain handlers.
  */
 function providerNeedsSetup(provider: SandboxProvider): boolean {
   return (
@@ -566,12 +417,9 @@ function providerNeedsSetup(provider: SandboxProvider): boolean {
 
 
 /**
- * Hydrate: seed the scratch and mount directories, then lay every mount's
- * entries into the sandbox.
- *
- * The markers exist so `ls` is honest — `./tmp/` really is there — and so the
- * walk has a directory to look in when a collection is empty. The place
- * filters them back out of its listing, so they never reach a collection.
+ * Seed the scratch and mount directories, then lay every mount's entries into the sandbox.
+ * The markers keep an empty directory visible to `ls` and to the walk; the place filters
+ * them out, so they never reach a collection.
  */
 async function hydrate(entry: SandboxEntry, destination: string): Promise<void> {
   await seedWorkspaceMarkers(entry.sandbox, destination, entry.mounts);
@@ -585,28 +433,23 @@ async function flush(entry: SandboxEntry): Promise<void> {
 
 
 /**
- * Commit one file the write-file tool just wrote.
- *
- * Deliberately not a flush: the tool call names the one path that changed, and
- * a walk would both cost more and — with no baseline yet, on the bind-mount
- * fast path that never hydrated — read every pre-existing file as new.
+ * Commit one file the write tool just wrote, and return why it was refused, or `null`. Not a
+ * flush: on the bind-mount fast path, which never hydrated, a walk would read every existing
+ * file as new.
  */
 async function routeWrittenFile(
   entry: SandboxEntry,
   relativePath: string,
   content: string,
 ): Promise<string | null> {
-  // The model often supplies `./artifacts/foo.md` even though the schema says
-  // paths are workspace-relative. `isScratch` matches bare prefixes.
+  // The model often sends `./artifacts/foo.md`; `isScratch` matches bare prefixes.
   if (relativePath.startsWith("./")) relativePath = relativePath.slice(2);
   if (isScratch(relativePath)) return null;
   if (path.posix.basename(relativePath) === KEEP_MARKER) return null;
 
   const outcome = await entry.session.projection.put(relativePath, content);
   if (outcome === undefined) return null;
-  // Warned AND returned. The warning reaches a developer reading logs; the
-  // return reaches the model, which is the party that just asked for the write
-  // and would otherwise be told it succeeded.
+  // Returned as well as warned, so the model isn't told a refused write succeeded.
   const why = refusalReason(outcome);
   if (why !== null) console.warn(`[bash] ${why}`);
   return why;
@@ -618,13 +461,16 @@ async function routeWrittenFile(
 // ---------------------------------------------------------------------------
 
 /**
- * Creates bash handler blocks backed by a sandbox and synced with collections
- * auto-discovered from the block's resource context. Returns three blocks:
- * `bashCommand`, `bashReadFile`, `bashWriteFile`.
+ * Creates the `bashCommand`, `bashReadFile` and `bashWriteFile` handler blocks over one
+ * lazily created sandbox, synced with the block's mounted collections.
  *
- * The sandbox is created lazily per session and collections are mounted at
- * their pattern prefixes on first access. See the module docstring for the
- * full path layout and write-back rules.
+ * @throws {Error} when a `local` provider sets both `cwd` and `scope`.
+ *
+ * @example
+ *   const { bashCommand } = createBashBlocks({
+ *     provider: { type: "local" },
+ *     collections: ["artifacts", { key: "skills", writable: false }],
+ *   });
  */
 export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
   const {
@@ -637,15 +483,14 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
   } = options;
 
   assertScopeIsAchievable(provider);
-  // FIX-2997. A level the provider can't hold: every call is refused with this, before any sandbox is made.
+  // A level the provider can't hold: every call is refused, before any sandbox is made.
   const refusal = bashAccessRefusal(provider, access);
   const refuseUnheld = (): void => {
     if (refusal !== null) throw new Error(refusal);
   };
   /**
-   * Refuse the run's own write at `relative` under a level: any under
-   * `read-only`, one whose path leaves `destination` under `contained`. The
-   * sandbox keeps to the level for a symlink; this names the refusal.
+   * Refuse the write tool's own write: any under `read-only`, one that leaves `destination`
+   * under `contained`. The sandbox itself handles a symlink.
    */
   const refuseWrite = (relative: string): void => {
     if (access === "read-only") throw new Error(`This workspace is read-only, so the write to "${relative}" was refused.`);
@@ -657,17 +502,12 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     }
   };
 
-  // A `run` folder is the request's own: it goes when the request ends, and
-  // the sweep takes those of requests that died first, once per data root, on
-  // first use: the root is the block context's, which construction has none of.
+  // A `run` folder goes when its request ends. Folders of requests that died first are swept on
+  // first use, because the data root comes from the block context.
   const ownsRunFolders = keepsRunFolders(provider);
 
-  // A persisting MOAT container survives `stop()` (createScopedSandbox
-  // defaults `persist` on), so releasing the entry alone would leave it
-  // running; the idle release stops it by name. Only a container named per
-  // session, though: an explicit `runName` is one container every session
-  // shares, and one session going idle must not stop it under another. That
-  // container is left to its operator.
+  // A persisting MOAT container survives `stop()`, so the idle release stops it by name. Not
+  // one with an explicit `runName`: every session shares it, and its operator stops it.
   const outlivesRelease =
     provider.type === "moat" && provider.persist !== false && provider.runName === undefined;
   const stopPersistentMoatRun = (identity: ScopePrincipal, root: string): Promise<void> => {
@@ -689,10 +529,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     );
   }
 
-  /**
-   * Run `command` on the context's sandbox, counted as running for the idle
-   * clock, which restarts when it finishes (or fails).
-   */
+  /** Run `command` on the context's sandbox, counted as running for the idle clock. */
   async function runCommand<T>(ctx: BlockContext, command: () => Promise<T>): Promise<T> {
     const { key } = resolveScopeKey(effectiveScope(provider), principalFromContext(ctx));
     runningCommands.set(key, (runningCommands.get(key) ?? 0) + 1);
@@ -702,15 +539,14 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
       const left = (runningCommands.get(key) ?? 1) - 1;
       if (left > 0) runningCommands.set(key, left);
       else runningCommands.delete(key);
-      // Idle counts from when the command finished, not when it started.
+      // Idle counts from when the command finished.
       markUsed(ctx);
     }
   }
 
   async function getOrCreate(ctx: BlockContext): Promise<SandboxEntry> {
     refuseUnheld();
-    // Before any await, so an idle release cannot fire while this call is
-    // still setting the sandbox up.
+    // Before any await, so an idle release can't fire while the sandbox is being set up.
     markUsed(ctx);
     const identity = principalFromContext(ctx);
     const scope = effectiveScope(provider);
@@ -722,8 +558,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     if (existing) {
       entry = isPending(existing) ? await existing.pending : existing;
     } else {
-      // Install a pending placeholder *before* awaiting so concurrent callers
-      // for the same key share a single in-flight sandbox creation.
+      // Set before awaiting, so concurrent callers share one creation.
       const pending = (async () => {
         const root = dataRootOf(ctx);
         if (ownsRunFolders) {
@@ -762,23 +597,16 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
   const needsSetup = providerNeedsSetup(provider);
   const isHostMountProvider = provider.type === "moat";
 
-  // Cold-vs-warm predicate. Registry has no entry for this scope yet →
-  // the next call must boot/connect the sandbox. Cheap: just a Map.has.
+  // No registry entry yet: the next call must boot or connect the sandbox.
   const isCold = (_value: unknown, ctx: BlockContext): boolean => {
     const identity = principalFromContext(ctx as any);
     const scope = effectiveScope(provider);
     return !registry.has(resolveScopeKey(scope, identity).key);
   };
 
-  // Setup tap, gated by `tapIf(isCold, ...)` so it's invisible on
-  // warm paths. The status message covers the worst case (cold image
-  // build); reconnects complete fast enough that the user just sees a
-  // brief "Preparing…" before the leaf runs.
   const ensureSandbox = needsSetup
     ? handler({
-        // Provider type in the block name so the trace makes it obvious
-        // which sandbox a request is using (esp. helpful when diagnosing
-        // "did the selector pick vercel or fall back to just-bash?").
+        // The provider type is in the name so a trace shows which sandbox a request used.
         name: `bash-${provider.type}-ensure-sandbox`,
         inputSchema: z.any(),
         activeStatusMessage:
@@ -791,17 +619,14 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
       })
     : null;
 
-  // Background purge of stale framework-managed MOAT containers.
-  // Dispatched via `.sideChainIf(isCold, ...)` so it runs in parallel with
-  // the cold-boot ensureSandbox step and never appears on warm paths.
-  // Bounded by `DEFAULT_MAX_CONTAINERS` (50); excess oldest-first.
+  // Purges stale framework-managed MOAT containers beyond `DEFAULT_MAX_CONTAINERS`, oldest
+  // first, beside the cold boot.
   const purgeStaleContainers = provider.type === "moat"
     ? handler({
         name: "bash-purge-stale-containers",
         inputSchema: z.any(),
-        // Best-effort: a failed purge is logged, never thrown. A background
-        // step that throws fails a dispatched task's attempt, and housekeeping
-        // must not rerun a task whose work succeeded.
+        // Logged, never thrown: a background step that throws fails a dispatched task's attempt,
+        // whose work may have succeeded.
         execute: async (_input: unknown, ctx) => {
           try {
             const runName = provider.runName ?? defaultMoatRunName(principalFromContext(ctx));
@@ -823,18 +648,10 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
       })
     : null;
 
-  // -------------------------------------------------------------------
-  // Leaf handlers — the actual operations. Used directly for fast
-  // providers (`local`, `just-bash`, `custom`) and wrapped under a
-  // sequencer for setup-needing providers (MOAT, Vercel).
-  // -------------------------------------------------------------------
+  // Leaf handlers: used directly, or wrapped in a sequencer when the provider needs setup.
 
-  // The reach sentence is derived, not fixed. `scope` decides who else is
-  // inside this workspace and whether it outlives the request, and a model
-  // told "scoped to this session" under `scope: "run"` will leave work in the
-  // workspace for a later request that gets a different directory. The
-  // mixin's own prompt already names the scope; a block used directly
-  // would have contradicted it.
+  // Derived from `scope`: a model told "scoped to this session" under `run` would leave work
+  // for a later request that gets a different directory.
   const workspaceReach = ((): string => {
     switch (effectiveScope(provider)) {
       case "run":
@@ -857,9 +674,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     `files under ./${TMP_DIR}/ are scratch space and are never saved.`,
   ].join(" ");
 
-  // Auto-prepend `cd <destination> &&` so PWD is always the workspace
-  // root and the agent can use relative paths without knowing about
-  // `/workspace`. Quoting via shell-quote handles paths with spaces.
+  // So the model can use paths relative to the workspace root.
   const cdPrefix = `${shellQuote(["cd", destination])} && `;
 
   const bashCommandLeaf = handler({
@@ -904,10 +719,8 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     `files under ./${TMP_DIR}/ are scratch; files anywhere else are dropped.`,
   ].join(" ");
 
-  // bashWriteFile fast-path for bind-mount providers: write directly
-  // to host fs and route into the collection, without cold-booting
-  // the container. The mount source must be resolvable from provider
-  // config alone (no SandboxEntry required) — currently MOAT only.
+  // For a bind mount, write to the host filesystem directly instead of booting the container.
+  // The mount source must be resolvable from the provider config alone.
   const bashWriteFileHostFsLeaf = handler({
     name: "bash-write-file",
     description: bashWriteFileDescription,
@@ -931,20 +744,10 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
         );
       }
 
-      // Cold path: no sandbox has booted, so this handler is the first thing
-      // to touch the workspace. The bind mount means the host directory IS
-      // the place, so the projection gets a real one and hydrates over it —
-      // exactly what a `bashCommand` would have done first.
-      //
-      // Hydrating is not an optimisation, it is the correctness. A projection
-      // with no baseline cannot tell a file it is creating from one somebody
-      // else wrote, so every path the collection already holds comes back as
-      // a conflict and the write is refused — while the host file takes the
-      // edit anyway. The two then disagree, and the next hydrate lays the
-      // stale collection copy back over the run's work.
-      //
-      // It has to run BEFORE the host write, or it would overwrite the very
-      // file this call is here to save.
+      // Cold path: nothing has booted, and the host directory is the workspace. Hydrate over it
+      // before the host write. Without a baseline the projection would refuse every path the
+      // collection already holds as a conflict while the host file took the edit, and a later
+      // hydrate would overwrite that edit.
       const entry: SandboxEntry =
         liveEntry ??
         (await (async () => {
@@ -962,9 +765,8 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
           return cold;
         })());
 
-      // The host write runs outside the container, so it is held to the bind
-      // mount: a `..` path or a symlink planted from inside the container
-      // throws instead of reaching the developer's machine.
+      // Runs outside the container, so a `..` path or a symlink planted inside it throws instead
+      // of reaching the host.
       await writeFileWithinMoatMount(hostMountSource, destination, input.path, input.content);
       const refused = await routeWrittenFile(entry, input.path, input.content);
       return { success: refused === null, refused };
@@ -998,10 +800,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     };
   }
 
-  // Setup-needing providers: `tapIf(isCold, ...)` only emits the
-  // ensureSandbox node on the cold path. The purge sidechain (MOAT
-  // only) runs in parallel via `.sideChainIf(isCold, ...)` — fire-and-forget
-  // so it never blocks the leaf.
+  // The purge runs beside the setup and never blocks the leaf.
   const withColdSetup = <T extends { sideChainIf: any; tapIf: any }>(s: T): T => {
     const stepA = purgeStaleContainers
       ? s.sideChainIf(isCold, purgeStaleContainers)
@@ -1027,8 +826,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
     }),
   ).step(bashReadFileLeaf);
 
-  // MOAT can write to host-fs directly; Vercel needs the
-  // sandbox up first.
+  // MOAT writes to the host filesystem directly; Vercel needs the sandbox up first.
   const bashWriteFile = isHostMountProvider
     ? bashWriteFileHostFsLeaf
     : withColdSetup(
@@ -1043,12 +841,7 @@ export function createBashBlocks(options: CreateBashBlocksOptions = {}) {
   return { bashCommand, bashReadFile, bashWriteFile };
 }
 
-/**
- * Pre-sandbox host-mount source for MOAT's `bashWriteFile` host-fs
- * leaf — same dir the resolver will land at once the container boots.
- * Returns `undefined` for non-MOAT providers (caller goes through the
- * sandbox instead).
- */
+/** The host directory MOAT's container will mount, known before it boots. `undefined` for other providers. */
 function resolveHostMountSourceForWrite(
   provider: SandboxProvider,
   ctx: BlockContext,
@@ -1058,15 +851,8 @@ function resolveHostMountSourceForWrite(
 }
 
 /**
- * Refuse a provider that asks for isolation its own configuration cannot give.
- *
- * `scope` decides how many runs share a workspace; `cwd` fixes that workspace
- * to one directory. Set together, the directory wins and the scope becomes a
- * request that quietly went nowhere — every run still gets its own registry
- * entry and its own projection over the SAME files, each with an independent
- * baseline, so they read and flush over each other's half-finished work while
- * the configuration says they are isolated. No answer honours both, so this
- * refuses rather than picking one silently.
+ * Refuse a `local` provider that sets both `cwd` and `scope`: runs would share one directory
+ * while holding separate baselines over it, and overwrite each other's work.
  *
  * @throws {Error} naming both settings and the two ways out.
  */
@@ -1085,18 +871,11 @@ function assertScopeIsAchievable(provider: SandboxProvider): void {
 // ---------------------------------------------------------------------------
 
 /**
- * Release the bash sandbox associated with the given context, if any.
+ * Stop and release the sandbox of the given context, if any. `provider` must be the one
+ * passed to `createBashBlocks`. Errors are logged, never thrown.
  *
- * Resolves the same registry key the matching `createBashBlocks` call uses,
- * looks up the entry, calls `sandbox.stop?.()` (best-effort), and removes
- * it from the registry. Errors are logged, never thrown — `requestFinished`
- * fires after the response is on its way back to the client and a throw
- * here would only show up in server logs.
- *
- * A `run` workspace's folder is not removed here when the request has a
- * request-end hook: that hook removes it after the request's background work,
- * which may still use the folder after `requestFinished`. Only a context without
- * one (not built by the engine) has its folder removed here.
+ * A `run` workspace's folder is removed here only when the context has no request-end hook.
+ * That hook removes it after the request's background work, which may still use the folder.
  */
 export async function releaseBashSandbox(
   provider: SandboxProvider,
@@ -1106,22 +885,17 @@ export async function releaseBashSandbox(
   const scope = effectiveScope(provider);
   const { key: registryKey } = resolveScopeKey(scope, identity);
   await releaseNow(registryKey);
-  // Only when no request-end hook will remove the folder; see releaseRunFolder.
   if (keepsRunFolders(provider)) await releaseRunFolder(dataRootOf(ctx), identity);
 }
 
-/**
- * Whether this provider keeps a `run` folder the framework made, which then
- * goes when its request ends. A `cwd` the caller named is theirs to keep.
- */
+/** Whether this provider keeps a `run` folder the framework made. A `cwd` the caller named is theirs to keep. */
 function keepsRunFolders(provider: SandboxProvider): boolean {
   return provider.type === "local" && !provider.cwd && effectiveScope(provider) === "run";
 }
 
-/** Release `registryKey`'s entry now, and its idle clock unless the runtime outlives the release. */
+/** Release `registryKey`'s entry now, and its idle clock. */
 async function releaseNow(registryKey: string): Promise<void> {
-  // The idle clock goes with the entry, unless the runtime outlives the
-  // release — then it is still the only thing that will stop it.
+  // Kept when the runtime outlives the release: the clock is then all that will stop it.
   const idle = idleTimers.get(registryKey);
   if (idle && !idle.finalStop) {
     clearTimeout(idle.timer);
@@ -1130,18 +904,12 @@ async function releaseNow(registryKey: string): Promise<void> {
   await releaseEntry(registryKey);
 }
 
-/**
- * Remove `registryKey`'s entry and stop its sandbox — the one release path,
- * shared by `releaseBashSandbox` and the idle timer. Best-effort: errors are
- * logged, never thrown.
- */
+/** Remove `registryKey`'s entry and stop its sandbox. Errors are logged, never thrown. */
 async function releaseEntry(registryKey: string): Promise<void> {
   const value = registry.get(registryKey);
   if (!value) return;
 
-  // If creation is still in flight, wait for it before stopping — otherwise
-  // the in-flight resolver would re-`set` the entry after we deleted it,
-  // resurrecting a sandbox we just released.
+  // Wait for a creation in flight, or it would set the entry again after the delete.
   let entry: SandboxEntry;
   try {
     entry = isPending(value) ? await value.pending : value;

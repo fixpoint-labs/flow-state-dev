@@ -40,6 +40,7 @@ import {
   type WorkerMessageResourceState,
 } from "@flow-state-dev/workforce/browser";
 import { AppProvider } from "../src/app";
+import type { PluginAdds } from "../server/plugin-adds.ts";
 import type { AppConnection } from "../src/lib/files";
 
 /** A worker as the stand-in keeps it: what its roster entry says, flattened. */
@@ -91,11 +92,13 @@ export interface ScriptedOptions {
   /** The settings a worker's flow shows, by worker id, for one on a flow of its own. Default: the team's own flow's. */
   shownSettings?: Record<string, string[]>;
   /** The `userSession` each worker says, by worker id, in place of its own above. */
-  userSessions?: Record<string, "ongoing" | "as-needed">;
+  userSessions?: Record<string, RosterEntry["userSession"]>;
   /** The plugin each worker came with, by worker id, as the lab's context says it. Default none. */
   plugins?: Record<string, string>;
   /** Each plugin's icon, by plugin name. Default none. */
   pluginIcons?: Record<string, string>;
+  /** What each plugin adds to the rail, by plugin name. Default none. */
+  pluginAdds?: PluginAdds;
   /** Every read of a conversation's items fails, as a server that can't read the session's history does. */
   historyUnreadable?: boolean;
 }
@@ -655,6 +658,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     },
     context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: options.delegates ?? { [LEAD]: "all" as const }, plugins: options.plugins ?? {} }),
     icons: () => options.pluginIcons ?? {},
+    adds: () => options.pluginAdds ?? {},
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },
@@ -871,7 +875,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     const path = new URL(url, "http://x").pathname;
     // The UI slots' fills view: the sidebar's tabs, items and sheets, as `ui-fills.ts` stands them in.
     if (path.endsWith("/app-ui/views/fills")) return json({ output: listedFills((JSON.parse(String(init?.body)) as { input: { slot: string } }).input.slot), topics: [] });
-    const plugin = pluginViewAt(path);
+    const plugin = await pluginViewAt(path, () => (JSON.parse(String(init?.body)) as { input: unknown }).input);
     if (plugin !== undefined) return json({ output: plugin, topics: [] });
     const blob = /\/api\/flows\/blobs\/([^/]+)$/.exec(path);
     if (blob !== null) {

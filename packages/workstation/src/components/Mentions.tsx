@@ -1,8 +1,10 @@
 /**
- * Who an `@` in the message box offers, where several answer: the names that start with what is typed
- * after it, picked with the arrows and Enter or Tab, or a click. Esc puts the list away.
+ * What an `@` in the message box offers: where several answer, them; in a conversation with one
+ * teammate, the other teammates and the items plugins offer. Picked with the arrows and Enter or Tab,
+ * or a click. Esc puts the list away. A name goes in as words; an item's text is attached too.
  */
 import { useId, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useFoundItems, type MentionedItem } from "../lib/mentions";
 import { cn } from "../lib/utils";
 
 /** Someone who can be named, with what is drawn before the name. */
@@ -11,36 +13,74 @@ export interface Mentioned {
   readonly name: string;
   readonly face?: ReactNode;
 }
+interface Offer extends Mentioned {
+  readonly item?: MentionedItem;
+}
 
 /** The word after the `@` the cursor is at the end of. */
-const typedAfterAt = (before: string): string | undefined => /(?:^|[\s(])@([^@\n]{0,40})$/.exec(before)?.[1];
+const typedAfterAt = (before: string): string | undefined => /(?:^|[\s(])@((?:[^@\s][^@\n]{0,39})?)$/.exec(before)?.[1];
 
-/** The list for `box`, and what the box hands it. Offers nobody while `people` is absent. */
-export function useMentions(people: readonly Mentioned[] | undefined, box: RefObject<HTMLTextAreaElement | null>, text: string, setText: (text: string) => void) {
+/** The list for `box`, and what the box hands it. Offers `people` alone when they are given, else `teammates` and plugins' items; `attach` takes an item picked (no items without it), and `attached` are the titles of those the box has. */
+export function useMentions(
+  { people, teammates = [], attached, attach }: { people?: readonly Mentioned[]; teammates?: readonly Mentioned[]; attached: readonly string[]; attach?: (item: MentionedItem) => void },
+  box: RefObject<HTMLTextAreaElement | null>,
+  text: string,
+  setText: (text: string) => void,
+) {
   const list = useId();
-  const [word, setWord] = useState<string>();
-  const [at, setAt] = useState(0);
+  const [typedWord, setWord] = useState<string>();
+  const [at, setAt] = useState<string>();
+  const named = people ?? teammates;
+  // What follows a whole name is the rest of the line, unless a longer title goes on as it does.
+  const whole = typedWord === undefined ? [] : [...named.map(({ name }) => name), ...attached].filter((name) => typedWord.toLowerCase().startsWith(`${name.toLowerCase()} `));
+  const word = whole.some((name) => name.length === typedWord?.trimEnd().length) ? undefined : typedWord;
   const typed = word?.toLowerCase();
-  const offers = typed === undefined ? [] : (people ?? []).filter(({ name }) => name.toLowerCase().startsWith(typed) && name.toLowerCase() !== typed);
+  const found = useFoundItems(people === undefined && attach !== undefined ? word : undefined);
+  const who: Offer[] = typed === undefined ? [] : named.filter(({ name }) => name.toLowerCase().startsWith(typed) && name.toLowerCase() !== typed);
+  const groups = [
+    { key: "people", title: people === undefined ? "Teammates" : undefined, offers: who },
+    ...found.map(({ key, title, items }) => ({ key, title, offers: items.filter(({ source }) => whole.length === 0 || source.title.toLowerCase().startsWith(typed!)).map((item): Offer => ({ id: `${key}/${item.source.item}`, name: item.source.title, item })) })),
+  ].filter(({ offers }) => offers.length > 0);
+  const offers = groups.flatMap((group) => group.offers);
   const open = offers.length > 0;
-  const active = Math.min(at, offers.length - 1);
+  // By id, so a group that arrives late doesn't move the pick.
+  const active = Math.max(0, offers.findIndex(({ id }) => id === at));
   const look = () => {
-    if (people === undefined || box.current === null) return;
+    if (box.current === null) return;
     const { value, selectionStart, selectionEnd } = box.current;
     const next = selectionStart === selectionEnd ? typedAfterAt(value.slice(0, selectionStart)) : undefined;
-    if (next !== word) setAt(0);
+    if (next !== typedWord) setAt(undefined);
     setWord(next);
   };
-  const take = (name: string) => {
+  const take = ({ name, item }: Offer) => {
     const field = box.current!;
     const end = field.selectionStart;
     const start = end - (word?.length ?? 0);
     setText(`${text.slice(0, start)}${name} ${text.slice(end).replace(/^ /, "")}`);
     setWord(undefined);
+    if (item !== undefined) attach?.(item);
     requestAnimationFrame(() => {
       field.focus();
       field.setSelectionRange(start + name.length + 1, start + name.length + 1);
     });
+  };
+  const option = (one: Offer) => {
+    const i = offers.indexOf(one);
+    return (
+      <li
+        key={one.id}
+        id={`${list}-${i}`}
+        role="option"
+        aria-selected={i === active}
+        // The box keeps the focus, so a press must not take it.
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => take(one)}
+        className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent", i === active && "bg-accent")}
+      >
+        {one.face}
+        <span className="truncate">{one.name}</span>
+      </li>
+    );
   };
   return {
     look,
@@ -49,10 +89,10 @@ export function useMentions(people: readonly Mentioned[] | undefined, box: RefOb
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>): boolean => {
       if (!open || event.nativeEvent.isComposing || event.shiftKey) return false;
       const moves: Record<string, () => void> = {
-        ArrowDown: () => setAt((active + 1) % offers.length),
-        ArrowUp: () => setAt((active + offers.length - 1) % offers.length),
-        Enter: () => take(offers[active]!.name),
-        Tab: () => take(offers[active]!.name),
+        ArrowDown: () => setAt(offers[(active + 1) % offers.length]!.id),
+        ArrowUp: () => setAt(offers[(active + offers.length - 1) % offers.length]!.id),
+        Enter: () => take(offers[active]!),
+        Tab: () => take(offers[active]!),
         Escape: () => setWord(undefined),
       };
       const move = moves[event.key];
@@ -62,8 +102,9 @@ export function useMentions(people: readonly Mentioned[] | undefined, box: RefOb
       move();
       return true;
     },
-    box:
-      people === undefined
+    box: {
+      // With nothing an `@` could offer, it is a plain text box.
+      ...(named.length === 0 && attach === undefined
         ? {}
         : ({
             role: "combobox",
@@ -71,26 +112,26 @@ export function useMentions(people: readonly Mentioned[] | undefined, box: RefOb
             "aria-expanded": open,
             "aria-controls": open ? list : undefined,
             "aria-activedescendant": open ? `${list}-${active}` : undefined,
-            onSelect: look,
-            onBlur: () => setWord(undefined),
-          } as const),
+          } as const)),
+      onSelect: look,
+      onBlur: () => setWord(undefined),
+    },
     list: open ? (
-      <ul id={list} role="listbox" aria-label="Who to name" className="absolute bottom-full left-2 z-10 mb-1 max-h-60 min-w-48 overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)">
-        {offers.map((one, i) => (
-          <li
-            key={one.id}
-            id={`${list}-${i}`}
-            role="option"
-            aria-selected={i === active}
-            // The box keeps the focus, so a press must not take it.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => take(one.name)}
-            className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent", i === active && "bg-accent")}
-          >
-            {one.face}
-            {one.name}
-          </li>
-        ))}
+      <ul id={list} role="listbox" aria-label={people === undefined ? "What to mention" : "Who to name"} className="absolute bottom-full left-2 z-10 mb-1 max-h-60 max-w-[calc(100%-1rem)] min-w-48 overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)">
+        {groups.map(({ key, title, offers: some }) =>
+          title === undefined ? (
+            some.map(option)
+          ) : (
+            <li key={key} role="presentation">
+              <p id={`${list}-in-${key}`} className="px-2 pt-1.5 pb-0.5 text-xs text-text-3">
+                {title}
+              </p>
+              <ul role="group" aria-labelledby={`${list}-in-${key}`}>
+                {some.map(option)}
+              </ul>
+            </li>
+          ),
+        )}
       </ul>
     ) : null,
   };

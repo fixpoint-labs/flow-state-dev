@@ -88,11 +88,13 @@ export interface LandTarget {
    */
   readonly baseCommit?: string | null;
   /**
-   * The pull requests known to be the run's own, by `pullRequestKey`. Read
-   * only when the run's branch is gone and the branch its checkout is on is
-   * pushed instead: a pull request open from that branch that isn't one of
-   * these may be someone else's, so nothing is pushed and the landing is
-   * refused `foreign-pull-request`. Absent: none is.
+   * The pull requests known to be the run's own, by `pullRequestKey`. When
+   * the run's branch is gone and the branch its checkout is on is pushed
+   * instead, a pull request open from that branch that isn't one of these may
+   * be someone else's, so nothing is pushed and the landing is refused
+   * `foreign-pull-request`. And one open from the run's branch into a branch
+   * other than its base (stacked on another pull request) is the run's only
+   * when it is one of these. Absent: none is.
    */
   readonly ownPullRequests?: readonly string[] | null;
   /**
@@ -311,10 +313,11 @@ export async function existingPullRequest(
     const judged = checkRemoteShape(remote.url);
     // A base gone with no default to fall back on throws `base-gone`: it can't be told where a pull request would be.
     const base = "reason" in judged ? remote.base : (await baseOnRemote(host, remote, judged, left)).base;
-    const own = await openPullRequestOf(gh, branch, base, left());
+    // One the run stacked on another's branch is into that branch: found as one of the run's own.
+    const own = await openPullRequestOf(gh, branch, base, left(), target.ownPullRequests);
     // A run that switched to a branch it named may have opened its pull request from there (FIX-3021).
     const switched = own === undefined ? catchUp?.head : undefined;
-    const beside = switched === undefined ? undefined : await openPullRequestOf(gh, switched, base, left());
+    const beside = switched === undefined ? undefined : await openPullRequestOf(gh, switched, base, left(), target.ownPullRequests);
     const open = own ?? beside;
     const ref = open === undefined ? null : pullRequestRefFromUrl(open.url);
     if (open === undefined || ref === null) return null;
@@ -1275,17 +1278,123 @@ const OPEN_PULL_REQUESTS_READ = 20;
  * The open pull request from `branch` in the repository itself into `base`,
  * or `undefined`; throws when GitHub can't be asked. `--head` matches the
  * branch's name in any fork, and a branch can be open into several bases, so
- * a pull request from a fork (`isCrossRepository`) or into another base is
- * not this run's. A field gh doesn't give is not held against it.
+ * a pull request from a fork (`isCrossRepository`) is never this run's, and
+ * one into another base is only when it is among `own` (`LandTarget.ownPullRequests`):
+ * the run's pull request stacked on another's branch (see {@link stackedOn}),
+ * which wins over one into `base` ({@link pickOpen}). A field gh doesn't
+ * give is not held against it.
  */
-async function openPullRequestOf(gh: GhCall, branch: string, base: string, timeoutMs: number): Promise<{ url: string; head?: string } | undefined> {
-  const ours = (await openPullRequestsFrom(gh, branch, timeoutMs)).open.find(
-    (pr) => typeof pr.baseRefName !== "string" || pr.baseRefName === base,
-  );
+async function openPullRequestOf(
+  gh: GhCall,
+  branch: string,
+  base: string,
+  timeoutMs: number,
+  own?: readonly string[] | null,
+): Promise<OpenPullRequest | undefined> {
+  return pickOpen((await openPullRequestsFrom(gh, branch, timeoutMs)).open, base, own);
+}
+
+/** An open pull request as {@link openPullRequestOf} answers it: its link, its base and its head commit, as far as gh gave them. */
+type OpenPullRequest = { url: string; base?: string; head?: string };
+
+/**
+ * Of the pull requests open from one branch, the run's: one of `own` first
+ * (a stacked one is into another branch, and wins over any into `base`), else
+ * one into `base`, else, with `anyBase`, any: just before opening one, a pull
+ * request already open from the run's branch is never doubled. `undefined`
+ * when none is.
+ */
+function pickOpen(
+  open: ReadonlyArray<{ url: string; baseRefName?: unknown; headRefOid?: unknown }>,
+  base: string,
+  own?: readonly string[] | null,
+  options: { readonly anyBase?: boolean } = {},
+): OpenPullRequest | undefined {
+  const ours =
+    open.find((pr) => {
+      const ref = pullRequestRefFromUrl(pr.url);
+      return ref !== null && (own ?? []).includes(pullRequestKey(ref));
+    }) ??
+    open.find((pr) => typeof pr.baseRefName !== "string" || pr.baseRefName === base) ??
+    (options.anyBase === true ? open[0] : undefined);
   if (ours === undefined) return undefined;
   // Only a full commit id is compared: anything else is no head at all.
   const head = typeof ours.headRefOid === "string" && /^[0-9a-f]{40}$/.test(ours.headRefOid) ? ours.headRefOid : undefined;
-  return { url: ours.url, ...(head === undefined ? {} : { head }) };
+  return { url: ours.url, ...(typeof ours.baseRefName === "string" ? { base: ours.baseRefName } : {}), ...(head === undefined ? {} : { head }) };
+}
+
+/** How many open pull requests are read to find the one a run's branch builds on. */
+const STACK_CANDIDATES_READ = 200;
+
+/** What {@link stackedOn} found: the pull request a run's work builds on, none, or why it couldn't tell. */
+type Stack = { readonly on: { number: number; url: string; branch: string } } | { readonly none: true } | { readonly unknown: string };
+
+/**
+ * The open pull request a run's branch builds on, when it builds on one: of
+ * those open from the repository itself, into any base, the one whose head
+ * the branch's tip holds and `baseCommit` (where the run was cut) lacks, the
+ * nearest when several are. A head that moved on since the run took it
+ * counts too, when the branch's remote-tracking ref (`refs/remotes/<remote>/<branch>`,
+ * what the run fetched) is still such a commit: the run built on an earlier
+ * tip of that branch. Commits merely shared with a pull request's branch
+ * don't: a sibling cut from the same branch shares them too.
+ *
+ * The run's pull request then goes into that one's branch, so its diff holds
+ * only the run's own work and it merges after it. `none` when none is, or two
+ * are unrelated: the pull request goes into its base. `unknown` when GitHub
+ * or git couldn't be asked: it goes into its base, and the caller says so.
+ */
+async function stackedOn(
+  git: Git,
+  cwd: string,
+  gh: GhCall,
+  place: { readonly branch: string; readonly tip: string; readonly baseCommit: string; readonly remoteName: string },
+  timeoutMs: number,
+): Promise<Stack> {
+  let listed: unknown;
+  let ahead: Set<string>;
+  try {
+    const { stdout } = await run(
+      gh.gh,
+      [
+        "pr", "list", ...gh.where, "--state", "open",
+        "--json", "number,url,headRefName,headRefOid,isCrossRepository", "--limit", String(STACK_CANDIDATES_READ),
+      ],
+      { cwd: gh.ghDir, timeoutMs, env: gh.ghEnv, pass: gh.pass, gitCredentials: true },
+    );
+    listed = JSON.parse(stdout || "[]");
+    // Every commit the tip holds that the cut doesn't, read once: each candidate is a lookup in it.
+    ahead = new Set((await git(cwd, ["rev-list", place.tip, `^${place.baseCommit}`])).split("\n").filter(Boolean));
+  } catch (error) {
+    return { unknown: firstLine(error) ?? "gh gave no reason" };
+  }
+  const built: Array<{ number: number; url: string; branch: string; at: string }> = [];
+  for (const pr of (Array.isArray(listed) ? listed : []) as Array<Record<string, unknown>>) {
+    const { number, url, headRefName: branch, headRefOid: head } = pr;
+    if (typeof number !== "number" || typeof url !== "string" || typeof branch !== "string" || typeof head !== "string") continue;
+    if (pr.isCrossRepository === true || branch === place.branch) continue;
+    if (ahead.has(head)) {
+      built.push({ number, url, branch, at: head });
+      continue;
+    }
+    // The head moved on since the run fetched the branch: the tip it fetched is what it built on.
+    const fetched = await commitAt(git, cwd, `refs/remotes/${place.remoteName}/${branch}`);
+    if (fetched !== undefined && ahead.has(fetched)) built.push({ number, url, branch, at: fetched });
+  }
+  // The nearest: the one every other is under. Two side by side name no one base.
+  const nearest = [];
+  for (const pr of built) {
+    let under = true;
+    for (const other of built) {
+      if (other !== pr && !(await isAncestor(git, cwd, other.at, pr.at).catch(() => false))) {
+        under = false;
+        break;
+      }
+    }
+    if (under) nearest.push(pr);
+  }
+  const top = nearest[0];
+  return top === undefined ? { none: true } : { on: { number: top.number, url: top.url, branch: top.branch } };
 }
 
 /** How `gh` is run: its binary, its own empty directory and environment, its `--repo`, and the names it may see. */
@@ -1437,14 +1546,14 @@ async function pushAndOpen(
   gh: GhCall & { repo: string },
   onlyNew?: string,
 ): Promise<Landed> {
-  const landedAt = (url: string, existing = false): Landed => {
+  const landedAt = (url: string, existing = false, base = remote.base): Landed => {
     const ref = pullRequestRefFromUrl(url)!;
     return {
       kind: "pull-request",
       url,
       number: ref.number,
       branch: target.branch,
-      base: remote.base,
+      base,
       remote: redactRemote(remote.url),
       ...(baseGone !== undefined ? { baseGone } : {}),
       ...(existing ? { existing: true } : {}),
@@ -1464,9 +1573,12 @@ async function pushAndOpen(
   // answer: the push and the list after it go on as before.
   // A landing that may only go onto that pull request (`onlyExisting`) stops
   // here when it is gone, or can't be found: it pushes nothing and opens none.
-  let already: string | undefined;
+  // Listed once here and read again below, unless this ask fails.
+  let listed: Awaited<ReturnType<typeof openPullRequestsFrom>>["open"] | undefined;
+  let already: OpenPullRequest | undefined;
   try {
-    already = (await openPullRequestOf(gh, target.branch, remote.base, left()))?.url;
+    listed = (await openPullRequestsFrom(gh, target.branch, left())).open;
+    already = pickOpen(listed, remote.base, target.ownPullRequests);
   } catch (error) {
     if (request.onlyExisting === true) {
       throw new WorkspaceRefusedError(
@@ -1475,13 +1587,13 @@ async function pushAndOpen(
       );
     }
   }
-  if (already !== undefined && pullRequestRefFromUrl(already) !== null) {
+  if (already !== undefined && pullRequestRefFromUrl(already.url) !== null) {
     try {
       await push(git, host, target, remote, judged, gh.repo, left);
     } catch (error) {
       if (!(await remoteHolds(git, host, target, judged, left))) throw error;
     }
-    return landedAt(already, true);
+    return landedAt(already.url, true, already.base ?? remote.base);
   }
   if (request.onlyExisting === true) {
     throw new WorkspaceRefusedError(
@@ -1493,19 +1605,40 @@ async function pushAndOpen(
 
   // `owner:branch` on GitHub's side.
   const head = `${gh.repo.split("/")[1]}:${target.branch}`;
-  // A try after one that pushed and opened it, but failed to record it: the open one, not a second.
-  let url: string | undefined;
+  // Work built on another open pull request's branch is stacked on it: into that branch, not the base.
+  const stack: Stack =
+    target.baseCommit == null
+      ? { none: true }
+      : await stackedOn(
+          git,
+          target.cwd,
+          gh,
+          { branch: target.branch, tip: target.checkedCommit ?? `refs/heads/${target.branch}`, baseCommit: target.baseCommit, remoteName: remote.remoteName },
+          left(),
+        );
+  const into = "on" in stack ? stack.on.branch : remote.base;
+  // A try after one that pushed and opened it, but failed to record it: the open one, not a second,
+  // into whatever base it went (the one it stacked on may have closed since).
+  let open: typeof listed;
   try {
-    url = (await openPullRequestOf(gh, target.branch, remote.base, left()))?.url;
+    open = listed ?? (await openPullRequestsFrom(gh, target.branch, left())).open;
   } catch (error) {
     throw failed("asking GitHub for its open pull request", error);
   }
+  let found = pickOpen(open, into, target.ownPullRequests, { anyBase: true });
+  let url = found?.url;
   let createFailure: unknown;
   if (url === undefined) {
+    const body =
+      "on" in stack
+        ? `${request.body}\n\nStacked on #${stack.on.number} (${stack.on.branch}): merge it after #${stack.on.number}.`
+        : "unknown" in stack
+          ? `${request.body}\n\nWhether this builds on another open pull request couldn't be told (${stack.unknown}), so it asks to merge into ${into}. Check its base.`
+          : request.body;
     try {
       const { stdout } = await run(
         gh.gh,
-        ["pr", "create", ...gh.where, "--head", head, "--base", remote.base, "--title", request.title, "--body", request.body],
+        ["pr", "create", ...gh.where, "--head", head, "--base", into, "--title", request.title, "--body", body],
         { cwd: gh.ghDir, timeoutMs: left(), env: gh.ghEnv, pass: gh.pass, gitCredentials: true },
       );
       url = stdout.trim().split("\n").reverse().find((line) => pullRequestRefFromUrl(line.trim()) !== null)?.trim();
@@ -1515,14 +1648,19 @@ async function pushAndOpen(
     // `gh pr create` can open the pull request and still fail or print no link (a reviewer or label it couldn't
     // add, a dropped connection). The branch was just pushed, so the one open from it is the landing: reported
     // failed, nothing would record or follow it, and its reviews and failing checks would reach no task.
+    // Into whatever base it asked for: a stacked one is into another pull request's branch.
     if (url === undefined || pullRequestRefFromUrl(url) === null) {
-      url = await openPullRequestOf(gh, target.branch, remote.base, left()).then((open) => open?.url, () => undefined);
+      found = await openPullRequestsFrom(gh, target.branch, left()).then(
+        (listed) => pickOpen(listed.open, into, target.ownPullRequests, { anyBase: true }),
+        () => undefined,
+      );
+      url = found?.url;
     }
   }
   if (url === undefined || pullRequestRefFromUrl(url) === null) {
     throw failed("opening its pull request", createFailure ?? new Error("gh printed no pull request link"));
   }
-  return landedAt(url);
+  return landedAt(url, false, found?.base ?? into);
 }
 
 /** Push the branch's tip to the pinned remote, never forced. */

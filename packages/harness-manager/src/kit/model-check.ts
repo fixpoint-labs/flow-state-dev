@@ -19,6 +19,7 @@
  * vendor's default never reaches the task.
  */
 import { deepEqual, withTimeout, errorText } from "@flow-state-dev/core/helpers";
+import { untilAborted } from "@flow-state-dev/core/internal";
 import { harnessModelLabel, type Harness, type HarnessModel, type HarnessModelInfo, type HarnessModelList } from "@flow-state-dev/core/harness";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 
@@ -52,7 +53,7 @@ function listsModel(listed: readonly HarnessModelInfo[], model: HarnessModel): b
 /** `harness`'s model list, waited for a bounded time and never thrown: a list that fails says why. */
 export function readModels(harness: Harness, signal?: AbortSignal): Promise<HarnessModelList> {
   if (harness.models === undefined) return Promise.resolve({ status: "failed", reason: `harness ${harness.id} lists no models` });
-  return untilStopped(withTimeout(harness.models(signal === undefined ? undefined : { signal }), NETWORK_CALL_TIMEOUT_MS, `${harness.id}'s model list`), signal).catch(
+  return untilAborted(withTimeout(harness.models(signal === undefined ? undefined : { signal }), NETWORK_CALL_TIMEOUT_MS, `${harness.id}'s model list`), signal).catch(
     (error: unknown) => {
       // A caller stopped while it waited: the stop, not the list, ended it.
       signal?.throwIfAborted();
@@ -76,20 +77,6 @@ export async function unlistedModel(harness: Harness, model: HarnessModel): Prom
 export interface CheckedModel {
   readonly model: HarnessModel | null;
   readonly refused: string | null;
-}
-
-/** Wait for `work`, or reject with the stop's reason the moment `signal` stops: a list that ignores it never holds a claim. */
-function untilStopped<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) return work;
-  return new Promise<T>((resolve, reject) => {
-    if (signal.aborted) return reject(signal.reason);
-    const stopped = () => reject(signal.reason);
-    signal.addEventListener("abort", stopped, { once: true });
-    work.then(
-      (value) => (signal.removeEventListener("abort", stopped), resolve(value)),
-      (error: unknown) => (signal.removeEventListener("abort", stopped), reject(error)),
-    );
-  });
 }
 
 /**

@@ -13,7 +13,7 @@ import type { ComponentType, ReactNode } from "react";
 export interface WorkstationLinks {
   /** Open a sheet of the `sheets` slot by its key, for one `item` or none. From a sheet, it takes that sheet's place. */
   readonly openSheet: (key: string, item?: string) => void;
-  /** Open a teammate, on the conversation of theirs that Workstation picks, closing the sheet that is open. An id the teammates list doesn't show opens nothing. `at` names one of the tabs over their conversation, by its key in the `contentTabs` slot, and what to open there; the conversation's own is `"conversation"`. Without it, they open on the tab last open there, or their first. */
+  /** Open a teammate, on the conversation of theirs that Workstation picks, closing the sheet that is open. A plugin's teammate that is on neither list (`userSession: none`) opens its plugin's first page instead, and any other id the list doesn't show opens nothing. `at` names one of the tabs over their conversation, by its key in the `contentTabs` slot, and what to open there; the conversation's own is `"conversation"`. Without it, they open on the tab last open there, or their first. */
   readonly openTeammate: (workerId: string, at?: { readonly tab: string; readonly item?: string }) => void;
   /** Open a task over the conversation: `sessionId` is the conversation that filed it, `taskId` its id there. From a sheet, it takes that sheet's place. */
   readonly openTask: (task: { readonly sessionId: string; readonly taskId: string }) => void;

@@ -83,6 +83,7 @@ import { z } from "zod";
 import { WORKER_TASK_ENTRY } from "./worker-task-entry";
 import { doorTask, RESPOND_ACTION } from "./worker-door";
 import { markUserTurnFill } from "./standing-rules/user-turn";
+import { ROUTINES_MARK, ROUTINES_MIXIN } from "./routines/keys";
 import { declareBuiltInRoles } from "./worker-roles";
 import { routedLinesStateSchema, routedTaskHistory } from "./coordinator/routed-brief";
 import { messageBoardHistory, onMessageBoard } from "./messages/message-board";
@@ -911,7 +912,7 @@ export function defineAgentWorkerFlow(given: AgentWorkerFlowOptions = {}) {
   const turn = agentWorkerTurn(given, given.workerFlow === undefined ? AGENT_TURN : { ...AGENT_TURN, kind: given.workerFlow });
   const { options, settings, inputSchema, run, bound, mintProblems, board, compact } = turn;
   const installation = options.installation;
-  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board, compact, given.workerFlow ?? AGENT_FLOW);
+  return defineAgentFlowAround(options, settings, inputSchema, run, bound, mintProblems, installation, board, compact, given.workerFlow ?? AGENT_FLOW, turn.keepsRoutines);
 }
 
 /**
@@ -985,6 +986,8 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
   // flow installs it. See the function's note: without this a tool that
   // declares a store is advertised with nothing behind it.
   const catalogResources = catalogDeclaredResources(catalog, workerMixinCatalog);
+  // FIX-3540: whether every worker on this turn keeps routines, marked on the flows' door for the roster.
+  const keepsRoutines = workerMixinCatalog.get(ROUTINES_MIXIN.name)?.activeForFlow.has(ROUTINES_MIXIN.preset) === true;
   const settings = settingsSchema({ ...options, catalog }, workerMixinCatalog);
   /**
    * The settings this turn runs with: the configuration of the worker the
@@ -1553,7 +1556,7 @@ export function agentWorkerTurn(given: AgentWorkerFlowOptions = {}, share: Agent
     return problems.length > 0 ? problems.join(" ") : undefined;
   };
 
-  return { options, settings, inputSchema, run, bound, mintProblems, answerNames, board, historySummarized, compact };
+  return { options, settings, inputSchema, run, bound, mintProblems, answerNames, board, historySummarized, compact, keepsRoutines };
 }
 
 /** What a flow on an installation declares to run the agent's turn. */
@@ -1575,7 +1578,8 @@ function defineAgentFlowAround(
   installation: WorkerInstallation | undefined,
   board: WorkerTaskBoardParts | undefined,
   compact: ReturnType<typeof agentWorkerTurn>["compact"],
-  workerFlow: string
+  workerFlow: string,
+  keepsRoutines: boolean
 ) {
   /**
    * A task as this worker takes it: one turn of `run`, the task as the
@@ -1619,7 +1623,8 @@ function defineAgentFlowAround(
         ...doorTask(installation !== undefined ? inputSchema.strict() : inputSchema),
         block: steerOrTalk(userTurn),
         userMessage: (input) => input.message,
-        concurrency: REPLY_CONCURRENCY
+        concurrency: REPLY_CONCURRENCY,
+        ...(keepsRoutines ? { [ROUTINES_MARK]: true } : {})
       },
       [STANDING_RULES_ACTION]: standingRulesAction,
       [SET_WORK_PROJECT_ACTION]: setWorkProjectAction,

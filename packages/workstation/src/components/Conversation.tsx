@@ -8,6 +8,7 @@ import type { Look } from "../lib/looks";
 import { displayName, LEAD_WORKER, settingOf } from "../lib/roster";
 import { PLAIN, useStatus } from "../lib/status";
 import { cn } from "../lib/utils";
+import type { Prefill } from "./Composer";
 import { ConversationNotch } from "./ConversationNotch";
 import { EditTeammateDialog } from "./EditTeammateDialog";
 import { namesGateway } from "../../server/model-list.ts";
@@ -74,7 +75,7 @@ export function Conversation({
   /** Open a popup over the conversation: a task it filed, or a message it sent. */
   onOpen: (popup: Popup) => void;
   /** Words a popup's follow-up adds to this conversation's composer, once per `n`. */
-  prefill?: { text: string; n: number };
+  prefill?: Prefill;
   /** Called once the composer took `prefill`'s words. */
   onPrefilled?: () => void;
   /** Show where this conversation's tasks are listed. */

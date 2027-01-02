@@ -23,6 +23,7 @@ export { runningSessionOf } from "../helpers/running-session";
 
 /** Every page of a collection read across the running owner's sessions. */
 export { entriesAcrossSessions } from "../helpers/entries-across-sessions";
+export { untilAborted } from "../helpers/with-timeout";
 
 // FIX-999.
 /**
@@ -85,6 +86,10 @@ export type {
 } from "../types/wait-gate";
 export { waitOnRequest } from "../blocks/wait-on-request";
 export type { RequestWaitOutcome, WaitOnRequestInput } from "../blocks/wait-on-request";
+
+// FIX-3589.
+/** The mark of a turn that may read but not change anything outside the app. */
+export { READS_ONLY_TURN_STATE, turnOnlyReads } from "../types/reads-only-turn";
 
 // FIX-2519.
 /** The harness attachment seam: the request's file reader, under a symbol slot. */

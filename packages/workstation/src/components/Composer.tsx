@@ -3,8 +3,32 @@ import { interruptChordLabel, isSendKey, useDraftSend } from "@flow-state-dev/re
 import { AtSignIcon } from "lucide-react";
 import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../lib/utils";
+import type { MentionedItem } from "../lib/mentions";
 import { useMentions, type Mentioned } from "./Mentions";
-import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
+import { AttachButton, AttachmentStrip, downscaleImage, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
+
+/** The file the user picked, by what was made of it: the smaller copy that is uploaded, then the uploaded file's reference. */
+const pickedAs = new WeakMap<object, File>();
+async function prepare(file: File): Promise<Blob> {
+  const blob = await downscaleImage(file);
+  pickedAs.set(blob, file);
+  return blob;
+}
+const keepingPicked = (uploader: AttachmentUploader): AttachmentUploader => ({
+  async upload(request) {
+    const uploaded = await uploader.upload(request);
+    // A plugin's item comes as a file already.
+    pickedAs.set(uploaded, pickedAs.get(request.data) ?? (request.data as File));
+    return uploaded;
+  },
+});
+
+/** Words for the box, and one of a plugin's items to attach. */
+export interface Prefill {
+  readonly text: string;
+  readonly n: number;
+  readonly item?: MentionedItem;
+}
 
 /**
  * Where you type to the open worker. Enter or Cmd+Enter (Ctrl+Enter) sends,
@@ -34,11 +58,12 @@ import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader 
  * after a blank line when something is already typed, and puts the cursor at
  * the end; nothing is sent. It calls `onPrefilled` once the words are in, so
  * the parent drops them: a box that closes and reopens (a switch away and
- * back) must not add them again.
+ * back) must not add them again. Its `item` (a plugin screen's *Use in a conversation*) is attached.
  *
  * `sessionMenu` stands in the box's button row: which of the teammate's sessions you write in.
  *
- * Where several answer, an `@` offers them as you type (`people`).
+ * An `@` offers, as you type, the other `teammates` and the items plugins offer; where several answer
+ * (`people`), only them. An item picked is attached as a file; once sent, its chip opens the item. One that couldn't be read holds Send until it is removed.
  *
  * With coding off, a line under the box says why.
  */
@@ -62,9 +87,11 @@ export function Composer({
   placeholder = `${label}…`,
   compact = false,
   people,
+  teammates,
   about,
   tools,
   notes,
+  files = true,
 }: {
   /** What its draft is kept under: the session's id, where there is one from the start. */
   draft?: string;
@@ -73,12 +100,16 @@ export function Composer({
   placeholder?: string;
   /** In a narrow place: less around it, and no words on its keys. */
   compact?: boolean;
-  /** Who an `@` offers. */
+  /** Who answers, where several do: an `@` offers them and nothing else. */
   people?: readonly Mentioned[];
+  /** Who else an `@` offers, beside plugins' items. */
+  teammates?: readonly Mentioned[];
   /** What the next line is about, said over the words. */
   about?: ReactNode;
   /** More buttons beside the one that attaches files, which can attach some themselves. */
   tools?: (add: (files: File[]) => void) => ReactNode;
+  /** Whether it takes files. Without them there is no button for it, a pasted or dropped one is refused, and an `@` offers no items. */
+  files?: boolean;
   /** Said beside Stop and Send. */
   notes?: ReactNode;
   sessionMenu?: ReactNode;
@@ -100,25 +131,30 @@ export function Composer({
   onStop: () => void;
   /** Where an attached file is stored. With none, a file is refused with a line that says so. */
   uploader?: AttachmentUploader;
-  /** Resolves once the line has landed; rejects with why it didn't. */
-  onSend: (text: string, attachments: FileContent[]) => Promise<void>;
-  /** Words to add to the box, once per `n`. */
-  prefill?: { text: string; n: number };
+  /** Resolves once the line has landed; rejects with why it didn't. `originals` are the files as picked, one for each attachment. */
+  onSend: (text: string, attachments: FileContent[], originals: File[]) => Promise<void>;
+  /** What to add to the box, once per `n`. */
+  prefill?: Prefill;
   /** Called once `prefill`'s words are in the box, for the parent to drop them. */
   onPrefilled?: () => void;
 }) {
-  const attachments = useAttachments({ client: uploader, sessionId: draft });
+  const attachments = useAttachments({ client: files && uploader ? keepingPicked(uploader) : undefined, prepare, sessionId: draft });
   const labelId = useId();
   const { text, setText, sending: busy, failure: error, submit, canSend } = useDraftSend("workstation:draft", draft, attachments);
   const current = useRef(text);
   current.current = text;
   const box = useRef<HTMLTextAreaElement>(null);
-  const mentions = useMentions(people, box, text, setText);
+  const attach = ({ source, read }: MentionedItem) => attachments.addItem(source, read);
+  const attached = attachments.files.flatMap(({ source }) => source?.title ?? []);
+  const mentions = useMentions({ people, teammates, attached, attach: files ? attach : undefined }, box, text, setText);
+  const attachItem = useRef(attach);
+  attachItem.current = attach;
   const applied = useRef(0);
   const toEnd = useRef(false);
   useEffect(() => {
     if (prefill === undefined || prefill.n === applied.current) return;
     applied.current = prefill.n;
+    if (prefill.item !== undefined) attachItem.current(prefill.item);
     const typed = current.current.trimEnd();
     toEnd.current = prefill.text !== "";
     // With no words it only calls for the box.
@@ -140,9 +176,9 @@ export function Composer({
   const send = () => {
     if (!canSend || busy) return;
     mentions.close();
-    void submit(onSend);
+    void submit((line, files) => onSend(line, files, files.map((file) => pickedAs.get(file)!)));
   };
-  // *Mention* starts a teammate's name where the cursor is: the teammate reads "@writer" as words, like the rest of the line.
+  // *Mention* types the `@` where the cursor is, which opens the list.
   const mention = () => {
     const at = box.current?.selectionStart ?? text.length;
     const before = text.slice(0, at);
@@ -173,7 +209,8 @@ export function Composer({
     }
   };
   return (
-    <form onSubmit={onSubmit} className={compact ? "px-3 pb-3" : "px-7 pb-4"}>
+    // A plugin's page sets `--accent` to its own color, too loud for what is only pointed at here.
+    <form onSubmit={onSubmit} className={cn("[--accent:var(--wash2)]", compact ? "px-3 pb-3" : "px-7 pb-4")}>
       <div data-column className="mx-auto max-w-(--thread-width)">
         <div
           {...attachments.dropTarget}
@@ -204,23 +241,25 @@ export function Composer({
             className="block field-sizing-content max-h-48 min-h-14 w-full resize-none overflow-y-auto bg-transparent px-4 pt-3 pb-1 text-base leading-[1.6] outline-none placeholder:text-text-3"
           />
           <div className="flex items-center gap-1 px-2 pb-2">
-            <AttachButton
-              attachments={attachments}
-              className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            />
-            {/* Beside a plugin's own content one teammate answers, so there is nobody to name. */}
+            {files ? (
+              <AttachButton
+                attachments={attachments}
+                className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              />
+            ) : null}
+            {/* Beside a plugin's own content the row is narrow and one teammate answers, so there is no button. A typed `@` offers what it does anywhere. */}
             {compact && people === undefined ? null : (
-            <button
-              type="button"
-              onClick={mention}
-              title="Name a teammate in your line"
-              aria-label="Mention"
-              className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <AtSignIcon aria-hidden className="size-3.5" />
-              {/* A phone keeps the composer's row on one line: the icons stay, the words go. */}
-              <span className={compact ? "hidden" : "hidden sm:inline"}>Mention</span>
-            </button>
+              <button
+                type="button"
+                onClick={mention}
+                title={people === undefined ? "Mention a teammate, or something a plugin keeps" : "Name someone in your line"}
+                aria-label="Mention"
+                className="flex h-8 items-center gap-1 rounded-md px-2 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              >
+                <AtSignIcon aria-hidden className="size-3.5" />
+                {/* A phone keeps the composer's row on one line: the icons stay, the words go. */}
+                <span className={compact ? "hidden" : "hidden sm:inline"}>Mention</span>
+              </button>
             )}
             {tools?.(attachments.add)}
             {sessionMenu}
