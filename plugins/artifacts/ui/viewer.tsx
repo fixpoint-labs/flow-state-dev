@@ -1,10 +1,10 @@
 /** One artifact: drawn as what it is, with everything that can be done with it, and its conversation with Maker beside it. */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Announce, Button, FullWindow, Loading, Problem, Split, SplitToggle, errorText, newId, useSplit, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { Announce, Button, FullWindow, Loading, Problem, Split, SplitToggle, UseInConversation, errorText, newId, useSplit, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
 import { PluginIcon } from "./icon";
-import { useAct, useContent, useMadeWith, useNames, useOne, useSay, useStart, useWords } from "./api";
+import { MAKER, useAct, useContent, useMadeWith, useNames, useOne, useSay, useStart, useWords } from "./api";
 import { MakerChat, type Asked } from "./chat";
 import { Beside, useBeside } from "./beside";
 import { MakerForm } from "./maker";
@@ -415,7 +415,7 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
               onSave={(title) =>
                 run(async () => {
                   await act("rename", { id: artifact.id, title });
-                  // Its conversation goes by the same name in Sessions.
+                  // Its conversation goes by the same name.
                   if (artifact.chat !== undefined) await client.sessions.updateMetadata(artifact.chat, { title }).catch(() => undefined);
                 })
               }
@@ -432,7 +432,7 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
             </h2>
           )}
           <p className="af-quiet">
-            {kind?.title ?? "Unknown kind"} by {openTeammate !== undefined && version.by !== "" ? <button type="button" className="af-link" onClick={() => openTeammate(version.by)}>{names(version.by)}</button> : names(version.by)},{" "}
+            {kind?.title ?? "Unknown kind"} by {openTeammate !== undefined && version.by !== "" && version.by !== MAKER ? <button type="button" className="af-link" onClick={() => openTeammate(version.by)}>{names(version.by)}</button> : names(version.by)},{" "}
             <time dateTime={new Date(version.at).toISOString()} title={exactly(version.at)}>
               {when(version.at)}
             </time>
@@ -479,6 +479,8 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
         <Button disabled={content === undefined || editing !== undefined} onClick={() => setFull(true)}>
           Full window
         </Button>
+        {/* The newest version is the one that goes. With `onClose`, this lies over a conversation already. */}
+        {version === newest && editing === undefined && onClose === undefined ? <UseInConversation mention="artifacts" item={artifact.id} title={artifact.title} /> : null}
       </div>
 
       {said === undefined ? null : said.bad ? <Problem>{said.text}</Problem> : <p className="af-quiet" role="status">{said.text}</p>}

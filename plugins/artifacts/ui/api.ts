@@ -179,7 +179,7 @@ export function useNames(): (id: string) => string {
   );
 }
 
-// --- Conversations with Maker. Each artifact has one, an ordinary conversation of Workstation's with that teammate, so it goes on when the page closes and is in Sessions too.
+// --- Conversations with Maker. Each artifact has one, an ordinary conversation of Workstation's with that teammate, so it goes on when the page closes. Maker is on neither of Workstation's lists, so this page is where they open.
 
 /** Workstation's own way to its teammates: it opens a closed conversation again, and stops what was sent before the press. */
 export function useWorkforce(): WorkforceClient {
@@ -297,20 +297,21 @@ export function useWorking(): ReadonlySet<string> {
 const RECENT = 7 * 24 * 60 * 60_000;
 /** This many conversations are looked at for work that goes on or failed. */
 const LOOKED = 12;
-/** The conversations about something kept that were used lately. */
-export function useRecentTalks(artifacts: readonly Listed[]): readonly { readonly session: string; readonly artifact: Listed }[] {
+/** The conversations about something kept that were used lately, and any other that asks the user something: Workstation counts it on the tab, and nothing else opens it. Its artifact may be deleted, or there never was one. Those of `making` are listed already. */
+export function useRecentTalks(artifacts: readonly Listed[], making: readonly Making[]): readonly { readonly session: string; readonly title: string; readonly artifact?: Listed }[] {
   const talks = useTalks();
+  const { value: inbox } = useLive<Inbox>("workforce-roster", "inbox");
   return useMemo(() => {
     const about = new Map(artifacts.flatMap((one) => (one.chat === undefined ? [] : [[one.chat, one] as const])));
-    return (talks ?? [])
-      .filter((one) => about.has(one.id) && !one.closed && Date.now() - one.updatedAt < RECENT)
-      .slice(0, LOOKED)
-      .map((one) => ({ session: one.id, artifact: about.get(one.id)! }));
-  }, [talks, artifacts]);
+    const listed = (talks ?? []).filter((one) => !making.some(({ session }) => session === one.id));
+    const recent = listed.filter((one) => about.has(one.id) && !one.closed && Date.now() - one.updatedAt < RECENT).slice(0, LOOKED);
+    const asks = new Set(inbox?.items.map(({ task, holds }) => (task === null ? holds[0]?.detail?.sessionId : inbox.tasks.find((one) => task.board === `${one.ownerSessionId}.tasks` && task.taskId === one.id)?.ownerSessionId)));
+    return [...listed.filter((one) => asks.has(one.id) && !recent.includes(one)), ...recent].map((one) => ({ session: one.id, title: about.get(one.id)?.title ?? one.title, artifact: about.get(one.id) }));
+  }, [talks, inbox, artifacts, making]);
 }
 
 type Listing = { id: string; ownerSessionId: string; title: string; status: string; assignee: string | null; error: string | null; run: { sessionId: string } | null; createdAt: number | null; updatedAt: number | null };
-type Inbox = { tasks: readonly Listing[]; items: readonly { task: { board: string; taskId: string } | null; holds: readonly { ask: { prompt: string } }[] }[] };
+type Inbox = { tasks: readonly Listing[]; items: readonly { task: { board: string; taskId: string } | null; holds: readonly { ask: { prompt: string }; detail?: { sessionId?: string | null } | null }[] }[] };
 /** One of the tasks Maker was given by a teammate, or gave a coding agent. */
 export interface Work {
   /** The conversation the task stands in. */

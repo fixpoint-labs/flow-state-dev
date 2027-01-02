@@ -82,6 +82,17 @@ describe("artifacts screens", () => {
     expect(await screen.findByText(/14 April/)).toBeTruthy();
   });
 
+  it("has the button to use an artifact in a conversation at its newest version only, which is the one that goes", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    await saved(app, { content: "# Two", artifact: id });
+    render(over(app, <Page item={id} />));
+    expect(await screen.findByRole("button", { name: "Use in a conversation" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: "Version" }), { target: { value: "1" } });
+    expect(await screen.findByRole("heading", { name: "One" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Use in a conversation" })).toBeNull();
+  });
+
   it("shows beside the artifact what a coding agent was given, and that it ended", async () => {
     const steps = [callTool("createTask", { title: "Make Tea plan", goal: "Make a tea plan. [artifacts:o-1]", assignee: "teammates.claude-code", input: { workIn: "temp-folder" } }), say("Claude Code is on it.")];
     const { resolver } = scriptedModel(steps);
@@ -526,6 +537,54 @@ describe("artifacts screens", () => {
     expect([(await list()).artifacts[0]!.chat, (await list()).making]).toEqual([expect.any(String), []]);
   });
 
+  it("says how much too long a request is, and keeps every word of it", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    render(over(app, <Page />));
+    const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "What should Maker make?" });
+    const button = () => screen.getByRole<HTMLButtonElement>("button", { name: "Ask Maker" });
+    const long = "a".repeat(20_001);
+    fireEvent.change(box, { target: { value: long } });
+    expect(box.maxLength).toBe(-1);
+    expect(screen.getByRole("alert").textContent).toContain("1 character too long");
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect([button().disabled, box.value]).toEqual([true, long]);
+    fireEvent.change(box, { target: { value: long.slice(1) } });
+    expect([screen.queryByRole("alert"), button().disabled]).toEqual([null, false]);
+  });
+
+  it("opens a question Maker asked where nothing was ever kept, since no list of Workstation's does", async () => {
+    const { resolver } = scriptedModel([callTool("askUser", { questions: [{ kind: "question", prompt: "Which year?" }] }), say("Thanks.")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
+    const MAKER = "artifacts.maker";
+    const roster = (await app.client().view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
+    const flow = app.client().flow(roster.find((one) => one.id === MAKER)!.flow);
+    const { id } = await flow.createSession({ state: { workerId: MAKER } });
+    await flow.send("respond", { message: "Write up the year" }, { sessionId: id });
+    render(over(app, <Page />));
+    const work = await screen.findByRole("region", { name: "Maker’s work" });
+    fireEvent.click(await within(work).findByRole("button", { name: /Needs your answer/ }, { timeout: 10_000 }));
+    expect(await screen.findByText("Which year?", {}, { timeout: 5_000 })).toBeTruthy();
+    await press("Skip");
+    await screen.findByText("Thanks.", {}, { timeout: 10_000 });
+    await press(/All artifacts/);
+    await waitFor(() => expect(within(screen.getByRole("region", { name: "Maker’s work" })).queryAllByRole("listitem")).toEqual([]), { timeout: 10_000 });
+  });
+
+  it("links a version to the teammate who made it, but not to Maker, who talks with you right here", async () => {
+    const app = await openPlugin(SLUG);
+    const Page = await loadScreen<{ item?: string; openPage: () => void; openTeammate: (id: string) => void }>(SLUG, "main-page.tsx");
+    const went: string[] = [];
+    for (const by of ["teammates.writer", "artifacts.maker"]) {
+      const { id } = await saved(app, { title: "Plan", content: "# Plan", by });
+      render(over(app, <Page item={id} openPage={() => undefined} openTeammate={(one) => went.push(one)} />));
+      const line = await screen.findByText(/^Document by/);
+      const link = within(line).queryByRole("button");
+      if (link !== null) fireEvent.click(link);
+      cleanup();
+    }
+    expect(went).toEqual(["teammates.writer"]);
+  });
+
   it("never says that a template made since the list was last read was deleted", async () => {
     const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string; openPage: () => void }>(SLUG, "main-page.tsx")]);
     const { id } = await saved(app, { title: "Tea map", content: "# Tea" });
@@ -614,6 +673,13 @@ describe("artifacts screens", () => {
     render(over(app, <Card item={{ value: { id, version: 1 } }} />));
     await press("Open");
     expect(await screen.findByRole("heading", { name: "First words" })).toBeTruthy();
+    cleanup();
+    // Over the conversation it was made in, there is nowhere to take it.
+    render(over(app, <Card item={{ value: { id, version: 2 } }} />));
+    await press("Open");
+    expect(await screen.findByRole("heading", { name: "Later words" })).toBeTruthy();
+    await act(() => new Promise((done) => setTimeout(done, 300)));
+    expect(screen.queryByRole("button", { name: "Use in a conversation" })).toBeNull();
     cleanup();
     const went: unknown[] = [];
     render(over(app, <Tab sessionId="s-2" openPage={(...to) => void went.push(to)} />));
