@@ -1010,7 +1010,7 @@ var MOST2 = 7500;
 var COUNTS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 var MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 var MONTH = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?\\.?";
-function weekAsked(question, now) {
+function weekMeant(question, now) {
   const text = question.toLowerCase();
   const current = weekOf(now);
   const dated = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(text);
@@ -1076,7 +1076,7 @@ function inAnswer(report2, shelf2, question) {
 async function answer2(ctx, question) {
   const now = Date.now();
   const shelf2 = readShelf(ctx);
-  const week = weekAsked(question, now);
+  const week = weekMeant(question, now);
   const report2 = shelf2.repository === null ? null : await readReport(ctx, shelf2.repository, week);
   const words = report2 === null ? missing(shelf2, week, now) : inAnswer(report2, shelf2, question);
   ctx.emit.message(words);

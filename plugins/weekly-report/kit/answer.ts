@@ -9,7 +9,7 @@ const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "
 const MONTH = "(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?\\.?";
 
 /** The week a question is about: the one a day in it falls in, or how long ago it says. Last week when it says neither. */
-export function weekAsked(question: string, now: number): string {
+export function weekMeant(question: string, now: number): string {
   const text = question.toLowerCase();
   const current = weekOf(now);
   const dated = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(text);

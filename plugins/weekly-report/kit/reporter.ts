@@ -7,13 +7,13 @@ import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { taskInputSchema, workerConfigSchema, workerFlow, workerMessagesResources, workerTaskEntry } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { inAnswer, missing, weekAsked } from "./answer";
+import { inAnswer, missing, weekMeant } from "./answer";
 import { readReport, readShelf, resources } from "./store";
 
 async function answer(ctx: BlockContext, question: string): Promise<string> {
   const now = Date.now();
   const shelf = readShelf(ctx);
-  const week = weekAsked(question, now);
+  const week = weekMeant(question, now);
   const report = shelf.repository === null ? null : await readReport(ctx, shelf.repository, week);
   const words = report === null ? missing(shelf, week, now) : inAnswer(report, shelf, question);
   ctx.emit.message(words);

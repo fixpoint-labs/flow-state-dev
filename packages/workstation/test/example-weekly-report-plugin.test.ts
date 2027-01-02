@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { inAnswer, weekAsked } from "../../../plugins/weekly-report/kit/answer";
+import { inAnswer, weekMeant } from "../../../plugins/weekly-report/kit/answer";
 import { areaOf, areasOf, daysOf, dueWeek, endOf, kept, kindOf, MAKING, MOST, plainBody, plainTitle, type Report, repositoryIn, type Shelf, shift, startOf, unsaid, weekOf, WEEKS_BACK } from "../../../plugins/weekly-report/ui/rules";
 import { asHtml, asMarkdown } from "../../../plugins/weekly-report/ui/words";
 import { callTool, closePlugins, type OpenedPlugin, openPlugin, packExample, say } from "./example-plugin-host";
@@ -133,7 +133,7 @@ describe("what a teammate is told", () => {
       // A year that isn't said is the last one that had the day.
       "in the week of 31 December": "2026-12-28", "since January 5": "2026-01-05",
     };
-    for (const [question, week] of Object.entries(weeks)) expect(weekAsked(question, now), question).toBe(week);
+    for (const [question, week] of Object.entries(weeks)) expect(weekMeant(question, now), question).toBe(week);
   });
 
   const title = (n: number) => `feat: thing ${n} ${"long ".repeat(12)}`;
