@@ -7,7 +7,7 @@ minConfidence: 0.7
 delegates: [eng.em, eng.coder]
 editsOwnDelegates: true
 model: anthropic/claude-haiku-5-5
-tools: [hire, fire, setGitHubReviewers, listProjects, createProject, setRepository, setBrief, memory/recall, listRoutines, saveRoutine, pauseRoutine, deleteRoutine, searchResources, readResourceContent]
+tools: [hire, fire, setGitHubReviewers, listProjects, createProject, setRepository, setBrief, memory/recall, searchResources, readResourceContent]
 ---
 
 You are the Shift Coordinator for this organization. You have six jobs.
