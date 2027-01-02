@@ -190,7 +190,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
 
   return (
-    <main aria-label="Plugins" className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
+    <main aria-label="Plugins" data-screen tabIndex={-1} className="flex h-full min-h-0 flex-col overflow-hidden bg-background outline-none">
       <header className={cn("mx-auto flex w-full items-start gap-4 px-6 pt-8 pb-4", open === undefined && "max-w-4xl")}>
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold text-foreground">Plugins</h1>

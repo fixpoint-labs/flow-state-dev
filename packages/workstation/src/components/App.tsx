@@ -32,6 +32,7 @@ import { sessionName, useSessionCalls, WorkerSessionsFollower } from "../lib/ses
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
 import { PluginsScreen } from "./PluginsScreen";
+import { PuzzleIcon, SettingsIcon } from "lucide-react";
 import { UiFillArea } from "@flow-state-dev/app/react";
 import { useLineRenderers } from "./lines";
 
@@ -719,6 +720,13 @@ export function App() {
               pickTab(tab);
               if (tab.kind === "sidebar") sidebar.open();
             }}
+            screens={SCREENS}
+            onPickScreen={(key) => {
+              setSwitching(false);
+              setKeysOpen(false);
+              openScreen(key as (typeof SCREENS)[number]["key"]);
+              focusWhenDrawn("[data-screen]");
+            }}
             onPick={(id) => {
               // A pick goes somewhere: the key list or a popup, if one was open under the switcher, closes too.
               setSwitching(false);
@@ -808,6 +816,12 @@ const PANEL_WIDTH = { rail: "3rem", open: "25rem" } as const;
 
 /** What is open in the conversation's place: Settings, Plugins, or a plugin's page. */
 type Screen = "settings" | "plugins" | OpenPage;
+
+/** Workstation's own screens, as ⌘K lists them: marked as on the left rail. */
+const SCREENS = [
+  { key: "plugins", title: "Plugins", icon: <PuzzleIcon aria-hidden /> },
+  { key: "settings", title: "Settings", icon: <SettingsIcon aria-hidden /> },
+] as const;
 
 /** The screen an address names, when it is one the page has; a plugin's page is looked for when it is drawn. */
 const screenOf = (address: Address): Screen | undefined => {

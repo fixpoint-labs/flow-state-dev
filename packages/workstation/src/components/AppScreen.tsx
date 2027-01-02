@@ -15,10 +15,11 @@ import { cn } from "../lib/utils";
 /**
  * A screen in the conversation's place: its heading, a line under it, and its body; `wide` for a body
  * with a column of its own beside it. A `footer` stays at the area's foot while the body scrolls.
+ * While `loading`, it is no place for the cursor yet: what is read draws it afresh.
  */
-export function ScreenFrame({ title, description, actions, status, footer, wide = false, children }: { title: string; description?: ReactNode; actions?: ReactNode; status?: ReactNode; footer?: ReactNode; wide?: boolean; children: ReactNode }) {
+export function ScreenFrame({ title, description, actions, status, footer, wide = false, loading = false, children }: { title: string; description?: ReactNode; actions?: ReactNode; status?: ReactNode; footer?: ReactNode; wide?: boolean; loading?: boolean; children: ReactNode }) {
   return (
-    <main aria-label={title} className="flex h-full min-h-0 flex-col bg-background">
+    <main aria-label={title} data-screen={loading ? undefined : ""} tabIndex={-1} className="flex h-full min-h-0 flex-col bg-background outline-none">
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className={cn("mx-auto flex flex-col gap-5 px-6 pt-8 pb-16", wide ? "max-w-5xl" : "max-w-3xl")}>
           <header className="flex items-start gap-4">

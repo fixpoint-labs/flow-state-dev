@@ -51,6 +51,9 @@ describe("⌘K's results", () => {
       await waitFor(() => expect(screen.getByRole("option", { selected: true }).querySelector(".font-medium")!.textContent).toBe(first));
     }
     expect(scope()).toBe("All");
+    press("Tab", { shiftKey: true }, input);
+    await waitFor(() => expect(options()).toEqual(["Writs", "Plugins", "Settings"]));
+    press("Tab", {}, input);
     fireEvent.change(input, { target: { value: "writ" } });
     await waitFor(() => expect(groups()).toEqual(["Teammates", "Sessions", "Pages"]));
     press("Tab", {}, input);
@@ -81,6 +84,20 @@ describe("⌘K's results", () => {
     await within(workers()).findByText("Pricing page", undefined, { timeout: 5_000 });
     fireEvent.change(await palette(), { target: { value: "writer notes" } });
     await waitFor(() => expect(options()).toEqual(["Release notes"]));
+  });
+});
+
+describe("⌘K's pages", () => {
+  it("hold Workstation's own screens with no plugin installed, and picking one puts the cursor in it", async () => {
+    await openApp(scriptedServer({ speed: 0.05 }));
+    for (const title of ["Plugins", "Settings"]) {
+      const input = await palette();
+      expect(groups()).toEqual(["Teammates", "Pages", "Actions"]);
+      fireEvent.change(input, { target: { value: title.toLowerCase() } });
+      await waitFor(() => expect(screen.getByRole("option", { selected: true }).textContent).toBe(title));
+      press("Enter", {}, input);
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main", { name: title })));
+    }
   });
 });
 

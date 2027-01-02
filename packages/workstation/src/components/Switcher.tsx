@@ -64,9 +64,17 @@ export interface SwitcherSession {
   readonly updatedAt: number;
 }
 
+/** One of Workstation's own screens in the switcher, such as Settings. */
+export interface SwitcherScreen {
+  readonly key: string;
+  readonly title: string;
+  readonly icon: ReactNode;
+}
+
 /**
  * ⌘K: every teammate, found by its name, its role or its id, every session, closed ones too, by its
- * name or its teammate's, each plugin's tab on the rail by its title, and *Hire a teammate*, each in its
+ * name or its teammate's, every page by its title, plugins' tabs on the rail
+ * and then Workstation's own screens, and *Hire a teammate*, each in its
  * group. Tab narrows the results to one group and comes round to all of them. A `>` typed first turns the
  * box into a line to `message`'s teammate. Focus goes back where it was when it closes without a pick.
  */
@@ -79,6 +87,8 @@ export function Switcher({
   onPickSession,
   tabs = [],
   onPickTab,
+  screens = [],
+  onPickScreen,
   onPick,
   onHire,
   message,
@@ -93,6 +103,8 @@ export function Switcher({
   /** The rail's tabs; the built-in lists are left out, as their teammates are listed. */
   tabs?: readonly RailTab[];
   onPickTab?: (tab: RailTab) => void;
+  screens?: readonly SwitcherScreen[];
+  onPickScreen?: (key: string) => void;
   onPick: (worker: string) => void;
   onHire: () => void;
   /** Who `>` writes to; with none, `>` is searched for like anything else. */
@@ -110,19 +122,21 @@ export function Switcher({
         <DialogTitle className="sr-only">Switch to a teammate</DialogTitle>
         <DialogDescription className="sr-only">Find a teammate, a session or a page by name, or hire a teammate.</DialogDescription>
         {/* Drawn only while open, so each opening starts on everything. */}
-        <Palette {...{ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, onPick, onHire, message }} onPicked={focus.picked} onClose={() => onOpenChange(false)} />
+        <Palette {...{ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, screens, onPickScreen, onPick, onHire, message }} onPicked={focus.picked} onClose={() => onOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function Palette({ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, onPick, onHire, message, onPicked, onClose }: {
+function Palette({ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, screens, onPickScreen, onPick, onHire, message, onPicked, onClose }: {
   teammates: RosterEntry[];
   lookOf: (worker: string) => Look;
   sessions: readonly SwitcherSession[];
   onPickSession?: (session: SwitcherSession) => void;
   tabs: readonly RailTab[];
   onPickTab?: (tab: RailTab) => void;
+  screens: readonly SwitcherScreen[];
+  onPickScreen?: (key: string) => void;
   onPick: (worker: string) => void;
   onHire: () => void;
   message?: QuickMessageTo;
@@ -136,8 +150,11 @@ function Palette({ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, 
   const [marked, setMarked] = useState("");
   // What follows the `>`, while a line is being written.
   const [line, setLine] = useState<string>();
-  const plugins = tabs.filter((tab) => tab.list === undefined);
-  const scopes: Scope[] = ["All", "Teammates", ...(sessions.length === 0 ? [] : ["Sessions" as const]), ...(plugins.length === 0 ? [] : ["Pages" as const])];
+  const pages = [
+    ...tabs.filter((tab) => tab.list === undefined).map((tab) => ({ id: tabId(tab), title: tab.title, icon: <TabIcon icon={tab.icon} title={tab.title} />, pick: () => onPickTab?.(tab) })),
+    ...screens.map(({ key, title, icon }) => ({ id: `screen:${key}`, title, icon, pick: () => onPickScreen?.(key) })),
+  ];
+  const scopes: Scope[] = ["All", "Teammates", ...(sessions.length === 0 ? [] : ["Sessions" as const]), ...(pages.length === 0 ? [] : ["Pages" as const])];
   if (message !== undefined && line !== undefined) {
     return (
       <QuickMessage
@@ -209,19 +226,19 @@ function Palette({ teammates, lookOf, sessions, onPickSession, tabs, onPickTab, 
     },
     {
       name: "Pages",
-      best: (sought) => best(plugins.map((tab) => match(tabId(tab), sought, [tab.title]))),
-      list: plugins.map((tab) => (
+      best: (sought) => best(pages.map((page) => match(page.id, sought, [page.title]))),
+      list: pages.map((page) => (
         <CommandItem
-          key={tabId(tab)}
-          value={tabId(tab)}
-          keywords={[tab.title]}
+          key={page.id}
+          value={page.id}
+          keywords={[page.title]}
           onSelect={() => {
             onPicked();
-            onPickTab?.(tab);
+            page.pick();
           }}
         >
-          <TabIcon icon={tab.icon} title={tab.title} />
-          <span className="truncate font-medium">{tab.title}</span>
+          {page.icon}
+          <span className="truncate font-medium">{page.title}</span>
         </CommandItem>
       )),
     },
