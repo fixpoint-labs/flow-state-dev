@@ -126,21 +126,18 @@ const DEFAULT_REPAIR_ATTEMPTS = 1;
 
 interface DynamicMixinSurface {
   contextEntries: Array<unknown>;
-  // FIX-1613.
-  /** History query entries — see `PresetDef.history`. */
+  /** History query entries: see `PresetDef.history`. */
   historyEntries: Array<NonNullable<PresetDef["history"]>>;
-  /** Tools turned off — see `PresetDef.disabledTools`. */
+  /** Tools turned off: see `PresetDef.disabledTools`. */
   disabledToolEntries: Array<NonNullable<PresetDef["disabledTools"]>>;
   tools: GeneratorTool[];
-  // FIX-1393.
-  /** Fence-exempt controls — see `PresetDef.controlTools`. */
+  /** Fence-exempt controls: see `PresetDef.controlTools`. */
   controlTools: GeneratorTool[];
 }
 
 /**
- * Which tool buckets a caller will use. A preset's `tools` or `controlTools`
- * may be a function, so a bucket the caller would discard is not resolved at
- * all: a resolver can be costly or have effects.
+ * Which tool buckets a caller will use. A preset's tools may be a costly function or one with
+ * effects, so a bucket the caller would discard is not resolved.
  */
 interface DynamicMixinCollect {
   tools: boolean;
@@ -148,12 +145,9 @@ interface DynamicMixinCollect {
 }
 
 /**
- * Extract context and tool entries from a mixin's active presets in a
- * single traversal. Its nested static uses are flattened first
- * (flattenMixins: dependencies first, each once, so a dependency two
- * mixins share counts once, as it does on a static uses entry); then
- * each one's own presets are read, the mixin's last.
- * Only the tool buckets named in `collect` are resolved; the others come back empty.
+ * Context and tool entries from a mixin's active presets, its nested static uses first (a
+ * dependency two mixins share counts once). Tool buckets not named in `collect` come back
+ * empty.
  */
 async function resolveDynamicMixinSurface(
   mixin: MixinRef,
@@ -177,14 +171,8 @@ async function collectOwnPresets(
   collect: DynamicMixinCollect,
   surface: DynamicMixinSurface,
 ): Promise<void> {
-  // Open config is a build-time transform resolved by mergeMixins. A
-  // config-declaring mixin reaching the dynamic `uses` path — returned
-  // directly by a dynamic resolver, or nested in a dynamically-resolved
-  // mixin's own `uses` — is only known at request time, and this path
-  // resolves presets only, so its resolver surface would be silently dropped.
-  // Reject it (whether configured via `.with()` or relying on a schema
-  // default) with a clear error; v1 supports config on static uses only
-  // (FIX-915).
+  // Mixin config is resolved at build time, by mergeMixins. A mixin that declares config but is
+  // only known at request time would silently lose what it resolves to, so refuse it.
   const base = getBaseMixin(mixin);
   if (base.__configDef) {
     throw new Error(
@@ -195,8 +183,8 @@ async function collectOwnPresets(
 
   const { contextEntries, historyEntries, tools, controlTools } = surface;
   for (const { name, preset } of resolveActivePresets(mixin)) {
-    // Fills resolve when the flow is built, never per run: a hook-carrying
-    // preset selected here would run nowhere. Refused by name (epic ER-2).
+    // Fills resolve when the flow is built, never per run, so a preset carrying hook fills
+    // selected here would run nowhere.
     if (presetFills(preset)) {
       throw new Error(
         `Mixin "${base.name}" preset "${name}" carries hooks, but was reached through a dynamic uses ` +
@@ -221,8 +209,7 @@ async function collectOwnPresets(
         tools.push(...(await preset.tools(ctx)));
       }
     }
-    // Fence-exempt controls travel the same path but stay in their own bucket
-    // so the generator's fence can tell them apart (FIX-1393).
+    // Controls stay in their own bucket so the generator's fence can tell them apart.
     if (collect.controlTools && preset.controlTools) {
       if (Array.isArray(preset.controlTools)) {
         controlTools.push(...preset.controlTools);
@@ -233,12 +220,9 @@ async function collectOwnPresets(
   }
 }
 
-// FIX-1613.
 /**
- * The query the generator's mixins add to its history reads:
- * every `history` entry, static then dynamic, resolved against this run's
- * context and merged in order, later keys winning. `undefined` when none
- * contributes.
+ * The query the generator's mixins add to its history reads: every `history` entry, static then
+ * dynamic, merged in order, later keys winning. `undefined` when none contributes.
  */
 async function resolveMixinHistoryQuery(
   staticEntries: ReadonlyArray<NonNullable<PresetDef["history"]>>,
@@ -262,12 +246,10 @@ async function resolveMixinHistoryQuery(
   return query;
 }
 
-// FIX-2686.
 /**
- * Whether a tool is on for this run: when the block's own `disabledTools` and
- * every mixin's, static then dynamic, each leave it on. `named` is what they
- * name to turn off, for the warning about a name no tool has; a name under
- * `except` that no tool has keeps nothing on, and needs none.
+ * Whether a tool is on for this run: on only when the block's own `disabledTools` and every
+ * mixin's leave it on. `named` holds the names to turn off, for the warning about a name no
+ * tool has; a name under `except` needs no warning.
  */
 async function resolveDisabledTools(
   own: DisabledTools | undefined,
@@ -295,9 +277,8 @@ async function resolveDisabledTools(
 }
 
 /**
- * `ctx` with `session.items.history` reading under `query`, the read's own keys
- * on top. Built by prototype so every other property, getters included, still
- * reads through to the run's context.
+ * `ctx` with `session.items.history` reading under `query`, the read's own keys on top. Built
+ * by prototype so every other property, getters included, still reads the run's context.
  */
 function withHistoryQuery(ctx: BlockContext, query: ItemQuery): BlockContext {
   const session = ctx.session as BlockContext["session"] | undefined;
@@ -351,11 +332,11 @@ export type GeneratorSlot<TInput = unknown, TCtx = BlockContext> =
   | GeneratorSlotEntry<TInput, TCtx>[];
 
 /**
- * History slot config with shorthands:
+ * History slot config:
  *
- * - `true` — auto-fetch session history with defaults
- * - `ItemQuery` object — auto-fetch with options (e.g. `{ limit: 8 }`)
- * - `GeneratorSlot` — custom function or static messages (full control)
+ * - `true`: session history with defaults
+ * - `ItemQuery`: session history with options, such as `{ limit: 8 }`
+ * - `GeneratorSlot`: a function or static messages
  */
 export type GeneratorHistoryConfig<TInput = unknown, TCtx = BlockContext> =
   | true
@@ -367,17 +348,11 @@ export type GeneratorRepairMode = "auto" | "rescue" | "fail";
 export interface GeneratorRepairConfig {
   mode?: GeneratorRepairMode;
   maxAttempts?: number;
-  // FIX-841.
   /**
-   * LLM coercion repair. When the deterministic repair pass can't
-   * recover the model's structured output (e.g. it returned the right data
-   * under the wrong field names), make one model call that reshapes the raw
-   * output to the schema, preserving content. Runs only in `auto` mode and
-   * only on the path that would otherwise throw.
-   *
-   * Default: enabled, using `intent/utility`. Set `false` to disable. Pass
-   * `{ model }` to override the coercion model (any `ResolvableModel`, e.g. a
-   * concrete model id or a `GeneratorModel` instance).
+   * When deterministic repair can't recover the model's structured output (for example the
+   * right data under the wrong field names), make one model call that reshapes it to the
+   * schema. Runs only in `auto` mode, where the run would otherwise throw. On by default, using
+   * `intent/utility`; `{ model }` picks another.
    */
   coerce?: boolean | { model?: ResolvableModel<unknown, BlockContext> };
 }
@@ -399,10 +374,8 @@ export interface GeneratorLoopConfig<TInput = unknown, TCtx = BlockContext> {
   maxIterations?: number;
   runTools?: boolean;
   /**
-   * The loop's last step offers the model no framework tools, so a model
-   * still looking things up when its steps run out answers in text with what
-   * it found, rather than ending on a tool call with nothing said. Off by
-   * default: without it, the last step offers every tool, as the others do.
+   * Offer no framework tools on the loop's last step, so a model still looking things up
+   * answers in text instead of ending on a tool call. Off by default.
    */
   answerOnLastStep?: boolean;
 }
@@ -426,38 +399,30 @@ export type InstructionsSlot<TInput = unknown> =
   | ((input: TInput, ctx: any) => MaybePromise<string>);
 
 /**
- * Wraps a Vercel AI SDK provider-defined tool for use in a generator's
- * `providerTools` array. The tool is passed through to the AI SDK without
- * compilation — the provider executes it server-side.
+ * Wraps an AI SDK provider-defined tool, which the provider runs server-side, for a generator's
+ * `providerTools`.
  *
  * @example
- * import { anthropic } from '@ai-sdk/anthropic';
- * import { providerTool } from '@flow-state-dev/core';
- *
+ * ```ts
  * generator({
  *   providerTools: [
  *     providerTool('webSearch', anthropic.tools.webSearch_20250305({ maxUses: 3 }))
  *   ],
  * })
+ * ```
  */
 export function providerTool(name: string, tool: unknown): ProviderTool {
   return { __providerTool: true, tool, name } as const;
 }
 
-/**
- * Non-function slot entry forms (strings, objects, arrays).
- */
+/** Slot entries that are not functions. */
 export type GeneratorSlotStatic =
   | string
   | ContextObject
   | Array<ContextObject>
   | Array<GeneratorSlotStatic>;
 
-/**
- * Typed user-slot function — receives the block's actual TInput.
- * Preferred over GeneratorSlotReference for the `user` slot because it
- * preserves the input type without requiring a cast at the call site.
- */
+/** User-slot function that receives the block's own input type, so no cast is needed. */
 export type TypedUserSlotFn<TInput, TCtx = BlockContext> = (
   input: TInput,
   ctx: TCtx
@@ -476,12 +441,11 @@ export interface GeneratorConfig<
   TSequencerStateSchema extends ZodTypeAny | undefined = undefined,
   TResourceDefs extends Record<string, DeclaredResourceEntry> | undefined = undefined,
   TTargetSchemas extends Record<string, ZodTypeAny> | undefined = undefined,
-  // Mixin type inference — declared above the derived state/resource
-  // params so their defaults can intersect mixin contributions.
+  // Above the derived state and resource params so their defaults can intersect mixin
+  // contributions.
   TUses extends readonly UsesEntry[] = readonly [],
-  // Derive-once: evaluate z.infer exactly once per provided schema, then
-  // intersect with mixin-declared shapes (block-own on the LEFT of `&`
-  // so its property declaration wins on a valid-object collision).
+  // Each schema's type intersected with the mixins'; the block's own is on the left so its
+  // property declaration wins.
   TRequestState extends object = InferStateFromSchema<TRequestStateSchema>,
   TSessionState extends object = Prettify<InferStateFromSchema<TSessionStateSchema> & InferMixinSessionState<TUses>>,
   TUserState extends object = InferStateFromSchema<TUserStateSchema>,
@@ -490,18 +454,15 @@ export interface GeneratorConfig<
   TResources extends Record<string, AnyResourceRef> = Prettify<InferBlockResources<undefined, TResourceDefs> & InferMixinResources<TUses>>,
   TMergedTargetSchemas extends Record<string, ZodTypeAny> | undefined = MergeTargetSchemas<TTargetSchemas, TUses>,
   TMixinFns extends Record<string, Record<string, (...args: any[]) => any>> = InferMixinFns<TUses>,
-  // FIX-914: this generator's own state (`stateSchema`) and its immediate
-  // parent's state (`parentStateSchema`).
+  // This generator's own state and its immediate parent's.
   TStateSchema extends ZodTypeAny | undefined = undefined,
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
   TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
-  // FIX-1331: what this block requires of the flow that installs it
-  // (`flowConfigSchema`), and the shape `ctx.flow.config` reads. Appended at
-  // the end so existing positional usages stay valid.
+  // The config this block requires of its flow. Last, so positional usages stay valid.
   TFlowConfigSchema extends ZodTypeAny | undefined = undefined,
   TFlowConfig extends object = InferFlowConfigFromSchema<TFlowConfigSchema>,
-  // Single typed context threaded into all callbacks
+  // The context threaded into all callbacks.
   TCtx = BlockContext<
     TRequestState, TSessionState, TUserState, TOrgState,
     TResources, TSequencerState, unknown, TMergedTargetSchemas,
@@ -511,12 +472,10 @@ export interface GeneratorConfig<
   BlockConfig<TInputSchema, TOutputSchema, TInput, TOutput>,
   "execute" | "stateSchema" | "flowConfigSchema"
 > {
-  // FIX-1331.
   /**
-   * What this block requires of whatever flow installs it. Types
-   * `ctx.flow.config` off this schema, and makes the flow refuse when it
-   * cannot supply a bag that satisfies it. Names no flow, so the block stays
-   * portable. See {@link BlockConfig.flowConfigSchema}.
+   * The config this block requires of whatever flow installs it. Types `ctx.flow.config`, and
+   * the flow refuses when its config does not satisfy it. See
+   * {@link BlockConfig.flowConfigSchema}.
    */
   flowConfigSchema?: TFlowConfigSchema;
 
@@ -525,87 +484,69 @@ export interface GeneratorConfig<
   userStateSchema?: TUserStateSchema;
   orgStateSchema?: TOrgStateSchema;
   sequencerStateSchema?: TSequencerStateSchema;
-  // FIX-914.
-  /** This generator's own request-scoped state. Exposed via
-   *  `ctx.self` in `context`/`prompt`/tool-loop callbacks — a generator can
-   *  accumulate across its own tool loop (e.g. what it has loaded so far). */
+  /**
+   * This generator's own request-scoped state, read as `ctx.self` in its callbacks. It can
+   * accumulate across the tool loop.
+   */
   stateSchema?: TStateSchema;
-  // FIX-914.
   /** Expected shape of the immediate parent's own state. */
   parentStateSchema?: TParentStateSchema;
-  // FIX-435.
   /** Flat resource declaration. See `HandlerConfig.resources`. */
   resources?: TResourceDefs;
   connectInput?: ConnectorFn<unknown, TInput>;
   targetStateSchemas?: TTargetSchemas;
-  /** Mixins to install. Merges resources, state schemas, targets,
-   *  and any active preset surfaces into this block's config. */
+  /**
+   * Mixins to install: their resources, state schemas, targets and active presets merge into
+   * this block.
+   */
   uses?: TUses;
   /**
-   * Transport and memory visibility stamped on every conversational item
-   * this generator auto-emits.
+   * Who sees the conversational items this generator emits. There is no inferred default.
    *
-   * - `{ client: true, history: true }` — user-facing agent (primary).
-   * - `{ client: true, history: false }` — observable work (sub-agent).
-   * - `{ client: false, history: true }` — private/injected context.
-   * - `{ client: false, history: false }` — trace (devtool only).
-   * - *unset* (default): **no auto-emission**. Only the generator's typed
-   *   `block_trace` output flows to parents via graph edges.
-   *
-   * There is no position-inferred default — every generator declares its
-   * own visibility explicitly. Pattern factories set visibility on their
-   * internal generators.
+   * - `{ client: true, history: true }`: a user-facing agent.
+   * - `{ client: true, history: false }`: observable work, such as a sub-agent.
+   * - `{ client: false, history: true }`: private or injected context.
+   * - `{ client: false, history: false }`: trace, devtool only.
+   * - unset: no message, reasoning, tool-call progress or source items are emitted; a tool call
+   *   still records its `tool_output`. Only the generator's typed output reaches other blocks.
    */
   itemVisibility?: ItemVisibility;
   /**
-   * Stable name of the producing agent. Defaults to the block's `name`
-   * when `itemVisibility` is set and `agentName` is omitted. Generators
-   * that share an `agentName` collaborate (same logical agent across
-   * instances); distinct names stay isolated. Items emitted by the
-   * generator are stamped with this name.
+   * Name of the producing agent, stamped on the items this generator emits. Generators that
+   * share a name act as one logical agent. Defaults to the block's `name` when `itemVisibility`
+   * is set.
    */
   agentName?: string;
   /**
-   * Model selection. Optional when a mixin in `uses` contributes a
-   * model (see `PresetDef.model`); a block-level setting always wins over
-   * the mixin's. Missing on both is a runtime error at construction.
+   * The model. Optional when a mixin in `uses` contributes one; the block's own wins.
+   * Construction throws when neither names one.
    */
   model?: ResolvableModel<NoInfer<TInput>, TCtx>;
   /**
-   * Prompt slot. Accepts an inline string, a resolver function, an array of
-   * those, a branded PromptFile slot (`pf.prompt`), or a whole
-   * {@link PromptFile} (`prompt: loadPromptFile(...)`). Passing the PromptFile
-   * directly expands its `user` / `caching` / `maxTokens` / `temperature` /
-   * `name` / `description` into this config — any sibling field set explicitly
-   * here wins, matching `...definePromptFile(pf), <overrides>`.
+   * An inline string, a resolver function, an array of those, a prompt file's slot
+   * (`pf.prompt`), or a whole {@link PromptFile}. A whole file also fills `name`,
+   * `description`, `user`, `caching`, `maxTokens` and `temperature`; a field set here wins.
    */
   prompt: PromptSlot<NoInfer<TInput>, TCtx> | PromptFile;
   context?: GeneratorSlot<NoInfer<TInput>, TCtx>;
   history?: GeneratorHistoryConfig<NoInfer<TInput>, TCtx>;
-  /** Typed user slot: accepts a function over TInput, a static string, or other non-function slot entries. */
+  /** A function over the block's input, or any non-function slot entry. */
   user?: TypedUserSlotFn<TInput, TCtx> | GeneratorSlotStatic | Array<GeneratorSlotStatic>;
   tools?: GeneratorTool[] | ((input: NoInfer<TInput>, ctx: TCtx) => MaybePromise<GeneratorTool[]>);
   /**
-   * Tools to turn off for this run: their names, or `{ except: names }` to
-   * turn off every tool but those, one a mixin starts bringing later included.
-   * Applied last, over everything the
-   * model would be offered: `tools`, what mixins bring (their `controlTools`
-   * included), `providerTools` and `search` (named `web_search`, or
-   * `google_search` on Google). It can only take tools away.
+   * Tools to turn off for this run: their names, or `{ except: names }` to turn off every tool
+   * but those. Applied last, over everything the model would be offered: `tools`, mixin tools
+   * and controls, `providerTools` and `search` (named `web_search`, or `google_search` on
+   * Google). A mixin can carry one too; a tool stays on only when every one leaves it on.
    *
-   * A mixin can carry one too (its preset's `disabledTools`): a tool stays on
-   * only when every one leaves it on.
-   *
-   * Read once, when the run starts. A name to turn off that matches no tool
-   * turns nothing off and logs a warning. To let whoever opens a session choose, declare the
-   * list as session state and read it here:
+   * Read once, when the run starts. A name to turn off that matches no tool logs a warning; one
+   * under `except` does not. To let the person choose per session, keep the list in session state:
    * `disabledTools: (_input, ctx) => ctx.session.state.disabledTools ?? []`.
    */
   disabledTools?: (input: NoInfer<TInput>, ctx: TCtx) => DisabledTools;
   /**
-   * Enable provider-native web search. When `true`, uses defaults.
-   * When an object, maps normalized config to the provider's native search tool.
-   * The provider is detected at execution time from the resolved model.
+   * Provider-native web search: `true` for defaults, or options mapped to the search tool of
+   * whichever provider the resolved model has.
    */
   search?: boolean | GeneratorSearchConfig;
   /** Provider-defined tools passed through to the AI SDK without block compilation. */
@@ -624,29 +565,24 @@ export interface GeneratorConfig<
   retry?: RetryPolicy;
   providerOptions?: ResolvableProviderOptions<TInput, TCtx>;
   /**
-   * Prompt caching config. Defaults to `{ enabled: true, breakpoints: 'auto',
-   * ttl: '5m' }`. In `auto` mode the adapter places a cache breakpoint at
-   * the end of the system prefix on Anthropic-flavored providers (Anthropic,
-   * OpenRouter) when the cacheable prefix is large enough to activate, and
-   * opts the Vercel AI Gateway into automatic marking (`caching: 'auto'`).
-   * Other providers (OpenAI, Google, DeepSeek) cache implicitly and are
-   * left untouched. Set `{ enabled: false }` to disable, or
-   * `{ breakpoints: 'manual' }` to take full control of `cacheControl`
-   * placement via user-supplied provider options.
+   * Prompt caching. Defaults to `{ enabled: true, breakpoints: 'auto', ttl: '5m' }`. `auto`
+   * places a cache breakpoint after the system prefix on Anthropic and OpenRouter when the
+   * prefix is large enough, and turns on the Vercel AI Gateway's own marking. OpenAI, Google
+   * and DeepSeek cache implicitly and are left alone. `{ breakpoints: 'manual' }` leaves
+   * `cacheControl` placement to your provider options.
    */
   caching?: ResolvableCachingConfig<TInput, TCtx>;
   /**
-   * Limits on each model call, in milliseconds: how long the model may send
-   * nothing before its first output (`firstChunkMs`), between outputs
-   * (`chunkMs`), and before an unstreamed call returns (`stepMs`). Each
-   * defaults to 4 minutes; a key you set replaces only that key's default.
-   * A call that passes a limit fails with an error naming it, and a fallback
-   * list (`model: ["a", "b"]`) moves to the next model when the call had sent
-   * nothing yet. `false` sets no limits. Past 5 minutes, the provider also
-   * needs its own `fetch`: Node's default one drops a silent call there.
+   * Limits on each model call, in milliseconds: silence before its first output
+   * (`firstChunkMs`), between outputs (`chunkMs`), and before an unstreamed call returns
+   * (`stepMs`). Each defaults to 4 minutes; `false` sets none.
+   *
+   * A call that passes a limit fails with an error naming it. A fallback list (`model: ["a",
+   * "b"]`) moves to the next model if nothing had been sent yet. Past 5 minutes the provider
+   * also needs its own `fetch`, because Node's default one drops a silent call there.
    */
   timeout?: GeneratorModelTimeout | false;
-  /** When true (default), auto-inject tool name+description pairs into the system context. */
+  /** Put tool names and descriptions in the system context (default true). */
   describeTools?: boolean;
 }
 
@@ -685,9 +621,8 @@ function isGeneratorModel(value: unknown): value is GeneratorModel {
 }
 
 /**
- * The generator's model for this run, its calls reading the person's files
- * through the run's `prepareMessages` (`withPreparedMessages`), whichever way
- * the model was named.
+ * The generator's model for this run, its calls reading the person's files through
+ * `withPreparedMessages`, whichever way the model was named.
  */
 async function resolveModel<TInput, TCtx extends BlockContext>(
   value: ResolvableModel<TInput, TCtx>,
@@ -701,11 +636,9 @@ async function resolveModel<TInput, TCtx extends BlockContext>(
 }
 
 /**
- * What a model string's provider reads as files, for the run's
- * `prepareMessages`. `providerOf` classifies against the app's maps;
- * `extractProviderName` is the guess when the hook is absent. An intent
- * resolves to a fallback group, which ignores this and prepares each of its
- * candidates for that candidate's own provider.
+ * What a model string's provider reads as files. `providerOf` classifies against the app's
+ * maps; `extractProviderName` is the guess when the hook is absent. A fallback group ignores
+ * this and prepares each candidate for its own provider.
  */
 async function attachmentAcceptsOf(ctx: BlockContext, modelStr: string): Promise<AttachmentAccepts> {
   const { extractProviderName } = await import("../models/providerDetection");
@@ -720,8 +653,7 @@ async function resolveModelValue<TInput, TCtx extends BlockContext>(
 ): Promise<{ modelId: string; model: GeneratorModel; accepts?: AttachmentAccepts }> {
   const resolved = typeof value === "function" ? await value(input, ctx) : value;
 
-  // Unwrap structured selection from selectModel into a model value plus
-  // optional per-call preferProvider that threads into ctx.resolveModel.
+  // selectModel may also name a preferred provider for this call.
   let modelValue: string | string[] | GeneratorModel;
   let preferProvider: ProviderPreference | undefined;
   if (isModelSelection(resolved)) {
@@ -778,8 +710,8 @@ async function resolveModelValue<TInput, TCtx extends BlockContext>(
 }
 
 /**
- * Resolves history shorthand (`true` or `ItemQuery`) into a slot function.
- * Pass-through for function/static slot entries.
+ * Turns the history shorthand (`true` or `ItemQuery`) into a slot function; other entries pass
+ * through.
  */
 function normalizeHistorySlot<TInput, TCtx extends BlockContext>(
   history: GeneratorHistoryConfig<TInput, TCtx> | undefined
@@ -859,26 +791,14 @@ async function resolveTools<TInput, TCtx extends BlockContext>(
   return blocks;
 }
 
-// FIX-1331.
 /**
- * Refuse a resolved tool whose `flowConfigSchema` the running copy's bag does
- * not satisfy.
- *
- * `defineFlow`'s walk takes a generator's STATIC `tools` array, so a tool it
- * declares is checked at the mint and this is a no-op for it. A
- * function-valued slot resolves per call against runtime values that do not
- * exist at definition time, so its blocks are invisible to that walk — and
- * without this they would run against a bag they declared they cannot accept,
- * which is the same fail-quiet the mint-time check exists to remove.
- *
- * Here rather than at tool INVOCATION because the model should never be
- * offered a tool that cannot run: this fires before the tool list reaches it.
- * A tool declaring nothing costs one property read.
+ * Refuse a resolved tool whose `flowConfigSchema` the running copy's config does not satisfy.
+ * Creating a flow copy checks only a static `tools` array: a function-valued slot resolves per
+ * call, so its blocks are checked here, before the model is offered them.
  */
 function assertToolsSatisfyFlowConfig(blocks: readonly GeneratorTool[], ctx: BlockContext): void {
   const requirements: FlowConfigRequirement[] = [];
-  // The whole graph under each tool, and deduped by schema reference — both as
-  // the mint's `collectRequiredFlowConfig` does, so the two paths agree.
+  // The whole graph under each tool, deduped by schema, as `collectRequiredFlowConfig` does.
   const seen = new Set<ZodTypeAny>();
   for (const block of walkBlockGraph(blocks as readonly BlockDefinition[])) {
     const schema = (block.config as { flowConfigSchema?: ZodTypeAny } | undefined)?.flowConfigSchema;
@@ -888,8 +808,7 @@ function assertToolsSatisfyFlowConfig(blocks: readonly GeneratorTool[], ctx: Blo
   }
   if (requirements.length === 0) return;
 
-  // A hand-built context may carry no flow at all; an unconfigured flow reads
-  // the empty bag, which is what a mint would have checked against.
+  // A hand-built context may carry no flow; an unconfigured flow has an empty config.
   const bag = (ctx.flow?.config ?? {}) as Record<string, unknown>;
   const mismatch = findFlowConfigMismatch(bag, requirements);
   if (mismatch !== undefined) {
@@ -902,27 +821,22 @@ function assertToolsSatisfyFlowConfig(blocks: readonly GeneratorTool[], ctx: Blo
 const AI_SDK_SCHEMA_SYMBOL = Symbol.for("vercel.ai.schema");
 
 /**
- * Normalize a tool's `inputSchema` into a form the AI SDK's `asSchema()` can
- * consume. Zod schemas carry `~standard`, AI-SDK Schema wrappers carry the
- * `vercel.ai.schema` symbol — both are already handled by `asSchema`. Anything
- * else (raw JSON Schema objects, MCP tool definitions that were unwrapped
- * somewhere upstream) gets wrapped via `jsonSchema()` so it doesn't fall into
- * the LazySchema `schema()` fallback and crash with "schema is not a function".
+ * Put a tool's `inputSchema` in a form the AI SDK's `asSchema()` accepts. Zod and AI SDK
+ * schemas pass through. Raw JSON Schema is wrapped with `jsonSchema()`, or `asSchema()` would
+ * take it for a lazy schema and crash with "schema is not a function".
  */
 function normalizeToolSchema(inputSchema: unknown): unknown {
   if (inputSchema == null) return inputSchema;
   if (typeof inputSchema !== "object") return inputSchema;
-  // Zod and other Standard Schemas — AI SDK detects and handles these.
   if ("~standard" in inputSchema) return inputSchema;
-  // Already an AI SDK Schema wrapper (from any compatible package version).
+  // Already an AI SDK schema, from any compatible version.
   if (AI_SDK_SCHEMA_SYMBOL in inputSchema) return inputSchema;
-  // Raw JSON Schema object — wrap so AI SDK recognizes it as a Schema.
   return jsonSchema(inputSchema as any);
 }
 
 /**
- * Compile tools WITHOUT execute functions. Used when `runTools: false` — the
- * model will suggest tool calls, but the AI SDK won't auto-execute them.
+ * Compile tools without `execute`, for `runTools: false`: the model suggests calls and nothing
+ * runs them.
  */
 function compileToolsForModel(tools: GeneratorTool[]): GeneratorModelTool[] {
   return tools.map((tool) => ({
@@ -933,9 +847,8 @@ function compileToolsForModel(tools: GeneratorTool[]): GeneratorModelTool[] {
 }
 
 /**
- * Compile tools WITH execute wrappers. Each tool's `run()` is wrapped
- * via `buildToolExecutor` (cache/retry/status-guard/observer/scope/envelope).
- * The AI SDK auto-executes these during its multi-step loop.
+ * Compile tools with `execute` wrappers from `buildToolExecutor`, which the AI SDK runs in its
+ * own multi-step loop.
  */
 function compileToolsWithExecute(
   tools: GeneratorTool[],
@@ -978,13 +891,9 @@ function compileToolsWithExecute(
 
 
 /**
- * Build a context string listing available tools by name and description.
- * Returns undefined if no tools have descriptions.
- *
- * Names are sanitized to the same alias the model receives in the tools
- * dict (see `sanitizeToolName`). This keeps the listing the model reads
- * in its prompt consistent with the name it must call — e.g. a framework
- * tool block named `tf.memory/recall` is listed as `tf_memory_recall`.
+ * List the tools that have descriptions, for the system context. Names are sanitized
+ * (`sanitizeToolName`) to match the ones the model must call, such as `tf_memory_recall` for
+ * `tf.memory/recall`.
  */
 function buildToolDescriptionContext(tools: GeneratorTool[]): string | undefined {
   const described = tools.filter((t) => t.description);
@@ -1029,10 +938,8 @@ function parseOutputWithSchema<TOutput>(
 const UNPARSEABLE_CANDIDATE_MAX_CHARS = 2000;
 
 /**
- * Log the candidate that failed final schema validation so operators can
- * inspect what the model actually returned. Truncates at
- * `UNPARSEABLE_CANDIDATE_MAX_CHARS` to keep stderr legible — full payloads
- * can still be recovered from the request's block_trace item.
+ * Log the candidate that failed schema validation, truncated to
+ * `UNPARSEABLE_CANDIDATE_MAX_CHARS`. The full payload is on the request's block_trace item.
  */
 function logUnparseableCandidate(
   blockName: string,
@@ -1072,11 +979,8 @@ async function attemptDefaultRepair(candidate: unknown): Promise<unknown> {
     try {
       return JSON.parse(candidate);
     } catch {
-      // Structural repair (FIX-841): fix malformed-but-right-shape JSON —
-      // trailing commas, unclosed braces/strings, code fences, trailing prose.
-      // Deterministic, no model call. Falls through to the raw string when even
-      // jsonrepair can't produce parseable JSON (e.g. a renamed-key payload,
-      // which is left for LLM coercion).
+      // Fix malformed JSON of the right shape: trailing commas, unclosed braces, code fences,
+      // trailing prose. Falls through to the raw string when that fails.
       try {
         return JSON.parse(jsonrepair(candidate));
       } catch {
@@ -1118,12 +1022,8 @@ async function applyRepairPolicy<TInput, TOutput>(
     }
 
     if (currentAttempt >= maxAttempts) {
-      // Deterministic repair is exhausted. Last resort (FIX-841): one LLM
-      // coercion pass that reshapes the raw output to the schema, preserving
-      // content. Recovers semantic mismatches (renamed keys, wrong nesting)
-      // that no deterministic step can. Gated on `auto` mode explicitly (not
-      // just relying on `fail`/`rescue` having thrown earlier) so a future
-      // mode can't silently enable it.
+      // Deterministic repair is exhausted, so try one model call, which can fix renamed keys or
+      // wrong nesting. Gated on `auto` explicitly so a new mode can't enable it by accident.
       if (mode === "auto" && config.repair?.coerce !== false) {
         const coerced = await attemptCoercionRepair(
           currentCandidate,
@@ -1155,21 +1055,13 @@ async function applyRepairPolicy<TInput, TOutput>(
   }
 }
 
-// FIX-841.
 /**
- * LLM coercion repair. Asks a model to rewrite a candidate that
- * failed schema validation into one that conforms, preserving the original
- * content. Returns the (deterministically re-parsed) coerced value, or
- * `undefined` when coercion couldn't produce anything usable — in which case
- * the caller throws the original validation error.
+ * Ask a model to rewrite a candidate that failed schema validation so that it conforms. Returns
+ * the re-parsed value, or `undefined` when that produced nothing usable. Abort-like errors
+ * propagate; any other failure is swallowed.
  *
- * The model defaults to `intent/utility` (overridable via `repair.coerce.model`)
- * so repair routes through the app's cheap utility tier, independent of the
- * primary model that produced the bad output. The block's `input` is threaded
- * through so an input-driven `coerce.model` resolver sees the same input the
- * primary model did. The call requests plain JSON text (no `outputSchema`) so
- * it can't re-enter the structured-output failure path. Abort-like errors
- * propagate; any other failure is swallowed (best-effort).
+ * Requests plain JSON text, with no `outputSchema`, so it can't re-enter the structured-output
+ * failure path. `input` is passed for a `coerce.model` resolver that reads it.
  */
 async function attemptCoercionRepair(
   candidate: unknown,
@@ -1205,14 +1097,11 @@ async function attemptCoercionRepair(
           content: `Schema:\n${targetSchema}\n\nValidation error:\n${error.message}\n\nOutput to fix:\n${raw}`,
         },
       ],
-      // Propagate cancellation so an aborted parent request stops the repair
-      // call instead of burning `intent/utility` tokens to completion.
+      // An aborted request stops the repair call too.
       signal: ctx.signal,
     });
 
-    // The coercion is a separate model invocation; report its usage to the same
-    // hook the primary generation uses so its tokens are visible to billing and
-    // observability rather than silently dropped.
+    // A separate model call, so its usage is reported like the primary one's.
     ctx._runtimeHooks?.onGeneratorModelResult?.({
       model: model.modelId,
       usage: result.usage,
@@ -1221,8 +1110,6 @@ async function attemptCoercionRepair(
       account: result.account,
     });
 
-    // The coercion call returns plain text; run it through the deterministic
-    // repair (JSON.parse / jsonrepair / unwrap) before the caller re-validates.
     return await attemptDefaultRepair(result.text);
   } catch (err) {
     if (isAbortLike(err)) throw err;
@@ -1248,12 +1135,7 @@ function resolveMaxIterations(config: { loop?: GeneratorLoopConfig<unknown>; max
   return Math.max(1, configured);
 }
 
-/**
- * Builds a SourceItem from a GeneratorModelSource for emission into the
- * item stream. Used by both streaming and non-streaming paths. Visibility
- * is derived at consumption time by `resolveItemVisibility()` from the
- * structural default for `source`; this function only stamps identity.
- */
+/** Builds the SourceItem for a model's citation. */
 function buildSourceItem(
   source: GeneratorModelSource,
   ctx: BlockContext,
@@ -1284,28 +1166,9 @@ function buildSourceItem(
 }
 
 /**
- * Executes a streaming text generation: emits item.added, content.added,
- * content.delta per chunk, content.done, and item.done events.
- *
- * Supports multi-step tool loops — the AI SDK drives tool execution via
- * `execute` closures on compiled tools, and this function streams all text
- * deltas to the client as they arrive.
- *
- * When `itemVisibility` is undefined, the generator produces no auto-emitted
- * items: the model still streams (so tool `execute` closures fire and
- * schema validation runs), but reasoning, messages, tool-call progress,
- * and source items are all suppressed.
- */
-// FIX-663.
-/**
- * Rewrites a rejected model call into a legible failure. When the
- * error is abort-like and this block's signal aborted (explicit user
- * cancellation propagated to a background `.sideChain()` task, or a foreground
- * `/abort`), surface the unwrapped root-cause text instead of the AI
- * Gateway's doubly-wrapped "Invalid error response format" noise, and log
- * concisely rather than dumping the wrap chain. The error is still thrown so
- * the existing `block_trace` failure surface fires unchanged — only its
- * message gets clearer. Genuine non-abort errors pass through untouched.
+ * Rewrites a rejected model call into a legible failure, and rethrows. When the run was
+ * cancelled, the message is the root cause instead of the AI Gateway's wrapped "Invalid error
+ * response format", and the log is one line. Other errors keep their own message.
  */
 function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: string, progress: ModelCallProgress): never {
   if (isAbortLike(err) && ctx.signal?.aborted) {
@@ -1315,10 +1178,9 @@ function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: strin
     console.warn(`[generator] "${blockName}" model call aborted: ${message}`);
     throw new Error(message, { cause: err });
   }
-  // A prompt past the model's window is raised here as its class, so a flow
-  // can rescue it (FIX-2174), saying whether this generator had got past its
-  // first model call. One a nested generator raised inside a tool is past it.
-  // Any other error a tool threw is the tool's, whatever it says.
+  // Raise a prompt past the model's window as its own class, so a flow can rescue it, and say
+  // whether the first model call had got through. An overflow a nested generator raised inside
+  // a tool is past it. Any other error a tool threw is the tool's, whatever it says.
   const firstModelCall = !progress.pastFirstCall;
   if (err instanceof ContextLengthError) {
     throw err.firstModelCall === firstModelCall ? err : new ContextLengthError(err.message, { cause: err, firstModelCall });
@@ -1328,36 +1190,30 @@ function surfaceModelCallError(err: unknown, ctx: BlockContext, blockName: strin
 }
 
 /**
- * Whether a generator's run has got past its first model call: a step came
- * back, a chunk streamed or a tool ran. An overflow before that repeats
- * nothing when answered again; one after it would. `toolErrors` holds what
- * its tools threw on the SDK-owned loop, where a tool's error can come out
- * of the model call: those are not the model's.
+ * Whether a run has got past its first model call: a step came back, a chunk streamed or a tool
+ * ran. Answering again after that would repeat something. `toolErrors` holds what its tools
+ * threw on the SDK-owned loop, where a tool's error can come out of the model call.
  */
 type ModelCallProgress = { pastFirstCall: boolean; toolErrors?: WeakSet<object> };
 
 // ---------------------------------------------------------------------------
-// Framework-owned step loop (FIX-814 PR2)
+// Framework-owned step loop
 //
-// When the resolved model implements the single-step contract
-// (`generateStep` / `streamStep`), the generator drives the multi-step tool
-// loop itself: one model call per step, framework tools executed by FSD
-// between steps via the same `buildToolExecutor` closures the SDK path
-// attaches (cache/retry/emission/scope behavior identical), inter-step
-// messages built from the shared `llm-messages` builders. Models without
-// the step methods run the legacy SDK-owned multi-step path unchanged —
-// that path is the compatibility surface for hand-rolled test mocks, the
-// public `mockGenerator`, and third-party adapters.
+// Used when the resolved model implements `generateStep` / `streamStep`: one model call per
+// step, with FSD running the tools between steps through `buildToolExecutor`. Models without
+// the step methods (test mocks, third-party adapters) take the SDK-owned multi-step path,
+// through the same tool executors.
 // ---------------------------------------------------------------------------
 
-/** Per-tool state for the owned loop: model-facing alias, the model tool
- * (no execute — the model must never run framework tools), and the framework
- * executor closure. */
+/** Per-tool state for the owned loop. */
 interface OwnedLoopToolEntry {
   block: GeneratorTool;
   /** Disambiguated model-facing alias (see `computeToolAliases`). */
   alias: string;
-  /** Tool as passed to each step call — pre-renamed to `alias`, no execute. */
+  /**
+   * Tool as passed to each step call: renamed to `alias`, with no execute, since the model must
+   * never run a framework tool.
+   */
   modelTool: GeneratorModelTool;
   execute: (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<ToolResult>;
 }
@@ -1366,20 +1222,18 @@ interface OwnedLoopToolset {
   entries: OwnedLoopToolEntry[];
   byName: Map<string, OwnedLoopToolEntry>;
   byAlias: Map<string, OwnedLoopToolEntry>;
-  /** The generator's item visibility, carried so items emitted OUTSIDE a tool's
-   * `execute` closure — e.g. the resume reject path's denial `tool_output` —
-   * inherit the same visibility as ordinary tool outputs (a `history:false`
-   * generator's denial must not leak into history/the model conversation). */
+  /**
+   * Carried for items emitted outside a tool's `execute`, such as a resume's denial
+   * `tool_output`, which must not be more visible than an ordinary tool output.
+   */
   itemVisibility: ItemVisibility | undefined;
   agentName: string | undefined;
 }
 
 /**
- * Compiles the owned loop's toolset. Tools passed to step calls are
- * pre-renamed to their disambiguated alias so the adapter's own alias pass
- * is a no-op and the tool dictionary is stable across steps — bare
- * re-sanitization of inter-step messages would drop `ensureUniqueAlias`
- * suffixes and mis-correlate colliding names.
+ * Compiles the owned loop's toolset. Tools are renamed to their disambiguated alias up front,
+ * so names stay stable across steps: re-sanitizing inter-step messages would drop
+ * `ensureUniqueAlias` suffixes and mix up colliding names.
  */
 function compileOwnedLoopToolset(
   tools: GeneratorTool[],
@@ -1412,9 +1266,8 @@ function compileOwnedLoopToolset(
           itemVisibility,
           agentName,
           statusGuard,
-          // Record the real disambiguated alias and apply the mapper once at
-          // settle time so `tool_output` carries the exact alias + persisted
-          // `modelOutput` resume reconstruction reads back (FIX-814).
+          // Recorded on `tool_output`, where a resume reads back the alias and the mapped
+          // output.
           alias,
           ...(mapModelOutput !== undefined ? { mapModelOutput } : {}),
         },
@@ -1431,8 +1284,7 @@ function compileOwnedLoopToolset(
   };
 }
 
-/** Maps a model-reported tool name (usually the alias, since step tools are
- * pre-renamed) back to the framework block name for items and step metadata. */
+/** Maps a model-reported tool name, usually the alias, back to the framework block name. */
 function frameworkToolName(name: string, toolset: OwnedLoopToolset): string {
   return toolset.byAlias.get(name)?.block.name ?? name;
 }
@@ -1446,12 +1298,10 @@ function remapStepToolCalls(
   return calls.map((call) => ({ ...call, toolName: frameworkToolName(call.toolName, toolset) }));
 }
 
-// FIX-2145.
 /**
- * Count one finished step of a framework-owned loop in the request's spend
- * ledger, as the step ends: a run that later suspends for an
- * approval or fails keeps the steps it finished. The trace row still gets the
- * run's one aggregate report, marked so the ledger doesn't count it again.
+ * Count one finished step in the request's spend ledger as it ends, so a run that later
+ * suspends or fails keeps it. The trace row still gets one aggregate report, marked so the
+ * ledger doesn't count it again.
  */
 function reportStepSpend(
   ctx: BlockContext,
@@ -1472,8 +1322,7 @@ function reportStepSpend(
   });
 }
 
-/** Sums per-step usage into the run aggregate the legacy SDK-owned path
- * reports (the SDK accumulates usage across internal steps the same way). */
+/** Sums per-step usage into the run's aggregate, as the SDK does across its own steps. */
 function addGeneratorUsage(
   total: GeneratorModelUsage | undefined,
   step: GeneratorModelUsage | undefined
@@ -1496,8 +1345,10 @@ function addGeneratorUsage(
   return out;
 }
 
-/** One settled framework tool call within a step. `call.toolName` carries the
- * framework block name; `entry` is absent when the model called an unknown tool. */
+/**
+ * One settled tool call within a step. `call.toolName` is the framework block name; `entry` is
+ * absent when the model called an unknown tool.
+ */
 interface SettledToolCall extends Partial<ToolResult> {
   call: GeneratorModelToolCall;
   entry?: OwnedLoopToolEntry;
@@ -1506,14 +1357,10 @@ interface SettledToolCall extends Partial<ToolResult> {
 }
 
 /**
- * Partitions a step's tool calls into the ones FSD must run and the ones it
- * must NOT. Provider-executed calls (web search / other `providerTools`) ran
- * server-side inside the model call — their results are already in the raw
- * response — so FSD skips them; they are also excluded from the
- * loop-continuation decision (a step whose only calls are provider-executed
- * is terminal from FSD's view). A NON-provider-executed call that resolves
- * to no framework tool is a genuine hallucinated unknown tool and stays in
- * `frameworkCalls` so it surfaces the model-visible error.
+ * Splits a step's tool calls into the ones FSD must run and the ones the provider already ran
+ * inside the model call, whose results are in the raw response. The latter also don't keep the
+ * loop going. Any other call that resolves to no tool stays in `frameworkCalls`, so the model
+ * is told.
  */
 function partitionStepCalls(
   calls: GeneratorModelToolCall[]
@@ -1527,22 +1374,13 @@ function partitionStepCalls(
   return { frameworkCalls, providerCalls };
 }
 
-// FIX-814.
 /**
- * Executes a step's tool calls CONCURRENTLY (matching the SDK's same-step
- * behavior) and settles ALL siblings before deciding anything. Ordinary tool
- * errors become model-visible failed results, exactly like the SDK-owned loop
- * produced (the failed `tool_output` item is emitted inside
- * `emitToolOutputAround`).
+ * Executes a step's tool calls concurrently and settles all of them before deciding anything.
+ * Ordinary tool errors become failed results the model reads.
  *
- * Suspension propagation: a tool that calls `ctx.suspend()` throws a
- * `SuspensionError`. All siblings still settle first — completed siblings'
- * `tool_output`s are recorded, and every suspending sibling has emitted its
- * `SUSPENSION`-coded failed `tool_output` — then, if any sibling suspended,
- * exactly ONE gate is surfaced: the first suspension in call order is
- * re-thrown up to `runAction` (first-suspension-wins). The losing concurrent
- * suspensions are NOT surfaced to the model; they re-enter their own gate on a
- * later resume cycle (identified by the `SUSPENSION` discriminator).
+ * If any sibling suspended, the first suspension in call order is rethrown, once every sibling
+ * has recorded its `tool_output`. The other suspensions are not shown to the model; they
+ * re-enter their own gate on a later resume.
  */
 async function executeOwnedStepToolCalls(
   calls: GeneratorModelToolCall[],
@@ -1553,25 +1391,17 @@ async function executeOwnedStepToolCalls(
   const settled = await Promise.all(
     calls.map(async (call): Promise<SettledToolCall> => {
       const entry = toolset.byName.get(call.toolName) ?? toolset.byAlias.get(call.toolName);
-      // A call that resolves to no tool (hallucinated) OR to a tool the step
-      // deactivated via `prepareStep.activeTools` is surfaced as a
-      // model-visible unknown-tool error and NOT executed — matching the
-      // legacy SDK path, which only advertised the active tools to the model
-      // and rejected calls outside that set.
+      // A tool that doesn't exist, or that `prepareStep.activeTools` turned off for this step,
+      // is reported to the model and not run.
       const inactive =
         entry !== undefined &&
         activeToolNames !== undefined &&
         !activeToolNames.includes(entry.block.name);
       if (entry === undefined || inactive) {
-        // Keep `entry` in the INACTIVE case: the tool exists in the toolset
-        // (just deactivated this step), so the error tool-result must reply
-        // under the tool's disambiguated alias — the one the model called.
-        // `call.toolName` is already remapped to the framework name, so
-        // re-sanitizing it would drop an `ensureUniqueAlias` suffix and
-        // mis-correlate colliding tools (`foo.bar`/`foo/bar`). A genuinely
-        // unknown tool (entry === undefined) has no alias; there `call.toolName`
-        // is the model's original name (remap is a no-op for names not in the
-        // toolset) so `sanitizeToolName` of it is already model-facing.
+        // Keep `entry` for an inactive tool: its result must reply under the disambiguated
+        // alias the model called, and re-sanitizing `call.toolName` would drop an
+        // `ensureUniqueAlias` suffix. An unknown tool has no alias; its `call.toolName` is the
+        // model's own name.
         return {
           call,
           ...(entry !== undefined ? { entry } : {}),
@@ -1580,8 +1410,7 @@ async function executeOwnedStepToolCalls(
         };
       }
       try {
-        // Fold the step index into the tool's path disambiguator (FIX-814) so
-        // a provider that reuses a call id across steps can't collide.
+        // The step number keeps a call id the provider reuses across steps from colliding.
         const result = await entry.execute(call.args, {
           toolCallId: call.toolCallId,
           stepNumber,
@@ -1593,16 +1422,15 @@ async function executeOwnedStepToolCalls(
     })
   );
 
-  // A mapper that threw is the framework's failure, not the tool's: fail the
-  // run rather than tell the model the call failed. Checked before any gate:
-  // the failure is already recorded, so a sibling's approval could only lead
-  // to a resume that fails on it.
+  // A mapper that threw is the framework's failure, so fail the run. Checked before any gate:
+  // the failure is already recorded, so a sibling's approval could only lead to a resume that
+  // fails on it.
   for (const s of settled) {
     if (!s.ok && s.error instanceof ToolModelOutputMapError) {
       throw s.error;
     }
   }
-  // First-suspension-wins: after ALL siblings settle, surface exactly one gate.
+  // Surface exactly one gate, after all siblings have settled.
   for (const s of settled) {
     if (!s.ok && s.error instanceof SuspensionError) {
       throw s.error;
@@ -1612,35 +1440,13 @@ async function executeOwnedStepToolCalls(
 }
 
 /**
- * Builds the messages appended after a tool-calling step.
+ * Builds the messages appended after a tool-calling step: the assistant turn, then tool results
+ * the SDK produced, then one result per settled framework call in call order.
  *
- * Assistant turn — live-fidelity first: when the step result carries RAW
- * `responseMessages` (the AI SDK adapter populates them from the step's
- * `response.messages`), their assistant messages are appended as-is. That
- * preserves reasoning/thinking parts and provider-specific payloads (e.g.
- * Anthropic thinking signatures, which MUST round-trip in the assistant
- * turn of a tool loop) that the normalized step fields cannot carry; the
- * raw messages already use the model-facing aliases since the loop
- * pre-renames its tools. When `responseMessages` is absent (step-capable
- * non-AI-SDK models, mocks), falls back to ONE constructed assistant
- * message carrying ALL of the step's tool-call parts plus the step's text.
- *
- * Raw `role:"tool"` messages are not carried verbatim. Their result parts
- * for FRAMEWORK calls are stripped: the SDK writes one for a framework call
- * whose input fails the tool's schema, and FSD builds its own result for
- * every settled framework call, so keeping both would send two results for
- * one call. Results for calls FSD has no tool for stay (a `providerTools`
- * entry with its own `execute`, or a tool name that doesn't exist), and FSD
- * skips its "unknown tool" result for them.
- * Server-executed provider results (e.g. a hosted web search) arrive in the
- * raw assistant message, not a tool message, and ride along with it.
- *
- * FRAMEWORK tool results are FSD-constructed: one tool-result message per
- * settled framework call in call order, payloads mirroring what the AI SDK
- * feeds the model (the text `mapModelOutput` gave, errors as
- * `error-text`). Ordering stays provider-valid: assistant turn (all
- * tool-call parts) → SDK-run tool results (from raw) → framework results
- * (FSD).
+ * The assistant turn is the step's raw `responseMessages` when present, because they carry
+ * reasoning parts and provider payloads (Anthropic thinking signatures must round-trip) that
+ * the normalized fields cannot. Without them, one message is built from the step's text and
+ * tool-call parts. Hosted provider results arrive inside the raw assistant message.
  */
 function buildOwnedStepMessages(
   step: { text?: string; responseMessages?: unknown[] } | undefined,
@@ -1649,16 +1455,10 @@ function buildOwnedStepMessages(
   const aliasFor = (s: SettledToolCall): string =>
     s.entry?.alias ?? sanitizeToolName(s.call.toolName);
 
-  // Carry the raw turn forward (assistant messages as-is, tool messages minus
-  // framework results, in the SDK's own ordering) when present. This keeps
-  // reasoning/thinking parts and provider-executed tool results intact.
-  //
-  // One result per call: two results for one call is a request providers
-  // refuse. A raw result for a framework tool FSD knows is dropped, since FSD
-  // builds that result below (the SDK writes one when a framework call's input
-  // fails the tool's schema). A call FSD knows no tool for keeps the SDK's
-  // result when there is one: a `providerTools` entry with its own `execute`
-  // is run by the SDK, not FSD, so FSD's "unknown tool" result is skipped.
+  // One result per call: providers refuse a request with two. The SDK writes a result for a
+  // framework call whose input fails the tool's schema, and FSD builds its own below, so the
+  // raw one is dropped. A call FSD knows no tool for (a `providerTools` entry with its own
+  // `execute`) keeps the SDK's result, and FSD's "unknown tool" result is skipped.
   const frameworkIds = new Set(
     settled.filter((s) => s.entry !== undefined).map((s) => s.call.toolCallId)
   );
@@ -1709,17 +1509,12 @@ function buildOwnedStepMessages(
   return messages;
 }
 
-// FIX-814.
 /**
- * Emits the replay-only `generator_step` artifact for a tool-calling step,
- * BEFORE the loop dispatches that step's tools. Keyed by the
- * generator's logical path + `stepNumber` and accumulating (one per step), it
- * is the only durable record of the step's assistant turn: the buffered
- * pre-tool text and the full framework tool-call array (ids/names/aliases/args)
- * so resume can rebuild one assistant message per step and recover a crash
- * before any `tool_output.item.added`. Step 0 additionally carries the compiled
- * `prelude` so resume reads the original prompt/context instead of re-resolving
- * dynamic slots that may have observed drifted state during the approval wait.
+ * Emits the replay-only `generator_step` artifact for a tool-calling step, before its tools are
+ * dispatched. It is the only durable record of the step's assistant turn, so a resume can
+ * rebuild it, or recover a crash before any `tool_output`. Step 0 also carries the compiled
+ * `prelude`, so a resume reads the original prompt instead of re-resolving slots whose state
+ * may have changed.
  */
 async function emitGeneratorStep(
   ctx: BlockContext,
@@ -1764,21 +1559,13 @@ async function emitGeneratorStep(
   await ctx.response.emit({ type: "item.done", item });
 }
 
-// FIX-814.
 /**
- * Re-runs (or injects) the suspending step's tool calls on resume,
- * building that step's assistant + tool-result messages. Per-call:
- *  - `completed` → inject the persisted `modelOutput` (never re-run, never
- *    recompute a mapper);
- *  - `failed` → surface the recorded model-visible error;
- *  - `pending`/`losing`/`missing` → re-enter the tool. The pending gate's
- *    `ctx.suspend()` returns the resume payload and the tool produces its real
- *    result; a reject throws `SuspensionRejectedError`, caught HERE (not in
- *    `emitToolOutputAround`'s generic catch) and converted to a `completed`
- *    denial `tool_output` so a later resume cycle sees it resolved rather than
- *    re-entering it; a still-unresolved gate re-throws `SuspensionError` to
- *    suspend again.
- * Returns the messages to append and a `GeneratorStepResult` for loop metadata.
+ * Settles the suspending step's tool calls on resume and builds that step's messages:
+ * - `completed`: inject the persisted output. Neither the tool nor its mapper runs again.
+ * - `failed`: surface the recorded error.
+ * - `pending`, `losing`, `missing`: re-enter the tool, whose `ctx.suspend()` returns the
+ *   answer. A reject is caught here and recorded as a `completed` denial `tool_output`, so a
+ *   later resume sees it resolved. A gate still unanswered suspends again.
  */
 async function runResumeStep(
   resumeStep: { stepNumber: number; text?: string; calls: ResumeStepCall[] },
@@ -1802,18 +1589,14 @@ async function runResumeStep(
     const entry = toolset.byName.get(c.toolName) ?? toolset.byAlias.get(c.alias);
     let output: LLMToolResultOutput;
     if (c.kind === "completed") {
-      // Rebuild the exact live envelope from the raw output + persisted mapped
-      // text — no re-run, no mapper recompute.
       output = toolResultOutputForModel(c.output, c.mappedText);
     } else if (c.kind === "failed") {
       output = { type: "error-text", value: failedToolResultText(c.toolName, c.errorMessage ?? "unknown error") };
     } else {
-      // pending / losing / missing → re-enter the tool body.
       if (entry === undefined) {
         output = { type: "error-text", value: `Model called unknown tool "${c.toolName}"` };
       } else {
-        // A mapper that throws is not the tool's failure: the executor records
-        // it and rethrows, and it propagates below as it does in the live loop.
+        // A mapper that throws is not the tool's failure: it propagates, as in the live loop.
         const ran = await entry
           .execute(c.arguments, {
             toolCallId: c.toolCallId,
@@ -1826,11 +1609,9 @@ async function runResumeStep(
         } else {
           const err = ran.err;
           if (err instanceof SuspensionRejectedError) {
-            // Denial: emit a COMPLETED tool_output so later cycles treat it as
-            // resolved (not a re-enterable failed gate), and surface the denial
-            // to the model.
-            // An approval that expired was never answered: tell the model it
-            // is no longer valid rather than that a person said no.
+            // Recorded as completed so later cycles treat it as resolved. An expired approval
+            // was never answered, so the model is told it is no longer valid, not that a person
+            // said no.
             const denial = err.expired
               ? {
                   denied: true,
@@ -1846,14 +1627,10 @@ async function runResumeStep(
                 callId: c.toolCallId,
                 generatorBlock: blockName,
                 alias: entry.alias,
-                // Carry this step's index so the denial keys by step like every
-                // other tool_output — else `pickToolOutput` (which treats an
-                // unstepped output as matching any step) could let this denial
-                // satisfy a LATER pending gate that reuses the same call id.
+                // Without a step number this denial would match any step, and could satisfy a
+                // later gate that reuses the call id.
                 stepNumber: resumeStep.stepNumber,
-                // Inherit the generator's visibility/attribution so a denial
-                // for a `history:false` (or client-hidden) generator is not
-                // more visible than its ordinary tool outputs (Greptile P1).
+                // Keep the denial no more visible than the generator's other tool outputs.
                 ...(toolset.itemVisibility !== undefined
                   ? { itemVisibility: toolset.itemVisibility }
                   : {}),
@@ -1867,19 +1644,15 @@ async function runResumeStep(
             err instanceof SuspensionTimeoutError ||
             err instanceof ToolModelOutputMapError
           ) {
-            // Still pending (or timed out): control flow, so it propagates to
-            // re-suspend / fail the run.
+            // Still pending, or timed out: suspend again or fail the run.
             throw err;
           } else if (ctx.signal?.aborted === true && isAbortLike(err)) {
-            // The request was cancelled while the tool ran: that stops the
-            // run. Handed to the model as a failed call, the step's later
-            // tools would run and the model would be asked again.
+            // The request was cancelled while the tool ran, which stops the run. As a failed
+            // call, the step's later tools would run and the model would be asked again.
             throw err;
           } else {
-            // An ordinary tool error after the gate (the tool's own refusal on
-            // re-entry) is a failed tool call, as it is in the live loop: the
-            // model is told, and the run goes on. The tool executor already
-            // recorded it as a failed `tool_output`, so a later resume replays
+            // An ordinary tool error after the gate is a failed call, as in the live loop. The
+            // executor already recorded it as a failed `tool_output`, so a later resume replays
             // the same text.
             const message = errorText(err);
             output = { type: "error-text", value: failedToolResultText(c.toolName, message) };
@@ -1906,8 +1679,7 @@ async function runResumeStep(
   };
 }
 
-/** Throws promptly when the request signal already aborted, so the owned
- * loop stops between steps instead of issuing another model call. */
+/** Stops the owned loop between steps once the request is aborted. */
 function throwIfAborted(ctx: BlockContext): void {
   if (ctx.signal?.aborted === true) {
     const reason = (ctx.signal as { reason?: unknown }).reason;
@@ -1918,10 +1690,10 @@ function throwIfAborted(ctx: BlockContext): void {
   }
 }
 
-/** Shared per-step preamble for both owned loops: applies the generator's
- * `prepareStep` result FSD-side (message replacement carries forward,
- * `activeTools` filters the toolset by framework name, `modelId` re-resolves
- * through `ctx.resolveModel` for this step only). */
+/**
+ * Applies `prepareStep`'s result for both owned loops: replaced messages carry forward,
+ * `activeTools` filters by framework name, and `modelId` applies to this step only.
+ */
 async function applyOwnedPrepareStep(params: {
   prepareStep: PrepareStepFn | undefined;
   stepNumber: number;
@@ -1944,20 +1716,16 @@ async function applyOwnedPrepareStep(params: {
   if (prepareStep !== undefined) {
     const prep = await prepareStep({ stepNumber, messages, steps });
     if (prep?.messages !== undefined) {
-      // AI SDK 7 carry-forward semantics: a returned override becomes the
-      // input of later steps (the loop keeps appending onto it).
+      // A returned override becomes the input of later steps, as in AI SDK 7.
       messages = prep.messages as unknown[];
     }
     if (prep?.activeTools !== undefined) {
       activeToolNames = prep.activeTools;
     }
     if (prep?.modelId !== undefined) {
-      // Mirrors the AI SDK adapter's prepareStep bridge, which re-resolves a
-      // returned modelId for that step only. Requires the resolved model to
-      // support this loop's step method; otherwise the override is skipped
-      // with a warning. Like the SDK bridge, this re-resolves by id alone —
-      // any block-level `preferProvider` call option is intentionally not
-      // threaded through a per-step model switch.
+      // An override model must support this loop's step method, or it is skipped with a
+      // warning. Re-resolved by id alone: the block's `preferProvider` does not apply, as in
+      // the AI SDK adapter's bridge.
       const resolved = withPreparedMessages(
         ctx.resolveModel(prep.modelId, blockName),
         ctx.resolveModel?.prepareMessages,
@@ -1976,8 +1744,7 @@ async function applyOwnedPrepareStep(params: {
   return { messages, activeToolNames, stepModel };
 }
 
-/** Filters the toolset by the active framework tool names (when set) and
- * returns the model-facing tool array for a step call. */
+/** The model-facing tools for a step call, filtered by active framework names when set. */
 function activeStepTools(
   toolset: OwnedLoopToolset,
   activeToolNames: string[] | undefined
@@ -1988,17 +1755,12 @@ function activeStepTools(
   return entries.length > 0 ? entries.map((e) => e.modelTool) : undefined;
 }
 
-// FIX-814.
 /**
- * Drives the generator resume pre-phase for an owned loop. Reads the
- * durable log off `ctx._replayLog`, reconstructs the recorded conversation
- * (visibility-agnostic), re-runs/injects the suspending step's tool calls, and
- * reports the step number the live loop should continue from. Returns
- * `undefined` when this is not a generator-tool resume (no recorded step
- * artifacts, or no pending gate under this generator) — the loop then runs
- * fresh from step 0. `onMessages` receives the rebuilt conversation to seed the
- * loop's `messages`; `onStep` receives each reconstructed/re-run step's
- * metadata for `prepareStep`/`stopWhen` continuity.
+ * Resumes an owned loop from the durable log: rebuilds the recorded conversation, settles the
+ * suspending step's tool calls, and returns the step number to continue from. Returns
+ * `undefined` when there is nothing to resume (no recorded steps, or no pending gate under this
+ * generator). `onMessages` receives the rebuilt conversation; `onStep` each rebuilt step's
+ * metadata, for `prepareStep` and `stopWhen`.
  */
 async function applyGeneratorResume(args: {
   ctx: BlockContext;
@@ -2024,8 +1786,7 @@ async function applyGeneratorResume(args: {
   });
   if (reconstruction === undefined) return undefined;
 
-  // Seed the conversation. The persisted step-0 prelude is the authoritative
-  // prompt/context (dynamic slots are NOT re-resolved).
+  // The persisted step-0 prelude is the prompt; dynamic slots are not re-resolved.
   const seeded = [...reconstruction.messages];
 
   for (const s of reconstruction.priorSteps) onStep(s);
@@ -2053,21 +1814,13 @@ async function applyGeneratorResume(args: {
 }
 
 /**
- * The framework-owned NON-STREAMING step loop. Behavior-preserving stand-in
- * for the single `model.generate({ maxSteps })` call: drives up to
- * `maxSteps` single-step calls, executes framework tools between steps, and
- * returns a `GeneratorModelResult` shaped like the SDK-owned path's result
- * (final-step structuredOutput/toolCalls, aggregate usage, per-step `steps`,
- * sources accumulated across steps) so the caller's downstream
- * handling — candidate resolution, usage hook, source emission,
- * `tool_call_progress` synthesis, repair, final message emission — runs
- * unchanged. A text turn's `text` is every step's text joined the way the
- * streaming twin joins it (a blank line before a step that writes text after
- * earlier text), so the same turn returns the same text streamed or not.
- * Steps rebuilt on resume only seed the conversation, as in the streaming
- * twin, so a resumed turn's text starts at its resumed step. A
- * structured turn never streams and keeps the final step's text, so chatter
- * before a tool call can't corrupt a JSON answer carried as text.
+ * The framework-owned non-streaming step loop. Returns a `GeneratorModelResult` shaped like the
+ * SDK-owned path's: the final step's structured output and tool calls, aggregate usage,
+ * per-step `steps`, and sources from every step.
+ *
+ * A text turn's `text` joins every step's text as the streaming loop does, so a turn reads the
+ * same streamed or not. A structured turn keeps only the final step's text, so chatter before a
+ * tool call can't corrupt a JSON answer. On resume, text starts at the resumed step.
  */
 async function runOwnedGenerateLoop(params: {
   model: GeneratorModel;
@@ -2087,8 +1840,10 @@ async function runOwnedGenerateLoop(params: {
   providerOptions: Record<string, unknown> | undefined;
   caching: CachingConfig | undefined;
   timeout: GeneratorModelTimeout | false | undefined;
-  /** Leading system-prefix length of the initial `messages`, persisted on the
-   * step-0 artifact so resume can slice the persisted prelude correctly. */
+  /**
+   * Leading system-prefix length of the initial `messages`, persisted on step 0 so a resume can
+   * slice the prelude.
+   */
   systemPrefixCount: number | undefined;
   progress: ModelCallProgress;
 }): Promise<GeneratorModelResult> {
@@ -2112,11 +1867,8 @@ async function runOwnedGenerateLoop(params: {
   let activeToolNames: string[] | undefined;
   let text = "";
 
-  // Resume pre-phase (FIX-814): if this generator's owned loop recorded steps
-  // on a prior run and a suspension under one of its tools is pending, rebuild
-  // the conversation from the durable log instead of re-calling the model for
-  // recorded steps, then re-run/inject the suspending step's tool calls and
-  // continue from the next step.
+  // If a suspension under one of this loop's tools is pending, rebuild from the durable log and
+  // continue from the next step, instead of calling the model again.
   let startStepNumber = 0;
   const resumeStartStep = await applyGeneratorResume({
     ctx,
@@ -2166,8 +1918,8 @@ async function runOwnedGenerateLoop(params: {
       text += text.length > 0 ? `\n\n${step.text}` : step.text;
     }
     if (step.resolvedIdentity !== undefined) {
-      // Per-step identity stamping: tools executed after this step attribute
-      // their `tool_output` to the model that actually issued the calls.
+      // Tools run after this step attribute their `tool_output` to the model that issued the
+      // calls.
       identity = step.resolvedIdentity;
       ctx._currentModelIdentity = identity;
     }
@@ -2178,19 +1930,12 @@ async function runOwnedGenerateLoop(params: {
     }
 
     const calls = remapStepToolCalls(step.toolCalls, toolset) ?? [];
-    // Provider-executed calls (web search etc.) ran server-side and are not
-    // FSD's to run; only framework calls gate execution.
     const { frameworkCalls } = partitionStepCalls(calls);
 
-    // `loop.runTools: false` surfaces the calls and TERMINATES unconditionally
-    // (no tool-result messages are ever produced when tools aren't run, so
-    // looping would feed an orphaned tool turn).
-    // Otherwise, break only when there are no framework calls to run AND the
-    // step is TERMINAL. A provider-only step with `finishReason: "tool-calls"`
-    // (a DEFERRED provider tool whose result isn't ready this turn) is NOT
-    // terminal — fall through so its raw assistant turn (carrying the provider
-    // call+result via responseMessages) is appended and the loop continues,
-    // matching the SDK-owned loop. maxSteps still bounds it.
+    // With `runTools: false` the calls are surfaced and the loop ends, since looping would
+    // leave tool calls without results. Otherwise stop only when there are no framework calls
+    // and the step is terminal. A provider-only step that finished on "tool-calls" has a
+    // deferred result, so its turn is appended and the loop continues, up to maxSteps.
     const isTerminalStep = step.finishReason !== "tool-calls";
     if (!params.runTools || (frameworkCalls.length === 0 && isTerminalStep)) {
       steps.push({
@@ -2202,10 +1947,8 @@ async function runOwnedGenerateLoop(params: {
       break;
     }
 
-    // Persist the step's tool-call metadata + buffered text BEFORE dispatching
-    // any tool (FIX-814), so a crash between the model step returning and tool
-    // dispatch — and any later resume — is recoverable without re-calling the
-    // model. Step 0 also carries the compiled prelude.
+    // Recorded before any tool is dispatched, so a crash or a resume never needs to call the
+    // model again for this step.
     await emitGeneratorStep(
       ctx,
       stepNumber,
@@ -2247,13 +1990,10 @@ async function runOwnedGenerateLoop(params: {
 }
 
 /**
- * Creates the mutable emission state shared by the legacy single-call stream
- * and the framework-owned per-step stream. One state instance spans the
- * WHOLE run (all steps): text deltas accumulate into a single assistant
- * message item, reasoning/message items are emitted lazily in stream order,
- * and the resolved model identity refines as chunks report it. Seeding also
- * primes `ctx._currentModelIdentity` so tools called on the very first turn
- * still stamp an identity on their `tool_output` items.
+ * Creates the emission state shared by the SDK-owned stream and the owned per-step stream. One
+ * instance spans the whole run: text from every step accumulates into one assistant message.
+ * Also seeds `ctx._currentModelIdentity`, so tools called on the first turn stamp an identity
+ * on their `tool_output`.
  */
 function createStreamEmissionState(
   model: GeneratorModel,
@@ -2263,11 +2003,7 @@ function createStreamEmissionState(
   agentName: string | undefined,
 ) {
   const identity = ctx._blockIdentity;
-  // Resolved model identity stamped on each emitted item and propagated to
-  // BlockTraceItem.model via onGeneratorModelResult. Initialized from the
-  // first chunk that carries it; refined on the `finish` chunk. The pre-
-  // chunk seed lets a tool called on the very first AI SDK turn still stamp
-  // an identity on its `tool_output` item.
+  // The requested model id, refined as chunks report the resolved one.
   const resolvedIdentity: ModelIdentity | undefined = { actual: model.modelId };
   ctx._currentModelIdentity = resolvedIdentity;
   return {
@@ -2284,8 +2020,7 @@ function createStreamEmissionState(
     taskId: identity?.taskId,
     itemVisibility,
     agentName,
-    // Reasoning and message items are emitted lazily so their order in the
-    // item list matches the natural stream order (reasoning before text).
+    // Emitted lazily so reasoning and message items keep the stream's order.
     reasoningItemId: `item_reasoning_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     reasoningContentIndex: 0,
     /** The reasoning item is emitted and not yet closed. */
@@ -2320,13 +2055,10 @@ function markStepStart(s: StreamEmissionState): void {
 }
 
 /**
- * A `step_reset`: the step's model call starts again, so what it
- * streamed so far is taken back. The message text goes back to its length at
- * the step's start, re-placed on the same part with `content.added` (every
- * reader replaces the part); the paragraph break is armed again; open
- * reasoning rewinds the same way, while reasoning the attempt finished stays
- * finished (closing it armed a new item for the next reasoning); held
- * citations are dropped. Nothing to re-place when the step had shown no text.
+ * A `step_reset`: the step's model call starts again, so what it streamed is taken back.
+ * Message text and open reasoning go back to their length at the step's start, re-placed with
+ * `content.added`, which every reader treats as a replacement. Reasoning already closed stays
+ * closed. Held citations are dropped.
  */
 async function rewindToStepStart(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
   const start = s.stepStart;
@@ -2357,11 +2089,8 @@ async function rewindToStepStart(s: StreamEmissionState, ctx: BlockContext): Pro
 }
 
 /**
- * Processes one framework stream chunk: emits the incremental
- * message/reasoning/tool_call_progress/source items and updates the shared
- * emission state. Extracted verbatim from the legacy streaming loop so the
- * SDK-owned single-call stream and the framework-owned per-step stream share
- * identical wire behavior.
+ * Processes one stream chunk: emits message, reasoning, tool_call_progress and source items and
+ * updates the emission state. Shared by both streams, so their output is identical.
  */
 async function handleGeneratorStreamChunk(
   chunk: GeneratorModelStreamChunk,
@@ -2517,9 +2246,8 @@ async function handleGeneratorStreamChunk(
 }
 
 /**
- * The `finishReason` a reply's message carries: its last step's finish when
- * that is `length` or `content-filter` and the reply has text, so a reply the
- * model stopped short says so. Absent on a normal reply.
+ * The `finishReason` a reply's message carries: the last step's, when it is `length` or
+ * `content-filter` and the reply has text. Absent on a normal reply.
  */
 function replyFinishReason(
   finishReason: string | undefined,
@@ -2531,9 +2259,8 @@ function replyFinishReason(
 }
 
 /**
- * Close the streamed reasoning item: `content.done` with its text, then
- * `item.done` as completed. Later reasoning (a later step's, or a restarted
- * attempt's) opens a new item: a closed one never takes more deltas.
+ * Close the streamed reasoning item. Later reasoning opens a new one: a closed item never takes
+ * more deltas.
  */
 async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
   const { itemVisibility, agentName, provenance, ownedBy, taskId } = s;
@@ -2567,14 +2294,10 @@ async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext)
   s.reasoningAccumulated = "";
 }
 
-// FIX-480.
 /**
- * Post-stream finalization shared by both streaming paths: closes out
- * reasoning, emits the message envelope when no text arrived, validates the
- * accumulated text against the output schema, emits `content.done` +
- * `item.done`, and installs the ref-output hint. Returns the parsed
- * output; the caller reports usage via `onGeneratorModelResult` (legacy
- * passes the final result's usage, the owned loop its per-step aggregate).
+ * Finalization shared by both streaming paths: closes reasoning, completes the message,
+ * validates the text against the output schema, and sets the ref-output hint. Returns the
+ * parsed output; the caller reports usage.
  */
 async function finalizeStreamedMessage(
   s: StreamEmissionState,
@@ -2583,8 +2306,7 @@ async function finalizeStreamedMessage(
   blockName: string,
 ): Promise<unknown> {
   const { emit, itemVisibility, agentName, provenance, ownedBy, taskId } = s;
-  // If no text deltas arrived, still finalize reasoning and emit a message
-  // envelope so downstream consumers see a completed assistant turn.
+  // With no text deltas, still emit a message so consumers see a completed assistant turn.
   if (emit && s.reasoningOpen) await closeStreamedReasoning(s, ctx);
   if (!s.messageEmitted) {
     if (emit) {
@@ -2616,14 +2338,12 @@ async function finalizeStreamedMessage(
     s.messageEmitted = true;
   }
 
-  // Validate output through the schema
   const parsed = parseOutputWithSchema<unknown>(outputSchema, s.accumulated, blockName, "stream");
   if (!parsed.success) {
     logUnparseableCandidate(blockName, s.accumulated, parsed.error, 'stream');
     throw parsed.error;
   }
 
-  // Emit content.done and completed item (only when identity is declared).
   if (emit && s.messageItem) {
     await ctx.response.emit({
       type: "content.done",
@@ -2641,14 +2361,9 @@ async function finalizeStreamedMessage(
     await ctx.response.emit({ type: "item.done", item: completedItem });
   }
 
-  // FIX-480 §3.2: when this generator's logical output IS the streamed
-  // text, emit a `block_trace.output { kind: "ref", sourceItemId: <messageId> }`
-  // instead of inlining the same string. The `parsed.output === accumulated`
-  // check guards against post-validation transforms (e.g.
-  // `z.string().transform(s => s.trim())`) where the returned value
-  // diverges from what was streamed; in that case we fall back to inline.
-  // Skip empty strings — a ref to an empty message resolves to "" too,
-  // but inline is cheaper and avoids a dangling-looking pointer.
+  // When the output is exactly the streamed text, the trace points at the message instead of
+  // repeating it. A schema transform can make them differ, and then the value stays inline, as
+  // an empty string does.
   if (
     emit &&
     s.messageItem !== null &&
@@ -2663,6 +2378,11 @@ async function finalizeStreamedMessage(
   return parsed.output;
 }
 
+/**
+ * Streams one SDK-owned model call, in which the AI SDK runs the tools. Without `itemVisibility`
+ * the model still streams, so tools run and record their output and the schema is checked, but the
+ * model's own items are not emitted.
+ */
 async function executeStreamingGeneration<TInput, TOutput>(
   model: GeneratorModel,
   messages: unknown[],
@@ -2682,7 +2402,6 @@ async function executeStreamingGeneration<TInput, TOutput>(
 ): Promise<TOutput> {
   const s = createStreamEmissionState(model, ctx, blockName, itemVisibility, agentName);
 
-  // Stream text deltas (tool calls are handled internally by the AI SDK)
   for await (const chunk of model.stream!({
     messages,
     tools: compiledTools.length > 0 ? compiledTools : undefined,
@@ -2713,9 +2432,10 @@ async function executeStreamingGeneration<TInput, TOutput>(
   return output as TOutput;
 }
 
-/** Remaps a chunk's model-facing tool names (the pre-renamed aliases) back
- * to framework block names so emitted `tool_call_progress` items match the
- * legacy stream's shape. Returns the original chunk when nothing changes. */
+/**
+ * Remaps a chunk's tool names from their aliases back to framework block names. Returns the
+ * original chunk when nothing changes.
+ */
 function remapChunkToolNames(
   chunk: GeneratorModelStreamChunk,
   toolset: OwnedLoopToolset
@@ -2748,14 +2468,8 @@ function remapChunkToolNames(
 }
 
 /**
- * The framework-owned STREAMING step loop. Same loop structure as
- * `runOwnedGenerateLoop`, but each step streams through `streamStep` and
- * forwards its chunks through the SHARED chunk handler, so the wire behavior
- * (incremental message/reasoning emission, tool_call_progress, sources) is
- * identical to the legacy single-call stream — only the loop boundary moves
- * to FSD. After FSD runs a step's tools, the completed `tool_call_progress`
- * items are synthesized through the same handler the legacy `tool_result`
- * chunks flow through.
+ * The framework-owned streaming step loop: `runOwnedGenerateLoop`, with each step streamed
+ * through `streamStep` and the chunk handler shared with the SDK-owned stream.
  */
 async function executeOwnedStreamingGeneration<TInput, TOutput>(
   model: GeneratorModel,
@@ -2793,10 +2507,8 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
   let lastFinish: GeneratorModelResult | undefined;
   let activeToolNames: string[] | undefined;
 
-  // Resume pre-phase (FIX-814) — see `applyGeneratorResume` / the non-streaming
-  // twin. Streaming re-emission of the reconstructed turns onto the wire is
-  // out of scope for this change: reconstructed prior turns seed the model
-  // conversation but are not re-streamed to the client.
+  // See `applyGeneratorResume`. Rebuilt turns seed the conversation but are not streamed to the
+  // client again.
   let startStepNumber = 0;
   const resumeStartStep = await applyGeneratorResume({
     ctx,
@@ -2825,12 +2537,10 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
     messages = prep.messages;
     activeToolNames = prep.activeToolNames;
 
-    // Reset so this step's `finish` chunk is what we read below, not a
-    // previous step's.
+    // Read below as this step's own `finish`, not a previous step's.
     s.finalResult = undefined;
-    // A step that writes text after earlier text opens with a paragraph
-    // break. A tool-only step never consumes this, so it adds no break.
-    // A `step_reset` arms it again (`rewindToStepStart`).
+    // A step that writes text after earlier text opens with a paragraph break; a tool-only step
+    // adds none.
     s.paragraphBreak = s.accumulated.length > 0;
     markStepStart(s);
     try {
@@ -2864,20 +2574,15 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
       throw err;
     }
 
-    // Widened read: the handler mutates `s.finalResult` inside the loop, so
-    // TS's narrowing from the reset above must not stick.
+    // Widened because the handler mutates `s.finalResult` in the loop, which TS's narrowing
+    // misses.
     const stepFinal = (s as { finalResult: GeneratorModelResult | undefined }).finalResult;
     lastFinish = stepFinal;
     usage = addGeneratorUsage(usage, stepFinal?.usage);
     reportStepSpend(ctx, prep.stepModel, stepFinal?.usage, stepFinal?.providerMetadata, s.resolvedIdentity, s.account);
 
     const calls = stepFinal?.toolCalls ?? [];
-    // Provider-executed calls (web search etc.) ran server-side and are not
-    // FSD's to run; only framework calls gate execution. Break only when
-    // `!runTools` (unconditional) or there are no framework calls AND the step
-    // is TERMINAL — a deferred provider-only step (`finishReason: "tool-calls"`)
-    // falls through so its raw turn is carried and the loop continues (bounded
-    // by maxSteps). See the non-streaming twin for the full rationale.
+    // The same stop rule as `runOwnedGenerateLoop`.
     const { frameworkCalls } = partitionStepCalls(calls);
     const isTerminalStep = stepFinal?.finishReason !== "tool-calls";
     if (!runTools || (frameworkCalls.length === 0 && isTerminalStep)) {
@@ -2890,8 +2595,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
       break;
     }
 
-    // Persist the step's tool-call metadata + buffered text BEFORE dispatch
-    // (FIX-814) — same rationale as the non-streaming twin.
+    // Recorded before dispatch, as in `runOwnedGenerateLoop`.
     await emitGeneratorStep(
       ctx,
       stepNumber,
@@ -2904,8 +2608,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
 
     const settled = await executeOwnedStepToolCalls(frameworkCalls, toolset, activeToolNames, stepNumber);
 
-    // Completed tool_call_progress items for successful calls, synthesized
-    // through the same handler the legacy stream's `tool_result` chunks use.
+    // Completed tool_call_progress items, through the handler for `tool_result` chunks.
     for (const st of settled) {
       if (!st.ok) continue;
       await handleGeneratorStreamChunk(
@@ -2940,10 +2643,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
 
   const output = await finalizeStreamedMessage(s, ctx, outputSchema, blockName);
 
-  // ONE aggregate usage report for the whole run, matching the legacy
-  // path's single report (the SDK accumulates usage across its internal
-  // steps the same way). The trace row's: each step already reached the
-  // request's spend ledger as it ended.
+  // One aggregate report for the trace row. Each step already reached the spend ledger.
   ctx._runtimeHooks?.onGeneratorModelResult?.({
     model: model.modelId,
     usage,
@@ -2980,8 +2680,7 @@ export function generator<
   TParentStateSchema extends ZodTypeAny | undefined = undefined,
   TSelfState extends object = Prettify<InferStateFromSchema<TStateSchema> & InferMixinOwnState<TUses>>,
   TParentState extends object = InferStateFromSchema<TParentStateSchema>,
-  // FIX-1331: what this block requires of the flow that installs it
-  // (`flowConfigSchema`), and the shape `ctx.flow.config` reads.
+  // The config this block requires of its flow.
   TFlowConfigSchema extends ZodTypeAny | undefined = undefined,
   TFlowConfig extends object = InferFlowConfigFromSchema<TFlowConfigSchema>,
   TCtx = BlockContext<
@@ -3004,11 +2703,8 @@ export function generator<
   const { declaredResources, resolvedMixins, mergedSurface, dynamicUses, stateSchema: effectiveStateSchema } = resolveMixins(config, "generator");
   const blockItemVisibility = config.itemVisibility;
 
-  // Eager strict-mode guard: a reachable z.record / non-literal union in the
-  // declared output schema fails OpenAI strict mode at the first live call with
-  // an opaque error. Throw here, at definition, naming the offending node
-  // instead. Only runs when the author declared an outputSchema — the z.string()
-  // default and other text/primitive outputs are always strict-safe. See BP-016.
+  // A z.record or non-literal union in a declared output schema fails OpenAI strict mode at the
+  // first live call with an opaque error. Throw at definition instead, naming the node.
   if (config.outputSchema !== undefined) {
     assertStrictCompatible(config.outputSchema as ZodTypeAny, `Generator "${String(config.name)}"`);
   }
@@ -3019,11 +2715,8 @@ export function generator<
     outputSchema: outputSchema as TOutputSchema
   } as GeneratorConfig<TInputSchema, TOutputSchema, TInput, TOutput>;
 
-  // A whole PromptFile passed as `prompt` (`prompt: loadPromptFile(...)`)
-  // expands into the same spreadable fields `definePromptFile` produces. Any
-  // sibling field the author set explicitly wins, matching the spread form
-  // `...definePromptFile(pf), <overrides>`. After this, `prompt` is the bare
-  // branded slot the rest of the generator already understands.
+  // A whole PromptFile passed as `prompt` expands into the fields `definePromptFile` produces.
+  // Fields the author set win.
   if (isPromptFile(config.prompt)) {
     const expanded = definePromptFile(config.prompt);
     const target = normalizedConfig as unknown as Record<string, unknown>;
@@ -3036,11 +2729,7 @@ export function generator<
     target.prompt = expanded.prompt;
   }
 
-  // -----------------------------------------------------------------------
-  // Merge all mixin contributions (static + dynamic) into the
-  // generator's context and tools slots in a single pass. No layered
-  // wrapping — each slot is set exactly once.
-  // -----------------------------------------------------------------------
+  // Merge static and dynamic mixin contributions into the context and tools slots.
 
   const staticContextEntries = mergedSurface?.contextEntries ?? [];
   const staticToolEntries = mergedSurface?.toolEntries ?? [];
@@ -3051,8 +2740,7 @@ export function generator<
   const hasStaticControlTools = staticControlToolEntries.length > 0;
   const hasDynamic = dynamicUses.length > 0;
 
-  // -- Singletons (model, providerOptions, caching): block-level wins over
-  // mixin; among mixins, last-wins (handled in mergeSurfaceInto).
+  // Model, providerOptions, caching: the block's own wins, then the last mixin's.
   if (normalizedConfig.model === undefined && mergedSurface?.model !== undefined) {
     (normalizedConfig as { model?: unknown }).model = mergedSurface.model;
   }
@@ -3069,12 +2757,10 @@ export function generator<
     (normalizedConfig as { caching?: unknown }).caching = mergedSurface.caching;
   }
 
-  // -- Own state (FIX-914 PR2): a mixin can contribute to this
-  // generator's own state (`ctx.self`); `resolveMixins` already merged
-  // it with the generator's own `stateSchema` declaration.
+  // Own state: `resolveMixins` already merged the mixins' with the generator's.
   (normalizedConfig as { stateSchema?: unknown }).stateSchema = effectiveStateSchema;
 
-  // -- Context: append static + dynamic entries to the user's context array
+  // Context: static and dynamic entries follow the user's own.
   if (hasStaticContext || hasDynamic) {
     const userContext = normalizedConfig.context;
     const userArr = userContext === undefined
@@ -3085,11 +2771,8 @@ export function generator<
 
     const additions: unknown[] = [...staticContextEntries];
 
-    // Dynamic context: a single entry that resolves all dynamic mixins.
-    // Uses resolveDynamicMixinSurface for a single-pass traversal. Returns an
-    // array of resolved values (strings + object-form entries) so the
-    // aggregator can fold object contributions into shared XML tags rather
-    // than collapsing them to flat strings.
+    // One entry resolves every dynamic mixin. It returns an array, so the aggregator can fold
+    // object entries into shared XML tags.
     if (hasDynamic) {
       additions.push(async (input: unknown, ctx: BlockContext) => {
         const resolved: unknown[] = [];
@@ -3115,65 +2798,47 @@ export function generator<
     (normalizedConfig as any).context = [...userArr, ...additions];
   }
 
-  // The authored array, captured before the rewrite below can turn `tools`
-  // into a resolver: the definition-time walk reads it off `staticTools`,
-  // with the tools a statically installed mixin contributes as an array.
+  // Captured before `tools` can become a resolver below; the definition-time walk reads it off
+  // `staticTools`.
   const authoredTools = normalizedConfig.tools;
 
-  // -- Tools: single async resolver combining user tools + static caps + dynamic caps
+  // Tools: one async resolver over the user's, the static mixins' and the dynamic mixins'.
   if (hasStaticTools || hasStaticControlTools || hasDynamic) {
     const userTools = normalizedConfig.tools;
-    // THE FENCE (FIX-1393). Declaring `tools:` at all is what raises it — NOT
-    // the list being non-empty. `tools: []` says "no tools"; omitting the slot
-    // says nothing about tools, which is how every tool-bearing mixin
-    // reaches a block that never mentions tools. Both produce an empty `base`
-    // below, so the two cases can only be told apart here, from the
-    // declaration itself.
+    // Declaring `tools:` at all, even `[]`, fences out mixin catalog tools. Omitting it does
+    // not, and is how a tool-bearing mixin reaches a block that never mentions tools. Both give
+    // an empty `base` below, so they are told apart here.
     const declaresTools = userTools !== undefined;
 
     (normalizedConfig as any).tools = async (input: unknown, ctx: BlockContext) => {
-      // 1. User-declared tools (static array or function of input+ctx)
       const base: GeneratorTool[] = userTools
         ? Array.isArray(userTools) ? userTools : await (userTools as any)(input, ctx)
         : [];
 
-      // 2. Mixin CONTROL tools — never fenced. The block composing the
-      // mixin IS the declaration, and a control is typically built inside
-      // the mixin and never exported, so there is no name a `tools:` list
-      // could use to let it back in. See `PresetDef.controlTools`.
+      // Mixin control tools are never fenced: they are usually built inside the mixin and not
+      // exported, so a `tools:` list has no way to name them. See `PresetDef.controlTools`.
       const staticControlTools: GeneratorTool[] = hasStaticControlTools
         ? (await Promise.all(
             staticControlToolEntries.map((f) => Array.isArray(f) ? f : f(ctx))
           )).flat()
         : [];
 
-      // 3. Mixin CATALOG tools — fenced. When the block declared `tools:`,
-      // these are dropped rather than name-intersected with it. Intersecting
-      // would be dead code: a mixin tool the block also named arrives
-      // through `base` already (that is what naming it means), so the filtered
-      // remainder is either an identical instance the later identity dedupe
-      // strips, or a same-name different instance that `assertUniqueToolNames`
-      // rejects. Dropping says the same thing without turning that second case
-      // into a throw. Credit to #1855 for showing the intersection was inert.
+      // Mixin catalog tools are dropped when the block declared `tools:`. One the block also
+      // named arrives through `base` already, and a different tool of the same name would throw
+      // in `assertUniqueToolNames`.
       const staticTools: GeneratorTool[] = (!declaresTools && hasStaticTools)
         ? (await Promise.all(
             staticToolEntries.map((f) => Array.isArray(f) ? f : f(ctx))
           )).flat()
         : [];
 
-      // 4. Dynamic mixin tools (single-pass via resolveDynamicMixinSurface).
-      // Controls always; catalog tools only behind an unraised fence. Both
-      // buckets are collected in the same traversal — a dynamic resolver may
-      // contribute either kind, and skipping the walk entirely would also skip
-      // the controls.
+      // Dynamic mixin tools: controls always, catalog tools only without a fence.
       const dynTools: GeneratorTool[] = [];
       const dynControlTools: GeneratorTool[] = [];
       if (hasDynamic) {
         for (const resolver of dynamicUses) {
           for (const mixin of resolver(ctx)) {
             if (!mixinMatchesAgent(mixin, blockItemVisibility)) continue;
-            // Behind a raised fence the catalog tools would be dropped, so
-            // they are not resolved at all.
             const surface = await resolveDynamicMixinSurface(mixin, ctx, {
               tools: !declaresTools,
               controlTools: true,
@@ -3192,20 +2857,15 @@ export function generator<
     kind: "generator",
     config: normalizedConfig as unknown as BlockConfig<TInputSchema, TOutputSchema, TInput, TOutput>,
     declaredResources,
-    // A generator is a leaf — its OWN declarations equal its bubble-up set
-    // (own `resources` + mixin-injected resources, no descendants).
+    // A generator has no child blocks, so its own declarations are all of them.
     ownDeclaredResources: declaredResources,
     resolvedMixins,
     staticTools: walkedTools(authoredTools, staticControlToolEntries, staticToolEntries),
     execute: async (input: TInput, ctx, self) => {
-      // The running definition's name, read once: a `.as()` copy shares this
-      // closure, so the authored `normalizedConfig.name` would be the
-      // original's. Everything below (default agent name, tool attribution,
-      // errors) derives from this.
+      // The running definition's name: a `.as()` copy shares this closure, so
+      // `normalizedConfig.name` would be the original's.
       const blockName = self.name;
-      // model is guaranteed non-undefined at this point — the construction-
-      // time check above throws if neither the block nor any mixin
-      // contributed a model.
+      // Construction throws when neither the block nor a mixin gave a model.
       const { modelId, model } = await resolveModel(
         normalizedConfig.model as ResolvableModel<TInput, BlockContext>,
         input,
@@ -3225,7 +2885,6 @@ export function generator<
         ctx
       );
 
-      // Resolve provider-native tools (search + explicit providerTools).
       const allProviderTools: ProviderTool[] = [
         ...(normalizedConfig.providerTools ?? [])
       ];
@@ -3248,17 +2907,11 @@ export function generator<
       const autoDescribe = normalizedConfig.describeTools !== false;
       const resolvedToolBlocks = await resolveTools(normalizedConfig.tools, input, ctx);
       warnOfUnmatchedDisabledTools(blockName, disabledTools, [...resolvedToolBlocks, ...allProviderTools]);
-      // Dedupe by object identity first: mixin presets can contribute the
-      // SAME tool instance twice (e.g. a tool present in both a skills catalog
-      // and a feature-flag preset), which is harmless — it's one tool. Only
-      // then reject exact-duplicate NAMES across DISTINCT blocks: the
-      // framework-owned loop keys its toolset by name/alias, so two different
-      // blocks sharing a `.name` would collapse to one entry and run the wrong
-      // tool. Checked here — the earliest point the full resolved set (user +
-      // mixin + dynamic tools) is known; generator tools are
-      // resolver-driven, so unlike the router's static routes this can't be a
-      // pure construction-time check. Sanitization-collisions (`foo.bar` vs
-      // `foo/bar`) are NOT rejected — `computeToolAliases` disambiguates those.
+      // Two presets can contribute the same tool instance, which is one tool. Two different
+      // blocks with the same name are refused, because the owned loop keys its toolset by name
+      // and would run the wrong one. Checked here because the full set is not known earlier.
+      // Names that collide only once sanitized (`foo.bar`, `foo/bar`) are fine:
+      // `computeToolAliases` separates them.
       const seenToolRefs = new Set<GeneratorTool>();
       const toolBlocks: GeneratorTool[] = [];
       for (const t of resolvedToolBlocks.filter(isOn)) {
@@ -3275,16 +2928,13 @@ export function generator<
         tools: toolBlocks.map((t) => t.name),
         caching: resolvedCaching,
         maxTokens: normalizedConfig.maxTokens,
-        // Read from the resolved config (not frontmatter) so a `temperature`
-        // override placed after `...definePromptFile(pf)` wins, matching how
-        // `maxTokens` and `prompt` overrides behave. `temperature` is not a
-        // typed GeneratorConfig field today; `definePromptFile` spreads it in.
+        // `definePromptFile` spreads in `temperature`, which is not a typed GeneratorConfig
+        // field. Read from the config so an override after the spread wins.
         temperature: (normalizedConfig as { temperature?: number }).temperature,
         providerOptions: resolvedProviderOpts,
       };
       const contextValues = await resolveSlotValues(normalizedConfig.context, input, ctx);
 
-      // Auto-describe: inject tool name+description pairs into context.
       if (autoDescribe) {
         const toolDescription = buildToolDescriptionContext(toolBlocks);
         if (toolDescription !== undefined) {
@@ -3293,7 +2943,7 @@ export function generator<
       }
 
       const historySlot = normalizeHistorySlot(normalizedConfig.history);
-      // A mixin's `history` key narrows every read the slot makes (FIX-1613).
+      // A mixin's `history` key narrows every read the slot makes.
       const mixinHistoryQuery = historySlot === undefined
         ? undefined
         : await resolveMixinHistoryQuery(staticHistoryEntries, dynamicUses, blockItemVisibility, ctx);
@@ -3327,10 +2977,8 @@ export function generator<
         ctx,
       );
 
-      // Build prepareStep callback when prompt, context, or tools contain
-      // dynamic (function-typed) entries. The AI SDK calls this before each
-      // step of the multi-step tool loop, letting us re-resolve dynamic
-      // slots so the LLM sees fresh state and the correct active tools.
+      // Dynamic prompt, context or tools are re-resolved before each step of the tool loop, so
+      // the model sees fresh state and the right active tools.
       const hasDynamicPrompt = typeof normalizedConfig.prompt === "function"
         || (Array.isArray(normalizedConfig.prompt) && normalizedConfig.prompt.some((e) => typeof e === "function"));
       const hasDynamicContext = normalizeSlotEntries(normalizedConfig.context).some(
@@ -3340,12 +2988,8 @@ export function generator<
 
       let prepareStepFn: PrepareStepFn | undefined;
       if (hasDynamicPrompt || hasDynamicContext || hasDynamicTools) {
-        // On resume the loop seeds `messages` from the PERSISTED step-0 prelude
-        // and starts past step 0, so `prepareStep`'s first slice must use that
-        // prelude's persisted prefix length — not the freshly-assembled
-        // `systemPrefixCount`, which a dynamic prompt/context could have changed
-        // during the approval wait (FIX-814). Falls back to the fresh count on a
-        // normal (non-resume) run.
+        // On resume the loop starts from the persisted step-0 prelude, so the first slice must
+        // use that prelude's prefix length: a dynamic prompt may have changed during the wait.
         const replayLog = (ctx as InternalBlockContext)._replayLog;
         const persistedPrefixCount = replayLog !== undefined
           ? readPersistedPreludePrefixCount(
@@ -3353,23 +2997,17 @@ export function generator<
               `${ctx.request.identity.id}:${ctx._blockIdentity?.blockPath ?? ROOT_BLOCK_PATH}`,
             )
           : undefined;
-        // AI SDK 7 carry-forward: a returned `messages` override becomes the
-        // input of later steps, so the prefix at the head of `currentMessages`
-        // is whatever this callback last returned — not the assembly-time
-        // prefix. Track the length of the prefix we last wrote so every step
-        // slices off exactly that prefix; slicing by `systemPrefixCount` would
-        // leak stale context whenever the fresh prefix length differs.
+        // A returned `messages` override is the input of later steps, so the head of
+        // `currentMessages` is whatever this callback last wrote. Slicing by any other length
+        // would leak stale context.
         let currentPrefixCount = persistedPrefixCount ?? systemPrefixCount;
         prepareStepFn = async ({ stepNumber, messages: currentMessages, steps: _steps }) => {
           if (stepNumber === 0) {
-            // Fresh loop (also after a fallback retry re-enters at step 0):
-            // the input messages carry the assembly-time prefix.
+            // A fresh loop, or a fallback retry re-entering at step 0.
             currentPrefixCount = systemPrefixCount;
             return undefined;
           }
 
-          // Re-resolve tools when dynamic so we can update activeTools and
-          // rebuild tool descriptions to match the current step's tool set.
           let activeTools: string[] | undefined;
           let freshToolDescription: string | undefined;
           if (hasDynamicTools) {
@@ -3396,8 +3034,7 @@ export function generator<
             configMeta
           );
 
-          // Replace the system prefix with fresh values; keep conversation
-          // messages (history, user, accumulated tool calls/results).
+          // Replace the system prefix; keep the conversation.
           const conversationMessages = currentMessages.slice(currentPrefixCount);
           currentPrefixCount = freshSystemPrefix.length;
           return {
@@ -3419,26 +3056,16 @@ export function generator<
         };
       }
 
-      // Visibility: generators without `itemVisibility` produce no auto-emitted
-      // items (only block_trace output via graph edges). When set, `agentName`
-      // defaults to the block name so collaborating generators can be
-      // given a shared name explicitly.
+      // Without `itemVisibility` the model's own items are not emitted. `agentName` defaults to the
+      // block name.
       const itemVisibility = normalizedConfig.itemVisibility;
       const agentName = itemVisibility !== undefined
         ? (normalizedConfig.agentName ?? blockName)
         : undefined;
 
-      // Compile tools for a LEGACY (SDK-owned) model call: with execute
-      // wrappers (AI SDK auto-runs them) or without (model suggests calls but
-      // doesn't execute them). The framework-owned loops never use these —
-      // they build their own executors via `compileOwnedLoopToolset` — so
-      // this is computed lazily at the two legacy call sites only, avoiding
-      // per-tool `buildToolExecutor` closures on every owned-path generation
-      // (the real AI-SDK adapter always takes the owned path). `hasTools`
-      // gates on the raw block/provider-tool counts (1:1 with what would be
-      // compiled), so streaming/emission decisions are unaffected.
-      // Marked once a step comes back, a chunk streams or a tool runs, so an
-      // overflow says whether answering again would repeat anything.
+      // Tools for an SDK-owned model call, built only when that path runs: the owned loops
+      // build their own executors with `compileOwnedLoopToolset`. `progress` is marked once a
+      // step comes back, a chunk streams or a tool runs.
       const progress: ModelCallProgress = { pastFirstCall: false, toolErrors: new WeakSet() };
       const compileLegacyTools = (): GeneratorModelTool[] =>
         toolBlocks.length > 0
@@ -3447,22 +3074,14 @@ export function generator<
               : compileToolsForModel(toolBlocks))
           : [];
 
-      // Streaming path: text output + model supports streaming (SDK-owned
-      // `stream` or the framework-owned per-step `streamStep`). We stream
-      // whenever tools are present (so tool `execute` closures fire) or
-      // whenever identity is set (so text deltas flow to the client).
-      // Identity-less, tool-less generators fall through to non-streaming
-      // and skip message emission entirely.
+      // Stream when the model can and there is something to stream for: items to emit, or tools
+      // to run.
       const hasTools = toolBlocks.length > 0 || resolvedProviderTools.length > 0;
       const canStream = (itemVisibility !== undefined || hasTools)
         && isTextOutputSchema(outputSchema)
         && (model.stream !== undefined || model.streamStep !== undefined);
 
-      // Emit debug capture for devtool inspection before the LLM call. Use
-      // the same combined-system-message assembly the model sees so the
-      // devtool view matches the real prompt rather than a flat join.
-      // `user` and `history` are captured post-`asUserMessage` wrapping so
-      // the devtool sees the exact message shapes sent to the model.
+      // Captured for the devtool as the exact messages the model is sent.
       const debugPrompt = messages.slice(0, systemPrefixCount)
         .map((m) => (m && typeof m === "object" && "content" in m
           ? String((m as { content: unknown }).content ?? "")
@@ -3494,9 +3113,7 @@ export function generator<
 
       if (canStream) {
         try {
-          // Framework-owned per-step loop when the model is step-capable;
-          // legacy SDK-owned multi-step stream otherwise (compatibility path
-          // for mocks and third-party adapters without `streamStep`).
+          // Owned per-step loop when the model supports it, else the SDK-owned stream.
           if (model.streamStep !== undefined) {
             return await executeOwnedStreamingGeneration(
               model,
@@ -3540,28 +3157,16 @@ export function generator<
         }
       }
 
-      // Prime `_currentModelIdentity` with the requested model id so tools
-      // called inside the AI SDK's multi-step loop (before the generate call
-      // returns and `resolvedIdentity` is known) still stamp an identity on
-      // their `tool_output` items. Refined to the resolved identity below.
+      // The requested model id, so tools called before the generate call returns still stamp an
+      // identity. Refined below.
       ctx._currentModelIdentity = {
         actual: model.modelId,
       };
-      // Non-streaming. Step-capable models run the framework-owned per-step
-      // loop (`runOwnedGenerateLoop`); models without `generateStep` run the
-      // legacy path — a single call where the model handles the multi-step
-      // loop via maxSteps (compatibility path for mocks and third-party
-      // adapters). Both produce the same GeneratorModelResult shape, so all
-      // downstream handling is shared.
+      // Owned per-step loop when the model supports it, else one SDK-owned call; both return
+      // the same result shape.
       //
-      // A ZodString output ("text" generators, including the z.string() default)
-      // can't be a structured-output root: OpenAI and the AI Gateway require the
-      // response_format root to be `type: "object"` and reject `type: "string"`.
-      // The streaming path above already omits the schema and returns plain text;
-      // mirror that here so the non-streaming path builds the same valid request.
-      // Object schemas still flow through as structured output. Downstream,
-      // resolveGenerationCandidate falls back to result.text, and the block
-      // re-validates it against the real (z.string()) outputSchema.
+      // A text output sends no schema: OpenAI and the AI Gateway reject a response_format root
+      // that is not an object. The text is still validated against the output schema below.
       const generateOutputSchema = isTextOutputSchema(outputSchema) ? undefined : outputSchema;
       let generation: GeneratorModelResult;
       try {
@@ -3619,13 +3224,12 @@ export function generator<
         providerMetadata: generation.providerMetadata,
         identity: nonStreamingIdentity,
         account: generation.account,
-        // The owned loop's total is the trace row's: its steps already
-        // reached the request's spend ledger. The legacy single call counts here.
+        // The owned loop's steps already reached the spend ledger, so this counts on the trace
+        // row only.
         ...(model.generateStep !== undefined ? { countsIn: "trace" as const } : {})
       });
 
-      // Emit source items from provider-native tools (e.g., web search).
-      // Only when the generator has a declared identity.
+      // Citations from provider-native tools, when this generator emits items.
       if (itemVisibility !== undefined && generation.sources !== undefined && generation.sources.length > 0) {
         const sourceIdentity = ctx._blockIdentity;
         const sourceProv = {
@@ -3641,21 +3245,9 @@ export function generator<
         }
       }
 
-      // FIX-661: emit `tool_call_progress` items for tool calls that happened
-      // inside the model's internal multi-step loop. Streaming providers
-      // produce these via the chunk stream above; non-streaming providers
-      // return them on the generation result and we synthesise the same
-      // items here so observability is independent of transport. Mirrors the
-      // streaming branch's emission shape (lines 1518-1562).
-      //
-      // Ordering caveat: on the streaming branch the interleave is
-      // `tool_call_progress { in_progress }` → `tool_output` (durable, from
-      // `emitToolOutputAround` inside the AI SDK's tool loop) →
-      // `tool_call_progress { completed }`. Here the tool runs *during*
-      // `model.generate()`, so any `tool_output` items have already been
-      // emitted by the time this block runs. Subscribers that key UI state
-      // off the `in_progress` transient must tolerate the durable
-      // `tool_output` arriving first on non-streaming providers.
+      // The same `tool_call_progress` items the stream produces, built from the finished
+      // result. The tools ran during `model.generate()`, so their `tool_output` items come
+      // first here: a subscriber must not rely on `in_progress` arriving before them.
       if (itemVisibility !== undefined) {
         const toolIdentity = ctx._blockIdentity;
         const toolProvenance = {
@@ -3667,10 +3259,8 @@ export function generator<
         const toolOwnedBy = toolIdentity?.ownedBy;
         const toolTaskId = toolIdentity?.taskId;
 
-        // Prefer per-step pairing when available — preserves call ordering and
-        // matches each call to its result. Fall back to top-level toolCalls
-        // when steps are absent (custom resolvers, older provider shapes); in
-        // that case only `in_progress` items emit (no result to pair).
+        // Per-step pairs match each call to its result, in order. Without steps (custom
+        // resolvers) only `in_progress` items are emitted.
         const stepCalls = generation.steps?.flatMap((s) => s.toolCalls ?? []) ?? [];
         const stepResults = generation.steps?.flatMap((s) => s.toolResults ?? []) ?? [];
         const sourceCalls = stepCalls.length > 0 ? stepCalls : (generation.toolCalls ?? []);
@@ -3728,7 +3318,7 @@ export function generator<
         throw new Error(`Generator "${blockName}" did not produce output after ${maxSteps} step(s)`);
       }
 
-      // Build a loop state for the repair policy (iteration 0, post-hoc)
+      // Loop state for the repair policy.
       const state: GeneratorLoopState<TInput> = {
         iteration: 0,
         input,
@@ -3743,9 +3333,8 @@ export function generator<
         normalizedConfig, outputSchema, candidate, state, ctx, blockName
       );
 
-      // Emit a completed assistant message when the generator has identity
-      // and produced text output. Identity-less generators skip emission —
-      // their typed `block_trace` output is the only signal to downstream blocks.
+      // Emit the completed assistant message. Without `itemVisibility`, the block's typed
+      // output is the only signal to other blocks.
       if (itemVisibility !== undefined && isTextOutputSchema(outputSchema) && typeof output === "string") {
         const itemId = `item_msg_${Date.now()}_${Math.random().toString(16).slice(2)}`;
         const outputIdentity = ctx._blockIdentity;
@@ -3778,11 +3367,8 @@ export function generator<
         await ctx.response.emit({ type: "item.added", item: messageItem });
         await ctx.response.emit({ type: "item.done", item: messageItem });
 
-        // FIX-480 §3.2: emit `block_trace.output` as a ref to this message
-        // instead of an inline copy of the same text. The message's
-        // content equals `output` by construction (built from `output`
-        // above), so no defensive equality check is needed here. Skip
-        // empty strings to keep block_trace.output inline for the trivial case.
+        // The trace points at this message, whose content is `output`, instead of repeating it.
+        // An empty string stays inline.
         if (output.length > 0) {
           ctx._blockOutputHint = { kind: "ref", sourceItemId: itemId };
         }
@@ -3796,13 +3382,10 @@ export function generator<
 }
 
 /**
- * Every tool block knowable when the generator is built, for the flow's walk:
- * the authored array, the mixin control tools given as arrays, and the
- * mixin catalog tools given as arrays unless an authored `tools:` fences
- * them out (as the run-time resolver does). A mixin tool given as a
- * function of the context is unknowable here, as an authored function is.
- * Walked so a mixin's tool resolves its hook fills and installs its
- * resources like any child.
+ * Every tool block knowable when the generator is built, so the flow's walk can resolve its
+ * hook fills and install its resources: the authored array, mixin controls, and mixin catalog
+ * tools unless an authored `tools:` fences them out. Tools given as functions are unknowable
+ * here.
  */
 function walkedTools(
   authored: unknown,
