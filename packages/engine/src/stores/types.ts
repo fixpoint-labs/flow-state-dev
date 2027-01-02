@@ -609,11 +609,9 @@ export interface RequestStore extends DeltaStoreOps<RequestRecord> {
    * Apply `fields` only while the request's status is one of `allowedStatuses`,
    * checking and writing in one atomic step. A version check cannot replace it:
    * terminal transitions persist `version` unchanged.
-   *
    * `fields` may also move the status (a {@link ConditionalStatusTransition});
    * the returned `status` is the one found before the move. An empty
    * `allowedStatuses` and an absent record never match.
-   *
    * @param expectedIncarnation - Fences the write to the request the caller
    *   read: pass its `resolveRequestIncarnation(record)`. Adapters check it in the
    *   same atomic step; a record that differs is reported as absent.
@@ -979,17 +977,13 @@ export type ResourceIndexPage = {
  * Resource state persistence, addressed by `(scopeType, scopeId, resourceKey)`
  * like {@link ContentStore}. Unlike content, state is read-modify-written by
  * concurrent workers, so every write is compare-and-swap.
- *
- * - **Lifecycle.** A row is live, or a tombstone: unreadable, payload dropped,
- *   version kept. Reads return live rows only.
- * - **Versions.** The first create writes `1` and each write adds 1. A recreate
+ * - A row is live, or a tombstone: unreadable, payload dropped, version kept.
+ * - The first create writes version `1` and each write adds 1. A recreate
  *   continues from the tombstone's version, so an old version never matches.
  *   Only {@link purgeTombstones} ends that; no sweep or TTL may. A row written
  *   before versioning reads as live at version `1`.
- * - **Snapshots.** Every state crossing the boundary is a deep copy, both ways.
- *
- * The filesystem adapter guards only writers in one process, not two processes
- * over one directory.
+ * - Every state crossing the boundary is a deep copy, both ways.
+ * - The filesystem adapter does not guard two processes over one directory.
  */
 export interface ResourceStateStore {
   /** A resource's live state and version, or `undefined` when absent or tombstoned. */
@@ -1001,12 +995,10 @@ export interface ResourceStateStore {
 
   /**
    * Write a resource's state if `expectedVersion` still holds: a positive number
-   * equals the live version, `0` means no live row, `"absent"` means no row at
-   * all (a tombstone conflicts), `"any"` always writes. A number that is not a
-   * non-negative integer throws.
-   *
-   * Implementations copy `state` before their first `await`, so a later caller
-   * mutation is never what commits.
+   * equals the live version, `0` means no live row, `"absent"` means no row, not
+   * even a tombstone, `"any"` always writes. Any other number (negative, fractional)
+   * throws. Implementations copy `state` before their first `await`, so a later
+   * caller mutation is never what commits.
    *
    * On conflict `currentValue` is `undefined` when the row is tombstoned: treat
    * that as deleted and stop. Retry through the resource CAS driver, not
