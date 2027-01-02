@@ -441,6 +441,14 @@ export interface PullRequestFollower {
   /** A run got its checkout of a repository whose pull requests are in `repository` (`github.com/owner/name`), before its agent starts. Called at each run; what it throws is a status note. */
   readonly started?: (ctx: BlockContext, repository: string) => void | Promise<void>;
   readonly resources?: Readonly<Record<string, DeclaredResourceEntry>>;
+  /**
+   * Set by a follower whose follow delivers a failed check on the pull request
+   * to the run's task, whoever ran the check (`githubTrustedReviewers().follow`).
+   * A coding run is then told to end its turn with CI pending. Absent: a check
+   * may never reach the task (a plain follow's sender screen drops an
+   * untrusted bot), so the run is promised nothing.
+   */
+  readonly wakesOnFailedCheck?: true;
 }
 
 /** What a writer says about the refs it writes. */

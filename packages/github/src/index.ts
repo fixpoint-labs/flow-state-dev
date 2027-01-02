@@ -24,6 +24,7 @@ export {
   type ReviewReplyTask
 } from "./review-replies";
 export { pullRequestDiffSchema, pullRequestReviewSchema, type PullRequestDiff, type PullRequestReview } from "./pull-request-review";
+export { githubRequest, type GitHubRequest } from "./request";
 export { githubServiceFlow, type GitHubServiceFlowOptions } from "./service-flow";
 export { followPullRequest, type FollowPullRequestOptions } from "./follow-pull-request";
 export {
