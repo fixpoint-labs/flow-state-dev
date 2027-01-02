@@ -64,6 +64,17 @@ export const runsTaskBoard = taskBoard({
 
 const runOf = (task: Task): RunInput | undefined => runInputSchema.safeParse(task.input).data;
 
+/** The session where the running user's orchestrator for an item runs, or ran. Every task of one user for one item runs in the same one. */
+export async function runSessionOf(ctx: BlockContext, item: WorkItemRef): Promise<string | undefined> {
+  // The collection, not the board: a board reads only the tasks still in play.
+  for (const ref of await resolveResourceCollection(ctx, RUNS)!.list()) {
+    const task = ref.state as unknown as Task;
+    const run = runOf(task);
+    if (run?.type === item.type && run.key === item.key && task.run?.sessionId !== undefined) return task.run.sessionId;
+  }
+  return undefined;
+}
+
 /** What the listening session keeps: what was said while its task could take no more. */
 export const unheardSchema = z.array(messageSchema).default([]);
 

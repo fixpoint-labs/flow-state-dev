@@ -12,12 +12,15 @@ import { readCommittedTask } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus } from "@flow-state-dev/orchestration/tasks";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { fileForOwner, conversationLedgerAt, conversationLedgerResources, type ForOwner } from "@flow-state-dev/workforce/internal";
+import { z } from "zod";
 import { WORK_ITEM_FLOW } from "./names";
 import { committedRecord, itemId, itemSessionId, principalOf, savedRecord, writeRecord, workItemResources, type Filing, type WorkItemRecord, type WorkItemRef } from "./record";
 import { FILED_ENTRY } from "./wake";
 
 /** How a task and an item belong together: it's `for` the item, `opened` it, or `workedOn` it. */
-export type WorkItemTaskLink = "for" | "opened" | "workedOn";
+export const workItemTaskLinkSchema = z.enum(["for", "opened", "workedOn"]);
+/** {@link workItemTaskLinkSchema}'s type. */
+export type WorkItemTaskLink = z.infer<typeof workItemTaskLinkSchema>;
 /**
  * The key of a task's link to an item in its `metadata`. One for each item, so two links never
  * overwrite each other. It points at the item and proves nothing: a model can edit a task's

@@ -21,12 +21,13 @@ import { ownersAnswerSchema } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { acceptAnswer } from "./accept";
 import { saveFiling } from "./filing";
-import { LOOK_ACTION, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
+import { ADD_BY_HAND_ACTION, FOLLOW_ACTION, LOOK_ACTION, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
 import {
   committedRecord,
   isOpen,
   itemOf,
   itemSessionId,
+  makeOrFind,
   openStatusSchema,
   principalOf,
   prioritySchema,
@@ -42,9 +43,10 @@ import {
 import { passOn, runEnded, runsTaskBoard, runsResources, unheardSchema } from "./runs";
 import { answerItem } from "./steps";
 import { workItemTools } from "./tools";
+import { listViews } from "./views";
 import { builtBlock, lookInputSchema, readsSource, type DefinedWorkItemType, type LookInput } from "./type";
 import { enterItem, FILED_ENTRY, OPEN_ENTRY, openInputSchema, tellDependents, tellItem, WAKE_ENTRY, wakeInputSchema, type ItemMessage } from "./wake";
-import { answerGoal, closeItem, editItem, pressItem, pressSchema, putUnder, relateTo, saveProgress, seenSchema, startItself, type WorkItemTypes } from "./writes";
+import { addItem as addRecord, answerGoal, closeItem, editItem, pressItem, pressSchema, putUnder, relateTo, saveProgress, seenSchema, startItself, type WorkItemTypes } from "./writes";
 
 /** How many times a look reads again when a newer one saved while it was reading. */
 const READS_AGAIN = 3;
@@ -144,6 +146,9 @@ const editInputSchema = workItemRefSchema
   })
   .strict()
   .refine(({ type: _type, key: _key, why: _why, ...edit }) => Object.values(edit).filter((part) => part !== undefined).length === 1, { message: "Change one thing at a time." });
+const createInputSchema = z
+  .object({ type: text, title: text, goal: text.optional(), criteria: z.array(text).optional(), priority: prioritySchema.optional(), fields: z.record(z.unknown()).optional(), parent: workItemRefSchema.optional(), start: z.boolean().default(false) })
+  .strict();
 const pressInputSchema = workItemRefSchema.extend({ press: pressSchema, why: text.optional(), seen: seenSchema.optional() }).strict();
 const progressInputSchema = workItemRefSchema
   .extend({
@@ -310,7 +315,7 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
     // One turn at a time in an item's session. A Refresh runs in a one-off session, so it never waits on one.
     request: { concurrency: "queue" },
     resources: { ...workItemResources, ...runsResources, ...subscriptionResources },
-    views: { [WORK_ITEM_VIEW]: defineView({ scope: "org", block: item }) },
+    views: { [WORK_ITEM_VIEW]: defineView({ scope: "org", block: item }), ...listViews(types) },
     // The collection is private to this package, so MCP lists none of it.
     mcp: { enabled: true, exposeResources: false },
     actions: {
@@ -323,6 +328,22 @@ export function workItemFlow(types: WorkItemTypes, installation: WorkerInstallat
         description: "Save how far your run is, on an item you have: its status, plan, milestone and rounds, a note, or a question for the user it's for. Refused once somebody else has it.",
         block: write("work-item-progress", progressInputSchema, ({ type, key, start, ...progress }, ctx) => saveProgress(ctx, types, { type, key }, start, progress)),
       },
+      [ADD_BY_HAND_ACTION]: byHand(
+        write("work-item-create", createInputSchema, async ({ start, ...item }, ctx) => {
+          const added = await addRecord(ctx, types, user, item);
+          // Whoever writes one by hand has agreed to it.
+          return "refused" in added ? added : pressItem(ctx, types, user, added.record, start ? "start" : "agree");
+        }),
+      ),
+      [FOLLOW_ACTION]: byHand(
+        write("work-item-follow", workItemRefSchema, async (item, ctx) => {
+          const type = typeOf(item.type);
+          if (type === undefined || !readsSource(type)) return { refused: `A ${item.type} isn't at a source, so there's nothing to follow. Add it instead.` };
+          const record = await makeOrFind(ctx, item, principalOf(ctx).userId, null);
+          if (record.forUser === principalOf(ctx).userId) await enterItem(ctx, item, OPEN_ENTRY, {}, "follow-work-item");
+          return { record };
+        }),
+      ),
       edit: byHand(write("work-item-edit", editInputSchema, ({ type, key, ...edit }, ctx) => editItem(ctx, types, user, { type, key }, edit))),
       press: byHand(write("work-item-press", pressInputSchema, ({ type, key, press, ...options }, ctx) => pressItem(ctx, types, user, { type, key }, press, options))),
       answer: byHand(

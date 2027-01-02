@@ -222,7 +222,8 @@ export const workItemSchema = workItemRefSchema.extend({
   /** What came of filing a task for a line of the plan: where it is, why it was refused, or when it was sent while neither is known. */
   filed: z.record(filingSchema),
   note: noteSchema.nullable(),
-  question: questionSchema.nullable(),
+  /** `ownWords`: an answer may also be something else than its options. */
+  question: questionSchema.extend({ ownWords: z.boolean() }).nullable(),
   /** The user whose run has it now, or null. */
   holder: z.string().nullable(),
   /** How many times it was started or taken over. */
@@ -250,6 +251,9 @@ const active = (edge: Edge): boolean => edge.validUntil === null;
 /** Whether the record has neither an outcome nor a cancel. */
 export const isOpen = (record: Pick<WorkItemRecord, "outcome" | "cancelled">): boolean => record.outcome === null && record.cancelled === null;
 
+/** Where a list shows an item: closed, observed (open, and for nobody), or open for somebody. */
+type Shelf = "open" | "observed" | "closed";
+
 /** What a block that opens or reads an item declares as its `resources`. Read and write through this package's functions, never the collection. */
 export const workItemResources: DeclaredResources = {
   [WORK_ITEMS]: defineResourceCollection({
@@ -262,6 +266,7 @@ export const workItemResources: DeclaredResources = {
     indexes: {
       linksTo: (_key: string, state: Partial<WorkItemRecord>) => (state.edges ?? []).filter(active).map((edge) => edge.to),
       open: (_key: string, state: Partial<WorkItemRecord>) => state.outcome === null && state.cancelled === null,
+      shelf: (_key: string, state: Partial<WorkItemRecord>): Shelf => (state.outcome !== null || state.cancelled !== null ? "closed" : state.forUser === null ? "observed" : "open"),
     } as never,
   }),
 };
@@ -332,6 +337,22 @@ export const openRecords = (ctx: BlockContext): Promise<WorkItemRecord[]> => fou
 
 /** Every item that's done or cancelled. */
 export const closedRecords = (ctx: BlockContext): Promise<WorkItemRecord[]> => foundBy(ctx, "open", false);
+
+/** Every open item that's for somebody. */
+export const openRecordsForSomebody = (ctx: BlockContext): Promise<WorkItemRecord[]> => foundBy(ctx, "shelf", "open" satisfies Shelf);
+
+/** The first `limit` of the others, in the order they're stored, and whether there are more. */
+export async function firstRecords(ctx: BlockContext, shelf: Exclude<Shelf, "open">, limit: number): Promise<{ records: WorkItemRecord[]; more: boolean }> {
+  const records: WorkItemRecord[] = [];
+  // A page can come back short while more remain.
+  for (let after: string | undefined; records.length <= limit; ) {
+    const page = await recordsOf(ctx).findPage("shelf", shelf, { limit: limit + 1 - records.length, ...(after === undefined ? {} : { after }) });
+    records.push(...page.entries.map((ref) => recordOf(ref.state)));
+    if (page.next === undefined) break;
+    after = page.next;
+  }
+  return { records: records.slice(0, limit), more: records.length > limit };
+}
 
 /** The items directly under one. */
 export const itemsUnder = async (ctx: BlockContext, item: WorkItemRef): Promise<WorkItemRecord[]> => (await foundBy(ctx, "linksTo", itemId(item))).filter((other) => parentOf(other) === itemId(item));
@@ -418,11 +439,21 @@ export const linksOf = (record: WorkItemRecord): { link: WorkItemLinkName; to: s
 /** The id of the item above, or null. */
 export const parentOf = (record: WorkItemRecord): string | null => linksOf(record).find(({ link }) => link === "parent")?.to ?? null;
 
+/** What an item is called: its own title, or else the one its source gives. */
+export function titleOf({ title, facts }: WorkItemRecord): string | null {
+  const given = (facts as { title?: unknown } | null)?.title;
+  return title ?? (typeof given === "string" ? given : null);
+}
+
+/** An item's facts in today's shape, or null when they can't be read in it: the next look fills them. */
+export function factsOf(record: WorkItemRecord, type: DefinedWorkItemType | undefined): unknown {
+  const facts = record.facts === null || type === undefined || !readsSource(type) ? undefined : type.facts.safeParse(record.facts);
+  return facts?.success === true ? facts.data : null;
+}
+
 /** What a reader gets of `record`. `type` is undefined when this app no longer has it. */
 export async function itemOf(ctx: BlockContext, record: WorkItemRecord, type: DefinedWorkItemType | undefined): Promise<WorkItem> {
-  // Saved facts are read in today's shape, or not at all: the next look fills them.
-  const facts = record.facts === null || type === undefined || !readsSource(type) ? undefined : type.facts.safeParse(record.facts);
-  const end = (link: WorkItemLinkName, other: WorkItemRecord) => ({ link, type: other.type, key: other.key, title: other.title, status: statusOf(other) });
+  const end = (link: WorkItemLinkName, other: WorkItemRecord) => ({ link, type: other.type, key: other.key, title: titleOf(other), status: statusOf(other) });
   // A target that's gone is skipped.
   const links = (
     await Promise.all(
@@ -444,7 +475,7 @@ export async function itemOf(ctx: BlockContext, record: WorkItemRecord, type: De
     status: statusOf(record),
     outcome: record.outcome,
     forUser: record.forUser,
-    facts: facts?.success === true ? facts.data : null,
+    facts: factsOf(record, type),
     lookedAt: record.lookedAt,
     lookFailed: record.lookFailed,
     title: record.title,
@@ -462,7 +493,7 @@ export async function itemOf(ctx: BlockContext, record: WorkItemRecord, type: De
     judged: record.judged,
     filed: record.filed,
     note: record.note,
-    question: record.question,
+    question: record.question === null ? null : { ...record.question, ownWords: record.about === null || record.about.why === "unclear" },
     holder: record.holder,
     starts: record.starts,
     cancelled: record.cancelled,

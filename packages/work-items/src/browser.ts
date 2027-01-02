@@ -6,10 +6,13 @@ import { viewRef, type Client, type ViewRef } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition, ViewDefinition } from "@flow-state-dev/core/types";
 import type { ZodType } from "zod";
-import { LOOK_ACTION, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
+import { ITEM_TASKS_VIEW, LISTED_ITEMS_VIEW, LOOK_ACTION, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, TALK_VIEW, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
 import type { WorkItem, WorkItemRef } from "./record";
+import type { WorkItemViews } from "./views";
 
+export { ADD_BY_HAND_ACTION, FOLLOW_ACTION, NEEDS_YOU_COUNT_VIEW, WORK_ITEM_FLOW } from "./names";
 export type { WorkItem, WorkItemRef } from "./record";
+export type { ListedWorkItem, WorkItemList, WorkItemTask } from "./views";
 
 /** How long {@link lookAtWorkItem} waits for the source. */
 const LOOK_WAIT_MS = 75_000;
@@ -18,6 +21,15 @@ type ItemView<TFacts> = ViewDefinition<BlockDefinition<ZodType<WorkItemRef>, Zod
 
 /** An item, live: `useView(workItemView<PullRequestFacts>(), { type, key })`. Null when there's none in this org. */
 export const workItemView = <TFacts = unknown>(): ViewRef<ItemView<TFacts>> => viewRef<ItemView<TFacts>>(WORK_ITEM_FLOW, WORK_ITEM_VIEW);
+
+/** Every open item that's for somebody, and as many done and observed ones as asked for, live. */
+export const workItemListView = viewRef<WorkItemViews[typeof LISTED_ITEMS_VIEW]>(WORK_ITEM_FLOW, LISTED_ITEMS_VIEW);
+/** What waits on the user, live: one entry for each item with a question or a new goal for them. */
+export const workItemsNeedYouView = viewRef<WorkItemViews[typeof NEEDS_YOU_VIEW]>(WORK_ITEM_FLOW, NEEDS_YOU_VIEW);
+/** The user's own tasks for items, live. */
+export const workItemTasksView = viewRef<WorkItemViews[typeof ITEM_TASKS_VIEW]>(WORK_ITEM_FLOW, ITEM_TASKS_VIEW);
+/** The session where the user's orchestrator for an item runs, live. Null when they never started it. */
+export const workItemTalkView = viewRef<WorkItemViews[typeof TALK_VIEW]>(WORK_ITEM_FLOW, TALK_VIEW);
 
 /**
  * Look at an item's source again, with the caller's own access, and wait for the item as it then
