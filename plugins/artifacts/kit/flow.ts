@@ -4,6 +4,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { around, find, type KindFacts, latest, type Library, listed, makeIn, moveInto, readable, Refused, remove, rename, talkAbout, without } from "../ui/rules";
 import { sample } from "./sample";
+import { createTalkActions, dropTalk, joinTalk, readTalk, talkResources, talkSchema } from "./comments";
 import { changeTemplate, worded } from "../ui/templates";
 import { answering, artifactSchema, change, contentResources, makingSchema, putSample, read, readContent, resources, save } from "./store";
 import { changeTemplates, draftTemplate, readTemplates, removeTemplate, saveTemplate, templateResources, templateSchema } from "./templates";
@@ -51,6 +52,18 @@ const content = defineView({
     outputSchema: z.object({ text: z.string().nullable() }),
     resources: contentResources,
     execute: async (input, ctx) => ({ text: (await readContent(ctx, input.key)) ?? null }),
+  }),
+});
+
+const comments = defineView({
+  scope: "user",
+  description: "The comments on one document, Maker's answers, and the changes they made.",
+  block: handler({
+    name: "comments",
+    inputSchema: z.object({ id }),
+    outputSchema: talkSchema,
+    resources: talkResources,
+    execute: async (input, ctx) => (await readTalk(ctx, input.id)) as never,
   }),
 });
 
@@ -148,15 +161,25 @@ export function createFlow(kinds: readonly KindFacts[]) {
       name: "remove",
       inputSchema: z.object({ id }),
       outputSchema: answer,
-      resources: contentResources,
-      execute: (input, ctx) => changing(ctx, (now) => remove(now, input.id)),
+      resources: talkResources,
+      execute: (input, ctx) =>
+        answering(async () => {
+          await change(ctx, (now) => remove(now, input.id));
+          await dropTalk(ctx, input.id);
+          return {};
+        }),
     }),
     handler({
       name: "moveInto",
       inputSchema: z.object({ id, into: id }),
       outputSchema: answer,
-      resources: contentResources,
-      execute: (input, ctx) => changing(ctx, (now) => moveInto(now, input.id, input.into)),
+      resources: talkResources,
+      execute: (input, ctx) =>
+        answering(async () => {
+          await change(ctx, (now) => moveInto(now, input.id, input.into));
+          await joinTalk(ctx, input.id, input.into);
+          return {};
+        }),
     }),
     handler({
       name: "loadSample",
@@ -206,12 +229,13 @@ export function createFlow(kinds: readonly KindFacts[]) {
         }),
     }),
     draftTemplate,
+    ...createTalkActions(ids),
   ];
   return defineFlow({
     kind: "artifacts",
     actions: Object.fromEntries(actions.map((block) => [block.name, entry(block)])) as never,
     // What another plugin's server can have done, with no page open: core's `dispatcher({ flowKind: "artifacts", action: "save" })`.
     internal: { actions: { save: entry(saving) } } as never,
-    views: { list, one, content, search, templates },
+    views: { list, one, content, comments, search, templates },
   })({ id: "artifacts" });
 }

@@ -1047,6 +1047,94 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   background: var(--wash2);
 }
 
+/* Comments */
+.af-comments {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.af-comments > .af-maker > .wsp-btn {
+  align-self: flex-start;
+}
+.af-comments > .af-maker textarea.wsp-field {
+  font-size: 14px;
+  line-height: 22px;
+}
+.af-comments ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.af-comments li,
+.af-comments form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.af-comments li {
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.af-comments li[data-active] {
+  border-color: var(--line3);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.af-comments p {
+  margin: 0;
+}
+/* Their words in line with the ones above. */
+.af-comments li > .af-strip:has(> [data-look="quiet"]:first-child) {
+  gap: 0;
+  margin: 0 0 -4px calc(-1 * var(--s3));
+}
+.af-comments li > p {
+  white-space: pre-wrap;
+}
+.af-answer strong,
+.af-comments li[data-look="unasked"] > strong {
+  font-weight: 500;
+}
+.af-comments li[data-look="unasked"] > strong,
+.af-answer [data-outcome="needs_info"] {
+  color: var(--red);
+}
+.af-diff {
+  padding-left: var(--s2);
+  border-left: 2px solid var(--line2);
+  font-size: 13px;
+}
+.af-diff ins {
+  border-radius: 3px;
+  background: var(--donebg);
+  text-decoration: none;
+}
+.af-diff del {
+  color: var(--ink3);
+}
+.af-diff del + ins {
+  margin-left: 3px;
+}
+::highlight(artifacts-comment) {
+  background-color: color-mix(in srgb, #eab308 28%, transparent);
+}
+::highlight(artifacts-new) {
+  background-color: color-mix(in srgb, #16a34a 22%, transparent);
+}
+::highlight(artifacts-unasked) {
+  background-color: color-mix(in srgb, #dc2626 16%, transparent);
+  text-decoration: underline dashed 2px #dc2626;
+}
+::highlight(artifacts-active) {
+  text-decoration: underline solid 2px currentColor;
+}
+
 /* A version, where it was made. */
 .af-made {
   display: flex;

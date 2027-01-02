@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { Chat, ChatTime } from "@flow-state-dev/workstation/plugin-ui";
-import { MAKER, takeEarly, useEarly, useStart, useWorkforce } from "./api";
+import { MAKER, useArriving, useSay, useStart } from "./api";
 import { exactly, when } from "./bits";
 import type { Artifact } from "./rules";
 import SavedCard from "./saved-card";
@@ -79,30 +79,25 @@ const TOOLS = {
   globProjectSource: ["looking through your project", "looked through your project"],
   readProjectSource: ["looking through your project", "looked through your project"],
   grepProjectSource: ["looking through your project", "looked through your project"],
+  answerComments: ["answering your comments", "answered your comments"],
   askUser: ["asking you", ""],
 } as const;
 
 export function MakerChat(props: MakerChatProps) {
   const { session, artifact, older, hint, asked, onSent } = props;
-  const workforce = useWorkforce();
+  const say = useSay();
   const start = useStart();
   /** The conversation just opened, until the artifact itself names it. */
   const [opened, setOpened] = useState<string>();
   const here = session ?? opened;
-  const reply = useEarly(here);
+  const reply = useArriving(here);
   // The same box while what it is about gets made or its conversation opens.
   const [about] = useState(artifact?.id ?? session ?? "");
   const send = async (text: string, files: readonly FileContent[]) => {
     const words = fromVersion(text, older);
-    let response: Response | undefined;
-    if (here !== undefined) response = await workforce.send(here, words, { stream: true, attachments: files });
-    else {
-      const session = await start(words, artifact, {}, files);
-      response = takeEarly(session);
-      setOpened(session);
-    }
+    if (here === undefined) setOpened(await start(words, artifact, {}, files));
+    else await say(here, words, files);
     onSent();
-    return response;
   };
   return (
     <Around.Provider value={props}>

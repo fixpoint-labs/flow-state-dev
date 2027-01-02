@@ -4,6 +4,7 @@ import { ClientHttpError, viewRef } from "@flow-state-dev/client";
 import { errorText, useLive, useRun, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient, useView } from "@flow-state-dev/react";
 import { createWorkforceClient, sessionTurnsViewRef, workerSessionsViewRef, type WorkforceClient } from "@flow-state-dev/workforce/browser";
+import { NO_TALK, type Talk as Commented } from "./comments";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { isCoder, LIMITS, oneLine, type Artifact, type Listed, type Making, type Version } from "./rules";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
@@ -21,6 +22,12 @@ export function useList() {
 export function useOne(id: string | undefined) {
   const { value, failed, refresh } = useLive<{ artifact: Artifact | null }>(FLOW, "one", { id: id ?? "" }, { enabled: id !== undefined });
   return { artifact: value?.artifact, failed, refresh };
+}
+
+/** The comments on a document and their answers. */
+export function useTalk(id: string, enabled: boolean) {
+  const { value, refresh } = useLive<Commented>(FLOW, "comments", { id }, { enabled });
+  return { talk: value ?? NO_TALK, refresh };
 }
 
 /** The user's templates, newest first. They may be from before the screen opened until `answered`. */
@@ -65,7 +72,7 @@ export function useMadeWith(id: string, version: Version): string | undefined {
   return known;
 }
 
-type Answer = { readonly ok: boolean; readonly said?: string; readonly id?: string; readonly version?: number };
+type Answer = { readonly ok: boolean; readonly said?: string; readonly id?: string; readonly version?: number; readonly message?: string };
 /** Run an action; a refusal is thrown in its own words. */
 export function useAct() {
   const run = useRun(FLOW);
@@ -172,12 +179,6 @@ export function useNames(): (id: string) => string {
   );
 }
 
-/** Opens the page of another plugin, or nothing when it isn't installed or can't be opened from here. */
-export function useOther(slug: string, openPage: WorkstationLinks["openPage"] | undefined): ((item?: string) => void) | undefined {
-  const { value } = useLive<readonly { key: string }[]>("app-ui", "fills", { slot: "workstation.pages" });
-  return openPage !== undefined && value?.some((one) => one.key === slug) ? (item) => openPage(slug, item) : undefined;
-}
-
 // --- Conversations with Maker. Each artifact has one, an ordinary conversation of Workstation's with that teammate, so it goes on when the page closes and is in Sessions too.
 
 /** Workstation's own way to its teammates: it opens a closed conversation again, and stops what was sent before the press. */
@@ -186,20 +187,36 @@ export function useWorkforce(): WorkforceClient {
   return useMemo(() => createWorkforceClient(client), [client]);
 }
 
-/** Answers that began before their conversation was on screen, by conversation. The server sends the words as they come only to who asked. */
-const early = new Map<string, Response>();
-export function takeEarly(session: string): Response | undefined {
-  const response = early.get(session);
-  early.delete(session);
-  return response;
-}
-/** The one of `session`, once. */
-export function useEarly(session: string | undefined): Response | undefined {
+/** Answers on their way, by conversation. The server sends the words as they come only to who asked, and that isn't always the conversation on screen. */
+const arriving = new Map<string, Response>();
+const heard = new Set<() => void>();
+/** The newest answer that began in `session`, for its conversation to show as it is written. */
+export function useArriving(session: string | undefined): Response | undefined {
   const [response, setResponse] = useState<Response>();
   useEffect(() => {
-    if (session !== undefined) setResponse((now) => takeEarly(session) ?? now);
+    if (session === undefined) return;
+    const take = () => {
+      const next = arriving.get(session);
+      if (next === undefined) return;
+      arriving.delete(session);
+      setResponse(next);
+    };
+    take();
+    heard.add(take);
+    return () => void heard.delete(take);
   }, [session]);
   return response;
+}
+/** Sends `text` in a conversation with Maker. */
+export function useSay() {
+  const workforce = useWorkforce();
+  return useCallback(
+    async (session: string, text: string, files: readonly FileContent[] = []) => {
+      arriving.set(session, await workforce.send(session, text, { stream: true, attachments: files }));
+      for (const take of heard) take();
+    },
+    [workforce],
+  );
 }
 
 /** What was chosen for something new, beside the words. */
@@ -212,6 +229,7 @@ export interface Chosen {
 export function useStart() {
   const client = useClient();
   const workforce = useWorkforce();
+  const say = useSay();
   const run = useRun(FLOW);
   const act = useAct();
   return useCallback(
@@ -224,7 +242,7 @@ export function useStart() {
       if (session === undefined) throw new Error(answer.said ?? "That didn’t work. Try again.");
       if (session === id) await client.sessions.updateMetadata(id, { title: about?.title ?? oneLine(text, LIMITS.title) }).catch(() => undefined);
       try {
-        early.set(session, await workforce.send(session, text, { stream: true, attachments: files }));
+        await say(session, text, files);
       } catch (error) {
         // Only when the server refused it: with no answer at all, Maker may be at work there.
         if (about === undefined && error instanceof ClientHttpError && error.status < 500) await act("dropTalk", { session }).catch(() => undefined);
@@ -232,7 +250,7 @@ export function useStart() {
       }
       return session;
     },
-    [client, workforce, run, act],
+    [client, workforce, say, run, act],
   );
 }
 

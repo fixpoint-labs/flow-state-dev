@@ -14,14 +14,18 @@ export interface MakerFormProps {
   readonly onText: (text: string) => void;
   readonly onSend: (text: string) => Promise<void>;
   readonly busy?: boolean;
+  /** There is something to send without any words. */
+  readonly ready?: boolean;
   readonly autoFocus?: boolean;
   /** Each new number puts the keyboard at the end of the words. */
   readonly start?: number;
   /** What the words are for, in the box before them. */
-  readonly chip: ReactNode;
+  readonly chip?: ReactNode;
+  /** The button stands under the box with its name on it. */
+  readonly named?: boolean;
 }
 
-export function MakerForm({ label, hint, button, text, onText, onSend, busy = false, autoFocus, start, chip }: MakerFormProps) {
+export function MakerForm({ label, hint, button, text, onText, onSend, busy = false, ready: enough = false, autoFocus, start, chip, named = false }: MakerFormProps) {
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   // Words put in from elsewhere: go on writing after them.
@@ -32,7 +36,7 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
   }, [start]);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const ready = text.trim() !== "" && !busy && !sending;
+  const ready = (enough || text.trim() !== "") && !busy && !sending;
   const send = async () => {
     if (!ready) return;
     setSending(true);
@@ -73,12 +77,19 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
             void send();
           }}
         />
-        <Button type="submit" look="primary" disabled={!ready} aria-label={button} title={button}>
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2" />
-          </svg>
-        </Button>
+        {named ? null : (
+          <Button type="submit" look="primary" disabled={!ready} aria-label={button} title={button}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2" />
+            </svg>
+          </Button>
+        )}
       </div>
+      {named ? (
+        <Button type="submit" look="primary" disabled={!ready}>
+          {button}
+        </Button>
+      ) : null}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
     </form>
   );
