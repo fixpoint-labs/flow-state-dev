@@ -9,9 +9,18 @@ Use it for the Monday meeting (filter to the last 7 days, **Copy as Markdown**),
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/rival-watch --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/rival-watch-1.0.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Plugins** on the left rail and press **Install plugin**. Add `/tmp/rival-watch-1.0.0.fsd-plugin`, approve it and restart.
 3. Open **Rival Watch**: its tab is on the left rail. A sample log of three made-up competitors is open. Open another change, filter by competitor, then press **Ask Writer for a draft**. Nothing in the sample is sent.
 4. Paste the address of a real competitor's pricing page and press **Add page**. It shows what the page says now, and logs when that changes.
+
+## Ask about it in a conversation
+
+Ask Chief of Staff "what changed at Tallyfern?" or "did a competitor raise prices in December?". It puts the question to this plugin's own teammate and answers in the same turn.
+
+- **The answer comes from your log**, put in words by code, with no model of its own. It has the changes with the text before and now, when each was found, and what the pages said when they were last read.
+- **It only reads.** It adds no page, checks nothing and leaves your unseen count as it is. Those stay on the page.
+- **You don't see this teammate in your list.** Everything you do yourself is on the page. The sample isn't in your log, so it is never told as news.
+- What a page says is marked for the teammate who asks as other people's words, not yours, and the suggested response isn't passed on. A mark lowers the risk that a model follows a request planted on a page. It doesn't rule it out.
 
 ## What gets logged
 
@@ -34,4 +43,4 @@ Use it for the Monday meeting (filter to the last 7 days, **Copy as Markdown**),
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. The morning check goes with it. Your history stays in the app's own store and nothing shows it.
+On **Plugins**, open Rival Watch and press **Remove**. The morning check and the teammate go with it. Your history stays in the app's own store and nothing shows it.
