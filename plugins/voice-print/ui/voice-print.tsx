@@ -22,11 +22,12 @@ export interface VoicePrintProps {
   readonly go: (at: string) => void;
 }
 export function VoicePrint({ at, go }: VoicePrintProps) {
-  const { value, failed, refresh } = useShown();
+  // Opened again, `value` is from the last visit until it is `answered`.
+  const { value, failed, answered, refresh } = useShown();
   const { act, problem } = useActs(refresh);
   const learn = useLearn(refresh);
   const mates = useMates();
-  useArrivals(value?.drafts, act);
+  useArrivals(answered ? value?.drafts : undefined, act);
   const drafts = value?.drafts;
   const rules = value?.voice.rules ?? [];
   const using = inUse(rules).length;
@@ -37,8 +38,8 @@ export function VoicePrint({ at, go }: VoicePrintProps) {
   const [landing, setLanding] = useState<string>();
   const first = drafts?.filter((draft) => draft.state === "ready").at(-1)?.id ?? (rules.length + deleted.length === 0 || drafts?.some((draft) => draft.state === "writing") ? "drafts" : "rules");
   useEffect(() => {
-    if (started) setLanding((now) => now ?? first);
-  }, [started, first]);
+    if (started && answered) setLanding((now) => now ?? first);
+  }, [started, answered, first]);
   const here = at ?? landing ?? first;
   const tab: Tab = isTab(here) ? here : "drafts";
   const open = isTab(here) ? undefined : here;
@@ -104,7 +105,7 @@ export function VoicePrint({ at, go }: VoicePrintProps) {
     <Screen accent="orchid" className="vp-root">
       {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your drafts didn’t load." : "This may be out of date. Workstation isn’t answering."}</Problem>}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
-      {drafts === undefined ? (
+      {drafts === undefined || (!started && !answered) ? (
         failed === undefined ? <Loading label="Loading your drafts" /> : null
       ) : !started ? (
         <>

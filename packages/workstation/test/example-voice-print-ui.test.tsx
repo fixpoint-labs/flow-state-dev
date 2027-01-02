@@ -47,7 +47,17 @@ const open = async (resolver?: ModelResolver) => {
         <Opened {...props} />
       </FlowProvider>,
     );
-  return { app, show };
+  /** One window whose page can be closed and opened again, as in Workstation. */
+  const window = (item?: string) => {
+    const at = (there: boolean) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        {there ? <Opened item={item} /> : null}
+      </FlowProvider>
+    );
+    const page = render(at(true));
+    return { close: () => page.rerender(at(false)), reopen: () => page.rerender(at(true)) };
+  };
+  return { app, show, window };
 };
 let sessions = 0;
 const act = async (app: OpenedPlugin, action: string, input: Record<string, unknown>) => (await app.client().flow(SLUG).send(action, input, { sessionId: `elsewhere-${(sessions += 1)}` })).result();
@@ -240,6 +250,31 @@ describe("voice-print screens", () => {
     await act(app, "typed", { id: "d", final: "Newer words." });
     show({ item: "d" });
     await waitFor(async () => expect((await editor()).value).toBe("Newer words."), later);
+  }, 30_000);
+
+  it("doesn't start on what it last showed, when that was an empty page or an older text", async () => {
+    const { app, window } = await open();
+    const START = "Have your teammates write the way you do";
+    const page = window();
+    await screen.findByText(START, {}, later);
+    page.close();
+    await act(app, "add", { text: "No greeting." });
+    page.reopen();
+    // A press on the first page would be lost as the rules take its place.
+    expect(screen.queryByText(START)).toBeNull();
+    expect(await screen.findByText("No greeting.", {}, later)).toBeTruthy();
+    page.close();
+    cleanup();
+
+    await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
+    const draft = window("d");
+    await editor();
+    draft.close();
+    await act(app, "typed", { id: "d", final: "Newer words." });
+    draft.reopen();
+    // Typed into the older text, a word would be saved over the newer one.
+    expect(screen.queryByLabelText(/^The draft\. Edit it/)).toBeNull();
+    expect((await editor()).value).toBe("Newer words.");
   }, 30_000);
 
   it("opens a finished draft again to edit, with its words", async () => {

@@ -186,10 +186,11 @@ export function Opened(props: OpenedProps) {
 }
 
 function Text(props: OpenedProps & { remove: React.ReactNode; over: { current: boolean } }) {
-  const { value, failed, refresh } = useDraft(props.draft.id);
+  const { value, failed, answered, refresh } = useDraft(props.draft.id);
   /** What was typed in this window, until it is finished here. */
   const mine = useRef<string | undefined>(undefined);
-  if (value === undefined) return failed === undefined ? <Loading label="Loading the draft" /> : <Problem onRetry={refresh}>The draft didn’t load.</Problem>;
+  // A text from the last visit isn't edited: what is typed would be saved over a newer one.
+  if (value === undefined || !answered) return failed === undefined ? <Loading label="Loading the draft" /> : <Problem onRetry={refresh}>The draft didn’t load.</Problem>;
   // The list is read apart from the text, so either may be a moment behind.
   if (value.draft === null) return <Loading label="Loading the draft" />;
   if (props.draft.state !== "done" && value.draft.state !== "done") return <Editor {...props} text={value.draft} mine={mine} />;
