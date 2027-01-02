@@ -34,6 +34,21 @@ export async function workOnBase(
 }
 
 /**
+ * Whether `pr`, which `commit` landed on, still holds that commit and nothing an unsettled run added: it isn't
+ * closed, and its head is the commit, or it merged before those runs began (`unsettledSince`). A run can push and
+ * merge, so a head that moved on since is a landing nobody accepted.
+ */
+export function stillLandedOn(
+  pr: { readonly state: "open" | "merged" | "closed"; readonly head: string | null; readonly mergedAt: string | null },
+  commit: string,
+  unsettledSince: number | null,
+): boolean {
+  if (pr.state === "closed") return false;
+  if (pr.head === commit) return true;
+  return pr.state === "merged" && pr.mergedAt !== null && unsettledSince !== null && Date.parse(pr.mergedAt) < unsettledSince;
+}
+
+/**
  * The reviewed work on its base, counted only when it wasn't there when the
  * review was asked (`atAsk.inBase`): the run held the credentials that push and
  * merge, so a landing from before may be its own. Only the commit the review

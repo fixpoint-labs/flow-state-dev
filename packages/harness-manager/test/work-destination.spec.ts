@@ -12,12 +12,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { localRepoWorkspaceHost, type WorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness, HarnessAccess } from "@flow-state-dev/core/harness";
+import { askMarkerPath } from "../src/ask";
 import { harnessStub, type StubRun } from "../src/harness-stub";
 import { harnesses, type WorkDestination } from "../src/kit";
 import { widerPlace, workDestinationOf } from "../src/work-destination";
@@ -31,10 +32,16 @@ afterEach(async () => {
 });
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
-const commit = (run: StubRun, file: string) => {
+const commit = (run: Pick<StubRun, "cwd">, file: string) => {
   writeFileSync(join(run.cwd, file), `${file}\n`);
   git(run.cwd, "add", file);
   git(run.cwd, "commit", "-q", "-m", `add ${file}`);
+};
+/** The chain's `n`th run stops on a question. */
+const ask = (run: Pick<StubRun, "cwd">, n: number) => {
+  const marker = askMarkerPath(run.cwd, 1, n);
+  mkdirSync(dirname(marker), { recursive: true });
+  writeFileSync(marker, "Which one do you mean?\n");
 };
 const until = async (what: string, read: () => Promise<boolean> | boolean) => {
   for (let n = 0; n < 1_000; n++) {
@@ -115,6 +122,17 @@ async function boot(options: {
     await until("the task to end", async () => ENDED.includes((await task(id)).status));
     return task(id);
   };
+  /** Answer the question the task waits on, as the user. */
+  const answer = async (id: string) => {
+    await until("the question", async () => ["waiting", ...ENDED].includes((await task(id)).status));
+    const held = await task(id);
+    expect(held.status, JSON.stringify(held)).toBe("waiting");
+    const hold = (held.holds as Array<{ id: string; ask: { kind: string } }>).find((one) => one.ask.kind === "question")!;
+    const sent = await post(["agent", conversation, "actions", "updateTask_tasks"], { userId: user, input: { id, answers: hold.id, message: "the first" } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+    await until("the answer to be kept", async () => (await stores.request.get(sent.body.request.id))?.status !== "in_progress");
+    expect((await stores.request.get(sent.body.request.id))!.result?.output).toMatchObject({ ok: true });
+  };
   const board = async (id: string) => {
     const read = await post(["harnesses", "views", "codingBoard"], { userId: user, input: { sessionId: conversation } });
     return (read.body.output as Array<Record<string, unknown>>).find((entry) => entry.id === id)!;
@@ -127,7 +145,7 @@ async function boot(options: {
     await until("the answer", async () => (await stores.request.get(sent.body.request.id))?.status !== "in_progress");
     expect((await stores.request.get(sent.body.request.id))!.status).toBe("completed");
   };
-  return { repo, stub, file, settled, task, board, talk };
+  return { repo, stub, file, settled, task, answer, board, talk };
 }
 
 describe("a coding task in a temp folder", () => {
@@ -337,6 +355,165 @@ describe("where a worktree task's commits go", () => {
     const app = await boot({ destination: { workIn: "worktree", landOn: "pull-request" }, duringRun: () => undefined, host: lands(async (_t, request) => (asked.push(request), opened as never)) });
     expect((await app.settled((await app.file({})).id)).status).toBe("done");
     expect(asked).toEqual([]);
+  }, 60_000);
+
+  // FIX-3578. A follow-up works on its first task's branch, whose commits are past its cut whether they merged or not.
+  describe("a follow-up on a branch that already landed", () => {
+    const PATH = process.env.PATH;
+    let pr12: string;
+    const merges: string[] = [];
+    /** What GitHub says of #12, which the first task's landing opened. */
+    const now = (state: "open" | "merged" | "closed", head: string, mergedAt = new Date().toISOString()) =>
+      writeFileSync(pr12, JSON.stringify({ number: 12, html_url: opened.url, state: state === "open" ? "open" : "closed", merged: state === "merged", merged_at: state === "merged" ? mergedAt : null, head: { ref: "b", sha: head }, base: { ref: "main" } }));
+    beforeEach(() => {
+      const bin = mkdtempSync(join(tmpdir(), "fsd-destination-gh-"));
+      dirs.push(bin);
+      pr12 = join(bin, "pr-12.json");
+      // `gh` on PATH: reads back #12 as `now` left it, and says its head holds every commit asked about.
+      writeFileSync(join(bin, "gh"), `#!/bin/sh\ncase "$*" in *pulls/12) cat '${pr12}';; *compare/*) echo '{"status":"behind"}';; *) exit 1;; esac\n`, { mode: 0o755 });
+      process.env.PATH = `${bin}:${PATH ?? ""}`;
+    });
+    afterEach(() => {
+      if (PATH === undefined) delete process.env.PATH;
+      else process.env.PATH = PATH;
+    });
+
+    /** A first task that landed on #12, then a follow-up that does `second`, and, when that asks a question, goes on to do nothing once it is answered. */
+    async function followUp(second: (run: StubRun) => void, after: (head: string, cwd: string) => void, host: Partial<WorkspaceHost> = {}, asks = false) {
+      const landed: string[] = [];
+      const app = await boot({
+        destination: { workIn: "worktree", landOn: "pull-request" },
+        duringRun: (run, n) => (n === 0 ? commit(run, "made.txt") : n === 1 ? second(run) : undefined),
+        host: { ...lands(async (target) => (landed.push(git(target.cwd, "rev-parse", "HEAD")), opened as never)), baseTip: async () => undefined, ...host },
+      });
+      const first = await app.file({});
+      expect((await app.settled(first.id)).status).toBe("done");
+      after(landed[0]!, app.stub.runs[0]!.cwd);
+      const next = await app.file({}, { assignee: undefined, followUpOf: first.id });
+      expect(next.refused).toBeUndefined();
+      if (asks) await app.answer(next.id);
+      const ended = await app.settled(next.id);
+      expect(app.stub.runs).toHaveLength(asks ? 3 : 2);
+      return { app, ended, landed, cwd: app.stub.runs[1]!.cwd };
+    }
+
+    it.each(["merged", "open"] as const)("ends with its report, landing nothing, when it commits nothing and the pull request that holds the work is %s", async (state) => {
+      // Nothing reaches the base here, as after a squash: only the pull request says the work landed.
+      const { ended, landed, cwd } = await followUp((run) => writeFileSync(join(run.cwd, "notes.txt"), "half done\n"), (head) => now(state, head));
+      expect(ended.status, JSON.stringify(ended)).toBe("done");
+      expect(ended.output).toMatchObject({ answer: "done", review: null, landed: null });
+      expect(landed).toHaveLength(1);
+      // What it left uncommitted is still there.
+      expect(readFileSync(join(cwd, "notes.txt"), "utf8")).toBe("half done\n");
+    }, 60_000);
+
+    it("ends with its report, landing nothing, when it commits nothing and the base holds a commit the user added and merged by hand", async () => {
+      let base: string | undefined;
+      const { ended, landed } = await followUp(() => undefined, (_head, cwd) => {
+        commit({ cwd }, "by-hand.txt");
+        base = git(cwd, "rev-parse", "HEAD");
+      }, { baseTip: async () => base });
+      expect(ended.status, JSON.stringify(ended)).toBe("done");
+      expect(ended.output).toMatchObject({ answer: "done", landed: null });
+      expect(landed).toHaveLength(1);
+    }, 60_000);
+
+    it("lands again when GitHub can't say what became of the pull request", async () => {
+      const { landed } = await followUp(() => undefined, () => undefined);
+      expect(landed).toHaveLength(2);
+    }, 60_000);
+
+    it("lands nothing when the pull request moved past the work before it merged, as GitHub's Update branch does", async () => {
+      const { ended, landed } = await followUp(() => undefined, () => now("merged", "e".repeat(40), "2020-01-01T00:00:00Z"));
+      expect(ended.status, JSON.stringify(ended)).toBe("done");
+      expect(landed).toHaveLength(1);
+    }, 60_000);
+
+    // The run can push: commits it put on the pull request and then took off its branch are nothing anybody accepted.
+    it.each(["open", "merged"] as const)("doesn't take the work as landed when the pull request gained commits during the round and is %s", async (state) => {
+      let base: string | undefined;
+      const { landed } = await followUp(
+        () => now(state, "e".repeat(40), new Date(Date.now() + 60_000).toISOString()),
+        (head) => (now("open", head), (base = head)),
+        // Merged, the base holds the earlier work too.
+        { baseTip: async () => (state === "merged" ? base : undefined) },
+      );
+      expect(landed).toHaveLength(2);
+    }, 60_000);
+
+    // The answer's turn goes on with the same attempt, so what the asking turn did to the pull request is still the run's own.
+    it("doesn't take the work as landed when the run merged more on the pull request, then asked a question that was answered", async () => {
+      const { landed } = await followUp((run) => (now("merged", "e".repeat(40)), ask(run, 2)), (head) => now("open", head), {}, true);
+      expect(landed).toHaveLength(2);
+    }, 60_000);
+
+    it.each([
+      ["merged past the work before the run began", () => now("merged", "e".repeat(40), "2020-01-01T00:00:00Z")],
+      ["open on the work", (head: string) => now("open", head)],
+    ] as const)("lands nothing after an answered question when the pull request was %s", async (_state, after) => {
+      const { ended, landed } = await followUp((run) => ask(run, 2), after, {}, true);
+      expect(ended.status, JSON.stringify(ended)).toBe("done");
+      expect(ended.output).toMatchObject({ answer: "done", landed: null });
+      expect(landed).toHaveLength(1);
+    }, 60_000);
+
+    it("lands nothing when it commits nothing after the work was merged into the user's checkout", async () => {
+      const { ended, landed } = await followUp(() => undefined, () => undefined, {
+        land: async (target) => {
+          merges.push(git(target.cwd, "rev-parse", "HEAD"));
+          return { kind: "merge", branch: "main", commit: "d".repeat(40), checkout: target.cwd, from: target.branch };
+        },
+      });
+      expect(ended.status, JSON.stringify(ended)).toBe("done");
+      expect(landed).toEqual([]);
+      expect(merges.splice(0)).toHaveLength(1);
+    }, 60_000);
+
+    it("lands what it commits after the pull request merged", async () => {
+      const { ended, landed } = await followUp((run) => commit(run, "more.txt"), (head) => now("merged", head));
+      expect(ended.status, JSON.stringify(ended)).toBe("done");
+      expect(landed).toHaveLength(2);
+      expect(landed[1]).not.toBe(landed[0]);
+      expect(ended.output.landed).toMatchObject({ kind: "pull-request" });
+    }, 60_000);
+
+    it("lands the earlier commits again when their pull request was closed without merging", async () => {
+      const { landed } = await followUp(() => undefined, (head) => now("closed", head));
+      expect(landed).toHaveLength(2);
+    }, 60_000);
+  });
+
+  it("asks the user when the run put its own commits on the base, then asked a question that was answered", async () => {
+    let base: string | undefined;
+    const app = await boot({
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run, n) => {
+        if (n > 0) return;
+        commit(run, "made.txt");
+        base = git(run.cwd, "rev-parse", "HEAD");
+        ask(run, 1);
+      },
+      host: { ...lands(async (target) => ({ kind: "in-base", base: "main", commit: git(target.cwd, "rev-parse", "HEAD") })), baseTip: async () => base },
+    });
+    const { id } = await app.file({});
+    await app.answer(id);
+    await until("the second run", () => app.stub.runs.length === 2);
+    await until("the task to ask", async () => ["waiting", ...ENDED].includes((await app.task(id)).status));
+    const task = await app.task(id);
+    expect(task.status, JSON.stringify(task)).toBe("waiting");
+  }, 60_000);
+
+  it("asks the user, naming no failure, when the run put its own commits on the base", async () => {
+    const app = await boot({
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run) => commit(run, "made.txt"),
+      host: lands(async (target) => ({ kind: "in-base", base: "main", commit: git(target.cwd, "rev-parse", "HEAD") })),
+    });
+    const { id } = await app.file({});
+    await until("the task to ask", async () => ["waiting", ...ENDED].includes((await app.task(id)).status));
+    const task = await app.task(id);
+    expect(task.status, JSON.stringify(task)).toBe("waiting");
+    expect(JSON.stringify(task.holds)).not.toContain("failed");
   }, 60_000);
 
   it("keeps the work on its local branch when the task says so, over a default that opens one", async () => {

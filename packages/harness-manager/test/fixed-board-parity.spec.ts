@@ -35,6 +35,7 @@ function normalized(record: Record<string, unknown>, dir: string): Record<string
         if (key === "updatedAt") return [key, typeof value];
         if (key === "childSessionId" || key === "requestId" || key === "runKey" || key === "incarnationId" || key === "baseCommit" || key === "effectiveCut") return [key, typeof value];
         if ((key === "workspacePath" || key === "remote" || key === "repository") && typeof value === "string") return [key, relative(dir, value)];
+        if (key === "unsettled") return [key, Object.fromEntries(Object.entries(value as object).map(([part, at]) => [part, typeof at]))];
         return [key, value];
       }),
   );

@@ -1432,6 +1432,40 @@ process.stdout.write(args[0] === "pr" && args[1] === "create" ? ${JSON.stringify
     }
   }, 60_000);
 
+  // FIX-3578. A card left at "Couldn't land" because its base already held the commits when it was asked: trying the
+  // pull request again settles it, where GitHub would refuse one with no commits.
+  it("settles an accept that opens a pull request when the base already held the commits at the review, pushing nothing", async () => {
+    const h = host({ script: ["commits-lands"], upstream: true });
+    const before = ghCalls().length;
+    try {
+      await h.start();
+      const held = await h.until(h.waiting, "the review");
+      const branch = reviewDetail(await h.reviewData(held))!.branch!;
+      const commit = git(h.seen[0]!.cwd, "rev-parse", "HEAD");
+      expect((await h.answer({ verdict: "accepted", land: "pull-request" })).status).toBe(202);
+      const done = await h.until((t) => t.status === "done", "the accept to settle");
+      expect(done.output).toMatchObject({ review: "accepted", landed: { kind: "in-base", base: "main", commit } });
+      expect(() => git(h.remote, "rev-parse", "--verify", "--quiet", `refs/heads/${branch}`)).toThrow();
+      expect(ghCalls().slice(before).filter((call) => call.startsWith("pr create"))).toEqual([]);
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
+  it("asks the review again when the run answers Ask for changes with no new commit, even with its work on the base", async () => {
+    const h = host({ script: ["commits-lands", "no-commit"], upstream: true });
+    try {
+      await h.start();
+      await h.until(h.waiting, "the review");
+      expect((await h.answer({ verdict: "revise", words: "rename it" })).status).toBe(202);
+      await h.until((t) => h.seen.length === 2 && (h.waiting(t) || t.status === "done"), "the second review");
+      const task = await h.until((t) => h.waiting(t) || t.status === "done", "the second review");
+      expect(task.status, JSON.stringify(task)).toBe("waiting");
+    } finally {
+      await h.dispose();
+    }
+  }, 60_000);
+
   it("ends as cancelled, never landed, when the task is cancelled while the run's commits are on the base", async () => {
     const h = host({ script: ["commits"], upstream: true });
     try {
