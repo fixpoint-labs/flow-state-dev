@@ -42,10 +42,7 @@ export function pluginCommands({ command, defaultFolder, formerDefaultFolder, pr
       async run({ values, positionals }, io) {
         const [source, folder] = positionals;
         if (source === undefined) throw new AppHostError(`Name the plugin to add: ${command} add <pack.fsd-plugin | https or ssh git URL> [folder]`, EXIT_USAGE);
-        const scope = values.scope ?? "folder";
-        if (scope !== "folder" && scope !== "user") throw new AppHostError(`Invalid scope: ${String(scope)}. It is folder or user`, EXIT_USAGE);
-        const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder, formerDefaultFolder });
-        const canPrompt = io.prompt !== undefined;
+        const { scope, workingRoot, canPrompt, yes } = installTarget(values.scope, folder, io);
         const added = await plugin(() =>
           addPlugin(source, {
             workingRoot,
@@ -54,7 +51,6 @@ export function pluginCommands({ command, defaultFolder, formerDefaultFolder, pr
             allow: async (shown): Promise<boolean | PluginAllow> => {
               writeShown(shown, io);
               if (!canPrompt) return false;
-              const yes = async (question: string) => /^y(es)?$/i.test((await io.prompt!(question)).trim());
               // The card's switch, one per plugin whose libraries carry an install script, asked before the yes;
               // with safe mode off every script runs, so there is nothing to switch.
               const scripts: string[] = [];
@@ -111,10 +107,7 @@ export function pluginCommands({ command, defaultFolder, formerDefaultFolder, pr
       async run({ values, positionals }, io) {
         const [dir, folder] = positionals;
         if (dir === undefined) throw new AppHostError(`Name the plugin's source folder: ${command} link <plugin-dir> [folder]`, EXIT_USAGE);
-        const scope = values.scope ?? "folder";
-        if (scope !== "folder" && scope !== "user") throw new AppHostError(`Invalid scope: ${String(scope)}. It is folder or user`, EXIT_USAGE);
-        const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder, formerDefaultFolder });
-        const canPrompt = io.prompt !== undefined;
+        const { scope, workingRoot, canPrompt, yes } = installTarget(values.scope, folder, io);
         const linked = await plugin(() =>
           linkPlugin(resolve(io.cwd, dir), {
             workingRoot,
@@ -127,7 +120,7 @@ export function pluginCommands({ command, defaultFolder, formerDefaultFolder, pr
               io.write(`Hash: ${shown.hash}`);
               io.write("It loads from this folder at this hash: an edit turns it off until you link it again.");
               if (!canPrompt) return false;
-              return /^y(es)?$/i.test((await io.prompt!("Link this folder? [y/N] ")).trim());
+              return yes("Link this folder? [y/N] ");
             },
           }),
         );
@@ -140,6 +133,15 @@ export function pluginCommands({ command, defaultFolder, formerDefaultFolder, pr
       },
     },
   };
+
+  /** Where `add` and `link` install, and how they ask there. */
+  function installTarget(scopeValue: unknown, folder: string | undefined, io: AppCliIo) {
+    const scope = scopeValue ?? "folder";
+    if (scope !== "folder" && scope !== "user") throw new AppHostError(`Invalid scope: ${String(scope)}. It is folder or user`, EXIT_USAGE);
+    const { workingRoot } = resolveFolder({ folder, cwd: io.cwd, defaultFolder, formerDefaultFolder });
+    const yes = async (question: string) => /^y(es)?$/i.test((await io.prompt!(question)).trim());
+    return { scope, workingRoot, canPrompt: io.prompt !== undefined, yes } as const;
+  }
 
   /** `pack`'s and `share`'s plugin folder and output folder, against the io's folder. */
   function packArgs(name: string, positionals: readonly string[], out: unknown, io: AppCliIo): { dir: string; outDir: string } {

@@ -61,6 +61,7 @@ slots; `listPluginSlots` lists every slot on this server, another plugin's among
 | `workstation.sheets` | A sheet an item, a panel tab or a reply's button opens, keyed `<plugin>/<sheet>`: `{ title, entry }`. Opened on one thing, its component gets it as `{ item }`, and can open a teammate, a task, a page or another sheet (plugin-ui) |
 | `workstation.replyButtons` | Buttons in the toolbar over every teammate's reply, beside Copy: `{ "<key>": { title, icon?, entry } }`. The toolbar shows the icon alone, with the button's words in a tip, so always name one, from the same list as a page's. Its component is drawn once on each finished reply and told which one: draw words that say what is true of that reply, or nothing |
 | `workstation.panelTabs` | A tab of every teammate's right panel, after Tasks, Pull requests and Routines: `{ "<key>": { title, order?, icon?, worker?, entry } }`. The panel shows the icon alone, so always name one, from the same list as a page's. `worker` is a worker's id to show it on that teammate's panel only. Its component gets `{ workerId, sessionId, openSheet(key, item?), openTeammate(workerId), openTask({ sessionId, taskId }), openPage(key, item?), SheetItem }`: draw each thing it lists as `<SheetItem sheet item label>`, the card a task gets, which opens that thing's sheet beside the panel |
+| `workstation.mentions` | Items of the plugin's the user can name after an `@` in any conversation, and find in ⌘K: `{ "<key>": { title, page, find, read } }`, with no component. `title` heads them in the list, and `page` is the plugin's page that opens one, by its `item`. `find` and `read` are user views, `"<flow>/<view>"`: `find` takes `{ words }` and answers a few `{ id, title }`, the most recent for no words; `read` takes `{ id }` and answers `{ title, text }`, which goes to the teammate as a file. See below for the flow they are in |
 | `workstation.resultSections` | A section under a task's result, in the task's sheet: `{ "<key>": { title, order?, entry } }`. Its component is drawn once per open task that has run, and gets `{ sessionId, taskId, openSheet(key, item?), openTeammate(workerId), openTask({ sessionId, taskId }), openPage(key, item?) }`: read what it shows about that task from the plugin's own view, and say so in a line when it has nothing on the task, since its title shows either way. It can't press the task's button. One that throws shows an error in its own place only |
 | `workstation.workerSettings` | A part of the *Hire a teammate* and *Edit teammate* forms, for a teammate's setting: `{ "<key>": { title, order?, entry } }`. Its component draws its own label, and the form's one Save writes what it stages |
 | `item-renderers.renderers` | A card in the conversation, keyed `data:<plugin>:<card>`: `{ entry }`. A tool writes the card's data with `ctx.emit.data("<plugin>:<card>", value)`; the component draws it where the turn wrote it. Needs `{ kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } }` in `requires` |
@@ -76,6 +77,12 @@ with one reply, `resultSections` for what a task's work should be judged by, `wo
 keeps its own lines. An `entry` is found from the kit's own file:
 `join(dirname(fileURLToPath(import.meta.url)), "..", "ui", "<file>.tsx")`. Declare the slot keys
 inline, as above, so the kit imports nothing but the host libraries.
+
+When the plugin keeps things the user would want to talk about, such as notes, documents or contacts, fill
+`mentions`, and put `UseInConversation` on each one's page (plugin-ui). Give the two views a flow of their
+own, such as `notes-mentions`, that holds only what they read, each marked `userVisible: true`. A view can
+read all its flow holds, so Workstation turns the plugin off at its start when that flow holds anything not
+marked. Mark only what is meant for the user: memory, an index or a log stays unmarked, in another flow.
 
 A tool that keeps data, a flow with views and actions, or a hook is `plugin-flow`. A UI fill's
 component is `plugin-ui`.

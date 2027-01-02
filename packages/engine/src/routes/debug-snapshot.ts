@@ -326,7 +326,7 @@ export async function buildDebugResourceTree(opts: {
     const definitionId = `dr_${counter}`;
     const persisted = persistedCache.get(group.scope) ?? null;
     const clientConfig = describeClientConfig(group.config);
-    const permissions = describePermissions(group.config);
+    const permissions = { ...describePermissions(group.config), userVisible: group.config.userVisible === true };
     const primaryName = group.aliases[0]!;
 
     if (isCollectionConfig(group.config)) {

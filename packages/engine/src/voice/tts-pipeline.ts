@@ -13,6 +13,7 @@ import type { OutputAudioContent } from "@flow-state-dev/core/items";
 import type { SpeakChunk, TTSConfig, VoiceProvider } from "@flow-state-dev/core/types";
 import { canSpeakStream, VoiceError } from "@flow-state-dev/core/types";
 import { withDeadline, errorText } from "@flow-state-dev/core/helpers";
+import { untilAborted } from "@flow-state-dev/core/internal";
 import type { ResponseEmitter } from "../streaming/response-emitter";
 import { uint8ArrayToBase64 } from "../streaming/binary";
 import { createSentenceBuffer, type SentenceBuffer } from "./sentence-buffer";
@@ -328,7 +329,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
           // Race the first chunk against the timeout/request signal directly,
           // so a provider that ignores `signal` still times out rather than
           // hanging. After the first chunk we drop the timer (drain below).
-          first = await raceAbort(iterator.next(), firstChunkSignal);
+          first = await untilAborted(iterator.next(), firstChunkSignal);
         } catch (error) {
           activeIterators.delete(iterator);
           // Fire-and-forget: return() on a generator suspended at an `await`
@@ -403,7 +404,7 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
           });
           // Drain the rest — no per-chunk timer, but cancel/abort can interrupt.
           while (true) {
-            const step = await raceAbort(iterator.next(), drainSignal);
+            const step = await untilAborted(iterator.next(), drainSignal);
             if (step.done) break;
             mediaType = step.value.mediaType;
             await options.emitter.emitContentAudioDelta(itemId, contentIndex, {
@@ -546,32 +547,4 @@ export function createTTSPipeline(options: TTSPipelineOptions): TTSPipeline {
       inFlight = 0;
     }
   };
-}
-
-/**
- * Resolves with `promise`, but rejects with the signal's reason if `signal`
- * aborts first. Used to bound the streaming first-chunk pull even when the
- * provider does not honor the abort signal itself.
- */
-function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    return Promise.reject(
-      signal.reason ?? new DOMException("Aborted", "AbortError")
-    );
-  }
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () =>
-      reject(signal.reason ?? new DOMException("Aborted", "AbortError"));
-    signal.addEventListener("abort", onAbort, { once: true });
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      }
-    );
-  });
 }

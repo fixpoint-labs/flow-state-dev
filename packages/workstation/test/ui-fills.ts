@@ -37,8 +37,11 @@ let components = new Map<string, ComponentType<any>>();
 let generation = 0;
 
 let views: Readonly<Record<string, unknown>> = {};
-/** What a plugin's own view answers at the request path `path`, when {@link setUiFills} was given one. */
-export const pluginViewAt = (path: string): unknown => Object.entries(views).find(([view]) => path.endsWith(`/${view.replace("/", "/views/")}`))?.[1];
+/** What a plugin's own view answers at the request path `path`, when {@link setUiFills} was given one: a function is asked with the request's input. */
+export const pluginViewAt = (path: string, input: () => unknown): unknown => {
+  const view = Object.entries(views).find(([name]) => path.endsWith(`/${name.replace("/", "/views/")}`))?.[1];
+  return typeof view === "function" ? view(input()) : view;
+};
 
 /** The fills from now on: the built-in sections and the `coder` plugin's, but `without` by key, then `fills`, as a host started with them lists them; `pluginViews` answers their own views, by `<flow>/<view>`. */
 export function setUiFills(fills: readonly TestFill[] = [], without: readonly string[] = [], pluginViews: Readonly<Record<string, unknown>> = {}): void {

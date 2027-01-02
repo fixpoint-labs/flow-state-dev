@@ -54,7 +54,7 @@ What a plugin author writes:
 ```diff
   // the collection: say that users may see it
   defineResourceCollection({
-    scope: "user", pattern: "knowledge-hub-notes/*", stateSchema: noteSchema,
+    scope: "user", pattern: "knowledge-hub/notes/*", stateSchema: noteSchema,
 +   userVisible: true,
   })
 

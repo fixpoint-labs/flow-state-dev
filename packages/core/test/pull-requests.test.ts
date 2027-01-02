@@ -17,6 +17,7 @@ import {
   githubPullRequestRule,
   observedPullRequestStateSchema,
   pullRequestKey,
+  pullRequestNumberOfKey,
   pullRequestRefFromUrl,
   writePullRequests,
   type PullRequestRef,
@@ -318,5 +319,18 @@ describe("writePullRequests — onRecorded, once per newly recorded pull request
       { key: "github.com/acme/app/88", written: true },
       { key: "github.com/acme/app/89", written: true },
     ]);
+  });
+});
+
+// A record's key read back as the number a run is told: a malformed one names no pull request, never #0.
+describe("a pull request's number, read from its key", () => {
+  it("is the number the key was made with", () => {
+    expect(pullRequestNumberOfKey(pullRequestKey({ host: "github.com", owner: "a", name: "..", number: 7194 }))).toBe(7194);
+  });
+
+  it("is none for a key that ends in no positive whole number", () => {
+    for (const key of ["github.com/acme/app/", "github.com/acme/app/0", "github.com/acme/app/-3", "github.com/acme/app/1.5", "github.com/acme/app/x"]) {
+      expect(pullRequestNumberOfKey(key)).toBeNull();
+    }
   });
 });

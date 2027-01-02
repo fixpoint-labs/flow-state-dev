@@ -873,8 +873,8 @@ var filesSchema = z.object({ files: z.record(z.object({
   told: z.boolean().optional()
 })) });
 var resources = {
-  securityReview: defineResource({ scope: "user", flowIsolation: false, stateSchema: registerSchema, default: NO_REGISTER }),
-  securityReviewFiles: defineResource({ scope: "user", flowIsolation: false, stateSchema: filesSchema, default: { files: {} } })
+  securityReview: defineResource({ ref: "security-review/reviews", scope: "user", flowIsolation: false, stateSchema: registerSchema, default: NO_REGISTER }),
+  securityReviewFiles: defineResource({ ref: "security-review/files", scope: "user", flowIsolation: false, stateSchema: filesSchema, default: { files: {} } })
 };
 var refs = (ctx) => ctx.resources;
 var readRegister = (ctx) => refs(ctx).securityReview.state;

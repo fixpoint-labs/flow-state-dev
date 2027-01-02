@@ -165,5 +165,22 @@ export async function loadScreen<P extends object>(slug: string, file: string): 
   if (!built.ok) throw new Error(`${file}: ${built.error}`);
   const source = readFileSync(built.files.find((name) => name.endsWith(".js"))!, "utf8");
   const module = (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(`${source}\n// ${(evaluated += 1)}`).toString("base64")}`)) as { default: ComponentType<P> };
-  return module.default;
+  return onPage(module.default);
+}
+
+/** `Fill` with what Workstation's page has around every screen of a plugin: its client, its team and its chat. Reads through the `FlowProvider` the test draws it under. */
+export async function onPage<P extends object>(Fill: ComponentType<P>): Promise<ComponentType<P>> {
+  const [{ createElement, useMemo }, { useClient, useFlowContext }, { AppProvider }, { PluginCards }, { PluginChatProvider }, { useTeam }, { lookOf }] = await Promise.all([
+    import("react"), import("@flow-state-dev/react"), import("../src/app"), import("../src/components/lines"), import("../src/components/PluginChat"), import("../plugin-ui"), import("../src/lib/looks"),
+  ]);
+  return function OnPage(props: P) {
+    const { baseUrl, fetcher } = useFlowContext();
+    const connection = useMemo(() => ({ basePath: baseUrl, fetcher }), [baseUrl, fetcher]);
+    const workers = useTeam();
+    const team = useMemo(() => {
+      const nameOf = (id: string) => workers?.find((one) => one.id === id)?.name ?? id;
+      return { workers: workers ?? [], nameOf, lookOf: (id: string) => lookOf({ id, name: nameOf(id) }), isCoding: () => false };
+    }, [workers]);
+    return createElement(AppProvider, { client: useClient(), connection }, createElement(PluginCards, null, createElement(PluginChatProvider, team, createElement(Fill, props))));
+  };
 }
