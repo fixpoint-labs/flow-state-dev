@@ -28,6 +28,7 @@ const facts = (over: Partial<PullRequestFacts> = {}): PullRequestFacts => ({
   state: "open",
   checks: "green",
   conflicts: false,
+  fork: false,
   reviews: { said: "none", by: [] },
   ...over,
 });
