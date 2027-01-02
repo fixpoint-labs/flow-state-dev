@@ -54,7 +54,7 @@ export function fitTabs(tabs: readonly RailTab[], height: number, isOn: (tab: Ra
   return { shown, more: tabs.filter((tab) => !shown.includes(tab)) };
 }
 
-export function RailTabs({ tabs, isOn, onPick, onMove, needsYou }: {
+export function RailTabs({ tabs, isOn, onPick, onMove, needsYou, hiddenNeeds = () => 0 }: {
   tabs: readonly RailTab[];
   /** Whether a tab is the open one. */
   isOn: (tab: RailTab) => boolean;
@@ -63,6 +63,8 @@ export function RailTabs({ tabs, isOn, onPick, onMove, needsYou }: {
   onMove: (tab: string, place: string) => void;
   /** Whether a teammate in a built-in list waits on the user, said on that list's tab. */
   needsYou: (list: TeammateListKey) => boolean;
+  /** How many things wait on the user with the teammates on no list whose plugin's page this tab opens. */
+  hiddenNeeds?: (tab: RailTab) => number;
 }) {
   const list = useRef<HTMLUListElement>(null);
   const [height, setHeight] = useState(Number.POSITIVE_INFINITY);
@@ -103,7 +105,7 @@ export function RailTabs({ tabs, isOn, onPick, onMove, needsYou }: {
               >
                 <TabMark tab={tab} />
                 <RailDot waits={waits(tab)} asks={false} />
-                {tab.waiting === undefined ? null : <WaitingCount view={tab.waiting} />}
+                {tab.waiting === undefined ? <CountBadge count={hiddenNeeds(tab)} className="absolute -top-1 -right-1" /> : <WaitingCount view={tab.waiting} atLeast={hiddenNeeds(tab)} />}
               </button>
             </RailTip>
           </li>
@@ -111,7 +113,7 @@ export function RailTabs({ tabs, isOn, onPick, onMove, needsYou }: {
       })}
       {more.length === 0 ? null : (
         <li>
-          <MoreTabs tabs={more} onPick={onPick} waits={waits} />
+          <MoreTabs tabs={more} onPick={onPick} waits={waits} hiddenNeeds={hiddenNeeds} />
         </li>
       )}
     </ul>
@@ -119,10 +121,10 @@ export function RailTabs({ tabs, isOn, onPick, onMove, needsYou }: {
 }
 
 /** The tabs that didn't fit, by name, with what waits in each, and on the button the sum of it, or a dot for a teammate in a list. */
-function MoreTabs({ tabs, onPick, waits }: { tabs: readonly RailTab[]; onPick: (tab: RailTab) => void; waits: (tab: RailTab) => boolean }) {
+function MoreTabs({ tabs, onPick, waits, hiddenNeeds }: { tabs: readonly RailTab[]; onPick: (tab: RailTab) => void; waits: (tab: RailTab) => boolean; hiddenNeeds: (tab: RailTab) => number }) {
   const [counts, setCounts] = useState<Readonly<Record<string, number>>>({});
   const report = useCallback((view: string, count: number) => setCounts((had) => (had[view] === count ? had : { ...had, [view]: count })), []);
-  const countOf = (tab: RailTab) => (tab.waiting === undefined ? 0 : (counts[tab.waiting] ?? 0));
+  const countOf = (tab: RailTab) => Math.max(tab.waiting === undefined ? 0 : (counts[tab.waiting] ?? 0), hiddenNeeds(tab));
   const count = tabs.reduce((sum, tab) => sum + countOf(tab), 0);
   return (
     <DropdownMenu.Root>
@@ -188,9 +190,12 @@ function useWaiting(view: string): number {
   return typeof count === "number" && count > 0 ? count : 0;
 }
 
-/** A tab's own count, on its corner. */
-function WaitingCount({ view }: { view: string }) {
-  return <CountBadge count={useWaiting(view)} className="absolute -top-1 -right-1" />;
+/**
+ * A tab's own count, on its corner, or `atLeast` when that is more: what waits with its plugin's hidden
+ * teammates. The larger, never the sum, since a plugin's count may hold some of the same things.
+ */
+function WaitingCount({ view, atLeast }: { view: string; atLeast: number }) {
+  return <CountBadge count={Math.max(useWaiting(view), atLeast)} className="absolute -top-1 -right-1" />;
 }
 
 /** Reads a tab's count for *More* to add up and list; draws nothing. */

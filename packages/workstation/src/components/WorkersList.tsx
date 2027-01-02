@@ -1,7 +1,7 @@
 import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PuzzleIcon, SettingsIcon, SunIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
+import type { HireWorkerInput, ListedWorkerSession, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { useConversation, useTasks } from "../app";
 import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
@@ -9,6 +9,7 @@ import { useStable } from "../lib/stable";
 import { displayName, listOf, roleLabel, teammateLists, type TeammateListKey } from "../lib/roster";
 import { sessionName, useInbox, useWorkerSessions } from "../lib/sessions";
 import { freshEndings, PLAIN, statusOf, useActivity, useNeeds, type Status, type StatusInputs } from "../lib/status";
+import type { hiddenTeammates } from "../lib/hidden-teammates";
 import { newestOf, unreadIn } from "../lib/unread";
 import { useNow, useStale } from "../lib/use-watch";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -38,6 +39,8 @@ const EMPTY: Record<TeammateListKey, string> = {
   "direct-reports": "None of your team is here. To move a teammate here, right-click it under Sessions, choose Edit, and set its List to Direct Reports.",
   sessions: "None of your team is here. A teammate you hire starts here, and Edit moves one here with List.",
 };
+
+const NONE_HIDDEN: ReturnType<typeof hiddenTeammates> = [];
 
 const NO_TABS = { tabs: BUILT_IN_LISTS, open: DEFAULT_SIDEBAR, onPick: () => undefined, onMove: () => undefined };
 
@@ -81,6 +84,7 @@ const NO_NAVIGATION: WorkstationSidebarProps = { openPage: () => undefined, open
  */
 export function WorkersList({
   workers,
+  hidden = NONE_HIDDEN,
   mains,
   seen,
   onSeen,
@@ -114,6 +118,8 @@ export function WorkersList({
 }: {
   /** The teammates: the workers you can talk to. */
   workers: RosterEntry[];
+  /** The plugins' teammates on no list: what waits on you with one shows on its plugin's tab, in the title and as a notification. */
+  hidden?: ReturnType<typeof hiddenTeammates>;
   /** Each teammate's main session, by worker id. */
   mains: Readonly<Record<string, string>>;
   /** How far each teammate's main session has been read, and how to record more (`useSeen`). */
@@ -171,12 +177,17 @@ export function WorkersList({
   // What each row reports: whether it has something for you, and what is new. A fired teammate's report leaves with its row.
   const [reports, setReports] = useState<Record<string, TeammateAttention>>({});
   const report = useCallback((worker: string, attention: TeammateAttention) => setReports((prev) => (prev[worker] === attention ? prev : { ...prev, [worker]: attention })), []);
-  const current = useMemo(() => Object.fromEntries(workers.flatMap((w) => (reports[w.id] === undefined ? [] : [[w.id, reports[w.id]!]]))), [workers, reports]);
+  const current = useMemo(() => Object.fromEntries([...workers, ...hidden.map((each) => each.worker)].flatMap((w) => (reports[w.id] === undefined ? [] : [[w.id, reports[w.id]!]]))), [workers, hidden, reports]);
   useAttention(current, notify.on);
-  const waitsOn = (id: string) => current[id]?.alerts.some((alert) => !alert.key.startsWith("ended:")) ?? false;
+  const needsIn = (id: string) => current[id]?.alerts.filter((alert) => !alert.key.startsWith("ended:")).length ?? 0;
+  const waitsOn = (id: string) => needsIn(id) > 0;
+  const hiddenNeeds = (tab: RailTab) => {
+    const opens = tab.kind === "page" ? tab.key : tab.opens;
+    return opens === undefined ? 0 : hidden.reduce((sum, each) => sum + (each.page === opens ? needsIn(each.worker.id) : 0), 0);
+  };
   // Something waits on you while notifications are off: point at the switch, so the next one isn't missed.
   const anyWaits = (entries: readonly RosterEntry[]) => entries.some((w) => waitsOn(w.id));
-  const waiting = anyWaits(workers);
+  const waiting = anyWaits(workers) || hidden.some((each) => waitsOn(each.worker.id));
   const nudge = waiting && !notify.on && supported();
   // A section with nobody in it isn't drawn. Folded, it hides its entries' pills: its header carries one for them.
   const frame = (entries: readonly RosterEntry[]) => ({ hidden: entries.length === 0, folded: anyWaits(entries) ? <YouPill className="ml-auto normal-case tracking-normal" /> : null });
@@ -341,6 +352,7 @@ export function WorkersList({
                 onPick={pick}
                 onMove={openSidebar.onMove}
                 needsYou={(key) => anyWaits(lists[key].all)}
+                hiddenNeeds={hiddenNeeds}
               />
             </div>
             {pluginsButton}
@@ -419,6 +431,9 @@ export function WorkersList({
             {notify.blocked === undefined ? null : <span data-notify-blocked>{notify.blocked}</span>}
           </div>
         </nav>
+        {hidden.map(({ worker }) => (
+          <HiddenTeammateReport key={worker.id} worker={worker} isCoding={isCoding} onReport={report} />
+        ))}
         {/* The hire dialog is the page's, whatever the panel does: the switcher opens it too. */}
         <TeammateDialog open={hiring} onOpenChange={setHiring} title="Hire a teammate" description="A new teammate with its own conversation. Lead asks it for work that fits its role.">
           {/* Mounted only while open, so each hire starts from an empty form. */}
@@ -490,6 +505,38 @@ function SessionTasks({ sessionId, onRead }: { sessionId: string; onRead: (sessi
   return null;
 }
 
+/**
+ * What waits on you in any of `worker`'s sessions, one it has in a group chat or a task included, and the tasks of
+ * its sessions, with whether both were read. Draw `readers`: they read the tasks. `mainId` and `besideId` are its
+ * main session and the one last open, whose tasks are read even while none is open.
+ */
+function useWorkOf(worker: string, listed: readonly ListedWorkerSession[] | undefined, mainId?: string, besideId?: string) {
+  const inbox = useInbox();
+  const all = useNeeds();
+  const isIts = (id: string) => id === mainId || listed?.some((s) => s.id === id) === true;
+  const needs = (all ?? []).filter((need) => need.worker === worker || isIts(need.sessionId));
+
+  // Each session with an open task is kept for the entry's life, as a task that ends leaves the inbox just when its ending is news.
+  const [watched] = useState(() => new Set<string>());
+  for (const id of [mainId, besideId, ...(inbox?.tasks ?? []).map((t) => t.ownerSessionId).filter(isIts)]) if (id !== undefined) watched.add(id);
+  const [tasksOf, setTasksOf] = useState<Readonly<Record<string, readonly CodingBoardTask[]>>>({});
+  const onTasks = useCallback((sessionId: string, read: readonly CodingBoardTask[]) => setTasksOf((had) => ({ ...had, [sessionId]: read })), []);
+  return {
+    needs,
+    tasks: [...watched].flatMap((id) => tasksOf[id] ?? []),
+    read: listed !== undefined && all !== undefined && [...watched].every((id) => tasksOf[id] !== undefined),
+    readers: [...watched].map((id) => <SessionTasks key={id} sessionId={id} onRead={onTasks} />),
+  };
+}
+
+/** Reports what waits on you with a plugin's teammate that has no row, and its coding tasks that just ended. Its replies aren't counted: its page shows those. */
+function HiddenTeammateReport({ worker, isCoding, onReport }: { worker: RosterEntry; isCoding: (id: string) => boolean; onReport: (worker: string, attention: TeammateAttention) => void }) {
+  const { needs, tasks, read, readers } = useWorkOf(worker.id, useWorkerSessions(worker.id));
+  const attention = useStable(teammateAttention(displayName(worker), read, 0, needs, freshEndings(tasks, useNow(), isCoding)));
+  useEffect(() => onReport(worker.id, attention), [onReport, worker.id, attention]);
+  return <>{readers}</>;
+}
+
 function WorkerItem({
   worker,
   role,
@@ -546,23 +593,11 @@ function WorkerItem({
   }, [newest, onScreen, seen, onSeen]);
   const unread = main ? unreadIn(main.lines, seen) : 0;
 
-  // What waits on you in any of its sessions, one it has in a group chat or a task included: its main conversation draws those.
-  const inbox = useInbox();
-  const all = useNeeds();
-  const isIts = (id: string) => id === mainId || listed?.some((s) => s.id === id) === true;
-  const needs = (all ?? []).filter((need) => need.worker === worker.id || isIts(need.sessionId));
+  const { needs, tasks, read, readers } = useWorkOf(worker.id, listed, mainId, besideId);
   const waitsOnYou = (id: string) => needs.some((need) => need.sessionId === id);
 
-  // The tasks of its main session, the one last open, and each with an open task: kept for the entry's life,
-  // as a task that ends leaves the inbox just when its ending is news.
-  const [watched] = useState(() => new Set<string>());
-  for (const id of [mainId, besideId, ...(inbox?.tasks ?? []).map((t) => t.ownerSessionId).filter(isIts)]) if (id !== undefined) watched.add(id);
-  const [tasksOf, setTasksOf] = useState<Readonly<Record<string, readonly CodingBoardTask[]>>>({});
-  const onTasks = useCallback((sessionId: string, read: readonly CodingBoardTask[]) => setTasksOf((had) => ({ ...had, [sessionId]: read })), []);
-  const tasks = [...watched].flatMap((id) => tasksOf[id] ?? []);
-
   // Loaded once its main conversation, its tasks and what waits on you have arrived; a teammate with no conversation yet has nothing to load.
-  const loaded = mainId === undefined || (main !== undefined && listed !== undefined && all !== undefined && [...watched].every((id) => tasksOf[id] !== undefined));
+  const loaded = mainId === undefined || (main !== undefined && read);
   // Its busiest session's: it runs while any does, and what it answers is read where a feed is live.
   const activity: StatusInputs["activity"] =
     inMain === undefined ? undefined : { running: listed?.some((s) => s.running) === true, lastActiveAt: Math.max(inMain.lastActiveAt, beside?.lastActiveAt ?? 0) };
@@ -580,9 +615,7 @@ function WorkerItem({
   };
   return (
     <>
-      {[...watched].map((id) => (
-        <SessionTasks key={id} sessionId={id} onRead={onTasks} />
-      ))}
+      {readers}
       <div className="relative">
         <button
           type="button"
