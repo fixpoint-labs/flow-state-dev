@@ -1,37 +1,11 @@
 /**
- * Cutting a run's branch into a git worktree, and handing it back on the next
- * attempt — the git half of a workspace host.
+ * The git half of a workspace host: cutting a run's branch into a worktree, and handing it back
+ * on the next attempt. Its rules:
  *
- * Moved here from harness-manager's checkout module, so every worker reaches
- * git through the host instead of through a copy of its own. Its rules did not
- * change on the way:
- *
- * 1. **Idempotent per checkout, on its own branch.** Called twice it returns
- *    the same directory, and the second call leaves uncommitted work exactly
- *    where it was. Nothing here resets, forces, cleans, or fetches an existing
- *    branch.
- * 2. **One deadline for the whole operation.** Every git command draws from
- *    one budget, because a caller that holds a lock across provisioning sizes
- *    its stale window from that number; a per-command timeout of N would let a
- *    three-command provision hold the lock for 3N.
- * 3. **Contents this cannot explain are kept, and the refusal says so.** The
- *    only trees it ever clears are a provision it can positively identify as
- *    interrupted (a marker beside the tree, AND a tree that agrees), and the
- *    one it just made and is refusing.
- * 4. **A run that switched its checkout's branch is not stranded.** The
- *    run's branch stays the run's root: a side trip onto another branch (to
- *    split work into several pull requests, say) is allowed. The next
- *    hand-back puts the checkout back on the run's branch when nothing the
- *    run made would move with it, and what it made off the branch stays on a
- *    named branch. Uncommitted changes are the run's to decide about: a
- *    checkout that would need them moved is handed back exactly as it is, and
- *    reported as off its branch. Only a half-done git operation, or the run's
- *    branch checked out in another worktree, is refused, typed, naming the
- *    git command that clears it.
- *
- * The repository worktrees are cut from is the caller's: a repository on this
- * machine the operator named, or the host's own clone of an allowed remote.
- * Nothing here knows which.
+ * 1. Nothing resets, forces, cleans or fetches an existing branch.
+ * 2. One deadline covers the whole operation, because a caller that holds a lock across it sizes
+ *    the lock's stale window from that number.
+ * 3. It clears only a provision it can identify as interrupted, or one it just made and refuses.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -41,26 +15,20 @@ import { WorkspaceRefusedError } from "./refused";
 import { identityFromCommonDir } from "./repository";
 
 /**
- * A directory inside the checkout that git must never commit — somewhere the
- * caller writes files of its own, such as a question a run asks.
- *
- * The host writes {@link IgnoredDirectory.rule} into the repository's
- * `info/exclude` (in its common git directory, which every worktree of it
- * shares) before it checks, so the operator adds nothing to their own
- * `.gitignore`. Provisioning still refuses a checkout whose repository tracks
- * a guarded file there, or un-ignores the directory in a `.gitignore` of its
- * own, before any worker runs.
+ * A directory inside the checkout that git must never commit, where the caller writes files of
+ * its own. The host writes {@link IgnoredDirectory.rule} into the repository's `info/exclude`,
+ * which every worktree shares. Provisioning still refuses a repository that tracks a guarded
+ * file there or un-ignores the directory in its own `.gitignore`.
  */
 export interface IgnoredDirectory {
   /** The directory, relative to the checkout, `/`-separated. */
   dir: string;
-  /** The `info/exclude` line the host writes, root-anchored with no trailing slash (`/<dir>`), so it covers `dir` before it exists and nothing else of the operator's. */
-  rule: string;
   /**
-   * Which tracked paths under `dir` (as `git ls-files` prints them) are the
-   * caller's files. A tracked sibling the caller never writes is harmless.
-   * Omitted: every tracked path under `dir`.
+   * The `info/exclude` line the host writes: root-anchored with no trailing slash (`/<dir>`), so it
+   * covers `dir` before it exists.
    */
+  rule: string;
+  /** Which tracked paths under `dir` (as `git ls-files` prints them) are the caller's. Omitted: all of them. */
   guards?: (gitPath: string) => boolean;
   /** One sentence saying what the caller writes there, for the refusal. */
   why: string;
@@ -87,13 +55,12 @@ export interface WorktreeRequest {
   now: () => number;
   /** Called once a checkout is to be made (not on a hand-back), before anything touches `repo`. */
   prepare?: (left: () => number) => Promise<void>;
-  /** What a NEW branch is cut from. Called when the branch does not exist yet, or to name its base again (`cutUnrecorded`). */
+  /** What a new branch is cut from. Called when the branch doesn't exist yet, or to name its base again (`cutUnrecorded`). */
   base: (left: () => number) => Promise<{ ref: string; commitish: string; commit?: string; branch?: string }>;
   /**
-   * The run's record holds no base, so an earlier provision cut the branch and
-   * failed before anyone wrote down where. A branch or checkout found already
-   * made then reports its base too: `base`'s ref, and the commit the branch's
-   * reflog says it was cut at. Never set for a branch the run did not cut.
+   * The run's record holds no base, because an earlier provision cut the branch and failed before
+   * it was written down. A branch or checkout already made then reports its base too, with the
+   * commit from the branch's reflog. Never set for a branch the run did not cut.
    */
   cutUnrecorded?: boolean;
   ignored?: IgnoredDirectory;
@@ -101,7 +68,7 @@ export interface WorktreeRequest {
 
 /** What `provisionWorktree` made or found. */
 export interface Worktree {
-  /** Whether this call made the tree (`git worktree add`), for a new branch or one that already existed. `false` for a hand-back. */
+  /** Whether this call ran `git worktree add`, on a new branch or an existing one. `false` for a hand-back. */
   created: boolean;
   /** The ref a new branch was cut from. Only when this call cut it, or the request said the cut is unrecorded. */
   baseRef?: string;
@@ -110,16 +77,14 @@ export interface Worktree {
   /** The branch `baseRef` named when the new branch was cut, when the caller's `base` knew it. */
   baseBranch?: string;
   /**
-   * Present when the checkout was handed back off the run's branch and moved
-   * back onto it. Tell the run: what it left checked out is no longer what is
-   * checked out, though every commit and change it made is still there.
+   * Present when the checkout was handed back off the run's branch and moved back onto it. Tell
+   * the run: what is checked out changed, though every commit and change it made is kept.
    */
   movedBack?: MovedBack;
   /**
-   * Present when the checkout was handed back off the run's branch and left
-   * there, because moving it back would move uncommitted changes. Nothing
-   * was changed. Tell the run, which decides what to do with them; a caller
-   * that must not run anywhere but the run's branch refuses with `message`.
+   * Present when the checkout was handed back off the run's branch and left there, because moving
+   * it would move uncommitted changes. Tell the run, which decides what to do with them; a caller
+   * that must run on the run's branch refuses with `message`.
    */
   offBranch?: OffBranch;
 }
@@ -133,17 +98,11 @@ export interface OffBranch {
 }
 
 /**
- * A checkout found off its run's branch and moved back onto it.
- *
- * `how` says what moved:
- * - `"fast-forward"`: the checkout's commit contained the run's branch, which
- *   was moved up to it. No file moved.
- * - `"re-pointed"`: the run's branch was already at the checkout's commit. No
- *   file moved.
- * - `"switched"`: the checkout's commit lacked some of the run's branch, and
- *   it had no uncommitted changes, so the run's branch was checked out as it
- *   stands. Files moved; everything the run made is on `from`, or on `kept`
- *   for a detached HEAD.
+ * A checkout found off its run's branch and moved back onto it. `how` says what moved:
+ * - `"fast-forward"`: the run's branch moved up to the checkout's commit, which contained it.
+ * - `"re-pointed"`: the run's branch was already at the checkout's commit.
+ * - `"switched"`: the run's branch was checked out as it stands. Files moved; what the run made
+ *   is on `from`, or on `kept` for a detached HEAD.
  */
 export interface MovedBack {
   /** The branch the checkout was found on; `null` for a detached HEAD. Left where it is. */
@@ -153,17 +112,14 @@ export interface MovedBack {
   how: "fast-forward" | "re-pointed" | "switched";
   /**
    * A branch the host made so a detached HEAD's commits are not orphaned:
-   * `<run's branch>-detached-<commit>`, with `-2`, `-3`… when that name is
-   * taken. Only on `"switched"`.
+   * `<run's branch>-detached-<commit>`, with a `-2`, `-3`… suffix when taken. Only on `"switched"`.
    */
   kept?: string;
 }
 
 /**
- * The operations git leaves half-done in a checkout, by the file or directory
- * that marks each one under the worktree's own git directory. A checkout in
- * the middle of one is never moved: its HEAD is git's scratch state, not a
- * branch the run chose.
+ * The marker git leaves under the worktree's git directory for each half-done operation. A
+ * checkout in the middle of one is never moved: its HEAD is git's scratch state.
  */
 const IN_PROGRESS: readonly { path: string; op: string; abort: string }[] = [
   { path: "rebase-merge", op: "rebase", abort: "git rebase --abort" },
@@ -175,11 +131,8 @@ const IN_PROGRESS: readonly { path: string; op: string; abort: string }[] = [
 ];
 
 /**
- * The remaining time in one provision, as a per-call timeout.
- *
- * **Zero is not "no budget left" to `execFile` — it is "no timeout at all".**
- * So an exhausted deadline throws here rather than being passed down, or the
- * case the bound exists for would remove it instead of enforcing it.
+ * The remaining time in one provision, as a per-call timeout. Throws when none is left, because
+ * `execFile` reads a timeout of zero as no timeout.
  */
 export function remainingBudget(deadline: number, now: () => number): number {
   const left = deadline - now();
@@ -193,10 +146,7 @@ export function remainingBudget(deadline: number, now: () => number): number {
   return left;
 }
 
-/**
- * Run `operation` after every earlier one queued in `queues` under `key` has
- * settled, whatever its outcome.
- */
+/** Run `operation` once every earlier one queued under `key` has settled, whatever its outcome. */
 export function queueBehind<T>(queues: Map<string, Promise<unknown>>, key: string, operation: () => Promise<T>): Promise<T> {
   const previous = queues.get(key) ?? Promise.resolve();
   const next = previous.catch(() => undefined).then(operation);
@@ -213,24 +163,16 @@ export function queueBehind<T>(queues: Map<string, Promise<unknown>>, key: strin
 const adds = new Map<string, Promise<unknown>>();
 
 /**
- * Did git answer **no**, or did the probe itself fail?
- *
- * A ref probe (`show-ref --verify --quiet`) and an ignore probe (`check-ignore
- * -q`) both exit 1, unkilled, for "no". Every other failure looks different: a
- * timeout comes back `killed: true`, a repository git cannot read exits 128,
- * and a git that cannot be spawned carries a string `code`. Read as "no", a
- * failed probe reports a branch deleted that was not, or cuts a branch that
- * exists.
+ * Whether git answered "no", rather than the probe failing. A ref or ignore probe exits 1,
+ * unkilled, for "no"; a timeout is `killed`, an unreadable repository exits 128, and a git that
+ * can't be spawned has a string `code`.
  */
 export function gitAnsweredNo(err: unknown): boolean {
   const { code, killed } = (err ?? {}) as { code?: unknown; killed?: unknown };
   return killed !== true && code === 1;
 }
 
-/**
- * Is `ancestor` reachable from `commit` in `repo`? A probe that failed is
- * raised, never read as no.
- */
+/** Whether `ancestor` is reachable from `commit` in `repo`. A probe that failed is raised, never read as no. */
 export async function isAncestor(
   git: (cwd: string, args: string[]) => Promise<string>,
   repo: string,
@@ -256,11 +198,7 @@ export async function reflogCut(git: (args: string[]) => Promise<string>, branch
   return subject.startsWith("branch: Created from") ? commit : undefined;
 }
 
-/**
- * Is every change in this tree a deletion? Porcelain status codes are two
- * columns; a tree whose every entry draws from `{" ", "D"}` has had files
- * removed and nothing added, edited, renamed or staged.
- */
+/** Whether every entry of a porcelain status is a deletion: nothing added, edited or renamed. */
 function everyChangeIsADeletion(porcelain: string): boolean {
   for (const line of porcelain.split("\n")) {
     if (line.length === 0) continue;
@@ -270,24 +208,18 @@ function everyChangeIsADeletion(porcelain: string): boolean {
   return true;
 }
 
-/**
- * Is `candidate` a **strict descendant** of `root`? Compared by path segments,
- * so a Windows separator and a root of `/` both work, and the root itself is
- * not inside itself — a clear aimed at the root would take every checkout.
- */
+/** Whether `candidate` is strictly inside `root`, compared by path segments. The root is not inside itself. */
 export function isStrictlyInside(candidate: string, root: string): boolean {
   const rel = relative(root, candidate);
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 /**
- * Give a run its checkout on its own branch, or hand back the one the last
- * attempt left.
+ * Give a run its checkout on its own branch, or hand back the one the last attempt left.
  *
- * A checkout whose branch was deleted, or that is a worktree of another
- * repository, is refused, never reset: it may hold work. One on another branch
- * is moved back onto the run's branch, keeping everything the run made (see
- * `moveBack`).
+ * @throws when the existing checkout can't be reused without risking work: its branch was
+ * deleted, or it is a worktree of another repository. One on another branch is moved back
+ * instead; see `moveBack`.
  */
 export async function provisionWorktree(request: WorktreeRequest): Promise<Worktree> {
   const { repo, repoLabel, checkout, marker, branch, now } = request;
@@ -297,13 +229,9 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
     return stdout.trim();
   };
 
-  // **A marked tree is reused, cleared, or refused, and the marker alone does
-  // not decide which.** `.git` is not the witness that a provision finished: a
-  // `worktree add` killed part-way leaves `.git`, the branch and a registered
-  // worktree with tracked files missing, and a run handed that tree commits
-  // every missing file as a deletion. The marker is not a witness either: it
-  // sits where anything with a shell, the coding agent included, can create
-  // it. So it is acted on only when the tree independently agrees.
+  // A marker means a provision was interrupted only when the tree agrees. `.git` proves nothing: a
+  // killed `worktree add` leaves it with tracked files missing, which a run would then commit as
+  // deletions. The marker alone proves nothing either, since the coding agent could create it.
   const marked = existsSync(marker);
   const interrupted = marked && (await looksHalfBuilt(checkout, left, git));
 
@@ -321,10 +249,8 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
     return await handBack();
   }
 
-  // **A directory with no `.git` is a creation that never finished — but only
-  // the marker says so.** A run can remove `.git` from its own tree too, and
-  // then the tree holds real uncommitted work. Unmarked, this is something
-  // nobody here made, and it is kept.
+  // No `.git` and no marker: a run may have removed `.git` from a tree that holds real work, so
+  // keep it.
   if (existsSync(checkout)) {
     if (!interrupted) {
       throw new Error(
@@ -343,30 +269,24 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   }
 
   await request.prepare?.(left);
-  // A worktree whose directory was removed leaves an administrative entry
-  // behind, and `worktree add` then refuses the path by name. Pruning touches
-  // bookkeeping, never a tree.
+  // A removed worktree directory leaves an entry that makes `worktree add` refuse the path.
   await git(repo, ["worktree", "prune"], left());
 
   const branchPreexisted = await branchExists();
   let base: { ref: string; commitish: string; commit?: string; branch?: string } | undefined;
   if (!branchPreexisted) base = await request.base(left);
-  // A new branch's reflog records where it was cut, even in a bare clone, which keeps none by default:
-  // the proof that its work merged (`./merged`) counts its own commits from there.
+  // Force a reflog, which a bare clone doesn't keep by default: `./merged` counts the branch's own
+  // commits from the cut it records.
   const args =
     base === undefined
       ? ["worktree", "add", "--quiet", checkout, branch]
       : ["-c", "core.logAllRefUpdates=always", "worktree", "add", "--quiet", "-b", branch, checkout, base.commitish];
 
-  // Up before the call that creates the tree and down only once it returns,
-  // so it covers exactly the window in which a kill leaves a partial tree. A
-  // failed `add` leaves it: the next provision is the one entitled to clear.
+  // The marker covers exactly the window in which a kill leaves a partial tree. A failed `add`
+  // leaves it up, so the next provision may clear.
   //
-  // **Git does not keep two `worktree add`s on one repository apart**: one can
-  // read the other's half-written `.git/worktrees/<id>/commondir` and die
-  // ("failed to read ...: Success"). So this process makes one at a time per
-  // repository; the rest of a provision runs at once, and a run's wait is the
-  // other's `add` alone. The time queued counts against the deadline.
+  // One `worktree add` at a time per repository: git doesn't keep two apart, and one can die on the
+  // other's half-written `commondir`. Time queued counts against the deadline.
   mkdirSync(dirname(checkout), { recursive: true });
   writeFileSync(marker, "");
   await queueBehind(adds, resolve(repo), () => git(repo, args, left())).catch((cause: unknown) => {
@@ -374,10 +294,8 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   });
   rmSync(marker, { force: true });
 
-  // **A refusal here undoes what this call just made**, the one place clearing
-  // a tree with `.git` is legitimate: no worker has run in it yet. Left
-  // behind, the next provision reuses a branch cut before the operator's fix
-  // and refuses identically forever.
+  // A refusal undoes what this call made; no worker has run in it. Left behind, the next provision
+  // would reuse a branch cut before the operator's fix and refuse again.
   if (request.ignored !== undefined) {
     try {
       await assertIgnored(
@@ -407,11 +325,8 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
 
   /** The checkout the last attempt left, checked and returned as it is. */
   async function handBack(): Promise<Worktree> {
-    // **The checkout has to belong to the repository this request names.** A
-    // place outlives a change to its repository, and a branch name says nothing
-    // about which repository it lives in. Asked first only when both answers
-    // exist and disagree; when the repository cannot be read at all, the branch
-    // probe below says so with the real cause.
+    // The checkout must belong to the repository this request names, which may have changed. When the
+    // repository can't be read at all, the branch probe below reports the real cause.
     const [mine, theirs] = await Promise.all([gitIdentity(checkout, left()), gitIdentity(repo, left())]);
     const notOurs = (): Error =>
       new Error(
@@ -434,15 +349,12 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
 
     if (mine === undefined || theirs === undefined) throw notOurs();
 
-    // The branch existing is not the branch being checked out. A tree switched
-    // by hand or by a run would commit somewhere the record does not say, so
-    // it is moved back onto the run's branch before anything runs in it.
+    // The checkout may be on another branch; move it back before anything runs in it.
     const head = await git(checkout, ["rev-parse", "--abbrev-ref", "HEAD"], left());
     const on = head === "HEAD" ? null : head;
     const moved = on === branch ? undefined : await moveBack(on);
 
-    // Re-checked on reuse: a run that deleted the rule leaves a checkout that
-    // provisioned legally and is no longer safe to write into.
+    // Checked again on reuse, because a run may have deleted the rule.
     if (request.ignored !== undefined) await assertIgnored(request.ignored, { checkoutStillAttached: true });
     const handed = { created: false, ...(await recoveredCut()) };
     if (moved === undefined) return handed;
@@ -466,27 +378,16 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   }
 
   /**
-   * Put a checkout found on `on` back on the run's branch, keeping everything
-   * the run made off it, or say why it stays where it is.
+   * Put a checkout found on `on` back on the run's branch, keeping everything the run made, or say
+   * why it stays.
    *
-   * **Refs only, when that is enough.** When the checkout's commit contains
-   * the run's branch, the branch moves up to it and HEAD is re-pointed at the
-   * branch: branch and HEAD then name the commit the tree and index were built
-   * from, so nothing in either changes, uncommitted work included.
+   * - When its commit contains the run's branch, only refs move, so uncommitted work is untouched.
+   * - Otherwise the run's branch is checked out, unless there are uncommitted changes: those are
+   *   the run's to decide about, so the checkout is left and reported. A detached HEAD whose
+   *   commits no branch holds gets a branch first.
    *
-   * **Otherwise the run's branch is checked out, when nothing uncommitted
-   * would move.** The run went on a side trip (a branch for one of several
-   * pull requests, say) and the run's branch still holds its own work. A
-   * detached HEAD whose commits no branch holds gets a branch first, so the
-   * switch moves only files that are committed somewhere named.
-   *
-   * **Uncommitted changes are the run's to decide about.** Committing,
-   * stashing or carrying them would decide for it, so a checkout that has
-   * them is left exactly as it is and reported as off its branch.
-   *
-   * Refused, unchanged: a half-done git operation, whose HEAD is git's scratch
-   * state; the run's branch checked out in another worktree; and a switch
-   * that would overwrite a file ignored on the branch the run left.
+   * Refused, unchanged: a half-done git operation, the run's branch checked out in another
+   * worktree, and a switch that would overwrite an ignored file.
    */
   async function moveBack(on: string | null): Promise<MovedBack | OffBranch> {
     const found = on === null ? "a detached HEAD" : `branch "${on}"`;
@@ -508,10 +409,7 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
       }
     }
 
-    // Moving a branch another worktree has checked out would move that tree's
-    // HEAD under it, and git refuses to check it out here. Nothing has it out
-    // while this tree is on it, but a run that switched away left it free to
-    // be checked out elsewhere.
+    // Moving a branch that another worktree has checked out would move that tree's HEAD under it.
     const worktrees = await git(repo, ["worktree", "list", "--porcelain"], left());
     if (worktrees.split("\n").includes(`branch refs/heads/${branch}`)) {
       refuse(
@@ -523,15 +421,13 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
     const commit = await git(checkout, ["rev-parse", "--verify", "HEAD^{commit}"], left());
     const tip = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], left());
     if (tip === commit || (await isAncestor((cwd, args) => git(cwd, args, left()), repo, tip, commit))) {
-      // Compare-and-swap on the tip read above, so a branch that moved since
-      // is not overwritten.
+      // Compare-and-swap, so a branch that moved since the read is not overwritten.
       if (tip !== commit) await git(checkout, ["update-ref", `refs/heads/${branch}`, commit, tip], left());
       await git(checkout, ["symbolic-ref", "HEAD", `refs/heads/${branch}`], left());
       return { from: on, commit, how: tip === commit ? "re-pointed" : "fast-forward" };
     }
 
-    // From here the switch moves files. Uncommitted changes would move or
-    // be lost with them, and what to do about those is the run's call.
+    // From here the switch moves files, and uncommitted changes with them.
     if ((await git(checkout, ["status", "--porcelain", "--untracked-files=all"], left())) !== "") {
       return {
         on,
@@ -548,8 +444,7 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
       kept = await keepDetached(commit);
       await git(checkout, ["symbolic-ref", "HEAD", `refs/heads/${kept}`], left());
     }
-    // An ignored file on this branch can be a tracked one on the run's, and
-    // git's default is to overwrite it.
+    // An ignored file here can be a tracked one on the run's branch, and git overwrites it by default.
     try {
       await git(checkout, ["checkout", "--quiet", "--no-overwrite-ignore", branch, "--"], left());
     } catch (err) {
@@ -562,10 +457,7 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
     return { from: on, commit: tip, how: "switched", ...(kept !== undefined ? { kept } : {}) };
   }
 
-  /**
-   * A new branch at `commit` for a detached HEAD's work, never one that
-   * exists: that name may hold work of its own.
-   */
+  /** Make a new branch at `commit` for a detached HEAD's work. Never an existing name, which may hold other work. */
   async function keepDetached(commit: string): Promise<string> {
     const base = `${branch}-detached-${commit.slice(0, 12)}`;
     for (let n = 1; ; n += 1) {
@@ -611,13 +503,8 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   }
 
   /**
-   * Refuse a checkout whose repository would commit the caller's files.
-   *
-   * Tracked first, and it is a different failure: an ignore rule does not
-   * un-track a file. Then the DIRECTORY, not a file in it, because git does
-   * not descend into an excluded directory, so no rule naming single files can
-   * satisfy it partway. `--no-index`, so a tracked path does not read as
-   * "not ignored" for a rule that is there.
+   * Write the exclude rule, then refuse a checkout whose repository would still commit the
+   * caller's files.
    */
   async function assertIgnored(
     ignored: IgnoredDirectory,
@@ -630,11 +517,9 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   }
 
   /**
-   * The rest of an ignore refusal's remedy, when the tree is on a branch that
-   * outlives the refusal. That branch was cut before the operator's fix, so
-   * fixing the repository alone leaves it refusing the same way. Git refuses
-   * `branch -D` while a worktree has the branch checked out, so a reused tree
-   * has to go first.
+   * The rest of an ignore refusal's remedy when the branch outlives the refusal. It was cut before
+   * the operator's fix, so it would refuse the same way. Git won't delete a branch a worktree has
+   * checked out, so a reused tree has to go first.
    */
   function staleBranchRemedy(preserved: { checkoutStillAttached: boolean } | undefined): string {
     if (preserved === undefined) return "";
@@ -651,14 +536,9 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
   }
 
   /**
-   * Undo the checkout this call just made, so its refusal is recoverable. The
-   * branch goes only when this call created it; one `worktree add` attached
-   * belongs to whoever made it.
-   *
-   * **Its own budget**, because the refusal it follows may be the provision's
-   * budget running out. The marker goes back on before the delete (which node
-   * cannot bound) and comes off after, so a delete cut short leaves a tree the
-   * next provision identifies and clears. Reports whether it finished.
+   * Undo the checkout this call made, and report whether that finished. The branch goes only when
+   * this call created it. Has its own budget, because the provision's may be what ran out. The
+   * marker goes back on during the delete, so one cut short can be cleared by the next provision.
    */
   async function discardFresh(preexisted: boolean): Promise<boolean> {
     const deadline = now() + CHECKOUT_CLEANUP_TIMEOUT_MS;
@@ -688,14 +568,10 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
 }
 
 /**
- * Why `checkout`'s repository would commit the caller's files under
- * `ignored.dir`, or `undefined` when it would not.
- *
- * Tracked first, and it is a different failure: an ignore rule does not
- * un-track a file. Then the DIRECTORY, not a file in it, because git does not
- * descend into an excluded directory, so no rule naming single files can
- * satisfy it partway. `--no-index`, so a tracked path does not read as "not
- * ignored" for a rule that is there.
+ * Why `checkout`'s repository would commit the caller's files under `ignored.dir`, or `undefined`
+ * when it would not. Tracked files first, because an ignore rule does not un-track one. Then the
+ * directory itself, which git never descends into once excluded. `--no-index`, so a tracked path
+ * doesn't read as "not ignored".
  */
 export async function ignoredProblem(
   checkout: string,
@@ -729,13 +605,9 @@ export async function ignoredProblem(
 }
 
 /**
- * Write `rule` into the `info/exclude` of the repository `git` runs in, as its
- * last line, so a negation a run wrote above it no longer wins (the last
- * matching pattern does, and git does not descend into an excluded
- * directory). The common git directory, so every worktree of the repository
- * reads it; a clone has its own. Written when a checkout is provisioned or
- * rebuilt from held work, and before the host commits a contained turn
- * (`commitTurn`'s `exclude`); never removed: permanent by design.
+ * Write `rule` as the last line of the `info/exclude` of the repository `git` runs in. Last,
+ * because the last matching pattern wins over a negation above it. It goes in the common git
+ * directory, which every worktree shares, and is never removed.
  *
  * @param git Runs git in `cwd`; its output trimmed.
  */
@@ -743,7 +615,7 @@ export async function writeExcludeRule(git: (args: string[]) => Promise<string>,
   const common = resolve(cwd, await git(["rev-parse", "--git-common-dir"]));
   const file = join(common, "info", "exclude");
   const before = existsSync(file) ? readFileSync(file, "utf8") : "";
-  // The operator's own lines are kept as they are; only this rule moves.
+  // The operator's own lines are kept as they are.
   const lines = before.replace(/\n$/, "").split("\n").filter((line) => line !== rule);
   if (lines.length === 1 && lines[0] === "") lines.pop();
   const after = [...lines, rule].join("\n") + "\n";
@@ -753,12 +625,9 @@ export async function writeExcludeRule(git: (args: string[]) => Promise<string>,
 }
 
 /**
- * Does this checkout look like a `git worktree add` killed part-way, with
- * nothing worked in it since? No `.git` at all, or tracked files missing and
- * NOTHING else changed. A missing file alone is not enough: a run that deletes
- * a file reads the same. A tree git cannot answer about does not look
- * half-built: unknown never authorises a delete. Each command draws its own
- * share of the one budget, and an exhausted budget is raised, not read as no.
+ * Whether this checkout looks like a `git worktree add` killed part-way: no `.git`, or tracked
+ * files missing and nothing else changed. A tree git can't answer about doesn't look half-built,
+ * because unknown never authorises a delete. An exhausted budget is raised, not read as no.
  */
 async function looksHalfBuilt(
   checkout: string,
