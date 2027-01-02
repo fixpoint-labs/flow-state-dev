@@ -104,6 +104,8 @@ interface Line {
   readonly at: number;
   readonly open: () => void;
   readonly drop?: () => void;
+  /** Whether how it stands was read since the screen opened: until then nothing is dropped over it. */
+  readonly answered: boolean;
 }
 /** What a line says under its title. */
 const says = ({ state, said }: Line) => (state === "failed" ? `Failed. ${said}` : state === "waiting" ? said : state === "queued" ? "Waiting to start" : said || "Working");
@@ -124,7 +126,7 @@ function WorkLine({ line }: { line: Line }) {
         </time>
       </button>
       {line.drop === undefined ? null : (
-        <Button look="quiet" aria-label={`Dismiss ${line.title}`} onClick={line.drop}>
+        <Button look="quiet" aria-label={`Dismiss ${line.title}`} disabled={!line.answered} onClick={line.drop}>
           Dismiss
         </Button>
       )}
@@ -133,15 +135,15 @@ function WorkLine({ line }: { line: Line }) {
 }
 
 /** A conversation with Maker, while it goes on, waits for the user, or ended in a failure nobody put away. With `onDrop`, nothing is made in it yet, so it stays until something is. */
-function TalkLine({ session, title, at, hidden, coding, onOpen, onHide, onDrop }: { session: string; title: string; at?: number; coding: Work | undefined; hidden: ReadonlySet<string>; onOpen: () => void; onHide: (turn: string) => void; onDrop?: () => void }) {
+function TalkLine({ session, title, at, hidden, coding, answered, onOpen, onHide, onDrop }: { session: string; title: string; at?: number; coding: Work | undefined; answered: boolean; hidden: ReadonlySet<string>; onOpen: () => void; onHide: (turn: string) => void; onDrop?: () => void }) {
   const turns = useTurns(session);
   // One that still goes on, before a newer one that ended.
   const last = turns?.findLast((turn) => turn.status === "in_progress") ?? turns?.findLast((turn) => turn.status === "suspended") ?? turns?.at(-1);
   const names = useNames();
   const asks = useWaitsForUser(session, last?.status === "suspended");
   if (last === undefined)
-    return turns === undefined || onDrop === undefined ? null : <WorkLine line={{ key: session, title, at: at!, open: onOpen, state: "waiting", said: "Your words didn’t reach Maker", drop: onDrop }} />;
-  const line = { key: session, title, at: at ?? last.startedAt, open: onOpen };
+    return turns === undefined || onDrop === undefined ? null : <WorkLine line={{ key: session, title, at: at!, open: onOpen, answered, state: "waiting", said: "Your words didn’t reach Maker", drop: onDrop }} />;
+  const line = { key: session, title, at: at ?? last.startedAt, open: onOpen, answered };
   if (last.status === "in_progress") return <WorkLine line={{ ...line, state: "working", said: "" }} />;
   if (last.status === "suspended") return <WorkLine line={{ ...line, ...(asks ? { state: "waiting", said: "Needs your answer" } : { state: "working", said: asks === undefined ? "Waiting" : "Waiting for a teammate’s answer" }) }} />;
   // Maker's own turn is over while the coding agent it gave the work to goes on.
@@ -154,22 +156,23 @@ function TalkLine({ session, title, at, hidden, coding, onOpen, onHide, onDrop }
 export function Tasks({ artifacts, making, openTask, onOpen, onChanged }: { artifacts: readonly Listed[]; making: readonly Making[]; openTask: WorkstationLinks["openTask"]; onOpen: (item: string) => void; onChanged: () => void }) {
   const [hidden, hide] = useHidden();
   const act = useAct();
-  const work = useWork().filter((one) => !hidden.has(one.taskId));
+  const { work: all, answered } = useWork();
+  const work = all.filter((one) => !hidden.has(one.taskId));
   const talks = useRecentTalks(artifacts);
-  const coding = useCoding();
+  const { work: coding } = useCoding();
   const id = useId();
   return (
     <section aria-labelledby={id} className="af-doing">
       <h3 id={id}>Maker’s work</h3>
       <ul className="af-list af-tasks">
         {[...making].reverse().map((one) => (
-          <TalkLine key={one.session} session={one.session} title={one.text} at={one.at} hidden={NONE} coding={codingIn(coding, one.session)} onOpen={() => onOpen(inTalk(one.session))} onHide={hide} onDrop={() => void act("dropTalk", { session: one.session }).then(onChanged, () => undefined)} />
+          <TalkLine key={one.session} session={one.session} title={one.text} at={one.at} hidden={NONE} coding={codingIn(coding, one.session)} answered={answered} onOpen={() => onOpen(inTalk(one.session))} onHide={hide} onDrop={() => void act("dropTalk", { session: one.session }).then(onChanged, () => undefined)} />
         ))}
         {talks.map(({ session, artifact }) => (
-          <TalkLine key={session} session={session} title={artifact.title} hidden={hidden} coding={codingIn(coding, session)} onOpen={() => onOpen(artifact.id)} onHide={hide} />
+          <TalkLine key={session} session={session} title={artifact.title} hidden={hidden} coding={codingIn(coding, session)} answered={answered} onOpen={() => onOpen(artifact.id)} onHide={hide} />
         ))}
         {work.map(({ taskId, sessionId, ...one }) => (
-          <WorkLine key={sessionId + taskId} line={{ ...one, key: taskId, said: one.state === "waiting" ? `Needs your answer. ${one.said}` : one.said, open: () => openTask({ sessionId, taskId }), ...(one.state === "failed" ? { drop: () => hide(taskId) } : {}) }} />
+          <WorkLine key={sessionId + taskId} line={{ ...one, answered, key: taskId, said: one.state === "waiting" ? `Needs your answer. ${one.said}` : one.said, open: () => openTask({ sessionId, taskId }), ...(one.state === "failed" ? { drop: () => hide(taskId) } : {}) }} />
         ))}
       </ul>
     </section>
