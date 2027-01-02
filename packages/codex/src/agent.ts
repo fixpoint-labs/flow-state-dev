@@ -88,6 +88,18 @@ import {
 } from "./types";
 import { errorText } from "@flow-state-dev/core/helpers";
 
+/** What a run used so far plus one more turn's: Codex reports each turn's tokens on their own, and a run can hold several. */
+function addUsage(sofar: CodexRunUsage | null, turn: CodexRunUsage | null): CodexRunUsage | null {
+  if (sofar === null || turn === null) return turn ?? sofar;
+  return {
+    inputTokens: sofar.inputTokens + turn.inputTokens,
+    cachedInputTokens: sofar.cachedInputTokens + turn.cachedInputTokens,
+    cacheWriteInputTokens: sofar.cacheWriteInputTokens + turn.cacheWriteInputTokens,
+    outputTokens: sofar.outputTokens + turn.outputTokens,
+    reasoningOutputTokens: sofar.reasoningOutputTokens + turn.reasoningOutputTokens,
+  };
+}
+
 /** The name Codex's usage is kept under, as its usage reader's record is. */
 const CODEX_HARNESS = "codex";
 
@@ -196,7 +208,9 @@ export interface CodexAgentOptions {
   /**
    * The SDK's thread options, forwarded verbatim (model, sandbox mode, approval
    * policy, reasoning effort, network and web-search settings, the git-repo
-   * check, additional directories).
+   * check, additional directories). `approvalPolicy` is `"never"` unless named
+   * here: a request to leave the sandbox is refused. With `"on-request"`, Codex's
+   * own reviewer may approve one with no person asked.
    *
    * The model the run used (this group's `model`, or the block's own
    * {@link CodexAgentOptions.model}) is also what the cost estimate is priced
@@ -442,6 +456,8 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       const dispatchedAt = Date.now();
       const threadArgs = {
         ...access.thread,
+        // FIX-3570: nobody is there to answer, and left unset Codex may approve leaving the sandbox by itself.
+        approvalPolicy: access.thread?.approvalPolicy ?? "never",
         // Named as writable directories only when nothing else names them: a level, or the host's own profile, does.
         ...(level === undefined && runOverrides === undefined && additionalDirectories.length > 0 ? { additionalDirectories } : {}),
         ...(runModel !== undefined ? { model: runModel } : {}),
@@ -541,7 +557,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
                 }
                 if (event.kind === "turn_completed") {
                   outcome = "finished";
-                  usage = event.usage;
+                  usage = addUsage(usage, event.usage);
                   reportSpend();
                 }
                 if (event.kind === "turn_failed") {

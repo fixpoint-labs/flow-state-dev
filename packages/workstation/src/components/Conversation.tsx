@@ -34,12 +34,14 @@ import { answerIn, type Popup } from "./Popups";
 import { ReplyButtonsProvider } from "./ReplyButtons";
 import { PullRequestStatesProvider } from "./TaskResult";
 import { toldOnce } from "./told-once";
+import { OtherSessionsWaits } from "./OtherSessionsWaits";
 import { WaitingCard } from "./WaitingCard";
 import { WorkingDots } from "./WorkingDots";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { useDelegates } from "../lib/coders";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { taskStatus, workerOf } from "../lib/task";
+import { WAITING_CARD_DATA_TYPE } from "../lib/waiting-card";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** Nobody to hand work to, as before the first read. */
@@ -81,6 +83,7 @@ const sentIds = (lines: readonly ItemLine[]) =>
 export function Conversation({
   worker,
   sessionId,
+  main = false,
   nameOf,
   lookOf,
   isCoding,
@@ -104,6 +107,8 @@ export function Conversation({
   harnesses?: HarnessReadinessChipRow[];
   onRecheck?: () => Promise<unknown>;
   sessionId: string;
+  /** It is the worker's main session: what waits on you in its other sessions shows here too. */
+  main?: boolean;
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
   /** The worker is the one coding tasks run on, not a teammate. */
@@ -235,13 +240,14 @@ export function Conversation({
   const laterKey = [...later].map(([id, items]) => `${id}:${items.map((item) => `${item.id} ${(item.value as Partial<SentMessageValue>).wait?.status}`).join("+")}`).join();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const laterMessages = useMemo(() => later, [laterKey]);
+  const whoOf = (task: CodingBoardTask) => (isCoding(workerOf(task)) ? "The coding task" : nameOf(workerOf(task)));
   const card = (w: Waiting) => (
     <div key={w.key} {...feed.line(w.key)}>
       <WaitingCard
         task={w.task}
         hold={w.hold}
         sessionId={sessionId}
-        who={isCoding(workerOf(w.task)) ? "The coding task" : nameOf(workerOf(w.task))}
+        who={whoOf(w.task)}
         answered={answers[w.key]?.line}
         onAnswered={(line) => setGiven((was) => ({ session: sessionId, all: { ...(was.session === sessionId ? was.all : {}), [w.key]: { line, openedAt: w.openedAt, task: w.task } } }))}
         onOpen={() => onOpen({ kind: "task", sessionId, taskId: w.task.id })}
@@ -420,6 +426,7 @@ export function Conversation({
                 ← {nameOf(m.from)} {m.inReplyTo ? "replied" : "sent a message"} · {displayName(worker)} reads it {running ? "after this turn" : "next"}
               </div>
             ))}
+            {main ? <OtherSessionsWaits workerId={worker.id} sessionId={sessionId} whoOf={whoOf} onOpen={(at, taskId) => onOpen({ kind: "task", sessionId: at, taskId })} /> : null}
           </div>
           <ConversationScrollButton feed={feed} className="size-8" />
         </div>
@@ -489,7 +496,9 @@ export type WaitingSlots = { before: ReadonlyMap<number, readonly Waiting[]>; in
 /**
  * The cards the conversation draws for what its tasks wait on you for: each
  * open hold of each running task, and each hold answered here, drawn before the
- * first line written after it was asked (at the end when none was). An open
+ * first line written after it was asked (at the end when none was), or, when a
+ * later reply showed the task's card (`WAITING_CARD_DATA_TYPE`), in the newest
+ * reply that did: the card moves there, so one wait is never two cards. An open
  * review with nothing on screen between it and its task's own line (no drawn
  * line, no other card, not the divider drawn before line `markAt`) takes that
  * line's place: the task's start and end with nothing between are one thing.
@@ -508,10 +517,17 @@ export function waitingCards(
   const done = Object.entries(answers)
     .filter(([key]) => !open.some((w) => w.key === key))
     .map(([key, a]) => ({ key, task: a.task, hold: undefined, openedAt: a.openedAt }));
+  // Where a reply last showed each task's card.
+  const shown = new Map<string, number>();
+  lines.forEach((line, i) => {
+    if (line.kind !== "data" || line.item.dataType !== WAITING_CARD_DATA_TYPE) return;
+    const { taskId } = line.item.value as { taskId?: string };
+    if (taskId !== undefined) shown.set(taskId, i);
+  });
   const placed = [...open, ...done]
     .map((w) => {
-      const at = lines.findIndex((line) => (lineTime(line) ?? 0) > w.openedAt);
-      return { ...w, at: at < 0 ? lines.length : at };
+      const after = lines.findIndex((line) => (lineTime(line) ?? 0) > w.openedAt);
+      return { ...w, at: Math.max(after < 0 ? lines.length : after, shown.get(w.task.id) ?? 0) };
     })
     .sort((a, b) => a.openedAt - b.openedAt);
   const before = new Map<number, Waiting[]>();

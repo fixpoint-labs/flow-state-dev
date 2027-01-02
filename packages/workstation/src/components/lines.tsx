@@ -40,6 +40,7 @@ import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE 
 import { movedLine } from "../lib/model-moves";
 import { OUTSIDE_TEXT, readOutsideTextNotice } from "../lib/outside-text";
 import { takesTasks } from "../lib/roster";
+import { WAITING_CARD_DATA_TYPE } from "../lib/waiting-card";
 import { workerOf } from "../lib/task";
 import { useStale } from "../lib/use-watch";
 import { Avatar } from "./Avatar";
@@ -578,13 +579,14 @@ function ResultLine({ item }: { item: DataItem }) {
 /**
  * Whether the lab's look draws `line`: a stretch of thinking with no tool call
  * draws nothing (the compact steps show calls only), nor does a wait that
- * isn't for you (a block's own `ctx.suspend`), nor an item {@link workstationRenderers} turns off (a status, a
- * source, a trace). What reads what is on screen reads this: the unread
- * count, the answering line, the empty conversation.
+ * isn't for you (a block's own `ctx.suspend`), nor where a worker showed a waiting task's card (the conversation
+ * draws the card there itself), nor an item {@link workstationRenderers} turns off (a status, a source, a trace).
+ * What reads what is on screen reads this: the answering line, the empty conversation.
  */
 export function drawsLine(line: ItemLine): boolean {
   if (line.kind === "steps") return line.items.some((item) => item.type === "tool_output");
   if (line.kind === "suspension") return suspendForUserKindOf(line.item) !== undefined;
+  if (line.kind === "data") return line.item.dataType !== WAITING_CARD_DATA_TYPE;
   if (line.kind === "item") return (workstationRenderers as Record<string, unknown>)[line.item.type] !== false;
   return true;
 }
@@ -796,7 +798,7 @@ const ANSWERED: Partial<Record<string, { said: string; verb: string; Icon: typeo
 
 /**
  * An approval you answered, as one quiet line: how you answered and what
- * was asked. It unfolds to what the answer let through: the call it held
+ * was asked, by its first line. It unfolds to what the answer let through: the call it held
  * (its tool, then each argument) when the conversation has it, else the
  * stop's own details.
  */
@@ -809,11 +811,14 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
   const { approveOptions: _options, ...data } = (item.data ?? {}) as Record<string, unknown>;
   const details = call !== undefined ? detailsOf(argumentsOf(call)) : detailsOf(data);
   const opens = call !== undefined || details.length > 0;
+  const asked = item.message?.split("\n").find((line) => line.trim() !== "");
+  // An MCP tool's own name is for machines: the approval's title says the service and the tool in words.
+  const tool = call?.toolCall.name.startsWith("mcp__") === true ? item.title : undefined;
   const label = (
     <>
       <answer.Icon aria-hidden className={cn("size-3.5 shrink-0", answer.tone)} />
       <span className="shrink-0 font-medium text-text-2">{answer.said}</span>
-      {item.message ? <span className="min-w-0 truncate">{item.message}</span> : null}
+      {asked === undefined ? null : <MarkdownText inline text={asked} className="size-auto min-w-0" />}
     </>
   );
   return (
@@ -836,7 +841,7 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
             {call === undefined ? null : (
               <div>
                 <dt className="text-xs text-text-3">Tool</dt>
-                <dd className="font-mono text-xs">{call.toolCall.name}</dd>
+                {tool === undefined ? <dd className="font-mono text-xs">{call.toolCall.name}</dd> : <dd>{tool}</dd>}
               </div>
             )}
             {details.map(({ path, label: name, value }) => (
@@ -878,6 +883,8 @@ export const workstationRenderers: RendererRegistry = {
     [PLUGIN_CHANGE_DATA_TYPE]: ChangeLine,
     [CLAUDE_CODE_LOADED]: LoadedLine,
     [OUTSIDE_TEXT]: OutsideTextLine,
+    // Kept as a line for its place alone: the conversation draws the task's card there (`waitingCards`).
+    [WAITING_CARD_DATA_TYPE]: () => null,
   },
 };
 
