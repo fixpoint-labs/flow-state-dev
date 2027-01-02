@@ -20,7 +20,7 @@ import "./runbooks.css";
 export type Open = (item?: string) => void;
 
 export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: Open; links: RunLinks }) {
-  const { value, failed, refresh } = useShelf();
+  const { value, failed, answered, refresh } = useShelf();
   const hands = useHands() ?? [];
   const now = useNow();
   const [saved, setSaved] = useState<Runbook>();
@@ -82,6 +82,8 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
     const read = value.runbooks.find((one) => one.id === id);
     // Just saved here, and maybe not read back yet.
     const book = saved?.id === id && saved.version > (read?.version ?? 0) ? saved : read;
+    // Until the first read since this screen opened, the runbook may be newer than what is shown, or missing from it.
+    if (!answered && (book === undefined || on === "edit")) return screen(<Loading />);
     if (book === undefined) return gone("runbook");
     const runs = value.runs.filter((run) => run.runbook === id);
     if (on === "edit") return page("Edit the runbook", `book.${id}`, book.name, <Write key={id} of={book} hands={hands} runs={runs} onSaved={done} onCancel={() => onOpen(`book.${id}`)} />);

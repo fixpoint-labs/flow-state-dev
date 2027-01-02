@@ -463,9 +463,11 @@ function Working(props: At & { name: React.ReactNode; taskId: string; sessionId:
   const { held, at, step, name, taskId, sessionId, now } = props;
   const client = useClient();
   const plain = doerOf(step, props.entry).name;
-  const inbox = useInbox(true);
+  const { value: inbox, answered } = useInbox(true);
   const [problem, setProblem] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const [sending, setBusy] = useState(false);
+  // A question from before this screen opened may be answered already.
+  const busy = sending || !answered;
   const wait = waitsOf(inbox, taskId)[0];
   // Ended, but never heard here: Runbooks was off at the time.
   const over = ["done", "failed", "cancelled"].includes(inbox?.tasks.find((one) => one.id === taskId)?.status ?? "");

@@ -13,7 +13,7 @@ export interface Shelf {
   readonly runs: readonly Run[];
 }
 export const useShelf = () => useLive<Shelf>(FLOW, "shelf");
-export const useInbox = (on: boolean) => useLive<Inbox>("workforce-roster", "inbox", { done: true }, { enabled: on }).value;
+export const useInbox = (on: boolean) => useLive<Inbox>("workforce-roster", "inbox", { done: true }, { enabled: on });
 
 export type Answered<T> = T & { readonly refused?: string };
 export interface Draft {
@@ -38,7 +38,7 @@ export function useHands(): readonly Hand[] | undefined {
 /** Which runs wait for the user: by their own state, or because the teammate at work has a question. */
 export function useYours(shelf: Shelf | undefined, now: number): (run: Run) => boolean {
   const taskOf = (run: Run) => (run.ended === null && phaseOf(run, currentOf(run), now) === "working" ? run.entries[currentOf(run)]!.attempts.at(-1)!.taskId : null);
-  const inbox = useInbox(shelf?.runs.some((run) => taskOf(run) !== null) ?? false);
+  const { value: inbox } = useInbox(shelf?.runs.some((run) => taskOf(run) !== null) ?? false);
   return (run) => needsYou(run, now) || waitsOf(inbox, taskOf(run)).length > 0;
 }
 
@@ -81,11 +81,12 @@ export interface Held {
 export function useRunOf(id: string): { readonly held: Held | null | undefined; readonly failed: string | undefined; readonly refresh: () => void } {
   const client = useClient();
   const send = useRun(FLOW);
-  const { value, failed, refresh } = useLive<{ run: Run | null }>(FLOW, "run", { id });
+  const { value, failed, answered: current, refresh } = useLive<{ run: Run | null }>(FLOW, "run", { id });
   const [answered, setAnswered] = useState<Run>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const read = value?.run;
+  // "Not there" counts only from a read since this screen opened.
+  const read = value?.run === null && !current ? undefined : value?.run;
   // The newer of the last read and the last answer: a read that started before an edit can land after it.
   const run = answered !== undefined && read !== null && (read === undefined || answered.version > read.version) ? answered : read;
 
@@ -160,7 +161,8 @@ function isLeft(run: Run, inbox: Inbox | undefined, now: number): boolean {
 /** Runs go on by themselves on the server. This only picks up one that was left halfway, by asking for it again. Asking twice changes nothing. */
 export function usePickUp(shelf: Shelf | undefined, now: number): void {
   const client = useClient();
-  const inbox = useInbox(shelf?.runs.some((run) => run.ended === null && run.entries[currentOf(run)]!.attempts.at(-1)?.taskId != null) ?? false);
+  const { value, answered } = useInbox(shelf?.runs.some((run) => run.ended === null && run.entries[currentOf(run)]!.attempts.at(-1)?.taskId != null) ?? false);
+  const inbox = answered ? value : undefined; // An answer from before this screen opened may miss a task.
   const asked = useRef(new Map<string, number>());
   useEffect(() => {
     for (const run of shelf?.runs ?? []) {

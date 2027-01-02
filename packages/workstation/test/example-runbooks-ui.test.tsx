@@ -300,6 +300,75 @@ describe("runbooks screens", () => {
     expect(page().getByRole("button", { name: "Mark as done" })).toBeTruthy();
   }, 60_000);
 
+  it("opened again, doesn't say a new runbook is gone before it has read anew", async () => {
+    const { resolver } = scriptedTeam({ step: () => "The list" });
+    const app = await openPlugin(SLUG, { model: resolver });
+    const mine = hands(app.client());
+    await mine.save();
+    const Page = await loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx");
+    let open = (): void => {};
+    let gate = Promise.resolve();
+    const fetcher: typeof fetch = async (...asked) => (await gate, app.fetcher(...asked));
+    const hold = () => void (gate = new Promise((resolve) => (open = resolve)));
+    const Window = ({ item }: { item?: string | null }) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        <main>{item === null ? null : <Page item={item} openPage={() => {}} openTeammate={() => {}} />}</main>
+      </FlowProvider>
+    );
+    const { rerender } = render(<Window />);
+    await page().findByRole("button", { name: RELEASE.name }, LONG);
+    rerender(<Window item={null} />);
+    await mine.save({ ...RELEASE, id: "book-new", name: "Brand new" });
+    hold();
+    rerender(<Window item="book.book-new" />);
+    expect(page().queryByText(/no longer kept/)).toBeNull();
+    open();
+    expect(await page().findByRole("heading", { name: "Brand new" }, LONG)).toBeTruthy();
+    rerender(<Window item="book.never-was" />);
+    expect(await page().findByText("This runbook is no longer kept.", {}, LONG)).toBeTruthy();
+  }, 60_000);
+
+  it("opened again, shows a teammate's earlier question but takes no answer until it has read anew", async () => {
+    let finish = (_: string): void => {};
+    const { resolver } = scriptedTeam({ step: () => new Promise<string>((resolve) => (finish = resolve)) });
+    const app = await openPlugin(SLUG, { model: resolver });
+    await hands(app.client()).save({ ...RELEASE, steps: [step("a", "List it", "Researcher")] });
+    await hands(app.client()).start();
+    const task = await waitFor(async () => {
+      const id = (await hands(app.client()).run("run-1")).entries[0].attempts[0]?.taskId;
+      expect(id).toBeTruthy();
+      return id as string;
+    }, LONG);
+    let open = (): void => {};
+    let gate = Promise.resolve();
+    // The team's Inbox with a question for the user about that task.
+    const fetcher: typeof fetch = async (...asked) => {
+      await gate;
+      const answer = await app.fetcher(...asked);
+      if (!String(asked[0]).includes("inbox")) return answer;
+      const body = await answer.json();
+      body.output.items = [{ task: { taskId: task }, holds: [{ id: "h1", answerable: true, source: { kind: "task" }, ask: { kind: "approval", prompt: "May I go on?" } }] }];
+      return Response.json(body, { status: answer.status });
+    };
+    const Page = await loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx");
+    const Window = ({ shown }: { shown: boolean }) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        <main>{shown ? <Page item="run.run-1" openPage={() => {}} openTeammate={() => {}} /> : null}</main>
+      </FlowProvider>
+    );
+    const { rerender } = render(<Window shown />);
+    const yes = async () => (await page().findByRole("button", { name: "Yes" }, LONG)) as HTMLButtonElement;
+    await waitFor(async () => expect((await yes()).disabled).toBe(false), LONG);
+    rerender(<Window shown={false} />);
+    gate = new Promise((resolve) => (open = resolve));
+    rerender(<Window shown />);
+    expect((await yes()).disabled).toBe(true);
+    open();
+    await waitFor(async () => expect((await yes()).disabled).toBe(false), LONG);
+    finish("The list");
+    await waitFor(async () => expect((await hands(app.client()).run("run-1")).ended).not.toBeNull(), LONG);
+  }, 60_000);
+
   it("starts with one line and a labelled sample that one press removes, and stores nothing of it", async () => {
     const app = await openPlugin(SLUG);
     await openWindow(app);
