@@ -8,6 +8,7 @@ import { exactly, settleOn, useEscape, when } from "./bits";
 import { useKinds } from "./kinds";
 import { Preview } from "./preview";
 import { inTalk, kindOf, LIMITS, titleOf, type Listed, type Making } from "./rules";
+import { USER_VOICE, UserVoiceLine } from "./user-voice-view";
 import { isSameModel, shortModel, type Template } from "./templates";
 
 /** With this many, a list needs a search. */
@@ -180,6 +181,7 @@ export function ListView({ artifacts, making, asking = false, from = "", openTas
           </ul>
         </section>
       )}
+      {artifacts.length === 0 || sample ? null : <UserVoiceLine onOpen={() => onOpen(USER_VOICE)} />}
     </>
   );
 }

@@ -1,4 +1,4 @@
-/** What Maker can do: list, read, search, change and save artifacts, make one from a template, and hand the making to a coding agent. No other teammate gets these. Chief of Staff is told which templates there are, and nothing else. */
+/** What Maker can do: list, read, search, change and save artifacts, make one from a template, and hand the making to a coding agent. No other teammate gets these. Chief of Staff is told which templates there are, and those who write documents how the user writes. */
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -6,6 +6,8 @@ import { find, type KindFacts, latest, type Library, LIMITS, listed, Refused } f
 import { modelOf } from "../ui/templates";
 import { MOST } from "../ui/comments";
 import { answerComments, talkResources } from "./comments";
+import { inWords } from "../ui/user-voice";
+import { readUserVoice } from "./user-voice";
 import { coderResources, createHandOver, forOrders } from "./coders";
 import { PARTS, partFrom, spotAtLine, spotsOf, withChanges } from "./parts";
 import { answering, contentResources, read, readContent, resources, save } from "./store";
@@ -164,6 +166,9 @@ const createSave = (kinds: readonly KindFacts[]) =>
     },
   });
 
+/** The rules under a tag, so that core escapes them: they quote documents, and a document may say anything. */
+const userVoice = { context: { howTheUserWrites: (_input: unknown, ctx: unknown) => inWords(readUserVoice(ctx as BlockContext), workerIn(ctx as BlockContext)) || null } };
+
 /** What Maker is told of the conversation it is in, when that is the one beside an artifact, or beside where a new one will be. */
 export function here({ artifacts, making }: Library, session: string): string {
   const about = artifacts.find((one) => one.chat === session);
@@ -185,10 +190,11 @@ export const createMixin = (kinds: readonly KindFacts[]) =>
     name: "artifacts",
     resources: coderResources,
     presets: {
+      userVoice,
       tools: { tools: [listArtifacts, readArtifact, searchArtifact, createEdit(kinds), createAnswer(kinds), createSave(kinds), readTemplate, createMake(kinds, workerIn), createHandOver(kinds)] },
       // Every teammate carries this one, and it says something to the lead alone.
       templates: { context: (_input: unknown, ctx: unknown) => (workerIn(ctx as BlockContext) === LEAD && templatesIn(ctx).length > 0 ? forLead(templatesIn(ctx)) : undefined) },
       how: { context: (_input: unknown, ctx: unknown) => `The kinds of artifact, and how to write each:\n${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}\n\n${forMaker(templatesIn(ctx))}\n\n${here(read(ctx as BlockContext), String((ctx as BlockContext).session?.identity.id))}\n\n${forOrders(ctx as BlockContext)}`.trim() },
-      default: ["tools", "templates"],
+      default: ["tools", "templates", "userVoice"],
     },
   });

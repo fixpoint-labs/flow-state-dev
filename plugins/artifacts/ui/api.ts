@@ -7,6 +7,7 @@ import { createWorkforceClient, sessionTurnsViewRef, workerSessionsViewRef, type
 import { NO_TALK, type Talk as Commented } from "./comments";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { isCoder, LIMITS, oneLine, type Artifact, type Listed, type Making, type Version } from "./rules";
+import type { UserVoice } from "./user-voice";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
 const FLOW = "artifacts";
@@ -28,6 +29,12 @@ export function useOne(id: string | undefined) {
 export function useTalk(id: string, enabled: boolean) {
   const { value, refresh } = useLive<Commented>(FLOW, "comments", { id }, { enabled });
   return { talk: value ?? NO_TALK, refresh };
+}
+
+/** The rules for writing like the user. */
+export function useUserVoice() {
+  const { value, failed, refresh } = useLive<UserVoice>(FLOW, "userVoice");
+  return { userVoice: value, failed, refresh };
 }
 
 /** The user's templates, newest first. They may be from before the screen opened until `answered`. */
@@ -72,7 +79,7 @@ export function useMadeWith(id: string, version: Version): string | undefined {
   return known;
 }
 
-type Answer = { readonly ok: boolean; readonly said?: string; readonly id?: string; readonly version?: number; readonly message?: string };
+type Answer = { readonly ok: boolean; readonly said?: string; readonly id?: string; readonly version?: number; readonly message?: string; readonly added?: readonly string[]; readonly left?: number };
 /** Run an action; a refusal is thrown in its own words. */
 export function useAct() {
   const run = useRun(FLOW);

@@ -21,6 +21,7 @@ import { Passage } from "./passage";
 import { fileName, latest, partCalled, type Artifact, type Version } from "./rules";
 import { SaveTemplate } from "./template-view";
 import { shortModel } from "./templates";
+import { LearnFrom, USER_VOICE } from "./user-voice-view";
 import { Full, History, Join, Rename } from "./viewer-parts";
 
 export interface ViewerProps extends Partial<WorkstationLinks> {
@@ -226,6 +227,8 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
   const [full, setFull] = useState(false);
   const [editing, setEditing] = useState<Draft & { content: string }>();
   const [kept, setKept] = useState(() => readDraft(artifact.id));
+  /** The version the user just saved over a teammate's, which may show how they write. */
+  const [learn, setLearn] = useState<number>();
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<Element>(null);
   const [trouble, setTrouble] = useState<{ key: string; text: string }>();
@@ -580,6 +583,7 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
         </p>
       )}
 
+      {learn === undefined || version !== newest || editing !== undefined ? null : <LearnFrom key={learn} artifact={artifact.id} version={learn} onOpen={onOpen && (() => onOpen(USER_VOICE))} onClose={() => setLearn(undefined)} />}
       {full ? null : notice}
 
       <Full full={full} title={artifact.title} onExit={() => setFull(false)}>
@@ -596,10 +600,16 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
                 stopEditing();
                 toHeading();
               }}
-              onSave={(text, note) => run(() => act("save", { artifact: artifact.id, title: "", kind: artifact.kind, content: text, note, by: "" }), "Saved as a new version.").then((done) => {
-                if (done) setPicked(undefined);
-                return done;
-              })}
+              onSave={(text, note) =>
+                run(async () => {
+                  const saved = await act("save", { artifact: artifact.id, title: "", kind: artifact.kind, content: text, note, by: "" });
+                  // Only what stands right on top of a teammate's version is an edit of their words.
+                  if (artifact.kind === "document" && newest.by !== "" && editing.from === newest.n) setLearn(saved.version);
+                }, "Saved as a new version.").then((done) => {
+                  if (done) setPicked(undefined);
+                  return done;
+                })
+              }
             />
           ) : pair !== undefined ? (
             <CompareView artifact={artifact} kinds={kinds} pair={pair} onPair={setPair} onDone={stopComparing} onEscape={escape} />

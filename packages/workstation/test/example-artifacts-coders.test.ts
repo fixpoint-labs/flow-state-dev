@@ -68,9 +68,11 @@ describe("Maker and the coding agents", () => {
   it("has one make something new, saves it when the task ends, and is told before it speaks", async () => {
     const { client, prompts } = await open([hand({}), file, () => say("Claude Code is making it."), () => say("It is ready.")]);
     const session = await createWorkforceClient(client).startSession(MAKER);
+    await act(client, "addRules", { text: "Numbers as figures" });
     await act(client, "talk", { session: session.id, text: "A launch plan", kind: "document" });
     const { at, brief } = await ask(client, session, "Write a launch plan", prompts, (path) => writeFileSync(path, "# Launch plan\n\nWe launch on 14 April."));
     expect(brief).toContain("A launch plan for 14 April.");
+    expect(brief).toContain("1. Numbers as figures");
     await told(prompts, "saved as version 1 of artifact");
     const { artifacts, making } = await list(client);
     expect(artifacts).toMatchObject([{ title: "Launch plan", n: 1, by: CODER, chat: session.id }]);
@@ -110,6 +112,7 @@ describe("Maker and the coding agents", () => {
     const steps: Step[] = [];
     const { client, prompts } = await open(steps);
     const { id } = await act(client, "save", { title: "Report", kind: "document", content: "# Tea report", note: "", by: "" });
+    await act(client, "addRules", { text: "Numbers as figures" });
     const template = await act(client, "saveTemplate", { artifact: id, version: 1, name: "Report", use: "Any report", guide: "Short lines.", model: "" });
     const session = await createWorkforceClient(client).startSession(MAKER);
     steps.push(hand({ artifact: id, newest: 7 }), (prompt) => (expect(prompt).toContain("Nothing to file. Its newest version is 1, not 7"), hand({ template: template.id, kind: "app" })(prompt)), file);
@@ -118,6 +121,8 @@ describe("Maker and the coding agents", () => {
       writeFileSync(path, "# Coffee report");
     });
     expect(brief).toContain("Short lines.");
+    // What is made from a template follows the template.
+    expect(brief).not.toContain("Numbers as figures");
     await told(prompts, "saved as version 1 of artifact");
     expect((await list(client)).artifacts[0]).toMatchObject({ title: "Launch plan", kind: "document", by: CODER });
   });
