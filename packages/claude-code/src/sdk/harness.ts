@@ -15,6 +15,7 @@ import { checkClaudeCodeReadiness } from "./account-probe";
 import { claudeCodeAgent } from "./agent";
 import { CLAUDE_CODE_PASS } from "./env-pass";
 import { listClaudeCodeModels } from "./model-list";
+import type { ClaudeCodeMcpTools } from "./mcp-tools";
 import type { ClaudeCodeEffort } from "./types";
 import { readClaudeCodeUsage } from "./usage";
 
@@ -71,6 +72,12 @@ export interface ClaudeCodeHarnessOptions {
    * stay off. Default false: a run is the same whoever operates the machine.
    */
   userSettings?: boolean;
+  /**
+   * Tools the host vouches are read-only, served to a `read-only` run, which
+   * has no shell and no other network (`claudeCodeAgent`'s `readTools`). The
+   * host is the judge of "reads only".
+   */
+  readTools?: ClaudeCodeMcpTools;
   // FIX-3452.
   /** The check on what a run's own tools read from outside: {@link claudeCodeAgent}'s `outsideText`. */
   outsideText?: utility.OutsideTextCheck;
@@ -116,6 +123,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
         // Its own level narrows what the runner fed; with none, the feed goes as it came.
         ...ownLevelAccess(feeds.access, own),
         ...(options.outsideText === undefined ? {} : { outsideText: options.outsideText }),
+        ...(options.readTools === undefined ? {} : { readTools: options.readTools }),
         env: env(),
         detached: true,
         recordWork: true,

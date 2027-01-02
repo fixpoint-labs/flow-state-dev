@@ -19,7 +19,7 @@ import { packPlugin } from "../src/host/plugins/pack";
 import { dataDir } from "../src/scopes";
 import { disablePlugin, readEnables, resolveTrust } from "../src/trust";
 import { trustedOnly } from "../src/trusted-only";
-import { useSandbox } from "./helpers";
+import { makeArchive, useSandbox } from "./helpers";
 
 // The host git, spied on and still run, so a test can read what each call was given.
 vi.mock("@flow-state-dev/workspace/internal", async (importOriginal) => {
@@ -1025,8 +1025,7 @@ describe("add, pack and share", () => {
         const dir = pluginDir();
         box.plant(dir, { "kit/bundle.mjs": "export default {};\n", [name]: "hidden\n" });
         const tgz = join(box.home, "hostile.fsd-plugin");
-        const { create } = await import("tar");
-        await create({ gzip: true, file: tgz, cwd: dir, portable: true }, ["package.json", "notes", "kit", ...(name.includes("/") ? [] : [name])]);
+        await makeArchive(tgz, dir, ["package.json", "notes", "kit", ...(name.includes("/") ? [] : [name])]);
         const out = io("y");
         expect(await cli().run(["add", tgz, box.root], out)).toBe(1);
         const text = out.lines.join("\n");

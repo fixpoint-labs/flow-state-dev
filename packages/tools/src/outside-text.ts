@@ -45,7 +45,7 @@ export async function withMcpWarning(
   ctx: BlockContext,
   tool: string,
   call: () => Promise<unknown>,
-  clean: (message: string) => string,
+  clean: (message: string) => string | Promise<string>,
 ): Promise<unknown> {
   if (outsideText === undefined) return call();
   let result: unknown;
@@ -53,7 +53,7 @@ export async function withMcpWarning(
     result = await call();
   } catch (error) {
     if (ctx.signal?.aborted || !(error instanceof Error)) throw error;
-    const warning = await outsideText.warn({ source: tool, text: clean(error.message) }, ctx);
+    const warning = await outsideText.warn({ source: tool, text: await clean(error.message) }, ctx);
     if (warning !== undefined) error.message = `${warning}\n${error.message}`;
     throw error;
   }
