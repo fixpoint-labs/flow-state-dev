@@ -124,7 +124,7 @@ import { OUTSIDE_TEXT_METADATA, taskFromOutside, turnFromOutside } from "../mess
 import type { BlockContext, BlockDefinition, DispatchAddress } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { WORKER_TASK_ENTRY } from "../worker-task-entry";
-import { FILED_TASK_DATA_TYPE } from "../messages/keys";
+import { FILED_TASK_DATA_TYPE, SESSION_QUESTION_TOOL } from "../messages/keys";
 import { callLineKey, type FiledTaskValue } from "../messages/line-values";
 import { soleTaskDelegate, type TaskDelegates } from "../delegates/worker-delegates";
 import { delegateKey } from "../delegates/delegate-list";
@@ -179,7 +179,7 @@ import { checkedPatch, checkFiledInput, withRootWorker, type InputLookup } from 
 import { handedFlowOrRefuse, handoverFlowReader } from "./handover-flow";
 import { MAX_TASK_PAGE, taskTitle } from "@flow-state-dev/orchestration/tasks";
 import { boardSessionAddress, boardSessionState, isWorkgroupMessageBoard, messageBoardWorkers, onPairMessageBoard, workgroupOfSession } from "../messages/message-board";
-import { answersWaitedQuestion } from "../messages/message-log";
+import { answersWaitedQuestion, offersQuestions } from "../messages/message-log";
 
 /**
  * How many attempts a filed task gets: a failure with one left runs the task
@@ -450,18 +450,25 @@ function ownProjectIn(input: unknown, own: ProjectAddressRef | undefined): unkno
 }
 
 // FIX-3583.
-/** What to do about a worker the list leaves out. A model told only who is listed sends the work as a tell. */
+/**
+ * What to do with work for a worker the list leaves out. A model told only who is listed sends it as a
+ * tell, and one told to put a question instead would ask for work that a turn answering one can't do.
+ */
 const NOT_LISTED =
-  "If the worker the user asked for isn't listed here under any id, tell them so, and that they can add it to your " +
-  "delegates; don't send the work as a tell, which nothing tracks";
+  "If the user wants work done by a worker that isn't listed here under any id, tell them so, and that they can add it to your " +
+  "delegates; don't send the work as a tell or a question, which nothing tracks";
 
-/** A roster over the session's task-taking delegates, naming why each other one can't take a task. */
-function rosterOf(delegates: TaskDelegates): AssigneeRoster {
+/**
+ * A roster over the session's task-taking delegates, naming why each other one can't take a task. With
+ * `questions`, it says that a worker not on it can still be asked.
+ */
+function rosterOf(delegates: TaskDelegates, questions: boolean): AssigneeRoster {
   return {
     has: (name) => delegates.available.has(name),
     describe: () => {
       const available = [...delegates.available.keys()];
-      const listed = available.length > 0 ? available.join(", ") : "(no delegate in this conversation takes a task)";
+      const named = available.length > 0 ? available.join(", ") : "(no delegate in this conversation takes a task)";
+      const listed = questions ? `${named}. A teammate not listed takes no task from you: put a question to it with ${SESSION_QUESTION_TOOL} instead` : named;
       const why = [...delegates.unavailable].map(([worker, reason]) => `${worker}: ${reason}`).join("; ");
       return `${listed}${why === "" ? "" : `. Not taking tasks now: ${why}`}. ${NOT_LISTED}`;
     },
@@ -1031,7 +1038,7 @@ const passStateSchema = z.object({
 export function defineConversationTaskBoard(options: ConversationBoardOptions) {
   const heldAsTurnSays = <T extends TaskInit>(ctx: BlockContext, init: T): T => heldAs(options.holdsFiling, ctx, init);
   /** The roster the task tools and actions check an assignee against: the delegates. */
-  const roster: AssigneeRosterSource = async (ctx) => rosterOf(await options.delegates(ctx));
+  const roster: AssigneeRosterSource = async (ctx) => rosterOf(await options.delegates(ctx), await offersQuestions(ctx));
 
   // FIX-1802 D1.
   /**

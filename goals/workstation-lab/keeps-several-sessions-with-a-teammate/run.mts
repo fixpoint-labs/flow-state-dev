@@ -102,7 +102,7 @@ async function menu(page: Page) {
 /** Pick a session by what ⌘K finds for `words`. */
 async function findByName(page: Page, words: string): Promise<void> {
   await page.keyboard.press("ControlOrMeta+k");
-  await page.getByRole("combobox").fill(words);
+  await page.getByRole("combobox", { name: "Switch to a teammate" }).fill(words);
   await page.getByRole("option", { name: words }).first().click({ timeout: WAIT });
 }
 

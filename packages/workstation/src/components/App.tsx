@@ -17,6 +17,9 @@ import { CONVERSATION, TeammateScreen, useContentTabs } from "./TeammateScreen";
 import { WorkersList } from "./WorkersList";
 import { PageScreen } from "./PageScreen";
 import { PluginChatProvider } from "./PluginChat";
+import type { Prefill } from "./Composer";
+import { HandOverProvider, type HandOver } from "./UseInConversation";
+import type { MentionedItem } from "../lib/mentions";
 import { useRailTabs, type RailTab } from "./rail-tabs";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
 import { DEFAULT_SIDEBAR, railPins, SESSIONS_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins, type RailPin } from "../lib/rail";
@@ -93,7 +96,7 @@ const READINESS_VIEW = harnessReadinessViewRef("harnesses");
 
 /** What `?` lists: every key the lab has. */
 const KEYS = [
-  ["⌘K / Ctrl+K", "Find a teammate, a session or a page, or hire a teammate"],
+  ["⌘K / Ctrl+K", "Find a teammate, a session, a page or what a plugin keeps, or hire a teammate"],
   ["⌘K, then >", "Send the lead a message from wherever you are"],
   ["Alt+↑ / Alt+↓", "The previous or next teammate in the open list"],
   ["Alt+0", "The first pin on the rail"],
@@ -297,7 +300,7 @@ export function App() {
     const logo = plugin === undefined ? undefined : pluginIcons?.[plugin];
     return lookOfRow(found === undefined ? { id, name: id, logo } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color"), avatar: settingOf(found, "avatar"), logo });
   }, [workers, context?.plugins, pluginIcons]);
-  const teammates = workers.filter(isTeammate);
+  const teammates = useMemo(() => workers.filter(isTeammate), [workers]);
   const hidden = useMemo(() => hiddenTeammates(workers, context?.plugins, pluginAdds), [workers, context?.plugins, pluginAdds]);
   const lists = useMemo(() => teammateLists(teammates, context?.plugins), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
@@ -351,29 +354,28 @@ export function App() {
     how.current = "push";
     setPopup(undefined);
   }, []);
-  // Words a task popup's follow-up hands the composer of the conversation that filed the task.
-  const [prefill, setPrefill] = useState<{ sessionId: string; text: string; n: number }>();
+  // What is handed to a conversation's composer: a task popup's follow-up, words; a plugin's screen, an item.
+  const [prefill, setPrefill] = useState<Prefill & { sessionId: string }>();
   // Counts every follow-up, so a composer that stayed open never mistakes a new one for the one it took.
   const followUps = useRef(0);
+  /** Opens teammate `id`'s conversation `session` with `text`, and `item`, in its box. */
+  const openWith = useCallback((id: string, session: string, text: string, item?: MentionedItem) => {
+    how.current = "push";
+    setPopup(undefined);
+    // It may have been asked for on a plugin's page: the conversation takes the page's place.
+    setScreen(undefined);
+    openAt(id, session);
+    openTab(id, CONVERSATION);
+    followUps.current += 1;
+    setPrefill({ sessionId: session, text, n: followUps.current, item });
+  }, [openAt, openTab]);
   // Who filed the open task: the teammate whose session it was filed in.
   const filer = popup?.kind === "task" ? ownerOf(popup.sessionId) : undefined;
   const followUp = useMemo<FollowUp | undefined>(() => {
     if (filer === undefined || popup?.kind !== "task") return undefined;
     const session = popup.sessionId;
-    return {
-      name: nameOf(filer),
-      start: (text) => {
-        how.current = "push";
-        setPopup(undefined);
-        // The task may have been opened over a plugin's page: its conversation takes the page's place.
-        setScreen(undefined);
-        openAt(filer, session);
-        openTab(filer, CONVERSATION);
-        followUps.current += 1;
-        setPrefill({ sessionId: session, text, n: followUps.current });
-      },
-    };
-  }, [filer, popup, nameOf, openTab, openAt]);
+    return { name: nameOf(filer), start: (text) => openWith(filer, session, text) };
+  }, [filer, popup, nameOf, openWith]);
   // Taken once: a composer that remounts (a switch away and back) doesn't add the words again.
   const consumePrefill = useCallback(() => setPrefill(undefined), []);
   // A task the address named that its conversation doesn't hold: dropped, not a step.
@@ -559,6 +561,18 @@ export function App() {
     const all = listed[w.id] ?? [];
     return all.every((s) => s.isDefault) ? [] : all.map((s) => ({ id: s.id, name: sessionName(s), worker: w, closed: s.closed, updatedAt: s.updatedAt }));
   }).sort((a, b) => Number(a.closed) - Number(b.closed) || b.updatedAt - a.updatedAt);
+  // Where a plugin's item can go. A direct report has the one conversation to open.
+  const handOver = useMemo<HandOver>(() => ({
+    teammates,
+    recent: teammates
+      .flatMap((w) => (listed[w.id] ?? []).filter((s) => !s.closed).map((s) => ({ id: s.id, name: sessionName(s), worker: w, closed: false, updatedAt: s.updatedAt })))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 5),
+    give: async (item, id, session) => {
+      const to = session ?? (await (listOf(teammates.find((w) => w.id === id)!) === "direct-reports" ? calls.open(id) : sessionCalls.start(id)));
+      fromPanel(openWith)(id, to, "", item);
+    },
+  }), [teammates, listed, calls, sessionCalls, fromPanel, openWith]);
   // What a teammate's model, and who it hands tasks to, are picked from, wherever one is hired or edited, and the lab's own model.
   const choices = { models: context?.models, teammates };
   const defaults = { model: context?.model };
@@ -586,6 +600,7 @@ export function App() {
       <TaskAnchorsProvider>
         <FillLinksProvider value={links}>
         <PluginChatProvider workers={workers} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding}>
+        <HandOverProvider value={handOver}>
         {/* Clipped, not hidden: a hidden box still scrolls when something in it is brought into view, and takes the whole app with it. Relative, so what a plugin takes out of the flow is clipped here too. */}
         <div
           className="relative grid h-full grid-rows-[minmax(0,1fr)] overflow-clip"
@@ -743,6 +758,11 @@ export function App() {
               pickTab(tab);
               if (tab.kind === "sidebar") sidebar.open();
             }}
+            onPickItem={({ page, item }) => {
+              setSwitching(false);
+              setKeysOpen(false);
+              openPage(page, item);
+            }}
             screens={SCREENS}
             onPickScreen={(key) => {
               setSwitching(false);
@@ -769,6 +789,7 @@ export function App() {
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
           <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} filer={workers.find((w) => w.id === filer)} workers={workers} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
         </div>
+        </HandOverProvider>
         </PluginChatProvider>
         </FillLinksProvider>
       </TaskAnchorsProvider>
