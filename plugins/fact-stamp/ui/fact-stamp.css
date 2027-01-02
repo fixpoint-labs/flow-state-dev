@@ -1,0 +1,245 @@
+/* Fact Stamp: the facts of a document, beside it. The parts every plugin shares are Workstation’s (`plugin-ui`). */
+.fs-root {
+  --fs-ok: #15803d;
+  --fs-no: #c81e1e;
+  --fs-none: #8a5a00;
+}
+.dark .fs-root {
+  --fs-ok: #5fd08a;
+  --fs-no: #ff7b72;
+  --fs-none: #e0b04c;
+}
+.fs-panel {
+  gap: var(--s3);
+}
+.fs-tab {
+  padding: var(--s3);
+}
+.fs-tab .fs-tab,
+.fs-tab .fs-panel {
+  padding: 0;
+}
+.fs-root h3 {
+  font-size: 13px;
+  font-weight: 500;
+}
+.fs-root h4 {
+  margin: 0 0 var(--s1);
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.fs-root ul {
+  margin: 0 calc(-1 * var(--s2));
+  padding: 0;
+  list-style: none;
+}
+.fs-quiet {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.fs-quiet[data-busy] {
+  animation: fs-busy 1.6s ease-in-out infinite;
+}
+@keyframes fs-busy {
+  50% {
+    opacity: 0.5;
+  }
+}
+.fs-small {
+  font-size: 12px;
+}
+.fs-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.fs-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.fs-form textarea {
+  resize: vertical;
+}
+
+/* One fact */
+.fs-fact {
+  border-radius: var(--radius-md);
+}
+.fs-fact[data-open] {
+  background: var(--wash);
+}
+.fs-fact > button {
+  display: block;
+  width: 100%;
+  padding: 6px var(--s2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+.fs-fact > button:hover {
+  background: var(--wash2);
+}
+.fs-line {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: var(--s2);
+  line-height: 1.4;
+}
+.fs-line svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  color: var(--ink3);
+}
+[data-kind="backed"] > * > .fs-line svg {
+  color: var(--fs-ok);
+}
+[data-kind="disputed"] > * > .fs-line svg {
+  color: var(--fs-no);
+}
+[data-kind="none"] > * > .fs-line svg {
+  color: var(--fs-none);
+}
+.fs-line > span {
+  display: flex;
+  flex-direction: column;
+}
+.fs-says {
+  overflow-wrap: anywhere;
+}
+.fs-card .fs-says,
+.fs-fact:not([data-open]) .fs-says {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.fs-details {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: 0 var(--s2) var(--s3) 32px;
+  font-size: 13px;
+  animation: wsp-appear var(--move) both;
+}
+.fs-details figure,
+.fs-details blockquote {
+  margin: 0;
+}
+.fs-details figure {
+  padding-left: var(--s2);
+  border-left: 2px solid var(--line2);
+  overflow-wrap: anywhere;
+}
+.fs-details blockquote::before {
+  content: "“";
+}
+.fs-details blockquote::after {
+  content: "”";
+}
+.fs-details figcaption {
+  color: var(--ink3);
+}
+.fs-details a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.fs-details .fs-form {
+  width: 100%;
+}
+.fs-wording del {
+  color: var(--ink3);
+}
+.fs-wording ins {
+  background: color-mix(in srgb, var(--fs-ok) 18%, transparent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* A fact in the tab is Workstation's card, and opens in a sheet */
+.fs-card + .fs-card {
+  margin-top: var(--s2);
+}
+.fs-root ul:has(> .fs-card) {
+  margin: 0;
+}
+.fs-one .fs-details {
+  padding: 0;
+  font-size: 14px;
+  animation: none;
+}
+
+/* Where they came from */
+.fs-group {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+  width: calc(100% + 2 * var(--s2));
+  margin: 0 calc(-1 * var(--s2));
+  padding: 6px var(--s2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fs-group:hover {
+  background: var(--wash2);
+}
+.fs-group > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fs-group > span:last-child {
+  flex: none;
+}
+.fs-group::before {
+  content: "›";
+  color: var(--ink3);
+  transition: transform var(--quick);
+}
+.fs-group[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+.fs-group > span:first-child {
+  flex: 1;
+}
+.fs-added li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: var(--s2);
+}
+
+/* In the document */
+::highlight(fact-stamp-backed) {
+  text-decoration: underline dotted 1.5px color-mix(in srgb, #15803d 65%, transparent);
+}
+::highlight(fact-stamp-disputed) {
+  background-color: color-mix(in srgb, #dc2626 20%, transparent);
+  text-decoration: underline solid 2px #dc2626;
+}
+::highlight(fact-stamp-none) {
+  text-decoration: underline dashed 2px #b7791f;
+}
+::highlight(fact-stamp-open) {
+  background-color: color-mix(in srgb, #2563eb 22%, transparent);
+}
+@media (pointer: coarse) {
+  .fs-fact > button,
+  .fs-group {
+    min-height: 44px;
+  }
+}
