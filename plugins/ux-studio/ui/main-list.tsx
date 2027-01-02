@@ -1,11 +1,12 @@
-/** The list beside the page (`workstation.sidebars`): every brainstorm that isn't archived, newest first, with a mark on new ideas. */
+/** The list beside the page (`workstation.sidebars`): every brainstorm that isn't archived, newest first, with a mark on new ideas and on what waits for the user. */
 import { Button, Loading, Problem, Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { useList } from "./api";
+import { useAsking, useList } from "./api";
 import { newest, standing } from "./words";
 import "./ux-studio.css";
 
 export default function MainList({ page, openPage }: { page?: { key: string; item?: string } } & Pick<WorkstationLinks, "openPage">) {
   const { value, failed, refresh } = useList();
+  const asking = useAsking();
   // An open idea is `<brainstorm>.<idea>`.
   const open = page?.key === "ux-studio" ? page.item?.split(".")[0] : undefined;
   const lines = value && newest(value.brainstorms);
@@ -27,7 +28,7 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
               <button type="button" title={line.title} aria-current={open === line.id ? "page" : undefined} onClick={() => openPage("ux-studio", line.id)}>
                 <strong>{line.title}</strong>
                 <span className="ux-soft">{standing(line)}</span>
-                {line.unseen ? <span className="ux-new-mark">New ideas</span> : null}
+                {asking.has(line.id) ? <span className="ux-new-mark">Needs you</span> : line.unseen ? <span className="ux-new-mark">New ideas</span> : null}
               </button>
             </li>
           ))}

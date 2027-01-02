@@ -7,7 +7,7 @@ Takes a picture of your running app and brings back ideas for a better one, draw
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Workstation, open **Plugins** in the left rail, press **Install plugin**, choose `/tmp/ux-studio-1.0.0.fsd-plugin`, and press **Approve and restart**.
+2. In Workstation, open **Plugins** in the left rail, press **Install plugin**, choose `/tmp/ux-studio-1.1.0.fsd-plugin`, and press **Approve and restart**.
 3. Press the light bulb on the left rail, then **Show me a sample**.
 4. For your own app: start it, say what should be better, and press **Draw ideas**.
 
@@ -24,12 +24,13 @@ You need:
 - **Copy** any picture, of an idea or of the screen now, and paste it into a chat or a document. Where the browser won't copy images, as when Workstation is open from another computer over plain HTTP, the button saves the file instead.
 - **A conversation** with the UX Studio teammate is beside every brainstorm, one for each, and it stays with it. Say what should be different, ask about an idea, or give it pictures: press +, drop them or paste them, up to four a message. The teammate sees them, and so does the coding agent that draws the next set. The teammate doesn't see the page's own pictures until you press the eye beside the box, which puts the one on screen in your message. The last twelve are kept. Each set shows as one line there, from being drawn to its ideas.
 - **Go on** by saying what you want in the conversation, by refining one idea, or with **Ask for a new set**. The agent is told what you have seen and what you chose.
-- **Build** is always your press, on the page or in the conversation. It asks the UX Studio teammate, one of your direct reports, for the chosen ideas in its main conversation. The teammate hands them to a coding agent as one task, shows that task in its conversation, tells you how it went and tries again when it failed. The work waits on a branch on this computer until you review it, and no pull request is opened by itself. Each idea's card shows where its build stands. One that never starts says so, and can be started again.
+- **Build** is always your press, on the page or in the conversation. It asks UX Studio for the chosen ideas in the brainstorm's own conversation. UX Studio hands them to a coding agent as one task, shows that task there, asks you there when it needs to, tells you how it went and tries again when it failed. The work waits on a branch on this computer until you review it, and no pull request is opened by itself. Each idea's card shows where its build stands. One that never starts says so, and can be started again.
+- **The UX Studio teammate** isn't on your list of teammates: you talk with it beside a brainstorm. A brainstorm that waits for you says **Needs you**, and is counted on the tab on the left rail.
 - **Chief of Staff** can start a brainstorm: "Try some new ideas for the orders page".
 
 ## Bring in ideas from earlier versions
 
-Earlier versions left each set's pages in the run folder of the coding agent that drew it, at `.flow-state/data/harness-manager/ux-studio/<brainstorm>_<id>/`, with `idea-N.html` and `ideas.json`. To look at them here, open the UX Studio teammate's main conversation and say where they are: "Import my older ideas from ~/flow-state-dev-backups/ui-ideas-mockups". The teammate looks through every run folder under the one you name.
+Earlier versions left each set's pages in the run folder of the coding agent that drew it, at `.flow-state/data/harness-manager/ux-studio/<brainstorm>_<id>/`, with `idea-N.html` and `ideas.json`. To look at them here, open any brainstorm and say in its conversation where they are: "Import my older ideas from ~/flow-state-dev-backups/ui-ideas-mockups". The teammate looks through every run folder under the one you name.
 
 - A set comes in only when one of your brainstorms lists it. The others are named in the answer, with why they were left out.
 - Each idea's page is kept with the brainstorm, and photographed when Chrome, Edge or Chromium is there. A picture that came with the set is kept as it is where that can't be done.

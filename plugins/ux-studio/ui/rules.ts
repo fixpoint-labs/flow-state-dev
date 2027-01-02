@@ -344,6 +344,8 @@ export const buildKey = (one: string, build: string): string => `${one}_${build}
 /** The message that asks for a build, in the user's name: only what they pressed and typed. The ideas' titles are a coding agent's words, so they aren't in it. */
 export const buildMessage = (one: string, build: Pick<Build, "id" | "ideas" | "note">, coder: string): string =>
   [`Build ${build.ideas.length === 1 ? "the idea" : `the ${build.ideas.length} ideas`} I chose in UX Studio, with ${coder}. [ux-studio:${buildKey(one, build.id)}]`, ...(build.note === "" ? [] : [build.note])].join("\n\n");
+/** That message as the user reads it, without the key. */
+export const withoutKey = (text: string): string => text.replace(/ \[ux-studio:[\w-]+\]/, "");
 export const buildGoal = (folder: string, one: string, build: string): string => `Build what the user chose in UX Studio. Read ${folder}/brief.md first and do what it says. [ux-studio:${buildKey(one, build)}]`;
 
 const ABOUT = /^About idea (i[\w-]+), which is on my screen:(\n\n|$)/;

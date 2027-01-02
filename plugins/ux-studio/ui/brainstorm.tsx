@@ -14,7 +14,7 @@ import { Running, SourceBox, useSource } from "./source";
 /** The user's own doing, so no alarm. */
 const STOPPED = /stopped/;
 
-export function BrainstormScreen({ held, toggle, onTalk, openPage, openTask, openTeammate }: { held: Held; toggle: ReactNode; onTalk: () => void } & Pick<WorkstationLinks, "openPage" | "openTask" | "openTeammate">) {
+export function BrainstormScreen({ held, toggle, onTalk, openPage, openTask }: { held: Held; toggle: ReactNode; onTalk: () => void } & Pick<WorkstationLinks, "openPage" | "openTask">) {
   const { one, busy, problem } = held;
   const studio = useStudio();
   const workforce = useWorkforce();
@@ -146,7 +146,7 @@ export function BrainstormScreen({ held, toggle, onTalk, openPage, openTask, ope
       )}
       {one.builds.length === 0 ? null : (
         <section ref={building} aria-label="Builds">
-          <Builds held={held} builds={builds} coders={coders} openPage={openPage} openTask={openTask} openTeammate={openTeammate} />
+          <Builds held={held} builds={builds} coders={coders} openPage={openPage} openTask={openTask} onTalk={onTalk} />
         </section>
       )}
       {sets.map((round) => (

@@ -1,7 +1,7 @@
 /** The front page: starting a brainstorm, and every one there is, newest first. Or those in the archive. */
 import { useState } from "react";
 import { Button, Loading, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { useList, useStudio } from "./api";
+import { useAsking, useList, useStudio } from "./api";
 import { New } from "./new";
 import { Picture } from "./pictures";
 import { newest, standing } from "./words";
@@ -9,6 +9,7 @@ import { newest, standing } from "./words";
 /** `asked`: New brainstorm was pressed. */
 export function All({ archived, asked, openPage }: { archived: boolean; asked: boolean } & Pick<WorkstationLinks, "openPage">) {
   const { value, answered, failed, refresh } = useList();
+  const asking = useAsking();
   const studio = useStudio();
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -81,7 +82,7 @@ export function All({ archived, asked, openPage }: { archived: boolean; asked: b
                   <span className="ux-card-words">
                     <strong>{line.title}</strong>
                     <span className="ux-soft">{standing(line)}</span>
-                    {line.unseen ? <span className="ux-new-mark">New ideas</span> : null}
+                    {asking.has(line.id) ? <span className="ux-new-mark">Needs you</span> : line.unseen ? <span className="ux-new-mark">New ideas</span> : null}
                   </span>
                 </button>
                 {line.sample ? null : (

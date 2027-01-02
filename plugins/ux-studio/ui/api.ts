@@ -3,10 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, ClientHttpError, viewRef } from "@flow-state-dev/client";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { createWorkforceClient, type InboxBoardTask, inboxViewRef, type InboxViewValue, type WorkforceClient } from "@flow-state-dev/workforce/browser";
-import { errorText, messageTeammate, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
+import { errorText, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { readImage } from "./image";
 import { useClient } from "@flow-state-dev/react";
-import { apply, type Brainstorm, type Build, buildMessage, type Change, DRAWN_IN, type Filed, type Line, Refused, type Round, type Size } from "./rules";
+import { aboutIn, apply, type Brainstorm, type Build, buildMessage, type Change, DRAWN_IN, type Filed, type Line, Refused, type Round, type Size } from "./rules";
 
 export const FLOW = "ux-studio";
 export const DESIGNER = "ux-studio.designer";
@@ -111,6 +111,17 @@ export function useTasks(): ((name: string, since?: number) => Task | undefined)
   const { value: team } = useLive<Team>(ROSTER, "roster");
   return useMemo(() => (value === undefined || !answered ? undefined : (name, since) => taskOf(value, team, name, since)), [value, answered, team]);
 }
+/** The brainstorms whose conversation waits on the user: UX Studio or a coding agent asked something there. */
+export function useAsking(): ReadonlySet<string> {
+  const { value } = useLive<InboxViewValue>(ROSTER, "inbox", { done: true });
+  return useMemo(() => {
+    const waits = (value?.items ?? []).flatMap(({ task, holds }) => [
+      ...(task === null ? [] : value!.tasks.filter((one) => one.id === task.taskId).map((one) => one.ownerSessionId)),
+      ...holds.map((hold) => hold.detail?.sessionId ?? null),
+    ]);
+    return new Set(waits.flatMap((session) => (session === null ? [] : (aboutIn(session) ?? []))));
+  }, [value]);
+}
 /** A task that can't begin any more, so another may take its place. */
 const dead = (task: Task): boolean => task.left && task.status === "queued";
 const inboxNow = async (client: Client): Promise<InboxViewValue> => (await client.view(inboxViewRef, { done: true })).value;
@@ -191,18 +202,12 @@ export async function askForSet(client: Client, studio: ReturnType<typeof useStu
   }
 }
 
-/**
- * Ask the designer for a build, in the conversation the user has with it: it files the task there and
- * looks after it. Resolves once the designer has the message. `failed` hears why no task came of it.
- */
-async function askForBuild(client: Client, one: Brainstorm, build: Build, failed: (why: string) => void): Promise<void> {
-  const { flow, requestId } = await messageTeammate(client, DESIGNER, buildMessage(one.id, build, coderName(build.coder, undefined)));
-  void (async () => {
-    const done = await client.flow(flow).request(requestId).result();
-    if (done.status !== "completed" && done.status !== "failed") return; // It asked the user something, or was stopped.
-    if (taskOf(await inboxNow(client), undefined, build.id, build.at) !== undefined) return;
-    failed(done.status === "failed" ? `UX Studio couldn't take it on. ${done.error?.message ?? ""}`.trim() : "UX Studio answered without starting it. Its conversation says why.");
-  })().catch(() => undefined); // Out of reach: the page goes by the clock.
+/** Hear how the designer's turn `requestId` on a build went: `failed` is told why no task came of it. */
+async function hearBuild(client: Client, requestId: string, build: Build, failed: (why: string) => void): Promise<void> {
+  const done = await client.flow(await flowOf(client, DESIGNER)).request(requestId).result();
+  if (done.status !== "completed" && done.status !== "failed") return; // It asked the user something, or was stopped.
+  if (taskOf(await inboxNow(client), undefined, build.id, build.at) !== undefined) return;
+  failed(done.status === "failed" ? `UX Studio couldn't take it on. ${done.error?.message ?? ""}`.trim() : "UX Studio answered without starting it. The conversation beside this says why.");
 }
 
 export interface Held {
@@ -211,6 +216,8 @@ export interface Held {
   readonly dismiss: () => void;
   /** What this window is doing with it: a word, one thing at a time. */
   readonly busy: string | undefined;
+  /** UX Studio's reply to the build asked for last, as it comes: the page sent that message, not the conversation's box. */
+  readonly reply: Response | undefined;
   readonly choose: (idea: string, on: boolean) => void;
   readonly rename: (title: string) => Promise<boolean>;
   readonly archive: (on: boolean) => Promise<boolean>;
@@ -244,6 +251,7 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const workforce = useWorkforce();
+  const [reply, setReply] = useState<Response>();
   /** Pictures from the conversation that the brainstorm has. */
   const given = useRef(new WeakSet<File>());
   const read = value?.one ?? undefined;
@@ -284,11 +292,25 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
     [failedWith],
   );
 
+  /** Send the designer a message in the brainstorm's conversation, which it opens when there is none. Answers the reply as it comes. */
+  const post = async (one: Brainstorm, text: string, files: readonly FileContent[] = []): Promise<Response> => {
+    const send = (session: string) => workforce.send(session, text, { stream: true, attachments: files });
+    const open = async () => send(await openChat(client, studio, one, take));
+    if (one.chat === null) return open();
+    return send(one.chat).catch((error: unknown) => {
+      if (!(error instanceof ClientHttpError) || error.status !== 404) throw error;
+      return open(); // The user deleted the conversation.
+    });
+  };
+  /** Ask the designer for a build, in that conversation: it files the task there and looks after it. */
   const handOver = async (one: Brainstorm, id: string) => {
     const build = one.builds.find((each) => each.id === id)!;
     const failed = (why: string) => edit({ do: "buildFailed", id, was: build.at, why: why.slice(0, 600) });
     try {
-      await askForBuild(client, one, build, (why) => void failed(why).catch(() => undefined));
+      const answer = await post(one, buildMessage(one.id, build, coderName(build.coder, undefined)));
+      setReply(answer);
+      // Out of reach: the page goes by the clock.
+      void hearBuild(client, answer.headers.get("x-request-id")!, build, (why) => void failed(why).catch(() => undefined)).catch(() => undefined);
     } catch (error) {
       await failed(errorText(error)).catch(() => undefined);
       throw error;
@@ -307,6 +329,7 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
     problem,
     dismiss: () => setProblem(undefined),
     busy,
+    reply,
     choose: (idea: string, on: boolean) => {
       const change: Change = { do: "choose", idea, on };
       setProblem(undefined);
@@ -329,13 +352,7 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
         take((await studio("give", { id, source: { from: "images", images: await Promise.all(some.map((file) => readImage(file))) } })).one);
         for (const file of some) given.current.add(file);
       }
-      const send = (session: string) => workforce.send(session, text, { stream: true, attachments: files });
-      const open = async () => send(await openChat(client, studio, one, take));
-      if (one.chat === null) return open();
-      return send(one.chat).catch((error: unknown) => {
-        if (!(error instanceof ClientHttpError) || error.status !== 404) throw error;
-        return open(); // The user deleted the conversation.
-      });
+      return post(one, text, files);
     },
     addPictures: (source: Source) => during("pictures", async () => take((await studio("addPictures", { id, source })).one)),
     askForSet: (by: { note: string; from: string | null; coder: string }) => during("set", () => askForSet(client, studio, id, by, take)),
@@ -400,10 +417,13 @@ export const over = ({ state }: Standing): boolean => state === "failed" || stat
 /** Where each build of a brainstorm stands, newest first. */
 export function useBuilds({ one, busy }: Held): readonly Standing[] {
   const taskOf = useTasks();
+  const asking = useAsking();
   const now = useNow(one.builds.length > 0, 5_000);
-  return [...one.builds].reverse().map((build) => {
+  return [...one.builds].reverse().map((build, at) => {
     const task = taskOf?.(build.id, build.at);
-    return { build, task, state: buildState(build, task, taskOf !== undefined, now) };
+    // The designer can ask something before it files the newest one. It waits for as long as the user does.
+    const asks = at === 0 && task === undefined && build.failed === null && asking.has(one.id);
+    return { build, task, state: asks ? "asks" : buildState(build, task, taskOf !== undefined, now) };
   });
 }
 /** The build an idea was last handed over in. All the ideas of a build are one task, so they stand where it does. */

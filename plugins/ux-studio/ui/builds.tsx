@@ -1,6 +1,6 @@
 /** What was handed over to be built: each build with its ideas, where it stands, and what can be done about it. */
 import { Button, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { type BuildState, coderName, type Coder, DESIGNER, type Held, over, type Standing } from "./api";
+import { type BuildState, coderName, type Coder, type Held, over, type Standing } from "./api";
 import { ideaOf } from "./rules";
 import { since, time } from "./words";
 
@@ -32,6 +32,7 @@ function told({ build, task, state }: Standing, who: string): string {
     case "working":
       return `${who} is on it, for ${since(now - (task?.startedAt ?? now))} now. You can leave this page.`;
     case "asks":
+      if (task === undefined) return "UX Studio has a question for you first, in the conversation beside this.";
       return `${who} needs you: it has a question, or work for you to look at.`;
     case "done":
       return `${who} finished it ${time(task?.endedAt ?? build.at)}.`;
@@ -44,7 +45,7 @@ function told({ build, task, state }: Standing, who: string): string {
   }
 }
 
-export function Builds({ held, builds, coders, openPage, openTask, openTeammate }: { held: Held; builds: readonly Standing[]; coders: readonly Coder[] | undefined } & Pick<WorkstationLinks, "openPage" | "openTask" | "openTeammate">) {
+export function Builds({ held, builds, coders, onTalk, openPage, openTask }: { held: Held; onTalk: () => void; builds: readonly Standing[]; coders: readonly Coder[] | undefined } & Pick<WorkstationLinks, "openPage" | "openTask">) {
   const { one, busy } = held;
   // One that came to nothing goes once each of its ideas was handed over anew.
   const shown = builds.filter((each, at) => !over(each) || !each.build.ideas.every((id) => builds.slice(0, at).some(({ build }) => build.ideas.includes(id))));
@@ -84,8 +85,8 @@ export function Builds({ held, builds, coders, openPage, openTask, openTeammate 
                   </Button>
                 ) : null}
                 {task === undefined ? (
-                  <Button look="quiet" onClick={() => openTeammate(DESIGNER)}>
-                    Open the conversation
+                  <Button look="quiet" onClick={onTalk}>
+                    {state === "asks" ? "Answer it" : "Open the conversation"}
                   </Button>
                 ) : (
                   <Button look={over(standing) ? "quiet" : undefined} onClick={() => openTask(task)}>

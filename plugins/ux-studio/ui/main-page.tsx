@@ -24,7 +24,7 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
 }
 
 /** One brainstorm or one of its ideas, and beside it the conversation with UX Studio. */
-function One({ id, idea: open, openPage, openTask, openTeammate }: { id: string; idea: string | undefined } & WorkstationLinks) {
+function One({ id, idea: open, openPage, openTask }: { id: string; idea: string | undefined } & WorkstationLinks) {
   const { held, gone, failed, refresh } = useBrainstorm(id);
   const split = useSplit("ux-studio");
   const [called, setCalled] = useState(0);
@@ -53,7 +53,7 @@ function One({ id, idea: open, openPage, openTask, openTeammate }: { id: string;
   const work = (
     <>
       {failed === undefined ? null : <Problem onRetry={refresh}>This may be out of date.</Problem>}
-      {idea === undefined ? <BrainstormScreen held={held} toggle={toggle} onTalk={talk} openPage={openPage} openTask={openTask} openTeammate={openTeammate} /> : <IdeaScreen key={idea.id} held={held} toggle={toggle} onTalk={talk} idea={idea} openPage={openPage} />}
+      {idea === undefined ? <BrainstormScreen held={held} toggle={toggle} onTalk={talk} openPage={openPage} openTask={openTask} /> : <IdeaScreen key={idea.id} held={held} toggle={toggle} onTalk={talk} idea={idea} openPage={openPage} />}
     </>
   );
   if (held.one.sample) return work;

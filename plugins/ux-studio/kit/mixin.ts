@@ -1,4 +1,4 @@
-/** What the UX Studio teammate can do: start a brainstorm for whoever asked, work on one with the user in its own conversation, and take on a build the user asked for. A coding agent draws and builds. */
+/** What the UX Studio teammate can do: start a brainstorm for whoever asked, work on one with the user in the brainstorm's own conversation, and take on a build they ask for there. A coding agent draws and builds. */
 import { homedir } from "node:os";
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -125,7 +125,7 @@ const chooseUxIdeas = handler({
 
 /** What came of set `n` when it brought no ideas: a task that ended well can still have brought none. */
 const none = (n: number, failed: string | null) => `Set ${n} brought no ideas, so there is nothing of it on the page. Why: ${JSON.stringify(failed ?? "Unknown")}`;
-/** What the teammate is told in its main conversation: how the newest set of each recent brainstorm went. */
+/** What the teammate is told in a conversation beside no brainstorm, as where a task of another teammate runs: how the newest set of each recent brainstorm went. */
 async function lately(ctx: BlockContext): Promise<string | undefined> {
   const recent = [...readList(ctx)].filter((line) => !line.sample && !line.archived && line.rounds > 0).sort((a, b) => b.at - a.at).slice(0, 3);
   const lines: string[] = [];

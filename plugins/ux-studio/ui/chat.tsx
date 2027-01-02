@@ -7,7 +7,7 @@ import { Button, Chat as Shared, ChatTime, type WorkstationLinks } from "@flow-s
 import { DESIGNER, type Held, type RoundState, roundState, useCoders, useNow, usePicture, useTasks } from "./api";
 import { fileOf } from "./image";
 import { Picture } from "./pictures";
-import { aboutIdea, type Idea, ideaOf, readAbout, type Round } from "./rules";
+import { aboutIdea, type Idea, ideaOf, readAbout, type Round, withoutKey } from "./rules";
 import { since } from "./words";
 
 export interface ChatProps {
@@ -116,6 +116,7 @@ const CARDS = { [FILED_TASK_DATA_TYPE]: SetLine, [TASK_RESULT_DATA_TYPE]: EndLin
 const TOOLS = {
   drawUxIdeas: ["writing the brief", "wrote the brief"],
   createTask: ["handing it to a coding agent", "handed it to a coding agent"],
+  readUxBuild: ["reading what to build", "read what to build"],
   chooseUxIdeas: ["marking what to build", ""],
   askUser: ["asking you", ""],
 } as const;
@@ -126,7 +127,7 @@ function About({ idea }: { idea: string }) {
 }
 const readMessage = (text: string) => {
   const { idea, words } = readAbout(text);
-  return { about: idea === undefined ? undefined : <About idea={idea} />, words };
+  return { about: idea === undefined ? undefined : <About idea={idea} />, words: withoutKey(words) };
 };
 
 export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
@@ -147,6 +148,7 @@ export function Chat({ held, idea, called, onSet, openTask }: ChatProps) {
         sessionId={one.chat ?? undefined}
         draftId={one.id}
         name="UX Studio"
+        reply={held.reply?.bodyUsed ? undefined : held.reply}
         onSend={send}
         cards={CARDS}
         readSent={readMessage}

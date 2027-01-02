@@ -239,7 +239,7 @@ describe("ux-studio screens", () => {
     expect(screen.getByRole("button", { name: "Start it again" })).toBeTruthy();
   });
 
-  it("has the teammate file a build in its main conversation, says when it didn't, and shows how it goes", { timeout: 90_000 }, async () => {
+  it("has the teammate file a build in the brainstorm's conversation, says when it didn't, and shows how it goes", { timeout: 90_000 }, async () => {
     // The app keeps files under the working folder, and the plugin's other test file counts what is there at the same time.
     const folder = mkdtempSync(join(tmpdir(), "ux-studio-ui-"));
     vi.spyOn(process, "cwd").mockReturnValue(folder);
@@ -264,7 +264,8 @@ describe("ux-studio screens", () => {
         messages.push(asked);
         return ++turns === 1 ? say("Which coder?") : callTool("readUxBuild", { key });
       }
-      if (answers.length > 1) return say("It is being built.");
+      if (answers.length === 1) return callTool("askUser", { questions: [{ kind: "question", prompt: "Keep the old filter?" }] });
+      if (answers.length > 2) return say("It is being built.");
       const goal = /Build what the user chose in UX Studio\. Read [^"\\]+?brief\.md first and do what it says\. \[ux-studio:[\w-]+\]/.exec(answers[0]!)![0];
       return callTool("createTask", { title: "Build: Search on top", goal, assignee: CODER, input: { landOn: "local-branch" } });
     };
@@ -276,8 +277,8 @@ describe("ux-studio screens", () => {
     await draw(client, file!, (of) => ({ "idea-1.html": "<h1>Search</h1>", "ideas.json": JSON.stringify([{ file: "idea-1.html", screen: of, title: "Search on top", why: "It helps.", changes: [], effort: "small" }]) }));
     await ended(client, one!.id);
 
-    await show({ app });
-    fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
+    await show({ app, list: true });
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Orders/ }, { timeout: 10_000 }))[0]!);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Build: Search on top" }, { timeout: 10_000 }));
     fireEvent.change(await screen.findByLabelText("Anything to add for the build?"), { target: { value: "On phones too" } });
     await waitFor(() => expect((screen.getByRole("button", { name: "Build it" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 10_000 });
@@ -290,15 +291,27 @@ describe("ux-studio screens", () => {
     expect(messages[0]).not.toContain("Search on top");
 
     fireEvent.click(screen.getByRole("button", { name: "Start it again" }));
+    // A question before it is filed waits beside the picture, and the page and the list say that it does.
+    const question = await within(screen.getByRole("log")).findByText("Keep the old filter?", {}, { timeout: 20_000 });
+    await waitFor(() => expect(document.querySelector(".ux-idea-card .ux-state")?.textContent).toBe("Waiting for you"), { timeout: 20_000 });
+    expect(screen.getByRole("button", { name: "Answer it" })).toBeTruthy();
+    expect(await screen.findByText("Needs you")).toBeTruthy();
+    const asked = within(question.closest("form") ?? screen.getByRole("log"));
+    fireEvent.change(asked.getByPlaceholderText(/Type your answer/), { target: { value: "Yes" } });
+    fireEvent.click(asked.getByRole("button", { name: "Submit" }));
     await waitFor(() => expect(document.querySelector(".ux-idea-card .ux-state")?.textContent).toMatch(/Being built|Waiting|Built/), { timeout: 20_000 });
     expect(screen.queryByText(/answered without starting it/)).toBeNull();
-    const main = await workforce.createWorkforceClient(client).ensureWorkerSession({ worker: WORKER });
+    // The reply comes live to this page, and once more when the task has ended, beside the picture, and the key is not for reading.
+    expect(await screen.findAllByText("It is being built.", {}, { timeout: 20_000 })).not.toEqual([]);
+    expect(document.body.textContent).toContain("Build the idea I chose in UX Studio, with Claude Code.");
+    expect(document.body.textContent).not.toContain("[ux-studio:");
+    const { chat } = (await read(client, one!.id))!;
     const { tasks } = (await client.view(workforce.inboxViewRef, { done: true })).value;
-    expect(tasks.filter((each) => /_d-/.test(each.goal ?? "")).map((each) => [each.ownerSessionId, each.title])).toEqual([[main.id, "Build: Search on top"]]);
+    expect(tasks.filter((each) => /_d-/.test(each.goal ?? "")).map((each) => [each.ownerSessionId, each.title])).toEqual([[chat, "Build: Search on top"]]);
     // Its work stays on a branch here: a pull request for every design tried is noise.
     await waitFor(
       async () => {
-        const board = (await client.view(codingBoardViewRef(), { sessionId: main.id })).value;
+        const board = (await client.view(codingBoardViewRef(), { sessionId: chat! })).value;
         expect(board.map((each) => each.destination)).toContainEqual({ workIn: "worktree", landOn: "local-branch", pullRequest: null });
       },
       { timeout: 20_000 },
@@ -368,7 +381,7 @@ describe("ux-studio screens", () => {
         return say("A calmer set is on its way.");
       }
       if (words(last).includes("Build that")) return answers.length === 0 ? callTool("chooseUxIdeas", { ideas: ["i1-1"] }) : say("Marked it.");
-      return say("The first one.");
+      return say(words(last).includes("Build the idea I chose") ? "On it." : "The first one.");
     };
     const model = { modelId: "scripted/designer", generate: step, generateStep: step };
     const app = await open(Object.assign(() => model, { resolveId: (id: string) => id }) as never);
@@ -432,8 +445,10 @@ describe("ux-studio screens", () => {
     await send("Build that");
     fireEvent.click(await within(screen.getByRole("log")).findByRole("button", { name: "Build it" }, { timeout: 20_000 }));
     await waitFor(async () => expect((await read(client, one!.id))!.builds).toHaveLength(1), { timeout: 10_000 });
-    // Asked for in the teammate's main conversation, as from the page.
+    // Asked for in the same conversation, as from the page.
     await waitFor(() => expect(asked.some((each) => each.words.includes("Build the idea I chose in UX Studio"))).toBe(true), { timeout: 20_000 });
+
+    expect(await within(screen.getByRole("log")).findByText("On it.", {}, { timeout: 20_000 })).toBeTruthy();
 
     // Opened again, it is the same conversation.
     cleanup();

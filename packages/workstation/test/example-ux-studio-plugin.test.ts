@@ -293,7 +293,7 @@ describe("ux-studio plugin", () => {
     };
     const set = (more: object = {}) => callTool("drawUxIdeas", { note: "Calmer", idea: "", improve: [], coder: CODER, again: false, ...more });
 
-    // In its main conversation it is about no brainstorm.
+    // In another conversation it is about no brainstorm.
     const [plain, nowhere] = await turn(main.id, set(), say("Ok."));
     expect(plain).not.toContain("Find an order faster");
     expect(nowhere).toContain("only in the conversation beside a brainstorm");
@@ -440,9 +440,9 @@ describe("ux-studio plugin", () => {
     expect(await list(app.client())).toEqual([]);
   });
 
-  it("puts its teammate among the direct reports", async () => {
+  it("keeps its teammate off the list: it is talked with beside a brainstorm", async () => {
     const app = await openPlugin(SLUG);
-    expect((await createWorkforceClient(app.client()).roster()).find((one) => one.id === WORKER)?.userSession).toBe("ongoing");
+    expect((await createWorkforceClient(app.client()).roster()).find((one) => one.id === WORKER)?.userSession).toBe("none");
   });
 
   it("adds a page and a list beside it that build", async () => {
