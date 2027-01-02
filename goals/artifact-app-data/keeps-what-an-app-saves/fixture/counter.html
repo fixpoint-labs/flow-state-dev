@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tally</title>
+</head>
+<body>
+<h1>Tally</h1>
+<button id="count" type="button">Count</button>
+<output id="tally" data-tally></output>
+<script>
+var tally = Number(localStorage.getItem("tally") || "0");
+var out = document.getElementById("tally");
+out.textContent = String(tally);
+document.getElementById("count").addEventListener("click", function () {
+  tally += 1;
+  localStorage.setItem("tally", String(tally));
+  out.textContent = String(tally);
+});
+</script>
+</body>
+</html>

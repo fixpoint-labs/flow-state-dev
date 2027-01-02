@@ -11,6 +11,8 @@
  * What is left: a browser may look up the host of an address before it refuses to go there, so
  * hostile code can still say a few letters to a server that listens. Nothing here can stop that.
  */
+import { type Data, type DataChange, LIMITS, readChanges } from "./rules";
+
 const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; form-action 'none'; base-uri 'none'; frame-src 'none'";
 /** Scripts, and forms so a form's submit handler runs; the policy still stops the form from going anywhere. Never the page's origin, windows, dialogs or downloads. */
 export const SANDBOX = "allow-scripts allow-forms";
@@ -18,27 +20,42 @@ export const SANDBOX = "allow-scripts allow-forms";
 const policy = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">`;
 const quoted = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
+/** What the page gives an app to start with: what its artifact kept, and whether its changes are kept in turn. */
+export interface Keep {
+  readonly data: Data;
+  readonly write: boolean;
+}
+/** Text as a JavaScript string that can stand inside a page's script: nothing in it ends the script or the line. */
+const literal = (text: string): string => JSON.stringify(text).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+
 /**
  * Runs before the app's own code, which shares its page: what this uses later it takes now, before
  * the code can swap it.
  *
  * - No policy covers WebRTC, so it goes, and so does any frame made inside, which would bring a
  *   fresh one, and every way to a shadow tree one could hide in.
- * - The real localStorage throws in a sandboxed frame. This one keeps what it is given until the
+ * - The real localStorage throws in a sandboxed frame. This one is filled with what the artifact kept,
+ *   and where the page keeps the app's changes it tells the page of each one and fails as a full
+ *   storage does when they would pass the limit. Anywhere else it holds what it is given until the
  *   app restarts.
  * - A sandboxed frame may not use the clipboard, so copying goes the old way, which works on a press.
  * - Pop-up questions and downloads do nothing in here, which it says instead of leaving a dead button.
  * - A link within the page would load the host's address, so it scrolls instead. A link away, or a form sent off, would replace the app with the browser's own error, so it is stopped. The user is shown where the link goes and may open it.
  * - It passes on Escape, which a frame keeps to itself, errors, and what the policy refused.
  */
-const PRELUDE = `<script>(function(){var up=parent.parent,post=up.postMessage.bind(up),str=String;
+const prelude = (keep?: Keep): string => `<script>(function(){var up=parent.parent,post=up.postMessage.bind(up),str=String;
 function tell(m){post(m,"*")}
 ["RTCPeerConnection","webkitRTCPeerConnection","RTCDataChannel","WebTransport"].forEach(function(n){try{Object.defineProperty(window,n,{value:undefined,writable:false,configurable:false})}catch(e){}});
 [Element.prototype,ShadowRoot.prototype,Document.prototype,Document].forEach(function(o){Object.getOwnPropertyNames(o).forEach(function(n){if(/^attachShadow$|^(write|writeln|open)$|unsafe/i.test(n))try{delete o[n]}catch(e){}})});
 var doc=document,run=Reflect.apply,find=Document.prototype.querySelector,drop=Element.prototype.remove;new MutationObserver(function(){for(var e;e=run(find,doc,["iframe,frame,object,embed"]);)run(drop,e,[])}).observe(doc,{childList:true,subtree:true});
-function store(){var held=new Map(),own={getItem:function(k){k=str(k);return held.has(k)?held.get(k):null},setItem:function(k,v){held.set(str(k),str(v))},removeItem:function(k){held.delete(str(k))},clear:function(){held.clear()},key:function(i){return Array.from(held.keys())[i]===undefined?null:Array.from(held.keys())[i]}};
-return new Proxy(own,{get:function(t,k){return k==="length"?held.size:k in t?t[k]:held.has(k)?held.get(k):undefined},set:function(t,k,v){held.set(str(k),str(v));return true},deleteProperty:function(t,k){held.delete(k);return true},has:function(t,k){return k in t||held.has(k)},ownKeys:function(){return Array.from(held.keys())},getOwnPropertyDescriptor:function(t,k){return held.has(k)?{value:held.get(k),enumerable:true,configurable:true,writable:true}:undefined}})}
-["localStorage","sessionStorage"].forEach(function(n){try{Object.defineProperty(window,n,{value:store(),configurable:true})}catch(e){}});
+function store(seed,limit){var held=new Map(seed),size=0;held.forEach(function(v,k){size+=k.length+v.length});
+function put(k,v){k=str(k);v=str(v);if(limit){var was=held.has(k)?k.length+held.get(k).length:0,next=size-was+k.length+v.length;if(next>limit){tell({app:"full"});throw new DOMException("The saved data of this app is full.","QuotaExceededError")}size=next;tell({app:"data",ops:[{op:"set",key:k,value:v}]})}held.set(k,v)}
+function del(k){k=str(k);if(!held.has(k))return;size-=k.length+held.get(k).length;held.delete(k);if(limit)tell({app:"data",ops:[{op:"remove",key:k}]})}
+function wipe(){held.clear();size=0;if(limit)tell({app:"data",ops:[{op:"clear"}]})}
+var own={getItem:function(k){k=str(k);return held.has(k)?held.get(k):null},setItem:put,removeItem:del,clear:wipe,key:function(i){return Array.from(held.keys())[i]===undefined?null:Array.from(held.keys())[i]}};
+return new Proxy(own,{get:function(t,k){return k==="length"?held.size:k in t?t[k]:held.has(k)?held.get(k):undefined},set:function(t,k,v){put(k,v);return true},deleteProperty:function(t,k){del(k);return true},has:function(t,k){return k in t||held.has(k)},ownKeys:function(){return Array.from(held.keys())},getOwnPropertyDescriptor:function(t,k){return held.has(k)?{value:held.get(k),enumerable:true,configurable:true,writable:true}:undefined}})}
+try{Object.defineProperty(window,"localStorage",{value:store(${keep ? `Object.entries(JSON.parse(${literal(JSON.stringify(keep.data))}))` : "[]"},${keep?.write ? LIMITS.data : 0}),configurable:true})}catch(e){}
+try{Object.defineProperty(window,"sessionStorage",{value:store([],0),configurable:true})}catch(e){}
 function copy(t){var b=doc.createElement("textarea"),was=doc.activeElement;b.value=str(t);b.style.cssText="position:fixed;opacity:0";doc.body.appendChild(b);b.select();var done=doc.execCommand("copy");b.remove();if(was&&was.focus)was.focus();return done?Promise.resolve():Promise.reject(new Error("Copying was refused."))}
 try{Object.defineProperty(navigator,"clipboard",{value:{writeText:copy},configurable:true})}catch(e){}
 ["alert","confirm","prompt"].forEach(function(n){window[n]=function(){tell({app:"cannot",what:"question"});return n==="confirm"?false:n==="prompt"?null:undefined}});
@@ -64,26 +81,32 @@ if(Real)window.Worker=function(u,o){var w=new Real(u,o);made.push(w);if(over)w.t
 later(function(){over=true;made.forEach(function(w){w.terminate()});document.getAnimations().forEach(function(a){a.pause()})},2000);
 })()</script>`;
 
-/** What stands before the app's own code in its page. */
-const before = (still: boolean) => `<!doctype html>${policy}${PRELUDE}${still ? STILL : ""}`;
+/** What stands before the app's own code in its page. The data is one line, so it moves no line of the app's own. */
+const before = (still: boolean, keep?: Keep) => `<!doctype html>${policy}${prelude(keep)}${still ? STILL : ""}`;
 /** The lines a running app's page has before the app's own first one, which its errors count too. */
 const LINES_BEFORE = before(false).split("\n").length - 1;
 
-/** The document of the outer frame, with the app inside. `still` for a picture of it. */
-export function boxed(html: string, still = false): string {
+/** The document of the outer frame, with the app inside. `still` for a picture of it. `keep` for an app whose artifact keeps what it saves. */
+export function boxed(html: string, still = false, keep?: Keep): string {
   // A doctype of the app's own after the prelude is ignored, so the page is never drawn in quirks mode.
   // A shadow tree written in the page itself is made by the browser, out of the prelude's sight, and could hide a frame.
-  const inner = `${before(still)}${html.replace(/shadowrootmode/gi, "data-shadow")}`;
+  const inner = `${before(still, keep)}${html.replace(/shadowrootmode/gi, "data-shadow")}`;
   return `<!doctype html>${policy}<style>html,body,iframe{display:block;margin:0;border:0;width:100%;height:100%;overflow:hidden}</style><iframe title="App" sandbox="${SANDBOX}" srcdoc="${quoted(inner)}"></iframe>`;
 }
 
 /** What an app's own frame said, or nothing when the message came from anywhere else. Its words are the app's: short, and never more than words. */
-export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { escape: true } | { error: string; line?: number } | { blocked: string } | { link: string } | { cannot: "question" | "download" } | undefined {
+export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { escape: true } | { error: string; line?: number } | { blocked: string } | { link: string } | { cannot: "question" | "download" } | { data: DataChange[] } | { full: true } | { refused: true } | undefined {
   const outer = frame?.contentWindow;
   // Asking a closed frame for a child it doesn't have yet throws.
   if (!outer?.length || event.source !== outer[0]) return undefined;
-  const said = event.data as { app?: unknown; text?: unknown; line?: unknown; what?: unknown } | null;
+  const said = event.data as { app?: unknown; text?: unknown; line?: unknown; what?: unknown; ops?: unknown } | null;
   if (said?.app === "escape") return { escape: true };
+  // The app can post to the page itself, so what it says is read as changes or refused, never passed on as it came.
+  if (said?.app === "data") {
+    const data = readChanges(said.ops);
+    return data === undefined ? { refused: true } : { data };
+  }
+  if (said?.app === "full") return { full: true };
   if (said?.app === "error") {
     const line = Math.floor(Number(said.line)) - LINES_BEFORE;
     return { error: String(said.text).replace(/\s+/g, " ").slice(0, 160), ...(line > 0 && Number.isSafeInteger(line) ? { line } : {}) };

@@ -1,12 +1,12 @@
 /** The plugin's data as its screens read and change it, and how they put work to Maker. */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ClientHttpError, viewRef } from "@flow-state-dev/client";
-import { errorText, useLive, useRun, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { useClient, useView } from "@flow-state-dev/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ClientHttpError, createClient, viewRef } from "@flow-state-dev/client";
+import { errorText, newId, useLive, useRun, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient, useFlowContext, useView } from "@flow-state-dev/react";
 import { createWorkforceClient, sessionTurnsViewRef, workerSessionsViewRef, type WorkforceClient } from "@flow-state-dev/workforce/browser";
 import { NO_TALK, type Talk as Commented } from "./comments";
 import type { FileContent } from "@flow-state-dev/core/items";
-import { isCoder, LIMITS, oneLine, type Artifact, type Listed, type Making, type Version } from "./rules";
+import { applyData, chunked, isCoder, LIMITS, oneLine, squash, type Artifact, type Data, type DataChange, type Listed, type Making, type Version } from "./rules";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
 const FLOW = "artifacts";
@@ -114,6 +114,129 @@ export function useContent(key: string) {
   }, [client, key, tries]);
   const own = read.key === key ? read : undefined;
   return { text: held.get(key) ?? own?.text, failed: own?.failed, retry: () => setTries((n) => n + 1) };
+}
+
+/**
+ * What the app of artifact `artifact` kept, read each time it opens: the page holds the changes it
+ * makes itself, so a read is never wanted while it runs. Nothing is read for `undefined`.
+ */
+export function useKept(artifact: string | undefined) {
+  const client = useClient();
+  const [read, setRead] = useState<{ artifact: string; data?: Data; failed?: string }>();
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (artifact === undefined) return;
+    let current = true;
+    setRead(undefined);
+    client.view(viewRef(FLOW, "data"), { artifact } as never).then(
+      ({ value }) => current && setRead({ artifact, data: (value as { data: Data }).data }),
+      (error: unknown) => current && setRead({ artifact, failed: errorText(error) }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, artifact, tries]);
+  const own = read?.artifact === artifact ? read : undefined;
+  return { data: own?.data, failed: own?.failed, retry: () => setTries((n) => n + 1) };
+}
+
+/** After a send, changes that come meanwhile wait this long, in milliseconds, and go together: the first change of a run goes at once, and a page that saves on every frame sends a few times a second. */
+const GAP = 250;
+/** The most characters one send holds when the page may be closing, where a browser lets requests that outlive it carry 64 KB between them. */
+const CLOSING = 20_000;
+/**
+ * Keeps what the app of `artifact` changes: the first change at once, then what comes while that is
+ * sent, as what it comes to; one send after another; and at once when the window is hidden or closed. `write` false for a copy to read, which keeps
+ * nothing. `start` is what the app was given. `said` hears why a send was refused. `mirror` is what the
+ * app holds now, for its next start.
+ */
+export function useKeeper(artifact: string | undefined, write: boolean, start: Data | undefined, said: (text: string) => void) {
+  const act = useAct();
+  // A page that is closing cancels a request in flight, unless it asks to be let finish: what was changed last is what the person did just before leaving.
+  const { userId, baseUrl, apiPath, fetcher } = useFlowContext();
+  const leaving = useMemo(
+    () => (userId === undefined ? undefined : createClient({ userId, baseUrl: baseUrl ?? "", ...(apiPath === undefined ? {} : { apiPath }), fetcher: (input, init) => (fetcher ?? fetch)(input, { ...init, keepalive: true }) })),
+    [userId, baseUrl, apiPath, fetcher],
+  );
+  const pending = useRef<DataChange[]>([]);
+  const busy = useRef(false);
+  const sends = useRef<Promise<unknown>>(Promise.resolve());
+  const mirror = useRef<Data>(start ?? {});
+  const tell = useRef(said);
+  useEffect(() => {
+    tell.current = said;
+  });
+  /** Send what waits. `closing`: the page may be going, so each send is one a closing page lets finish, and is not waited for. */
+  const flush = useCallback(
+    (closing = false) => {
+      const batch = squash(pending.current);
+      pending.current = [];
+      if (artifact === undefined || batch.length === 0) return sends.current;
+      if (closing && leaving !== undefined) {
+        // Such a request carries 64 KB at most between all of them, so a long run goes in small parts. What the changes come to, in any order, is the same.
+        for (const changes of chunked(batch, CLOSING)) {
+          // One too large to be let finish is refused at once, and goes the ordinary way: it may still arrive.
+          void leaving
+            .flow(FLOW)
+            .send("changeData", { artifact, changes }, { sessionId: newId(FLOW) })
+            .catch(() => act("changeData", { artifact, changes }))
+            .catch(() => undefined);
+        }
+        return sends.current;
+      }
+      for (const changes of chunked(batch)) {
+        sends.current = sends.current.then(() => act("changeData", { artifact, changes })).catch((error: unknown) => tell.current(`What the app changed was not kept: ${errorText(error)}`));
+      }
+      return sends.current;
+    },
+    [act, artifact, leaving],
+  );
+  useEffect(() => {
+    const hidden = () => {
+      if (document.visibilityState === "hidden") void flush(true);
+    };
+    const closing = () => void flush(true);
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", closing);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", closing);
+      void flush();
+    };
+  }, [flush]);
+  /** Send what waits unless a send is under way; then, after a short gap, what came meanwhile. */
+  const pump = useCallback(() => {
+    if (busy.current) return;
+    busy.current = true;
+    void flush().then(() =>
+      setTimeout(() => {
+        busy.current = false;
+        if (pending.current.length > 0) pump();
+      }, GAP),
+    );
+  }, [flush]);
+  const keep = useCallback(
+    (changes: readonly DataChange[]) => {
+      if (!write || artifact === undefined) return;
+      try {
+        mirror.current = applyData(mirror.current, changes);
+      } catch {
+        // The box has its own count, so this is a change it wouldn't have let through.
+        return;
+      }
+      pending.current.push(...changes);
+      pump();
+    },
+    [artifact, pump, write],
+  );
+  /** Forget what the app kept, here and on the server. */
+  const clear = useCallback(async () => {
+    pending.current = [];
+    await sends.current;
+    await act("clearData", { artifact });
+    mirror.current = {};
+  }, [act, artifact]);
+  return { keep, clear, mirror };
 }
 
 /** Typing may pause this long, in milliseconds, before a search goes out. */

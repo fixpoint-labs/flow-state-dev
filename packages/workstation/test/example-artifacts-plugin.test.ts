@@ -410,3 +410,109 @@ describe("artifacts plugin", () => {
     }
   });
 });
+
+/** What an app keeps: one record per artifact, for one user, kept across versions and a restart. */
+describe("artifacts plugin: what an app keeps", () => {
+  const set = (key: string, value: string) => ({ op: "set", key, value }) as const;
+  const kept = async (app: ReturnType<typeof using>, artifact: string) => (await app.view<{ data: Record<string, string> }>("data", { artifact })).data;
+  const tracker = (app: ReturnType<typeof using>) => app.save("<!doctype html><button>Log update</button><script>1</script>", { kind: "app", title: "Release tracker" });
+
+  it("keeps what an app saved over a restart, and a removed key and a clear with it", async () => {
+    let app = await openPlugin(SLUG);
+    const alice = using(app);
+    const { id } = await tracker(alice);
+    expect(await kept(alice, id!)).toEqual({});
+    expect(await alice.act("changeData", { artifact: id, changes: [set("log", '["one"]'), set("theme", "night")] })).toMatchObject({ ok: true });
+    expect(await alice.act("changeData", { artifact: id, changes: [set("log", '["one","two"]'), { op: "remove", key: "theme" }] })).toMatchObject({ ok: true });
+
+    app = await app.restart();
+    expect(await kept(using(app), id!)).toEqual({ log: '["one","two"]' });
+    expect(await using(app).act("clearData", { artifact: id })).toMatchObject({ ok: true });
+    expect(await kept(using(app), id!)).toEqual({});
+  });
+
+  it("merges two windows by key, so the later one doesn't undo the earlier", async () => {
+    const alice = using(await openPlugin(SLUG));
+    const { id } = await tracker(alice);
+    await Promise.all([alice.act("changeData", { artifact: id, changes: [set("a", "1")] }), alice.act("changeData", { artifact: id, changes: [set("b", "2")] }), alice.act("changeData", { artifact: id, changes: [set("c", "3")] })]);
+    expect(await kept(alice, id!)).toEqual({ a: "1", b: "2", c: "3" });
+  });
+
+  it("keeps it when Maker's next version, or a restore, is saved, so the entries are there in the new one", async () => {
+    const alice = using(await openPlugin(SLUG));
+    const { id } = await tracker(alice);
+    await alice.act("changeData", { artifact: id, changes: [set("log", "entry")] });
+    expect(await alice.save("<!doctype html><button>Log</button><p>new</p><script>2</script>", { artifact: id, kind: "app", note: "A column" })).toMatchObject({ ok: true, version: 2 });
+    expect(await alice.act("restore", { id, version: 1 })).toMatchObject({ ok: true, version: 3 });
+    expect(await kept(alice, id!)).toEqual({ log: "entry" });
+  });
+
+  it("keeps each artifact's data apart, even under the same key, and each user's", async () => {
+    const app = await openPlugin(SLUG);
+    const alice = using(app);
+    const [one, two] = [(await tracker(alice)).id!, (await alice.save("<!doctype html><p>Other</p><script>3</script>", { kind: "app", title: "Other" })).id!];
+    await alice.act("changeData", { artifact: one, changes: [set("log", "mine")] });
+    expect(await kept(alice, two)).toEqual({});
+    await alice.act("changeData", { artifact: two, changes: [set("log", "other")] });
+    expect(await kept(alice, one)).toEqual({ log: "mine" });
+    // Another user has no such artifact: nothing is written for it, and nothing of Alice's is read.
+    const bob = using(app, "bob");
+    expect(await bob.act("changeData", { artifact: one, changes: [set("log", "bob's")] })).toMatchObject({ ok: false, code: "gone" });
+    expect(await kept(bob, one)).toEqual({});
+    expect(await kept(alice, one)).toEqual({ log: "mine" });
+  });
+
+  it("refuses a change past the limit in words, and keeps what was saved", async () => {
+    const alice = using(await openPlugin(SLUG));
+    const { id } = await tracker(alice);
+    await alice.act("changeData", { artifact: id, changes: [set("log", "x".repeat(150_000))] });
+    const over = await alice.act("changeData", { artifact: id, changes: [set("more", "y".repeat(60_000))] });
+    expect(over).toMatchObject({ ok: false });
+    expect(over.said).toContain("200,000");
+    // Whole: one change that doesn't fit leaves the ones before it in the same message undone too.
+    expect(await alice.act("changeData", { artifact: id, changes: [set("small", "1"), set("big", "z".repeat(200_000))] })).toMatchObject({ ok: false });
+    expect(Object.keys(await kept(alice, id!))).toEqual(["log"]);
+    // Up to the limit exactly is fine, and 200,001 is not: keys and values count (3 + 199,996 + 1).
+    expect(await alice.act("changeData", { artifact: id, changes: [set("log", "x".repeat(199_996)), set("k", "")] })).toMatchObject({ ok: true });
+    // An oversized message never reaches the record at all.
+    await expect(alice.act("changeData", { artifact: id, changes: [set("big", "z".repeat(200_001))] })).rejects.toThrow();
+  });
+
+  it("gives an artifact that is gone no record, and deletes it with the artifact however it leaves", async () => {
+    const alice = using(await openPlugin(SLUG));
+    const { id } = await tracker(alice);
+    await alice.act("changeData", { artifact: id, changes: [set("log", "entry")] });
+    await alice.act("remove", { id });
+    expect(await kept(alice, id!)).toEqual({});
+    // A late write from a window that still shows it is refused, and brings nothing back.
+    expect(await alice.act("changeData", { artifact: id, changes: [set("log", "late")] })).toMatchObject({ ok: false, code: "gone" });
+    expect(await kept(alice, id!)).toEqual({});
+
+    // Joined into another: the target keeps its own, and the joined-in one's goes.
+    const first = (await tracker(alice)).id!;
+    const second = (await alice.save("<!doctype html><p>Two</p><script>4</script>", { kind: "app", title: "Two" })).id!;
+    await alice.act("changeData", { artifact: first, changes: [set("log", "target")] });
+    await alice.act("changeData", { artifact: second, changes: [set("log", "joined")] });
+    await alice.act("moveInto", { id: second, into: first });
+    expect(await kept(alice, first)).toEqual({ log: "target" });
+    expect(await kept(alice, second)).toEqual({});
+  });
+
+  it("deletes the data of the sample with the sample, whether it is cleared or replaced by a first real artifact", async () => {
+    const alice = using(await openPlugin(SLUG));
+    await alice.act("loadSample");
+    const apps = (await alice.list()).filter((one) => one.sample && one.kind === "app");
+    expect(apps.length).toBeGreaterThan(0);
+    const [sample] = apps;
+    await alice.act("changeData", { artifact: sample!.id, changes: [set("k", "v")] });
+    expect(await kept(alice, sample!.id)).toEqual({ k: "v" });
+    await alice.act("clearSample");
+    expect(await kept(alice, sample!.id)).toEqual({});
+
+    await alice.act("loadSample");
+    await alice.act("changeData", { artifact: sample!.id, changes: [set("k", "v")] });
+    await tracker(alice);
+    expect((await alice.list()).some((one) => one.sample)).toBe(false);
+    expect(await kept(alice, sample!.id)).toEqual({});
+  });
+});

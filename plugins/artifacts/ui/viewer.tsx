@@ -591,7 +591,7 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
               draft={editing}
               content={editing.content}
               newest={newest.n}
-              preview={(text) => <Drawn kinds={kinds} kind={artifact.kind} id={`preview-${artifact.id}`} content={text} title={`Preview of ${artifact.title}`} version={newest.n + 1} fill onEscape={escape} />}
+              preview={(text) => <Drawn kinds={kinds} kind={artifact.kind} id={`preview-${artifact.id}`} content={text} title={`Preview of ${artifact.title}`} version={newest.n + 1} fill onEscape={escape} keeps={{ artifact: artifact.id, write: false }} />}
               onClose={() => {
                 stopEditing();
                 toHeading();
@@ -621,7 +621,7 @@ function Opened({ bench, artifact, refresh, back, stale, onBack, onOpen, onClose
                   }}
                 />
               ) : null}
-              <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill onEscape={escape} onLink={(address) => setLink({ key: version.key, address })} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
+              <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill onEscape={escape} keeps={{ artifact: artifact.id, write: version.n === newest.n }} onLink={(address) => setLink({ key: version.key, address })} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
             </>
           )}
         </div>

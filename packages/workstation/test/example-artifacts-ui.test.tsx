@@ -123,6 +123,8 @@ describe("artifacts screens", () => {
       const { unmount } = render(over(app, <Page item={id} />));
       await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Full window" }).disabled).toBe(false));
       expect(screen.queryByRole("dialog")).toBeNull();
+      // An app starts once what it kept is read, so its box can come after the button does.
+      if (kind === "app") await waitFor(() => expect(document.querySelector("iframe")).not.toBeNull());
       const frame = document.querySelector("iframe");
       await press("Full window");
       const full = screen.getByRole<HTMLDialogElement>("dialog", { name: `My ${kind}` });
@@ -619,5 +621,130 @@ describe("artifacts screens", () => {
     render(over(app, <Tab sessionId="s-2" openPage={(...to) => void went.push(to)} />));
     await press(/Weekly update/);
     expect(went).toEqual([[SLUG, id]]);
+  });
+});
+
+describe("artifacts screens: what an app keeps", () => {
+  const APP = "<!doctype html><button>Log update</button><script>document.title='tracker'</script>";
+  const NEWER = "<!doctype html><button>Log update</button><p>with a column</p><script>document.title='tracker 2'</script>";
+  const act2 = async (app: OpenedPlugin, action: string, input: object) => (await (await app.client().flow(SLUG).send(action, input, { sessionId: `test-${Math.random()}` })).result({ pollMs: 50 })).output as { ok: boolean };
+  const kept = async (app: OpenedPlugin, artifact: string) => ((await app.client().view(viewRef(SLUG, "data"), { artifact } as never)).value as { data: Record<string, string> }).data;
+  /** The app's box as the page holds it, made to answer to the window as the page's check of who speaks needs. */
+  const frame = async () => {
+    const element = await waitFor(() => {
+      const found = document.querySelector<HTMLIFrameElement>(".af-app iframe");
+      if (!found) throw new Error("no frame yet");
+      return found;
+    });
+    const inner = {};
+    Object.defineProperty(element, "contentWindow", { value: { 0: inner, length: 1 }, configurable: true });
+    // The page listens from an effect: let it attach before anything is said to it.
+    await act(async () => undefined);
+    const say = (ops: unknown[]) => act(() => void window.dispatchEvent(new MessageEvent("message", { data: { app: "data", ops }, source: inner as never })));
+    return { element, say };
+  };
+  const hide = () => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+  };
+
+  it("starts an app on what it kept, keeps what it changes, and starts again on that, before anything was sent", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: APP, kind: "app", title: "Release tracker" });
+    await act2(app, "changeData", { artifact: id, changes: [{ op: "set", key: "log", value: '["first"]' }] });
+    render(over(app, <Page item={id} />));
+    const box = await frame();
+    // The record is in the page the app starts from, so its first read finds it.
+    expect(box.element.srcdoc).toContain("first");
+
+    await box.say([{ op: "set", key: "log", value: '["first","second"]' }]);
+    // Restart builds the page again from what the app holds, not from what it first read.
+    await press("Restart");
+    await waitFor(() => expect(document.querySelector<HTMLIFrameElement>(".af-app iframe")!.srcdoc).toContain("second"));
+    // And once it has been quiet for a moment, the server has it.
+    await waitFor(async () => expect(await kept(app, id)).toEqual({ log: '["first","second"]' }), { timeout: 5_000 });
+  });
+
+  it("keeps a change at once when the window is hidden, with no wait for quiet", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: APP, kind: "app", title: "Release tracker" });
+    render(over(app, <Page item={id} />));
+    const box = await frame();
+    await box.say([{ op: "set", key: "a", value: "1" }, { op: "set", key: "a", value: "2" }, { op: "set", key: "b", value: "x" }, { op: "remove", key: "b" }]);
+    hide();
+    await waitFor(async () => expect(await kept(app, id)).toEqual({ a: "2" }), { timeout: 3_000 });
+  });
+
+  it("keeps nothing from an older version, a comparison or a draft, and says so", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: APP, kind: "app", title: "Release tracker" });
+    await saved(app, { content: NEWER, kind: "app", artifact: id });
+    await act2(app, "changeData", { artifact: id, changes: [{ op: "set", key: "log", value: "kept" }] });
+    render(over(app, <Page item={id} />));
+    let box = await frame();
+    // The newest version keeps, and does not say it doesn't.
+    expect(screen.queryByText("Changes here aren’t saved.")).toBeNull();
+
+    fireEvent.change(await screen.findByRole("combobox", { name: "Version" }), { target: { value: "1" } });
+    expect(await screen.findByText("Changes here aren’t saved.")).toBeTruthy();
+    // It starts on the same data, to read.
+    await waitFor(() => expect(document.querySelector<HTMLIFrameElement>(".af-app iframe")!.srcdoc).toContain("kept"));
+    box = await frame();
+    await box.say([{ op: "set", key: "log", value: "overwritten by an old version" }]);
+    hide();
+    await new Promise((done) => setTimeout(done, 800));
+    expect(await kept(app, id)).toEqual({ log: "kept" });
+
+    await press("Compare");
+    await waitFor(() => expect(document.querySelectorAll(".af-app iframe").length).toBeGreaterThan(0));
+    for (const element of document.querySelectorAll<HTMLIFrameElement>(".af-app iframe")) {
+      expect(element.srcdoc).toContain("kept");
+      // A box that keeps holds the limit in its storage; these hold none.
+      expect(element.srcdoc).not.toContain(",200000)");
+    }
+  });
+
+  it("forgets what the app saved on Start fresh, after asking, and leaves the versions", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: APP, kind: "app", title: "Release tracker" });
+    await act2(app, "changeData", { artifact: id, changes: [{ op: "set", key: "log", value: "kept" }] });
+    render(over(app, <Page item={id} />));
+    await frame();
+    await press("Start fresh");
+    // Asked first: pressing Keep it changes nothing.
+    await press("Keep it");
+    expect(await kept(app, id)).toEqual({ log: "kept" });
+    await press("Start fresh");
+    await press("Start fresh");
+    await waitFor(async () => expect(await kept(app, id)).toEqual({}));
+    await waitFor(() => expect(document.querySelector<HTMLIFrameElement>(".af-app iframe")!.srcdoc).not.toContain("kept"));
+    expect(((await app.client().view(viewRef(SLUG, "one"), { id } as never)).value as { artifact: { versions: unknown[] } }).artifact.versions).toHaveLength(1);
+  });
+
+  it("says when an app sends what isn't changes, and keeps nothing of it", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: APP, kind: "app", title: "Release tracker" });
+    render(over(app, <Page item={id} />));
+    const box = await frame();
+    await box.say([{ op: "explode", key: "a" }]);
+    expect(await screen.findByText(/could not be kept/)).toBeTruthy();
+    hide();
+    await new Promise((done) => setTimeout(done, 500));
+    expect(await kept(app, id)).toEqual({});
+  });
+
+  it("says when an app's saved data is full, and keeps what it had", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: APP, kind: "app", title: "Release tracker" });
+    await act2(app, "changeData", { artifact: id, changes: [{ op: "set", key: "log", value: "kept" }] });
+    render(over(app, <Page item={id} />));
+    const box = await frame();
+    // Said again until it is heard, so a slow machine can't make this a race with the page's listener.
+    await waitFor(() => {
+      window.dispatchEvent(new MessageEvent("message", { data: { app: "full" }, source: (box.element.contentWindow as unknown as Record<number, object>)[0] as never }));
+      expect(screen.getByText(/saved data is full/)).toBeTruthy();
+    });
+    expect(await kept(app, id)).toEqual({ log: "kept" });
   });
 });

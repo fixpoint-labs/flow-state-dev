@@ -81,7 +81,7 @@ export interface Listed {
 }
 
 /** The most artifacts a user keeps, the conversations that may wait for something new, the newest versions kept of each, and lengths in characters. */
-export const LIMITS = { artifacts: 300, making: 20, versions: 30, title: 120, note: 200, content: 200_000 } as const;
+export const LIMITS = { artifacts: 300, making: 20, versions: 30, title: 120, note: 200, content: 200_000, data: 200_000 } as const;
 
 /** Why a change was refused, in words for the user or a teammate. `gone`: what it was about was deleted. */
 export class Refused extends Error {
@@ -192,6 +192,88 @@ export function dropped(before: Library, after: Library): string[] {
   return before.artifacts.flatMap((one) => one.versions.map((version) => version.key)).filter((key) => !held.has(key));
 }
 
+/** The ids of the artifacts of `before` that `after` no longer has: what they kept beside their versions goes with them. */
+export function gone(before: Library, after: Library): string[] {
+  const held = new Set(after.artifacts.map((one) => one.id));
+  return before.artifacts.map((one) => one.id).filter((id) => !held.has(id));
+}
+
+// --- What an app keeps: the text its localStorage holds, one record per artifact.
+
+/** What an app saved: key and value, both text. */
+export type Data = Readonly<Record<string, string>>;
+/** One change an app made to its storage. */
+export type DataChange = { readonly op: "set"; readonly key: string; readonly value: string } | { readonly op: "remove"; readonly key: string } | { readonly op: "clear" };
+
+/** The length of `data` as the limit counts it: every key and every value, in characters. */
+export const sizeOf = (data: Data): number => Object.entries(data).reduce((sum, [key, value]) => sum + key.length + value.length, 0);
+
+/** `data` with `changes` made in order. A result past the limit is refused, and nothing is changed. */
+export function applyData(data: Data, changes: readonly DataChange[]): Data {
+  // A map, not an object: a key called `__proto__` is a key like any other.
+  const next = new Map(Object.entries(data));
+  for (const change of changes) {
+    if (change.op === "clear") next.clear();
+    else if (change.op === "remove") next.delete(change.key);
+    else next.set(change.key, change.value);
+  }
+  const result = Object.fromEntries(next);
+  if (sizeOf(result) > LIMITS.data) throw new Refused(`This app's saved data would be ${sizeOf(result).toLocaleString("en")} characters, and an app keeps ${LIMITS.data.toLocaleString("en")} at most. What it saved so far is kept.`);
+  return result;
+}
+
+/** `changes` with what the later ones undo left out, so a long run of presses is sent as what it comes to. */
+export function squash(changes: readonly DataChange[]): DataChange[] {
+  const out: DataChange[] = [];
+  for (const change of changes) {
+    if (change.op === "clear") out.length = 0;
+    else {
+      const at = out.findIndex((one) => one.op !== "clear" && one.key === change.key);
+      if (at >= 0) out.splice(at, 1);
+    }
+    out.push(change);
+  }
+  return out;
+}
+
+/** `changes` in runs that each fit one send: no more than a message holds, and no more than `most` characters. */
+export function chunked(changes: readonly DataChange[], most: number = LIMITS.data): DataChange[][] {
+  const runs: DataChange[][] = [];
+  let size = 0;
+  for (const change of changes) {
+    const weight = change.op === "set" ? change.key.length + change.value.length : change.op === "remove" ? change.key.length : 0;
+    const last = runs.at(-1);
+    if (last === undefined || last.length >= MOST_CHANGES || size + weight > most) {
+      runs.push([change]);
+      size = weight;
+    } else {
+      last.push(change);
+      size += weight;
+    }
+  }
+  return runs;
+}
+
+/** The most changes one message holds. */
+export const MOST_CHANGES = 500;
+/**
+ * `said` as changes, or nothing when it is not a list of them that fits. It comes from the app, which
+ * can say anything, so it is read piece by piece and never trusted to be what it looks like.
+ */
+export function readChanges(said: unknown): DataChange[] | undefined {
+  if (!Array.isArray(said) || said.length > MOST_CHANGES) return undefined;
+  const out: DataChange[] = [];
+  for (const one of said as unknown[]) {
+    if (typeof one !== "object" || one === null) return undefined;
+    const { op, key, value } = one as { op?: unknown; key?: unknown; value?: unknown };
+    if (op === "clear") out.push({ op });
+    else if (op === "remove" && typeof key === "string" && key.length <= LIMITS.data) out.push({ op, key });
+    else if (op === "set" && typeof key === "string" && typeof value === "string" && key.length + value.length <= LIMITS.data) out.push({ op, key, value });
+    else return undefined;
+  }
+  return out;
+}
+
 /** What the server, a teammate and the list need to know of a kind. How it is drawn is its component's. */
 export interface KindFacts {
   readonly id: string;
@@ -221,7 +303,7 @@ export const BUILT_IN: readonly KindFacts[] = [
     extension: "html",
     mime: "text/html",
     about:
-      "One complete HTML page with its own <style> and <script>: a calculator, a form, a checklist, a small game. It runs in a closed box, so nothing from the web loads: no libraries, fonts, images by address or requests. Draw with CSS, SVG or canvas. It must work from 360 pixels wide up, set all its own colours, use real buttons and labels, and every control must do its job. To copy, call navigator.clipboard.writeText on a press. alert, confirm, prompt and downloads don't work: ask and answer in the page. localStorage works but is forgotten when the page reloads.",
+      "One complete HTML page with its own <style> and <script>: a calculator, a form, a checklist, a small game. It runs in a closed box, so nothing from the web loads: no libraries, fonts, images by address or requests. Draw with CSS, SVG or canvas. It must work from 360 pixels wide up, set all its own colours, use real buttons and labels, and every control must do its job. To copy, call navigator.clipboard.writeText on a press. alert, confirm, prompt and downloads don't work: ask and answer in the page. localStorage is kept for this artifact, as text, up to 200,000 characters of keys and values, and a new version opens onto what an older one saved: read it defensively and keep old key names working.",
   },
   {
     id: "design",
