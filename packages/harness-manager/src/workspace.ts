@@ -357,10 +357,11 @@ function issuePhaseSegment(location: RunLocation): string {
   return harnessTaskId(location.issue, location.phase);
 }
 
-/** This run's checkout directory, as an absolute path. */
+/**
+ * This run's checkout directory. Pass an absolute `root`: nothing here checks it, and the path is
+ * used from two working directories, the dispatcher's and the source repository's.
+ */
 export function checkoutPathFor(root: string, location: RunLocation): string {
-  // Absolute, because the path is used from two working directories: the
-  // dispatcher's and the source repository's.
   return resolve(root, ...placeFor(location));
 }
 

@@ -351,10 +351,11 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    */
   cancel(id: string, reason?: string, options?: CancelOptions): Promise<TaskWriteOutcome>;
   /**
-   * Remove a row stored under a status this board doesn't know, with its holds and wait slot; every
-   * other write refuses such a row `unknown-status`. No ending, notice, cascade or `task-change`
-   * follows, and tasks that name it as a dependency or parent stay as they are. Declines
-   * `disallowed` for a row whose status the board knows: cancel that one. Optional.
+   * Remove a row stored under a status this board doesn't know, with its holds and wait slot. Every
+   * status, claim, settings and hold write refuses such a row `unknown-status`, and no claim takes
+   * it. No ending, notice, cascade or `task-change` follows, and tasks that name it as a dependency
+   * or parent stay as they are. Declines `disallowed` for a row whose status the board knows:
+   * cancel that one. Optional.
    */
   discard?(id: string): Promise<TaskWriteOutcome>;
   /**
@@ -363,8 +364,9 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * {@link TaskTransitionOptions.adoptLapsedLease}. Throws on a non-finite `leaseUntil` or a missing
    * ticket.
    *
-   * If you implement this, your `claim()` must also take back expired rows, and every
-   * ticket-fenced write must refuse a lapsed claimant, or nothing is ever recovered.
+   * If you implement this, your `claim()` must also take back expired rows (fenced on the
+   * attempt, settling a row whose abandonment allowance is spent), and every ticket-fenced write
+   * must refuse a lapsed claimant, or nothing is ever recovered.
    */
   renewLease(
     id: string,
@@ -407,9 +409,12 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * - `on` set: the row keeps its claim and drops its lease. `suspended` and `children` leave it
    *   `waiting` on that hold; `steer` leaves it `queued` for the turn it owes. `options.answer` is
    *   kept as the output unless a checkpoint was reported.
-   * - `null`: the row is `running` again, leased to `options.leaseUntil` (required).
+   * - `null`: the row is `running` again, leased to `options.leaseUntil` (required). Taking up an
+   *   owed turn advances the row's `turn`: update `claim.turn`, or later writes decline `lost-claim`.
    *
-   * Fenced like {@link linkRun}. Publishes `parked` only when the status moves. Optional.
+   * Fenced like {@link linkRun}, which doesn't stop two requests holding one ticket from both
+   * taking the turn up: the caller runs a task's requests one at a time, as a task session does.
+   * Publishes `parked` only when the status moves. Optional.
    */
   parkTurn?(
     id: string,

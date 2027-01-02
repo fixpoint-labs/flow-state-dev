@@ -99,9 +99,10 @@ async function takeFor(
 }
 
 /**
- * Take an owed notice in the running request, as `onTaskSettled` does before its block runs. The
- * copy queued for `onTaskSettled` then runs nothing, unless this request ends without clearing the
- * notice. The caller handles the notice and clears it ({@link clearNotice}).
+ * Take an owed notice in the running request, as `onTaskSettled` does before its block runs, but
+ * without turning it away for `defer` or while the filing request is running. The copy queued for
+ * `onTaskSettled` then runs nothing, unless this request ends without clearing the notice. The
+ * caller handles the notice and clears it ({@link clearNotice}).
  *
  * On a custom board ref with no `takeNotice`, nothing records the take, so the queued copy can run
  * beside this request.

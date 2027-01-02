@@ -53,7 +53,8 @@ export function beginTaskWrite(task: Task | undefined): TaskWriteToken {
  * Did the write this token was minted for commit a change to `task`?
  *
  * - `true`: it committed.
- * - `false`: it changed nothing on this task (never landed, or a no-op).
+ * - `false`: it changed nothing on this task (never landed, or a no-op). That alone doesn't make an
+ *   error safe to swallow: a store that failed before committing reads the same.
  * - `undefined`: cannot tell. Don't treat it as `false`.
  *
  * The order of the checks matters: a receipt proves the write landed, and the revision checks
