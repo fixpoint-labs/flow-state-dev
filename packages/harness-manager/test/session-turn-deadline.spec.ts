@@ -46,6 +46,8 @@ function host(options: {
   finishes?: boolean;
   /** The stub's script, in place of one wedged step. */
   steps?: { count: number; everyMs: number };
+  /** What the harness says before it wedges, through the session's `onActivity` feed. */
+  says?: string;
 }) {
   const dir = mkdtempSync(join(tmpdir(), "harness-session-deadline-"));
   dirs.push(dir);
@@ -61,7 +63,14 @@ function host(options: {
   const flow = harnessSessionFlow({
     kind: KIND,
     workspace: { provision: async () => cwd, locate: () => cwd, branch: () => null },
-    agent: (feeds: HarnessFeeds) => stub.slot(feeds as never) as HarnessBlock,
+    agent: (feeds: HarnessFeeds) =>
+      stub.slot({
+        ...feeds,
+        onSession: async (session: string, ctx: Parameters<HarnessFeeds["onSession"]>[1]) => {
+          await feeds.onSession(session, ctx);
+          if (options.says !== undefined) feeds.onActivity?.({ kind: "message", text: options.says }, ctx);
+        },
+      } as never) as HarnessBlock,
     harnessLabel: "the stub harness",
     ...(options.turnTimeoutMs === undefined ? {} : { turnTimeoutMs: options.turnTimeoutMs }),
     ...(options.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: options.idleTimeoutMs }),
@@ -280,6 +289,19 @@ describe("a harness session turn's deadline", () => {
       expect(vi.getTimerCount()).toBe(before);
     } finally {
       vi.useRealTimers();
+      await h.dispose();
+    }
+  }, 20_000);
+
+  // FIX-3569.
+  it("ends a turn stopped for silence with what its harness last said", async () => {
+    const h = host({ idleTimeoutMs: 300, says: "Polling CI in the background." });
+    try {
+      const { result, record } = await h.turn("s-said", "do the thing");
+      const words = "No output from the stub harness for less than a second; stopped. It last said: Polling CI in the background.";
+      expect(result.error?.message).toBe(words);
+      expect(record?.error).toBe(words);
+    } finally {
       await h.dispose();
     }
   }, 20_000);

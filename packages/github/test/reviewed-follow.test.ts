@@ -245,6 +245,31 @@ describe("CI on the run's pull request", () => {
   });
 });
 
+// FIX-3569.
+// A coding run is told not to wait on CI only when its follower says a failed check wakes its task.
+describe("which follow says a failed check wakes the run's task", () => {
+  it("the trusted reviewers' follow, which delivers one", () => {
+    expect(reviewersOf(SETTING).follow(github)({} as never).wakesOnFailedCheck).toBe(true);
+  });
+
+  it("not a plain follow, whose sender screen drops a github-actions check the service doesn't trust", async () => {
+    const plain = () => followPullRequest({ providers: [github] });
+    expect(plain().wakesOnFailedCheck).toBeUndefined();
+    const host = bootSubscriptionsHost({ follower: plain });
+    try {
+      const run = await host.follower("alice");
+      await host.act("alice", run, "respond", { message: "opened it [follow-pr:412]" }, "follower");
+      const red = checkRun("failure");
+      await host.route(red.event);
+      expect((await host.heard(run)).join("\n")).not.toContain(`Check ${red.name}`);
+      // The follow is live: a project member is heard on it.
+      expect(await hears(host, run, comment("bob", "member"))).toBe(true);
+    } finally {
+      await host.dispose();
+    }
+  });
+});
+
 const hears = async (host: Host, session: string, said: ReturnType<typeof comment>) => {
   await host.route(said.event);
   return (await host.heard(session)).some((m) => m.includes(said.text));
