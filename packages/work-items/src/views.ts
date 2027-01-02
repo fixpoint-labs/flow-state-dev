@@ -160,11 +160,15 @@ export function listViews(types: WorkItemTypes) {
         });
         return links.length === 0 ? [] : [{ task, session, links }];
       });
-      const titles = new Map<string, string | null>();
-      for (const id of new Set(linked.flatMap(({ links }) => links.map((link) => link.id)))) {
-        const record = await savedRecord(ctx, refOfId(id));
-        titles.set(id, record === undefined ? null : titleOf(record));
-      }
+      const ids = [...new Set(linked.flatMap(({ links }) => links.map((link) => link.id)))];
+      const titles = new Map(
+        await Promise.all(
+          ids.map(async (id) => {
+            const record = await savedRecord(ctx, refOfId(id));
+            return [id, record === undefined ? null : titleOf(record)] as const;
+          }),
+        ),
+      );
       return linked.map(({ task, session, links }) => ({ task: task.id, session, title: task.title ?? task.goal, status: task.status, items: links.map(({ id, link }) => ({ ...refOfId(id), link, title: titles.get(id) ?? null })) }));
     },
   });

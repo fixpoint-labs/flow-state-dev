@@ -34,9 +34,12 @@ export const typeLabel = (type: string): string => capital(type.replaceAll("-", 
 /** A milestone's name as the page says it. */
 export const milestoneLabel = (name: string): string => capital(name.replaceAll("-", " "));
 
+/** The number its source gives an item, such as a pull request's, when its key ends in one. */
+export const numberOfItem = (key: string): string | undefined => /[#/](\d+)$/.exec(key)?.[1];
+
 /** What an item is called: its title, behind its number when its source gives it one. */
 export function titleOfItem({ key, title }: Pick<WorkItem, "key" | "title">): string {
-  const number = /[#/](\d+)$/.exec(key)?.[1];
+  const number = numberOfItem(key);
   return [number === undefined ? undefined : `#${number}`, title ?? (number === undefined ? key : key.slice(0, -number.length - 1))].filter(Boolean).join(" ");
 }
 

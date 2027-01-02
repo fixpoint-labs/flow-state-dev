@@ -16,7 +16,7 @@ import { useTeam } from "../../../plugin-ui/data";
 import { useAppClient } from "../../app";
 import { displayName } from "../../lib/roster";
 import { age, useNow } from "../../lib/use-watch";
-import { holderWords, isOpenItem, itemIdOf, milestoneLabel, nameOfItem, refOf, statusWord, titleOfItem, typeLabel, useItemActions, useItemTasks, useWorkList, WORK_PAGE } from "../../lib/work-items";
+import { holderWords, isOpenItem, itemIdOf, milestoneLabel, nameOfItem, numberOfItem, refOf, statusWord, titleOfItem, typeLabel, useItemActions, useItemTasks, useWorkList, WORK_PAGE } from "../../lib/work-items";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
@@ -78,7 +78,7 @@ function Item({ item, list, type, openPage, openTask }: { item: WorkItem; list: 
         {item.goal === null ? <p className="text-sm text-text-3">None yet.</p> : <MarkdownText compact text={item.goal.text} />}
       </Editable>
       {item.question === null || !isOpenItem(item) ? null : (
-        <Waiting title={mine ? "Waits for you" : "A question"} dot={mine}>
+        <Waiting title={mine && item.holder !== null ? "Waits for you" : "A question"} dot={mine && item.holder !== null}>
           <ItemQuestion item={item} me={me} />
         </Waiting>
       )}
@@ -304,7 +304,7 @@ function Top({ item, type, me }: { item: WorkItem; type: ItemType | undefined; m
 /** What GitHub says of a pull request: the panel a task's sheet has. */
 function OnGitHub({ item }: { item: WorkItem<PullRequestFacts> }) {
   const { looks, look } = usePullRequestLooks();
-  const number = Number(/#(\d+)$/.exec(item.key)?.[1]);
+  const number = Number(numberOfItem(item.key));
   if (item.facts === null || Number.isNaN(number)) return null;
   return <PullRequestPanel pr={{ number, url: item.facts.url }} looks={looks} look={look} />;
 }

@@ -113,6 +113,19 @@ describe("an item's page", () => {
     expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
     expect(screen.queryByText("Exports open in Excel.")).toBeNull();
   });
+
+  it("says what GitHub has of a pull request, whose key ends in its number", async () => {
+    const key = "github.com/acme/app/7";
+    const pull = item({ type: "pull-request", key, title: null, facts: { title: "Bump", state: "open", url: "https://github.com/acme/app/pull/7", checks: "red", reviews: { said: "none", by: [] } } } as never);
+    draw(<WorkPage item={`pull-request:${encodeURIComponent(key)}`} {...links} />, { records: { [key]: pull }, work: { list: { types: TYPES } } });
+    expect((await screen.findByRole("region", { name: "Pull request #7" }, POPUP_READ)).textContent).toContain("GitHub checks");
+  });
+
+  it("keeps a stopped one's question, and doesn't say it waits for you, as the list doesn't", async () => {
+    await open(item({ question: question(), holder: null }));
+    expect(screen.getByRole("button", { name: "Semicolon" })).toBeTruthy();
+    expect(screen.queryByText("Waits for you")).toBeNull();
+  });
 });
 
 describe("a card in the lead's chat", () => {
