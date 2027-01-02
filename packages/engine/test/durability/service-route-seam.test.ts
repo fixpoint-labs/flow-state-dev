@@ -15,7 +15,8 @@
  * output's, and never the publishing block's.
  */
 import { describe, expect, it, vi } from "vitest";
-import { defineFlow, handler, markDispatcher } from "@flow-state-dev/core";
+import { defineFlow, handler } from "@flow-state-dev/core";
+import { markDispatcher } from "@flow-state-dev/core/types";
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import type { DispatchOutcome } from "@flow-state-dev/core/types";
 import { z } from "zod";

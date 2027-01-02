@@ -22,7 +22,8 @@
  */
 import { describe, it, expect } from "vitest";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
-import { bindTaskDispatcher, defineFlow, dispatcher, generator, handler } from "@flow-state-dev/core";
+import { defineFlow, dispatcher, generator, handler } from "@flow-state-dev/core";
+import { bindTaskDispatcher } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { runAction } from "../../src";
 import { createInMemoryStores } from "../../src/host";

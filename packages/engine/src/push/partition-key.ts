@@ -30,7 +30,7 @@
  */
 import { createHmac } from "node:crypto";
 import { assertSecret } from "../transports/auth/assert-secret";
-import type { ViewHearing } from "@flow-state-dev/core";
+import type { ViewHearing } from "@flow-state-dev/core/types";
 
 /** Separates this digest from every other the secret signs (push tickets sign base64url JSON). */
 const DOMAIN = "fsd-board-partition\u0000";

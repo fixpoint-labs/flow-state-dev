@@ -84,7 +84,7 @@ import type {
   TaskAddress
 } from "@flow-state-dev/core/internal";
 import type { RequestRecord, SessionRecord, StoreRegistry } from "../stores/types";
-import { resolveEntry } from "@flow-state-dev/core";
+import { resolveEntry } from "@flow-state-dev/core/internal";
 import type { DispatchStamp } from "../execution/dispatch-metadata";
 import type { RuntimeConfig } from "../runtime-config";
 import {

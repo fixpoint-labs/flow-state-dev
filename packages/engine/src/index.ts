@@ -35,7 +35,6 @@ export { createFlowRegistry } from "./registry";
 export {
   createFlowApiRouter,
   createInProcessFetch,
-  decodePathSegments,
   disposeFlowApiRouter
 } from "./routes";
 export {

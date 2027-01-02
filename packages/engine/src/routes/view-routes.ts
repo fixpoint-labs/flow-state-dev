@@ -23,7 +23,7 @@
  * behind it, and a view can't make one.
  */
 import { NOTICE_MAX_IDS } from "@flow-state-dev/core/internal";
-import type { ViewChange } from "@flow-state-dev/core";
+import type { ViewChange } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
 import type { StoreRegistry } from "../stores/types";
 import type { InboundTransportHost } from "../transports/types";

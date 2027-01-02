@@ -2,12 +2,8 @@
  * Flow-level hook for session browsing, creation, and auto-creation.
  */
 import { useCallback, useEffect, useState } from "react";
-import {
-  sessionQueryFor,
-  type FlowListEntry,
-  type SessionDetail,
-  type SessionSummary
-} from "@flow-state-dev/client";
+import { type FlowListEntry, type SessionDetail, type SessionSummary } from "@flow-state-dev/client";
+import { sessionQueryFor } from "@flow-state-dev/client/internal";
 import { useFlowContext } from "../context/FlowContext";
 import { useClient } from "../internal/useClient";
 

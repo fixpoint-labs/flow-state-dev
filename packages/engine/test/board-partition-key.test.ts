@@ -12,7 +12,8 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineFlow, defineResourceCollection, defineView, handler, topic, type ViewHearing } from "@flow-state-dev/core";
+import { defineFlow, defineResourceCollection, defineView, handler, topic } from "@flow-state-dev/core";
+import { type ViewHearing } from "@flow-state-dev/core/types";
 import { publishBoardInsert, recordBoardRead, type PushMintAnswer, type PushServerFrame } from "@flow-state-dev/core/internal";
 import type { WireNotice } from "@flow-state-dev/contracts";
 import { hearsNotice } from "@flow-state-dev/contracts/types/view-hearing";

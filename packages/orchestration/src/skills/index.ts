@@ -103,14 +103,6 @@ export {
   type SkillEvaluatorOptions,
   type SkillQuestions,
 } from "./skill-evaluator";
-// Public runtime shapes mirroring the SkillActivationSource / MatchedSkill
-// types in @flow-state-dev/core. Useful for consumers writing their own
-// apply handlers or inspecting `activeSkills` entries from clientData.
-export {
-  skillActivationSourceSchema,
-  matchedSkillSchema,
-} from "./skill-activation-types";
-
 export { skillsFromFiles } from "./read-directory";
 
 // Re-export the canonical types from core.

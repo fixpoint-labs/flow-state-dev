@@ -12,7 +12,8 @@ import type {
   InternalBlockContext,
   WaitDeadlines
 } from "@flow-state-dev/core/internal";
-import type { TracingLevel, ViewRunContext } from "@flow-state-dev/core";
+import type { TracingLevel } from "@flow-state-dev/core";
+import type { ViewRunContext } from "@flow-state-dev/core/types";
 import type { RuntimeLogger } from "../execution/logging";
 import type { StoreRegistry } from "../stores/types";
 import type { ErrorCaptureBlockInfo, ErrorCaptureHandler } from "../errors/error-capture";

@@ -11,6 +11,7 @@
 import { describe, expect, it } from "vitest";
 import * as core from "@flow-state-dev/core/harness";
 import * as sdk from "../../src/sdk";
+import { claudeCodeWorkRecorderResources } from "../../src/sdk/work-collections";
 import { createClaudeCodeWorkRecorder, type UpsertableCollection } from "../../src/sdk/work-recorder";
 import type { TranslatedEvent } from "../../src/sdk/types";
 
@@ -22,8 +23,8 @@ describe("the plan record, in Claude Code", () => {
   });
 
   it("is declared, with its list marker, wherever recordWork declares its records", () => {
-    expect(sdk.claudeCodeWorkRecorderResources[core.OBSERVED_PLAN]).toBe(core.observedPlanCollection);
-    expect(sdk.claudeCodeWorkRecorderResources[core.OBSERVED_PLAN_LIST]).toBe(core.observedPlanListCollection);
+    expect(claudeCodeWorkRecorderResources[core.OBSERVED_PLAN]).toBe(core.observedPlanCollection);
+    expect(claudeCodeWorkRecorderResources[core.OBSERVED_PLAN_LIST]).toBe(core.observedPlanListCollection);
   });
 });
 

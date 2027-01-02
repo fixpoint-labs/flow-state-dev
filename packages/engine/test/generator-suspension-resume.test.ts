@@ -12,7 +12,8 @@
  * These mirror `suspension-resume.test.ts`'s `resolve(...)` continuation
  * pattern with a generator flow whose tool suspends.
  */
-import { collapseToCanonicalLog, defineFlow, generator, handler, sequencer } from "@flow-state-dev/core";
+import { defineFlow, generator, handler, sequencer } from "@flow-state-dev/core";
+import { collapseToCanonicalLog } from "@flow-state-dev/core/items";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type {
   GeneratorModel,

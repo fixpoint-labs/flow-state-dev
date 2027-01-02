@@ -20,7 +20,9 @@ import { deliveryOriginMetadata, readDeliveryOrigin, withoutDeliveryOrigin } fro
 import { isFrameworkStampedSource } from "./transport-sources";
 import { hasResumeMetadata, stripResumeMetadata } from "./resume-metadata";
 import { RESUME_ACTION_STATUS, addressEntries } from "@flow-state-dev/core/types";
-import { SuspensionError, resolveEntry as resolveTypedEntry, taskBindingOf } from "@flow-state-dev/core";
+import { SuspensionError } from "@flow-state-dev/core";
+import { resolveEntry as resolveTypedEntry } from "@flow-state-dev/core/internal";
+import { taskBindingOf } from "@flow-state-dev/core/types";
 import {
   buildReplayLog,
   REQUEST_SPEND_SEAM,

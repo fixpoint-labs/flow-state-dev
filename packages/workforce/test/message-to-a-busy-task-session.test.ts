@@ -16,7 +16,8 @@
  * message's turn calls `reportProgress`, built as Workforce builds it.
  */
 import { describe, expect, it } from "vitest";
-import { defineFlow, handler, markDispatcher } from "@flow-state-dev/core";
+import { defineFlow, handler } from "@flow-state-dev/core";
+import { markDispatcher } from "@flow-state-dev/core/types";
 import { type BlockContext } from "@flow-state-dev/core/types";
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { createReportProgress } from "@flow-state-dev/orchestration";

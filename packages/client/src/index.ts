@@ -54,7 +54,6 @@ export {
 export { topic } from "@flow-state-dev/contracts";
 export type { ChangeKind, PushCapability, TopicOptions, WireNotice, WireTopic } from "@flow-state-dev/contracts";
 
-export { sessionQueryFor } from "./session-client/session-query";
 export { interruptedBySession, type InterruptedBySessionOptions } from "./interrupted-by-session";
 export type { SessionConnectionStatus } from "./session-client/follow-session";
 export {
@@ -105,7 +104,6 @@ export {
 export {
   readEveryCollectionPage,
   CollectionReadStoppedError,
-  COLLECTION_READ_MAX_PAGES,
   type CollectionReadStopReason,
   type ReadEveryCollectionPageOptions
 } from "./resource-client/read-every-page";

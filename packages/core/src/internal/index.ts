@@ -202,6 +202,12 @@ export { runRecordingModelResult } from "../blocks/internal/record-model-result"
 /** The in-memory tool-result cache store a task board binds for its run. */
 export { createInMemoryToolCacheStore } from "../blocks/tool-cache";
 export { firedRecordKey, isFiveFieldCron, latestScheduledTime, nextScheduledTime } from "../types/schedules";
+/** The one place a flow's entry is looked up by its coordinate, for the engine's routes and dispatch. */
+export { resolveEntry, type EntryCoordinate, type EntryMaps } from "../flow";
+
+/** Whether a module-level key is seen for the first time in this process. */
+export { firstInProcess } from "../helpers/once-per-process";
+
 /** A once-per-process warning that, unlike `warnOnceDev`, still prints in production. */
 export { warnOnce } from "../helpers/deprecation";
 
