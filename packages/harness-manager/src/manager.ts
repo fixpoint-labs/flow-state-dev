@@ -825,8 +825,6 @@ const managerStateSchema = z.object({
   baseBranch: z.string().nullable().default(null),
   /** The commit the checkout was on when this attempt provisioned it: where this round's commits start. */
   roundStart: z.string().nullable().default(null),
-  /** When this attempt provisioned it: a pull request merged before then wasn't merged by this round's run. */
-  roundStartedAt: z.number().nullable().default(null),
   /** The run was first provisioned as kept files alone, read off its run record with them. */
   filesOnly: z.boolean().nullable().default(null),
   /** The place this attempt was provisioned into, as the host described it: what a save hands back. */
@@ -2051,6 +2049,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const sameChain = recorded !== undefined && recorded.chainRoot === chainRoot;
       const landedPullRequests = sameTask || sameChain ? (recorded.landedPullRequests ?? []) : [];
       const landedCommit = sameTask || sameChain ? recorded.landedCommit : null;
+      // A question's answer and a retry go on with work nobody settled, so they keep where it began.
+      const unsettled =
+        (sameTask || sameChain) && recorded.outcome !== "succeeded" && recorded.unsettled !== null ? recorded.unsettled : { at: Date.now(), start: null };
       await fenced(
         openRunRecord(
           ctx,
@@ -2063,6 +2064,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             runKey,
             landedPullRequests,
             landedCommit,
+            unsettled,
             pullRequest,
             ...(requestIds !== undefined ? { requestIds } : {}),
             // Written on every attempt: a follow-up that names a model runs its chain's settings with that model.
@@ -2279,12 +2281,17 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // collection ref is bound to the context that resolved it.
       const place = await provisionRunPlace(ctx);
       // Where this round's commits start: read before the agent runs, so none of its commits are behind it.
-      await ctx.sequencer!.patchState({ place, goesOn: true, roundStart: place.repo === undefined ? null : await headCommit(place.cwd), roundStartedAt: Date.now() });
+      const roundStart = place.repo === undefined ? null : await headCommit(place.cwd);
+      await ctx.sequencer!.patchState({ place, goesOn: true, roundStart });
       // Where the checkout's git lives, for a later talk turn. Written once.
       if (place.repo !== undefined) {
         const identity = identityOf(ctx, ctx.sequencer?.state);
-        if ((await readRunRecord(ctx, identity.topic))?.repository !== place.repo.clone) {
+        const record = await readRunRecord(ctx, identity.topic);
+        if (record?.repository !== place.repo.clone) {
           await fenced(writeRunRecord(ctx, identity, { repository: place.repo.clone }), "the run's repository was recorded");
+        }
+        if (record?.unsettled != null && record.unsettled.start === null) {
+          await fenced(writeRunRecord(ctx, identity, { unsettled: { ...record.unsettled, start: roundStart } }), "where the run's work starts was recorded");
         }
       }
       // The turn's level is known once the place is; a level the harness doesn't hold gets no run.
@@ -2474,7 +2481,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         const cwd = state.workspacePath;
         // A commit left on the run's branch by a run that moved its checkout back off it is still to land.
         if ((await branchHead(cwd, state.branch)).tip !== head) return null;
-        const last = (await readRunRecord(ctx, state.topic!))?.landedCommit;
+        const record = await readRunRecord(ctx, state.topic!);
+        const last = record?.landedCommit;
         if (last?.commit === head) {
           if (last.pullRequest === null) return { landed: null };
           const prs = await waitedPullRequests(ctx, [last.pullRequest]);
@@ -2482,13 +2490,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             // Its answer stands over the base's: merged with more on it than landed, the base holds this commit too.
             const reads = await readTaskPullRequests(ctx, prs);
             const pr = "unreadable" in reads ? undefined : reads.read[0];
-            if (pr === undefined || !stillLandedOn(pr, head, state.roundStartedAt)) return null;
+            if (pr === undefined || !stillLandedOn(pr, head, record?.unsettled?.at ?? null)) return null;
             const own = (await workedPullRequests(ctx, state)).some((worked) => worked.key === pr.key);
             return { landed: own ? landedOnRead(pr, state) : null };
           }
         }
-        // An earlier try of this task may have put its own commits on the base: a person is asked about those.
-        if (state.attempt !== 1) return null;
+        // An unsettled run (an earlier try, or one before a question) may have put its own commits on the base: a
+        // person is asked about those.
+        if (record?.unsettled?.start !== head) return null;
         return (await workOnBase(host, cwd, state.baseBranch ?? state.baseRef)) === null ? null : { landed: null };
       };
 
@@ -3750,8 +3759,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
 
   /**
    * Keep a landing on the task's record: the commit that landed (`checked`, the only one a landing takes), so a
-   * later round still on it lands nothing, and a pull request an accept landed on, so a later turn of the task
-   * pushes to it unasked. Refused, a later attempt holds the task, and this one stops as any fenced write's does.
+   * later round still on it lands nothing and the next run's work starts afresh, and a pull request an accept
+   * landed on, so a later turn of the task pushes to it unasked. Refused, a later attempt holds the task, and this
+   * one stops as any fenced write's does.
    */
   const rememberLanding = async (ctx: BlockContext, state: ManagerState, landed: Landed, checked: string | null): Promise<void> => {
     const link = landed.kind === "pull-request" ? pullRequestRefFromUrl(landed.url) : null;
@@ -3761,6 +3771,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     await fenced(
       writeRunRecord(ctx, identityOf(ctx, state), {
         landedCommit: checked === null ? null : { commit: checked, pullRequest: key },
+        unsettled: null,
         ...(key === null || known.includes(key) ? {} : { landedPullRequests: [...known, key] }),
       }),
       "the landing was kept",

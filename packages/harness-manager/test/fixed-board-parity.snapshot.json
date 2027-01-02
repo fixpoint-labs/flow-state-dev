@@ -41,6 +41,10 @@
     "sessionId": "sess_1",
     "taskId": "fix-1--implement",
     "turn": 1,
+    "unsettled": {
+      "at": "number",
+      "start": "string"
+    },
     "updatedAt": "number",
     "usage": null,
     "waitOutput": null,

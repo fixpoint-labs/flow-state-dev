@@ -157,6 +157,12 @@ export const runRecordStateSchema = z.object({
    */
   landedCommit: z.object({ commit: z.string(), pullRequest: z.string().nullable() }).nullable().default(null),
   /**
+   * Where the work nobody settled yet began: when the first run since the chain last landed or succeeded opened
+   * (`at`), and the commit its checkout was on (`start`, `null` until provisioned). Kept through the questions and
+   * retries after it, so what those runs pushed or merged themselves never reads as landed before them.
+   */
+  unsettled: z.object({ at: z.number(), start: z.string().nullable() }).nullable().default(null),
+  /**
    * The open pull request the run was started on, as its task's `input` named
    * it: the run's branch was cut from its head, and its work lands there.
    * Kept across the chain; `null` for a run cut from its source's base.
@@ -595,6 +601,7 @@ export async function openRunRecord(
     requestIds?: string[];
     landedPullRequests?: string[];
     landedCommit?: RunRecordState["landedCommit"];
+    unsettled?: RunRecordState["unsettled"];
     /** The pull request the run is started on, if any. */
     pullRequest?: z.infer<typeof startedPullRequestSchema> | null;
     /** The run settings this attempt runs with, which the task's later attempts and its chain's next task read. */
@@ -631,6 +638,7 @@ export async function openRunRecord(
       ...(opened.requestIds !== undefined ? { requestIds: opened.requestIds } : {}),
       ...(opened.landedPullRequests !== undefined ? { landedPullRequests: opened.landedPullRequests } : {}),
       ...(opened.landedCommit !== undefined ? { landedCommit: opened.landedCommit } : {}),
+      ...(opened.unsettled !== undefined ? { unsettled: opened.unsettled } : {}),
       ...(opened.pullRequest !== undefined ? { pullRequest: opened.pullRequest } : {}),
       outcome: "running",
     },

@@ -12,12 +12,13 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
 import { localRepoWorkspaceHost, type WorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { Harness, HarnessAccess } from "@flow-state-dev/core/harness";
+import { askMarkerPath } from "../src/ask";
 import { harnessStub, type StubRun } from "../src/harness-stub";
 import { harnesses, type WorkDestination } from "../src/kit";
 import { widerPlace, workDestinationOf } from "../src/work-destination";
@@ -35,6 +36,12 @@ const commit = (run: Pick<StubRun, "cwd">, file: string) => {
   writeFileSync(join(run.cwd, file), `${file}\n`);
   git(run.cwd, "add", file);
   git(run.cwd, "commit", "-q", "-m", `add ${file}`);
+};
+/** The chain's `n`th run stops on a question. */
+const ask = (run: Pick<StubRun, "cwd">, n: number) => {
+  const marker = askMarkerPath(run.cwd, 1, n);
+  mkdirSync(dirname(marker), { recursive: true });
+  writeFileSync(marker, "Which one do you mean?\n");
 };
 const until = async (what: string, read: () => Promise<boolean> | boolean) => {
   for (let n = 0; n < 1_000; n++) {
@@ -115,6 +122,17 @@ async function boot(options: {
     await until("the task to end", async () => ENDED.includes((await task(id)).status));
     return task(id);
   };
+  /** Answer the question the task waits on, as the user. */
+  const answer = async (id: string) => {
+    await until("the question", async () => ["waiting", ...ENDED].includes((await task(id)).status));
+    const held = await task(id);
+    expect(held.status, JSON.stringify(held)).toBe("waiting");
+    const hold = (held.holds as Array<{ id: string; ask: { kind: string } }>).find((one) => one.ask.kind === "question")!;
+    const sent = await post(["agent", conversation, "actions", "updateTask_tasks"], { userId: user, input: { id, answers: hold.id, message: "the first" } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+    await until("the answer to be kept", async () => (await stores.request.get(sent.body.request.id))?.status !== "in_progress");
+    expect((await stores.request.get(sent.body.request.id))!.result?.output).toMatchObject({ ok: true });
+  };
   const board = async (id: string) => {
     const read = await post(["harnesses", "views", "codingBoard"], { userId: user, input: { sessionId: conversation } });
     return (read.body.output as Array<Record<string, unknown>>).find((entry) => entry.id === id)!;
@@ -127,7 +145,7 @@ async function boot(options: {
     await until("the answer", async () => (await stores.request.get(sent.body.request.id))?.status !== "in_progress");
     expect((await stores.request.get(sent.body.request.id))!.status).toBe("completed");
   };
-  return { repo, stub, file, settled, task, board, talk };
+  return { repo, stub, file, settled, task, answer, board, talk };
 }
 
 describe("a coding task in a temp folder", () => {
@@ -360,12 +378,12 @@ describe("where a worktree task's commits go", () => {
       else process.env.PATH = PATH;
     });
 
-    /** A first task that landed on #12, then a follow-up that does `second`. */
-    async function followUp(second: (run: StubRun) => void, after: (head: string, cwd: string) => void, host: Partial<WorkspaceHost> = {}) {
+    /** A first task that landed on #12, then a follow-up that does `second`, and, when that asks a question, goes on to do nothing once it is answered. */
+    async function followUp(second: (run: StubRun) => void, after: (head: string, cwd: string) => void, host: Partial<WorkspaceHost> = {}, asks = false) {
       const landed: string[] = [];
       const app = await boot({
         destination: { workIn: "worktree", landOn: "pull-request" },
-        duringRun: (run, n) => (n === 0 ? commit(run, "made.txt") : second(run)),
+        duringRun: (run, n) => (n === 0 ? commit(run, "made.txt") : n === 1 ? second(run) : undefined),
         host: { ...lands(async (target) => (landed.push(git(target.cwd, "rev-parse", "HEAD")), opened as never)), baseTip: async () => undefined, ...host },
       });
       const first = await app.file({});
@@ -373,7 +391,9 @@ describe("where a worktree task's commits go", () => {
       after(landed[0]!, app.stub.runs[0]!.cwd);
       const next = await app.file({}, { assignee: undefined, followUpOf: first.id });
       expect(next.refused).toBeUndefined();
+      if (asks) await app.answer(next.id);
       const ended = await app.settled(next.id);
+      expect(app.stub.runs).toHaveLength(asks ? 3 : 2);
       return { app, ended, landed, cwd: app.stub.runs[1]!.cwd };
     }
 
@@ -421,6 +441,22 @@ describe("where a worktree task's commits go", () => {
       expect(landed).toHaveLength(2);
     }, 60_000);
 
+    // The answer's turn goes on with the same attempt, so what the asking turn did to the pull request is still the run's own.
+    it("doesn't take the work as landed when the run merged more on the pull request, then asked a question that was answered", async () => {
+      const { landed } = await followUp((run) => (now("merged", "e".repeat(40)), ask(run, 2)), (head) => now("open", head), {}, true);
+      expect(landed).toHaveLength(2);
+    }, 60_000);
+
+    it.each([
+      ["merged past the work before the run began", () => now("merged", "e".repeat(40), "2020-01-01T00:00:00Z")],
+      ["open on the work", (head: string) => now("open", head)],
+    ] as const)("lands nothing after an answered question when the pull request was %s", async (_state, after) => {
+      const { ended, landed } = await followUp((run) => ask(run, 2), after, {}, true);
+      expect(ended.status, JSON.stringify(ended)).toBe("done");
+      expect(ended.output).toMatchObject({ answer: "done", landed: null });
+      expect(landed).toHaveLength(1);
+    }, 60_000);
+
     it("lands nothing when it commits nothing after the work was merged into the user's checkout", async () => {
       const { ended, landed } = await followUp(() => undefined, () => undefined, {
         land: async (target) => {
@@ -446,6 +482,26 @@ describe("where a worktree task's commits go", () => {
       expect(landed).toHaveLength(2);
     }, 60_000);
   });
+
+  it("asks the user when the run put its own commits on the base, then asked a question that was answered", async () => {
+    let base: string | undefined;
+    const app = await boot({
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run, n) => {
+        if (n > 0) return;
+        commit(run, "made.txt");
+        base = git(run.cwd, "rev-parse", "HEAD");
+        ask(run, 1);
+      },
+      host: { ...lands(async (target) => ({ kind: "in-base", base: "main", commit: git(target.cwd, "rev-parse", "HEAD") })), baseTip: async () => base },
+    });
+    const { id } = await app.file({});
+    await app.answer(id);
+    await until("the second run", () => app.stub.runs.length === 2);
+    await until("the task to ask", async () => ["waiting", ...ENDED].includes((await app.task(id)).status));
+    const task = await app.task(id);
+    expect(task.status, JSON.stringify(task)).toBe("waiting");
+  }, 60_000);
 
   it("asks the user, naming no failure, when the run put its own commits on the base", async () => {
     const app = await boot({
