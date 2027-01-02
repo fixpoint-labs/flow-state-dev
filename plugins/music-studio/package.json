@@ -1,6 +1,6 @@
 {
   "name": "music-studio",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Plan songs with a teammate and have music models play them.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],

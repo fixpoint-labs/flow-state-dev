@@ -1,7 +1,7 @@
 /** One song: its player, its takes, its plan, and beside them the conversation with Producer. */
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { Announce, Button, Loading, Problem, SampleNote, Split, SplitToggle, errorText, useSplit, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { type Held, useSong, useStudio } from "./api";
+import { type Held, useSong } from "./api";
 import { Chat } from "./chat";
 import { PlanEditor } from "./plan";
 import { Player } from "./player";
@@ -52,7 +52,6 @@ export function SongScreen({ id, openPage }: { id: string } & Pick<WorkstationLi
 
 function Work({ held, busy, toggle, onTalk, openPage }: { held: Held; busy: boolean; toggle: ReactNode; onTalk: () => void } & Pick<WorkstationLinks, "openPage">) {
   const { one } = held;
-  const studio = useStudio();
   const [chosen, setChosen] = useState<string>();
   const [started, setStarted] = useState(0);
   const [section, setSection] = useState<string>();
@@ -69,7 +68,7 @@ function Work({ held, busy, toggle, onTalk, openPage }: { held: Held; busy: bool
   const take = ready.find((each) => each.id === chosen) ?? ready.at(-1);
   const start = (id: string) => (setChosen(id), setStarted((now) => now + 1));
   const remove = () => {
-    studio("remove", { id: one.id }).then(
+    held.remove().then(
       () => openPage("music-studio"),
       (error: unknown) => setWrong(errorText(error)),
     );

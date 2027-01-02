@@ -1,10 +1,10 @@
 /** The page: a box to have a song planned, every song as a gallery, newest change first, and ideas to start from. */
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, Loading, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { toSay, useKept, useList, useSound, useStudio } from "./api";
+import { toSay, useAsking, useKept, useList, useSound, useStudio } from "./api";
 import { briefOf, KINDS, Make } from "./make";
 import type { Line } from "./rules";
-import { newest, standing } from "./words";
+import { Mark, newest, standing } from "./words";
 
 /** With this many, a list needs a search. */
 const MANY = 6;
@@ -101,6 +101,7 @@ export function ListView({ asking, openPage }: { asking: boolean } & Pick<Workst
 
 function Gallery({ songs, onOpen, onPlayed, children }: { songs: readonly Line[]; onOpen: (id: string) => void; onPlayed: () => void; children: ReactNode }) {
   const studio = useStudio();
+  const asking = useAsking();
   const [search, setSearch] = useState(left.search);
   const [whole, setWhole] = useState(left.whole);
   const list = useRef<HTMLUListElement>(null);
@@ -191,7 +192,7 @@ function Gallery({ songs, onOpen, onPlayed, children }: { songs: readonly Line[]
                   <span title={line.title}>{line.title}</span>
                   <span className="ms-soft">{standing(line)}</span>
                 </button>
-                {line.unheard > 0 && !line.sample ? <span className="ms-new-mark">New take</span> : null}
+                <Mark line={line} asks={asking.has(line.id)} />
                 {line.play == null ? null : (
                   <button type="button" className="ms-listen" aria-label={`${sounds ? "Pause" : "Play"} ${line.title}`} data-on={sounds || undefined} data-waiting={(here && sound === undefined) || undefined} onClick={() => toggle(line)}>
                     <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">

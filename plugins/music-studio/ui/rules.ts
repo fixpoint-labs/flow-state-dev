@@ -139,6 +139,11 @@ export const lineOf = (song: Song): Line => ({
   shape: song.plan === null ? [] : song.plan.sections.map((section) => [secondsOf(song.plan!, section), section.energy] as const),
   play: song.best ?? song.takes.filter((take) => take.state === "ready").at(-1)?.id ?? null,
 });
+/** A line written before 1.1.0 doesn't say what its song looks like, so that is read from the song. */
+export const whole = async (line: Line, read: (id: string) => Promise<Song | undefined>): Promise<Line> => {
+  const song = line.shape === undefined ? await read(line.id) : undefined;
+  return song === undefined ? line : lineOf(song);
+};
 
 /** `text` on one line, and no longer than `most`. */
 export const line = (text: string, most: number): string => text.replace(/\s+/g, " ").trim().slice(0, most).trim();

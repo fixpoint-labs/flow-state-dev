@@ -5,13 +5,19 @@ import { type Client, ClientHttpError, viewRef } from "@flow-state-dev/client";
 import { useClient } from "@flow-state-dev/react";
 import { createWorkforceClient, type WorkforceClient } from "@flow-state-dev/workforce/browser";
 import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
-import { apply, type Change, type Line, type ModelId, type Plan, Refused, type Song, STALE } from "./rules";
+import { aboutIn, apply, type Change, type Line, type ModelId, type Plan, Refused, type Song, STALE } from "./rules";
 import type { Sung } from "./sung";
 
 export const FLOW = "music-studio";
 export const PRODUCER = "music-studio.producer";
 
 export const useList = () => useLive<{ songs: readonly Line[] }>(FLOW, "list");
+type Asked = { readonly items: readonly { readonly task: unknown; readonly holds: readonly { readonly detail?: { readonly sessionId: string | null } }[] }[] };
+/** The songs in whose conversation Producer waits for the user's answer. Workstation counts them on the tab. */
+export function useAsking(): ReadonlySet<string> {
+  const { value } = useLive<Asked>("workforce-roster", "inbox");
+  return useMemo(() => new Set((value?.items ?? []).flatMap(({ task, holds }) => (task === null ? (aboutIn(holds[0]?.detail?.sessionId ?? "") ?? []) : []))), [value]);
+}
 /** The music models whose key is there. `undefined` until it was read. */
 export const useModels = (): readonly string[] | undefined => useLive<{ ready: readonly string[] }>(FLOW, "models", {}, { every: 30_000 }).value?.ready;
 
@@ -63,6 +69,8 @@ export interface Held {
   /** Throws when it was refused, which `problem` says too. */
   readonly make: (take: { model: ModelId; part: string | null; follows: boolean; price: number }) => Promise<void>;
   readonly stop: (take: string) => void;
+  /** Delete the song. Throws what went wrong. */
+  readonly remove: () => Promise<void>;
   readonly change: (change: Extract<Change, { do: "heard" | "best" | "drop" }>) => void;
   /** Send Producer a message in the song's conversation. Throws what went wrong. Answers the reply as it comes. */
   readonly say: (text: string, files?: readonly FileContent[]) => Promise<Response>;
@@ -150,6 +158,17 @@ export function useSong(id: string): { readonly held: Held | undefined; readonly
       return work;
     },
     stop: (take) => during(studio("stop", { id, take })),
+    remove: async () => {
+      await studio("remove", { id });
+      // A question left open there would be counted for good, with no song to answer it in.
+      const { chat } = one;
+      if (chat === null) return;
+      const stop = async () => {
+        await workforce.stopTurns(chat);
+        for (const turn of await client.sessions.requests(chat, { status: "suspended" })) await workforce.stopRun(chat, turn.id);
+      };
+      await stop().catch(() => undefined);
+    },
     change: (change) => {
       // Drawn at once. If the server doesn't take it, what it has is drawn again.
       setAnswered((shown.current = apply(shown.current!, change)));
