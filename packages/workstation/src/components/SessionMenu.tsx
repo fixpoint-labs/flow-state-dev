@@ -6,9 +6,10 @@
  */
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ListedWorkerSession, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { useSubmit } from "@flow-state-dev/react";
 import { focusComposer } from "../lib/keys";
 import { displayName, listOf } from "../lib/roster";
 import { sessionGroups, sessionName, useSessionCalls, useWorkerSessions } from "../lib/sessions";
@@ -163,21 +164,11 @@ export function SessionMenu({ worker, sessionId, onPick, onStart, onClosed }: {
 /** The new name, starting from the one it has. Saved empty, the old one stays. */
 function RenameForm({ name, onSave, onCancel }: { name: string; onSave: (name: string) => Promise<void>; onCancel: () => void }) {
   const [next, setNext] = useState(name);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
+  const { busy, error, submit } = useSubmit(() => onSave(next.trim()));
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.select(), []);
-  const save = (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError(undefined);
-    onSave(next.trim()).catch((thrown: unknown) => {
-      setBusy(false);
-      setError(errorText(thrown));
-    });
-  };
   return (
-    <form aria-label="Rename session" onSubmit={save} className="flex flex-col gap-3 text-sm">
+    <form aria-label="Rename session" onSubmit={(event) => void submit(event)} className="flex flex-col gap-3 text-sm">
       <input ref={input} aria-label="Session name" value={next} onChange={(event) => setNext(event.target.value)} className={field} />
       {error === undefined ? null : (
         <p role="alert" className="text-destructive">

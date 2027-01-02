@@ -113,6 +113,11 @@ jobs:
       - name: The errorText rule reports its plants
         run: node --test scripts/eslint-rules/one-error-text.test.mjs
 
+      # The same for plugins' stored names: a bare name planted in a plugin must
+      # be reported through the repo's config.
+      - name: The plugin stored-names rule reports its plants
+        run: node --test scripts/eslint-rules/plugin-stored-names.test.mjs
+
       - name: The lint gate can fail
         run: node --test scripts/lint-gate.test.mjs
 
@@ -308,7 +313,7 @@ jobs:
           fetch-depth: 2
 
       # The base the apps' inventory ratchet (`labs/test-support/inventory.mts`)
-      # compares with, picked per event and passed in, so the test never guesses
+      # and the plugin version check (`packages/app/test/plugins-folder.test.ts`) compare with, picked per event and passed in, so the test never guesses
       # it: a merge group's base sha; on a push, main as it was before the push
       # (`before`, fetched when the push is deeper than the checkout), so an
       # earlier commit of the same push can't become the base; else `HEAD^1` (on

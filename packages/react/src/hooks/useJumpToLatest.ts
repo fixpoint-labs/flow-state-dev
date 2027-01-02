@@ -12,7 +12,8 @@
  *   feed keeps space at its end, as bottom padding on the scrolling element.
  *   The space shrinks as the reply grows and is gone once the reply fills the
  *   view. It stays until the next send, open or switch: taking it away sooner
- *   would move the view.
+ *   would move the view. What sticks to the bottom of the view stands above that
+ *   padding, so the element's `--feed-space` says how much to go down by.
  * - **New content stays below.** A reply growing past the bottom edge, a card
  *   landing, a line from someone else: none of it scrolls the feed, even while
  *   the reader is at the end. `atEnd` turns `false` instead, so the app can
@@ -299,10 +300,12 @@ export function useJumpToLatest(options: JumpToLatestOptions = {}): JumpToLatest
       }
       space = needed;
       node.style.paddingBottom = `${padding.px + space}px`;
+      node.style.setProperty("--feed-space", `${space}px`);
     };
     const dropSpace = () => {
       anchor = undefined;
       if (padding !== undefined) node.style.paddingBottom = padding.inline;
+      node.style.removeProperty("--feed-space");
       padding = undefined;
       space = 0;
     };
