@@ -108,11 +108,11 @@ const taskOf = (inbox: InboxViewValue, team: Team | undefined, name: string, sin
     startedAt: found.startedAt,
   };
 };
-/** The tasks of sets and builds, by the set's key or the build's id, filed at `since` or later. `undefined` until they were read. */
+/** The tasks of sets and builds, by the set's key or the build's id, filed at `since` or later. `undefined` until they were read: an answer kept from before may lack the newest. */
 export function useTasks(): ((name: string, since?: number) => Task | undefined) | undefined {
-  const { value } = useLive<InboxViewValue>(ROSTER, "inbox", { done: true });
+  const { value, answered } = useLive<InboxViewValue>(ROSTER, "inbox", { done: true });
   const { value: team } = useLive<Team>(ROSTER, "roster");
-  return useMemo(() => (value === undefined ? undefined : (name, since) => taskOf(value, team, name, since)), [value, team]);
+  return useMemo(() => (value === undefined || !answered ? undefined : (name, since) => taskOf(value, team, name, since)), [value, answered, team]);
 }
 /** A task that can't begin any more, so another may take its place. */
 const dead = (task: Task): boolean => task.left && task.status === "queued";
@@ -248,7 +248,7 @@ export const useTurns = (session: string | null) => useView(turnsView, { session
 export function useBrainstorm(id: string): { readonly held: Held | undefined; readonly gone: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
   const client = useClient();
   const studio = useStudio();
-  const { value, failed, refresh } = useLive<{ one: Brainstorm | null }>(FLOW, "one", { id });
+  const { value, answered: fresh, failed, refresh } = useLive<{ one: Brainstorm | null }>(FLOW, "one", { id });
   const [answered, setAnswered] = useState<Brainstorm>();
   /** Ideas ticked here whose answer isn't back. */
   const [ticks, setTicks] = useState<readonly Change[]>([]);
@@ -259,7 +259,8 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
   const given = useRef(new WeakSet<Image>());
   const read = value?.one ?? undefined;
   // The newer of the last read and the last answer: a read that began before a change can land after it.
-  const gone = value !== undefined && value.one === null;
+  // An answer kept from before doesn't say so: the sample comes back under the same id.
+  const gone = fresh && value !== undefined && value.one === null;
   const known = gone ? undefined : answered !== undefined && (read === undefined || answered.rev > read.rev) ? answered : read;
   // Drawn at once, over whatever the server says meanwhile of something else.
   const one = useMemo(() => known && ticks.reduce(apply, known), [known, ticks]);

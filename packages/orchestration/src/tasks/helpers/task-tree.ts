@@ -3,7 +3,7 @@
  * the ledger's `parent` index across the owner's sessions (`ctx.resources.acrossSessions()`), one
  * level at a time, so a tree a task's session split onto its own board reads whole.
  */
-import { heldSessionReach } from "@flow-state-dev/core/internal";
+import { entriesAcrossSessions, heldSessionReach } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { TASK_PARENT_INDEX } from "../collection/define-task-collection";
 import type { Task } from "../schema/task";
@@ -13,25 +13,20 @@ import type { Task } from "../schema/task";
  * `undefined` where the running context reads no ledger across sessions.
  */
 export async function tasksUnderAcrossSessions(ctx: BlockContext, collectionId: string, id: string): Promise<Task[] | undefined> {
-  const across = heldSessionReach(ctx).acrossSessions?.()?.[collectionId];
-  if (across === undefined) return undefined;
+  const reach = heldSessionReach(ctx);
+  if (reach.acrossSessions?.()?.[collectionId] === undefined) return undefined;
   const found: Task[] = [];
   // A parent is fixed at filing and names a task already filed, so no cycle is written; the seen set guards the read.
   const seen = new Set<string>([id]);
   for (let level = [id]; level.length > 0; ) {
     const next: Task[] = [];
     for (const parent of level) {
-      let after: string | undefined;
-      do {
-        const page = await across.list({ where: { index: TASK_PARENT_INDEX, value: parent }, ...(after !== undefined ? { after } : {}) });
-        for (const entry of page.entries) {
-          const task = entry.value as unknown as Task;
-          if (task.parent !== parent || seen.has(task.id)) continue;
-          seen.add(task.id);
-          next.push(task);
-        }
-        after = page.next;
-      } while (after !== undefined);
+      for (const entry of await entriesAcrossSessions(reach, collectionId, { index: TASK_PARENT_INDEX, value: parent })) {
+        const task = entry.value as unknown as Task;
+        if (task.parent !== parent || seen.has(task.id)) continue;
+        seen.add(task.id);
+        next.push(task);
+      }
     }
     found.push(...next);
     level = next.map((task) => task.id);

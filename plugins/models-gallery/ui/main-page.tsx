@@ -4,8 +4,8 @@ import { Button, Loading, Problem, Screen, type WorkstationLinks } from "@flow-s
 import { type Enabled, type Gallery, type Shown, useFetched, useGallery } from "./api";
 import { Add, State } from "./add";
 import { Detail } from "./detail";
-import { isNew, matches, type Order, picks, ranked, sameModel, SOURCES, type Work, WORKS, workOf } from "./rules";
-import { day, list, Out, price, SettingsLink, Tag, useKept } from "./words";
+import { FREE_STALE, freeFirst, isNew, matches, type Order, otherWay, picks, ranked, sameModel, SOURCES, type Work, WORKING, WORKS, workOf } from "./rules";
+import { upLately, day, FreeTerms, list, Out, price, SettingsLink, Tag, useKept } from "./words";
 import "./models-gallery.css";
 
 const PAGE = "models-gallery";
@@ -15,6 +15,7 @@ const TABS = [
   { id: "score", label: "Top ranked" },
   { id: "used", label: "Most used" },
   { id: "new", label: "Newest" },
+  { id: "free", label: "Free" },
   { id: "mine", label: "Yours" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
@@ -39,7 +40,7 @@ export default function MainPage({ item, openPage }: WorkstationLinks & { item?:
             <p>OpenRouter doesn't list {item}, so there is nothing to show about it.</p>
           </>
         ) : (
-          <Detail key={model.id} model={model} gallery={gallery} onBack={() => open()} />
+          <Detail key={model.id} model={model} gallery={gallery} onBack={() => open()} onOpen={open} />
         )
       ) : (
         <Overview gallery={gallery} at={gallery.at} busy={busy} problem={problem} onFetch={() => void fetchAgain()} onOpen={open} />
@@ -49,7 +50,8 @@ export default function MainPage({ item, openPage }: WorkstationLinks & { item?:
 }
 
 function Overview({ gallery, at, busy, problem, onFetch, onOpen }: { gallery: Gallery; at: number; busy: boolean; problem: string | undefined; onFetch: () => void; onOpen: (id: string) => void }) {
-  const { models, mine } = gallery;
+  const { mine } = gallery;
+  const models = useMemo(() => gallery.models.filter((one) => one.free === null), [gallery.models]);
   const now = Date.now();
   const today = dayStart(now);
   const featured = useMemo(() => picks(models, mine, today, (one) => one.served.id !== null), [models, mine, today]);
@@ -91,22 +93,29 @@ function Overview({ gallery, at, busy, problem, onFetch, onOpen }: { gallery: Ga
           ))}
         </ul>
       )}
-      <Ranking gallery={gallery} onOpen={onOpen} />
+      <Ranking gallery={gallery} models={models} at={at} onFetch={onFetch} onOpen={onOpen} />
     </>
   );
 }
 
-function Ranking({ gallery, onOpen }: { gallery: Gallery; onOpen: (id: string) => void }) {
+/** `models` are the ones with a price. The free ones have a tab of their own, so no model is ranked twice. */
+function Ranking({ gallery, models, at, onFetch, onOpen }: { gallery: Gallery; models: readonly Shown[]; at: number; onFetch: () => void; onOpen: (id: string) => void }) {
   const [tab, setTab] = useKept("models-gallery.tab", "score");
   const [chosen, setChosen] = useKept("models-gallery.work", WORKS[0].id);
   const [text, setText] = useState("");
   const [others, setOthers] = useState(false);
   const [all, setAll] = useState(false);
   const work = workOf(chosen);
-  const { models, mine } = gallery;
+  const { mine } = gallery;
+  const free = useMemo(() => freeFirst(gallery.models), [gallery.models]);
   const has = (id: string) => mine.some((one) => sameModel(one.id, id));
   const order: Order = tab === "used" || tab === "new" ? tab : "score";
-  const rows = useMemo(() => ranked(models, order, work).map((model, at) => ({ model, rank: at + 1 })), [models, order, work]);
+  const rows = useMemo(() => (tab === "free" ? free : ranked(models, order, work)).map((model, at) => ({ model, rank: at + 1 })), [tab, free, models, order, work]);
+  // Which free models are up is soon out of date, so an older list is read again when this tab opens.
+  useEffect(() => {
+    if (tab === "free" && Date.now() - at > FREE_STALE) onFetch();
+    // Once for each time the tab opens: a list that won't load isn't asked for over and over.
+  }, [tab]);
   const shown = rows.filter(({ model }) => (text.trim() === "" || matches(model, text.trim())) && !(others && has(model.id)));
   const source = SOURCES[work.from];
   const top = models.reduce((most, one) => Math.max(most, one.scores[work.id] ?? 0), 0);
@@ -116,13 +125,13 @@ function Ranking({ gallery, onOpen }: { gallery: Gallery; onOpen: (id: string) =
         <div className="mg-tabs" role="group" aria-label="Which models">
           {TABS.map(({ id, label }) => (
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setAll(false); }}>
-              {label}{id === "mine" ? ` (${mine.length})` : ""}
+              {label}{id === "mine" ? ` (${mine.length})` : id === "free" ? ` (${free.length})` : ""}
             </button>
           ))}
         </div>
         {tab === "mine" ? null : (
           <div className="mg-filters">
-            {order === "score" ? <WorkPicker work={work} onPick={setChosen} /> : null}
+            {tab === "score" ? <WorkPicker work={work} onPick={setChosen} /> : null}
             <input className="wsp-field mg-search" type="search" placeholder="Find a model" aria-label="Find a model" value={text} onChange={(event) => setText(event.target.value)} />
             <label className="mg-check">
               <input type="checkbox" checked={others} onChange={(event) => setOthers(event.target.checked)} /> Only ones I don't have
@@ -130,20 +139,21 @@ function Ranking({ gallery, onOpen }: { gallery: Gallery; onOpen: (id: string) =
           </div>
         )}
       </div>
+      {tab === "free" && free.length > 0 ? <p className="wsp-note mg-terms"><FreeTerms backups={gallery.backups} /></p> : null}
       {tab === "mine" ? (
         <Yours gallery={gallery} onOpen={onOpen} />
       ) : shown.length === 0 ? (
-        <p className="mg-none">{text.trim() === "" ? (rows.length === 0 ? (order === "score" ? `No model here has a score for ${work.label} yet.` : "There are no models on this list.") : "You have every model on this list.") : `No model here matches “${text.trim()}”.`}</p>
+        <p className="mg-none">{text.trim() === "" ? (rows.length === 0 ? (tab === "score" ? `No model here has a score for ${work.label} yet.` : "There are no models on this list.") : "You have every model on this list.") : `No model here matches “${text.trim()}”.`}</p>
       ) : (
         <>
-          <Columns score={order === "score" ? work.label : order === "used" ? `${WORKS[0].label} score` : "Listed"} />
+          <Columns score={tab === "score" ? work.label : tab === "new" ? "Listed" : `${WORKS[0].label} score`} last={tab === "free" ? "Last half hour" : undefined} />
           <ol className="mg-rows">
             {(all ? shown : shown.slice(0, FIRST)).map(({ model, rank }) => (
               <li key={model.id} className="mg-row">
-                <span className="mg-rank mg-num">{order === "new" ? "" : rank}</span>
-                <Name model={model} onOpen={onOpen} />
-                {order === "new" ? <span className="mg-num mg-dim">{day(model.added!, "short")}</span> : <Score model={model} work={order === "score" ? work : WORKS[0]} top={order === "score" ? top : undefined} />}
-                <span className="mg-price mg-num">{price(model)}</span>
+                <span className="mg-rank mg-num">{tab === "new" || tab === "free" ? "" : rank}</span>
+                <Name model={model} onOpen={onOpen} free={otherWay(model, free) !== undefined}>{model.free === null ? undefined : `${model.maker}. ${model.free.keepsNothing ? "Keeps nothing you send" : "May keep what you send"}`}</Name>
+                {order === "new" ? <span className="mg-num mg-dim">{day(model.added!, "short")}</span> : <Score model={model} work={tab === "score" ? work : WORKS[0]} top={tab === "score" ? top : undefined} />}
+                <span className="mg-price mg-num" data-failing={(model.free?.up ?? 100) < WORKING || undefined}>{model.free === null ? price(model) : upLately(model.free)}</span>
                 <span className="mg-end"><Add model={model} gallery={gallery} onOpen={onOpen} /></span>
               </li>
             ))}
@@ -155,27 +165,29 @@ function Ranking({ gallery, onOpen }: { gallery: Gallery; onOpen: (id: string) =
         {tab === "score" ? <>{source.how} Scores by <Out href={source.url}>{source.name}</Out>, through <Out href="https://openrouter.ai/models">OpenRouter</Out>. Models it hasn't tested aren't on this list. </> : null}
         {tab === "used" ? <>Ranked by tokens used on <Out href="https://openrouter.ai/rankings">OpenRouter</Out> last week, among models that can run a teammate. Overall scores by <Out href={SOURCES.aa.url}>Artificial Analysis</Out>. </> : null}
         {tab === "new" ? <>By the day <Out href="https://openrouter.ai/models">OpenRouter</Out> listed each. </> : null}
-        {tab === "mine" ? "To change the team's model, or the model for one type of work, open Settings." : "Prices are OpenRouter's. With a key of your own, the maker's price is what you pay."}
+        {tab === "free" ? <>Free models a teammate can run on, from <Out href="https://openrouter.ai/models?max_price=0">OpenRouter</Out>, the ones that are up first. Overall scores by <Out href={SOURCES.aa.url}>Artificial Analysis</Out>, some of them measured on the paid version. </> : null}
+        {tab === "free" ? null : tab === "mine" ? "To change the team's model, or the model for one type of work, open Settings." : "Prices are OpenRouter's. With a key of your own, the maker's price is what you pay."}
       </p>
     </section>
   );
 }
 
-const Columns = ({ score }: { score: string }) => (
+const Columns = ({ score, last = "Read / written, 1M tokens" }: { score: string; last?: string }) => (
   <div className="mg-row mg-columns" aria-hidden>
     <span />
     <span>Model</span>
     <span>{score}</span>
-    <span className="mg-price">Read / written, 1M tokens</span>
+    <span className="mg-price">{last}</span>
     <span />
   </div>
 );
 
-function Name({ model, onOpen, children }: { model: Shown; onOpen: (id: string) => void; children?: string }) {
+/** `free`: there is a free version of it too. */
+function Name({ model, onOpen, free = false, children }: { model: Shown; onOpen: (id: string) => void; free?: boolean; children?: string }) {
   return (
     <button type="button" className="mg-name" onClick={() => onOpen(model.id)}>
       <span>
-        <b>{model.name}</b> {isNew(model, Date.now()) ? <Tag tone="new">New</Tag> : null}
+        <b>{model.name}</b> {isNew(model, Date.now()) ? <Tag tone="new">New</Tag> : null} {free && model.free === null ? <Tag tone="free">Free version</Tag> : null}
       </span>
       <span className="mg-dim mg-small">{children ?? model.maker}</span>
     </button>

@@ -14,12 +14,20 @@ import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } f
 import { act, type Brainstorm, CODER, draw, ended, image, open, PIXEL, read, SLUG, WORKER } from "./example-ux-studio-run";
 
 const servers: Server[] = [];
-/** With no data folder named, as here, the app's files are in the working one. This file deletes only what it added there. */
+/** With no data folder named, as here, the app's files are in the working one, where another file's tests write at the same time. So only files that carry a name from this test's app are looked at, or deleted. */
 const DATA = join(process.cwd(), ".flow-state/data/app");
 const filesIn = (folder: string) => (existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name)) : []);
-let before = new Set<string>();
-/** What was added under `folder` of the app's data since the test began. */
-const added = (folder: string) => filesIn(join(DATA, folder)).filter((file) => !before.has(file));
+/** The files under `folder` of the app's data that carry one of `names`. */
+const filesOf = (folder: string, ...names: string[]) => filesIn(join(DATA, folder)).filter((file) => names.some((name) => file.includes(name)));
+/** The names in the open app's store: its brainstorms, and the files it keeps for them. */
+function namesKept(): string[] {
+  const file = join(dirname(process.env.HOME!), "workstation.sqlite");
+  if (!existsSync(file)) return [];
+  const store = new DatabaseSync(file, { readOnly: true });
+  const found = ["resource_state", "resource_content"].map((table) => store.prepare(`SELECT * FROM ${table} WHERE resource_key LIKE 'ux-studio/%'`).all());
+  store.close();
+  return [...new Set(JSON.stringify(found).match(/\bb-[0-9a-f]{12}\b|\bb_[0-9a-f]{32}\b/g))];
+}
 /** Who the plugin takes itself to be run by. Never root, unless a test says so. */
 let user: MockInstance<() => number>;
 /** Where the browser root is given is kept, for one test. */
@@ -27,7 +35,6 @@ let wrapped: string | undefined;
 beforeEach(() => {
   const root = process.getuid!() === 0;
   user = vi.spyOn(process as { getuid: () => number }, "getuid").mockReturnValue(1000);
-  before = new Set(filesIn(DATA));
   const browser = findBrowser();
   if (root && browser !== undefined) {
     // Where root does run the tests, Chrome still has to be told.
@@ -41,8 +48,9 @@ afterEach(async () => {
   user.mockRestore();
   vi.unstubAllEnvs();
   for (const server of servers.splice(0)) server.close();
+  const left = filesOf("", ...namesKept());
   await closePlugins();
-  for (const file of added("")) rmSync(file, { force: true });
+  for (const file of left) rmSync(file, { force: true });
   if (wrapped !== undefined) rmSync(wrapped, { recursive: true, force: true });
   wrapped = undefined;
 });
@@ -101,13 +109,13 @@ describe("ux-studio plugin", () => {
     else expect(idea!.noPicture).not.toBe("");
     expect((await list(client))[0]!.unseen).toBe(true);
     // What the agent was handed is a copy, gone soon after it has ended. The pages it drew are kept without it.
-    await vi.waitFor(() => expect(added("ux-studio")).toEqual([]), { timeout: 10_000 });
+    await vi.waitFor(() => expect(filesOf("ux-studio", one!.id)).toEqual([]), { timeout: 10_000 });
 
     await act(client, "edit", { id: one!.id, change: { do: "choose", idea: idea!.id, on: true } });
     const { one: building, build } = await act(client, "build", { id: one!.id, ideas: [idea!.id], note: "On phones too", coder: CODER });
     expect(building!.builds).toHaveLength(1);
     expect(building!.chosen).toEqual([]);
-    const brought = added("ux-studio").find((file) => file.includes(build!) && file.endsWith("brief.md"))!;
+    const brought = filesOf("ux-studio", build!).find((file) => file.endsWith("brief.md"))!;
     const folder = join(brought, "..");
     const what = readFileSync(brought, "utf8");
     expect(what).toContain("Put search on top");
@@ -307,7 +315,7 @@ describe("ux-studio plugin", () => {
 
     // It is taken on as any idea is, with no picture of a screen that never was.
     const { build } = await act(client, "build", { id: one!.id, ideas: [first!.id], note: "", coder: CODER });
-    const what = readFileSync(added("ux-studio").find((file) => file.includes(build!) && file.endsWith("brief.md"))!, "utf8");
+    const what = readFileSync(filesOf("ux-studio", build!).find((file) => file.endsWith("brief.md"))!, "utf8");
     expect(what).toMatch(/This screen is new/);
     expect(what).toContain("> Approve expenses once a week");
     expect(what).not.toContain("What it looks like now");
@@ -488,13 +496,13 @@ describe("ux-studio plugin", () => {
     app = await app.restart();
     expect((await list(app.client())).map((line) => line.id)).toEqual([one!.id]);
     // Kept as the app keeps files, not in a folder of the plugin's own.
-    expect(added("ux-studio")).toEqual([]);
-    expect(added("blobs").length).toBeGreaterThan(0);
+    const names = namesKept();
+    expect(filesOf("ux-studio", ...names)).toEqual([]);
+    expect(filesOf("blobs", ...names).length).toBeGreaterThan(0);
     await act(app.client(), "ask", { id: one!.id, coder: CODER });
-    expect(added("ux-studio").length).toBeGreaterThan(0);
+    expect(filesOf("ux-studio", ...names).length).toBeGreaterThan(0);
     await act(app.client(), "remove", { id: one!.id });
-    expect(added("ux-studio")).toEqual([]);
-    expect(added("blobs")).toEqual([]);
+    expect(filesOf("", ...names)).toEqual([]);
     expect(await list(app.client())).toEqual([]);
     expect((await act(app.client(), "ask", { id: one!.id, coder: CODER })).refused).toMatch(/deleted/);
   });

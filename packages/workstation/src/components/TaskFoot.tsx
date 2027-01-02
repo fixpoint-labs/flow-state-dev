@@ -21,6 +21,7 @@ export interface TaskFootCalls {
   /** Resolves to the board's note when it kept the words but no turn started for them. */
   steer: (words: string) => Promise<string | undefined>;
   answer: (words: string) => Promise<void>;
+  decide: (approved: boolean) => Promise<void>;
   verdict: (answer: ReviewAnswer) => Promise<void>;
   start: () => Promise<void>;
   retry: () => Promise<void>;
@@ -38,7 +39,7 @@ const QUIET =
   "h-9 rounded-md px-1.5 text-sm text-text-2 underline underline-offset-4 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring";
 
 /** The region's name, by what the task waits on you for. */
-const REGION = { question: "Waiting on you", review: "Your review", other: "This task" } as const;
+const REGION = { question: "Waiting on you", review: "Your review", approval: "Waiting on you", other: "This task" } as const;
 
 /** Said above the box while its run stopped partway. */
 export const STUCK_LINE = "Nothing is working on this task: its run stopped partway.";
@@ -125,6 +126,9 @@ export function TaskFoot({ task, review, loading, stuck, words, setWords, sugges
         case "answer":
           await calls.answer(note);
           break;
+        case "decide":
+          await calls.decide(what.approved);
+          break;
         case "verdict":
           await calls.verdict(what.answer);
           break;
@@ -142,7 +146,7 @@ export function TaskFoot({ task, review, loading, stuck, words, setWords, sugges
     });
   const off = pending || done || button?.off === true;
   const asked = waitsFor(task);
-  const prompt = asked === "question" ? holdOf(task)?.ask.prompt : undefined;
+  const prompt = asked === "question" || (asked === "approval" && button?.press.do === "decide") ? holdOf(task)?.ask.prompt : undefined;
   // A run whose session holds no review: what it was held with, folded, since that carries the whole brief.
   const held = asked === "review" && review === undefined && !loading ? holdOf(task)?.ask.prompt : undefined;
   if (box === null && button === null && hint === undefined && links.length === 0) return null;

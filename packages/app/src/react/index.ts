@@ -46,6 +46,8 @@ export {
   APP_DESKTOP_BRIDGE,
   type DesktopBridge,
   PLUGIN_PACK_EXTENSION,
+  PLUGIN_CATEGORIES,
+  type PluginCategory,
   type KeysAnswer,
   type ListedKey,
   type SaveAnswer,
@@ -67,6 +69,7 @@ export {
   type PluginDraftShown,
   type PluginStageSource,
   type PluginChangeSteps,
+  type PluginInstallSource,
   type PluginApproveOutcome,
 } from "./plugin-manager";
 export { signInMeta } from "../sign-in-meta";

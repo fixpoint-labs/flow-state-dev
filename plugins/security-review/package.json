@@ -7,5 +7,5 @@
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.0.0"
   },
-  "flowState": { "icon": "icon.svg" }
+  "flowState": { "category": "development", "icon": "icon.svg" }
 }

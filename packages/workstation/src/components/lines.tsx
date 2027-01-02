@@ -40,6 +40,7 @@ import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE 
 import { movedLine } from "../lib/model-moves";
 import { OUTSIDE_TEXT, readOutsideTextNotice } from "../lib/outside-text";
 import { takesTasks } from "../lib/roster";
+import { WAITING_CARD_DATA_TYPE } from "../lib/waiting-card";
 import { workerOf } from "../lib/task";
 import { useStale } from "../lib/use-watch";
 import { Avatar } from "./Avatar";
@@ -51,7 +52,8 @@ import { FoldTrigger, SentLine, sentWords, withBrief, workforceLineRenderers } f
 import { clockTime, LineTime } from "./LineTime";
 import { PluginChangeCard } from "./PluginChangeCard";
 import { PluginDraftCard } from "./PluginDraftCard";
-import { REPLY_BUTTON, ReplyButtons } from "./ReplyButtons";
+import { RailTips } from "./RailTip";
+import { ReplyButtons, ToolbarButton } from "./ReplyButtons";
 import { TaskCard } from "./TaskCard";
 import { TaskLanded, TaskReply } from "./TaskResult";
 import { CHEVRON, toggleOnHeader, WorkEntry, type EntryState } from "./WorkEntry";
@@ -91,9 +93,6 @@ export const textOf = (item: MessageItem): string => item.content.map((part) => 
 /** The files a message carries: its `file` parts, references to the stored bytes. */
 export const filesOf = (item: MessageItem): FileContent[] => item.content.filter((part): part is FileContent => part.type === "file");
 
-/** What sits under a message in the space below it, shown while it is pointed at; in the flow, always there, where nothing hovers. */
-const ON_POINT = "absolute top-full pt-1 opacity-0 transition-opacity pointer-coarse:static pointer-coarse:pt-0 pointer-coarse:opacity-100";
-
 /** What you said, and what the worker said. */
 function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   const { readFile } = useLineContext();
@@ -112,7 +111,7 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
           </div>
         ) : null}
         {at === undefined ? null : (
-          <time dateTime={new Date(item.ts).toISOString()} className={cn(ON_POINT, "right-1 group-hover/mine:opacity-100 font-mono text-xs text-text-3")} data-part="time">
+          <time dateTime={new Date(item.ts).toISOString()} className={"absolute top-full right-1 pt-1 font-mono text-xs text-text-3 opacity-0 transition-opacity group-hover/mine:opacity-100 pointer-coarse:static pointer-coarse:pt-0 pointer-coarse:opacity-100"} data-part="time">
             {at}
           </time>
         )}
@@ -129,30 +128,33 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
       {moved === undefined ? null : <span className="mt-1 block text-xs text-text-3" data-part="model-moved">{moved}</span>}
       {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
       {compact || text.trim() === "" ? null : (
-        <div data-part="reply-buttons" className={cn(ON_POINT, "pointer-events-none right-0 z-10 -mt-1 flex flex-wrap items-center rounded-md border border-border bg-card p-0.5 group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:mt-1 pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:p-0")}>
-          <CopyReply text={text} />
-          {/* A half-written reply gets none, one whose run died and will run again included; one cut off for good is all there is of it. */}
-          {incomplete || item.status !== "in_progress" ? <ReplyButtons replyId={item.id} text={text} /> : null}
+        // Runs the reply's height, so the toolbar stays on screen while a reply taller than the screen is read.
+        <div className="pointer-events-none absolute -top-9 right-0 bottom-0 z-10 pointer-coarse:static">
+          <div data-part="reply-buttons" className="sticky top-2 flex w-fit items-center gap-1 rounded-lg border border-border bg-card p-1 opacity-0 shadow-(--shadow-card) transition-opacity group-hover/reply:pointer-events-auto group-hover/reply:opacity-100 has-focus-visible:pointer-events-auto has-focus-visible:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:mt-1 pointer-coarse:flex-wrap pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:p-0 pointer-coarse:opacity-100 pointer-coarse:shadow-none">
+            <RailTips>
+              <CopyReply text={text} />
+              {/* A half-written reply gets none, one whose run died and will run again included; one cut off for good is all there is of it. */}
+              {incomplete || item.status !== "in_progress" ? <ReplyButtons replyId={item.id} text={text} /> : null}
+            </RailTips>
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-/** A reply's Copy: its Markdown to the clipboard. Shown on hover or focus, and always where there is no hover. */
+/** A reply's Copy: its Markdown to the clipboard. */
 function CopyReply({ text }: { text: string }) {
   const { copied, copy } = useCopy();
+  const Icon = copied ? CheckIcon : CopyIcon;
   return (
-    <button
-      type="button"
+    <ToolbarButton
       onClick={() => void copy(text)}
       aria-label={copied ? "Copied" : "Copy reply"}
       data-part="copy-reply"
-      className={REPLY_BUTTON}
-    >
-      {copied ? <CheckIcon aria-hidden className="size-3" /> : <CopyIcon aria-hidden className="size-3" />}
-      {copied ? "Copied" : "Copy"}
-    </button>
+      icon={<Icon aria-hidden className="size-4" />}
+      words={copied ? "Copied" : "Copy"}
+    />
   );
 }
 
@@ -577,13 +579,14 @@ function ResultLine({ item }: { item: DataItem }) {
 /**
  * Whether the lab's look draws `line`: a stretch of thinking with no tool call
  * draws nothing (the compact steps show calls only), nor does a wait that
- * isn't for you (a block's own `ctx.suspend`), nor an item {@link workstationRenderers} turns off (a status, a
- * source, a trace). What reads what is on screen reads this: the unread
- * count, the answering line, the empty conversation.
+ * isn't for you (a block's own `ctx.suspend`), nor where a worker showed a waiting task's card (the conversation
+ * draws the card there itself), nor an item {@link workstationRenderers} turns off (a status, a source, a trace).
+ * What reads what is on screen reads this: the answering line, the empty conversation.
  */
 export function drawsLine(line: ItemLine): boolean {
   if (line.kind === "steps") return line.items.some((item) => item.type === "tool_output");
   if (line.kind === "suspension") return suspendForUserKindOf(line.item) !== undefined;
+  if (line.kind === "data") return line.item.dataType !== WAITING_CARD_DATA_TYPE;
   if (line.kind === "item") return (workstationRenderers as Record<string, unknown>)[line.item.type] !== false;
   return true;
 }
@@ -795,7 +798,7 @@ const ANSWERED: Partial<Record<string, { said: string; verb: string; Icon: typeo
 
 /**
  * An approval you answered, as one quiet line: how you answered and what
- * was asked. It unfolds to what the answer let through: the call it held
+ * was asked, by its first line. It unfolds to what the answer let through: the call it held
  * (its tool, then each argument) when the conversation has it, else the
  * stop's own details.
  */
@@ -808,11 +811,14 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
   const { approveOptions: _options, ...data } = (item.data ?? {}) as Record<string, unknown>;
   const details = call !== undefined ? detailsOf(argumentsOf(call)) : detailsOf(data);
   const opens = call !== undefined || details.length > 0;
+  const asked = item.message?.split("\n").find((line) => line.trim() !== "");
+  // An MCP tool's own name is for machines: the approval's title says the service and the tool in words.
+  const tool = call?.toolCall.name.startsWith("mcp__") === true ? item.title : undefined;
   const label = (
     <>
       <answer.Icon aria-hidden className={cn("size-3.5 shrink-0", answer.tone)} />
       <span className="shrink-0 font-medium text-text-2">{answer.said}</span>
-      {item.message ? <span className="min-w-0 truncate">{item.message}</span> : null}
+      {asked === undefined ? null : <MarkdownText inline text={asked} className="size-auto min-w-0" />}
     </>
   );
   return (
@@ -835,7 +841,7 @@ function AnsweredApprovalLine({ item, resolution }: { item: SuspensionItem; reso
             {call === undefined ? null : (
               <div>
                 <dt className="text-xs text-text-3">Tool</dt>
-                <dd className="font-mono text-xs">{call.toolCall.name}</dd>
+                {tool === undefined ? <dd className="font-mono text-xs">{call.toolCall.name}</dd> : <dd>{tool}</dd>}
               </div>
             )}
             {details.map(({ path, label: name, value }) => (
@@ -877,6 +883,8 @@ export const workstationRenderers: RendererRegistry = {
     [PLUGIN_CHANGE_DATA_TYPE]: ChangeLine,
     [CLAUDE_CODE_LOADED]: LoadedLine,
     [OUTSIDE_TEXT]: OutsideTextLine,
+    // Kept as a line for its place alone: the conversation draws the task's card there (`waitingCards`).
+    [WAITING_CARD_DATA_TYPE]: () => null,
   },
 };
 

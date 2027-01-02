@@ -127,10 +127,33 @@ describe("the workstation kit's settings", () => {
     expect((await read()).codingWorkIn).toBe("current-branch");
   });
 
+  // A cloned folder must not choose what a coding agent runs, or spends, before its values are confirmed.
+  it("reads the coding agents' models from a trusted folder only", async () => {
+    const codingModels = { codex: { default: "gpt-6-luna" } };
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ workstation: { codingModels } }) });
+    const read = async () => kitSettings(workstation).read({ workingRoot: root, trust: await resolveTrust(root, [workstation]) });
+    expect((await read()).codingModels).toBeUndefined();
+    await grantTrust(root, [workstation]);
+    expect((await read()).codingModels).toEqual(codingModels);
+  });
+
   it("reads whether Codex is sandboxed: off by default, WORKSTATION_CODEX_SANDBOX over it", () => {
     expect(resolveSettings({}, {}).codexSandbox).toBe(false);
     expect(resolveSettings({ codexSandbox: true }, {}).codexSandbox).toBe(true);
     expect(resolveSettings({ codexSandbox: true }, { WORKSTATION_CODEX_SANDBOX: "false" }).codexSandbox).toBe(false);
+  });
+
+  // It gives a run more, so it is never on by the folder's word alone: the operator confirms it, or pins it by variable.
+  it("reads whether read-only runs may read GitHub: off by default, WORKSTATION_GITHUB_READS over it, and a folder's own only once confirmed", async () => {
+    expect(resolveSettings({}, {}).githubReads).toBe(false);
+    expect(resolveSettings({ githubReads: true }, {}).githubReads).toBe(true);
+    expect(resolveSettings({ githubReads: true }, { WORKSTATION_GITHUB_READS: "false" }).githubReads).toBe(false);
+    expect(resolveSettings({}, { WORKSTATION_GITHUB_READS: "true" }).githubReads).toBe(true);
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ workstation: { githubReads: true } }) });
+    const read = async () => resolveSettings(await kitSettings(workstation).read({ workingRoot: root, trust: await resolveTrust(root, [workstation]) }), {});
+    expect((await read()).githubReads).toBe(false);
+    await grantTrust(root, [workstation]);
+    expect((await read()).githubReads).toBe(true);
   });
 
   // Left out like the other unconfirmed values, a sandbox asked for would be off while Settings shows it on.

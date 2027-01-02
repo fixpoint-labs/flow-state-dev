@@ -1,8 +1,8 @@
 /** The `models-gallery` example plugin in the real Workstation host: what is packed, the list it reads, and why it picks a model. Its screens: `example-models-gallery-ui.test.tsx`. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
-import { readCatalog } from "../../../plugins/models-gallery/kit/catalog";
-import { bare, lineOf, type Mine, picks, ranked, sameModel, withModel, workOf } from "../../../plugins/models-gallery/ui/rules";
+import { readCatalog, readFree } from "../../../plugins/models-gallery/kit/catalog";
+import { bare, freeFirst, lineOf, type Mine, picks, ranked, sameModel, waits, withModel, workOf } from "../../../plugins/models-gallery/ui/rules";
 import { MODEL_LIST } from "@flow-state-dev/core/helpers";
 import { configSchema } from "../server/config-schema";
 import { enabledModels } from "../server/model-list";
@@ -38,7 +38,10 @@ const OPENROUTER = {
   ],
 };
 const VERCEL = { data: [{ id: "openai/gpt-6-luna" }, { id: "anthropic/claude-opus-5.6" }, { id: "alias:deep/deepseek-v4.1-flash" }] };
-const { models } = readCatalog(OPENROUTER, VERCEL, NOW);
+const everything = readCatalog(OPENROUTER, VERCEL, NOW).models;
+const models = everything.filter((one) => one.free === null);
+/** What OpenRouter says of who serves one free model. */
+const providers = (...all: [tag: string, up: number | null][]) => ({ data: { endpoints: all.map(([tag, up]) => ({ tag, uptime_last_30m: up })) } });
 const mine: Mine[] = [{ id: "openai/gpt-6-luna", users: ["Writer", "Researcher", "Editor"], team: true }];
 
 beforeEach(() => {
@@ -68,7 +71,10 @@ describe("the models gallery's list", () => {
   it("knows one model by its several spellings, and a line of models by its name", () => {
     expect(sameModel("openrouter:z-ai/glm-5.3", "zai/glm-5-3")).toBe(true);
     expect(sameModel("openai/gpt-6-luna", "openai/gpt-6.4-luna")).toBe(false);
-    expect(bare("openai/gpt-6-luna:free")).toBe("gpt-6-luna");
+    expect(bare("openai/gpt-6-luna:batch")).toBe("gpt-6-luna");
+    // Having the one you pay for isn't having the free one, nor the other way round.
+    expect(sameModel("openrouter:openai/gpt-6-luna:free", "openai/gpt-6-luna:free")).toBe(true);
+    expect(sameModel("openai/gpt-6-luna:free", "openai/gpt-6-luna")).toBe(false);
     expect(lineOf("anthropic/claude-opus-5.6")).toBe(lineOf("anthropic/claude-opus-5-5"));
     expect(lineOf("deepseek/deepseek-v4.1-flash-1214")).toBe("deepseek/deepseek-flash");
     expect(lineOf("meta/llama-4-70b")).not.toBe(lineOf("meta/llama-4-8b"));
@@ -103,6 +109,35 @@ describe("the models gallery's list", () => {
   });
 });
 
+describe("the free models", () => {
+  it("lists one apart from its paid version, with that version's scores, and not a router or one that charges another way", () => {
+    const list = readCatalog({ data: [
+      listed("x/one", "X: One", "2026-10-01", 40, ["0.000001", "0.000001"]),
+      listed("x/one:free", "X: One  (free)", "2026-10-01", null, ["0", "0"]),
+      listed("openrouter/free", "Free Models Router", "2026-10-01", null, ["0", "0"]),
+      listed("x/odd:free", "X: Odd (free)", "2026-10-01", null, ["0", "0.000001"]),
+      listed("x/one:batch", "X: One (batch)", "2026-10-01", 40, ["0.0000005", "0.0000005"]),
+    ] }, null, NOW).models;
+    expect(list.map((one) => [one.id, one.name, one.used, one.scores.overall, one.free])).toEqual([
+      ["x/one", "One", 1, 40, null],
+      ["x/one:free", "One (free)", 1, 40, { up: null, keepsNothing: false }],
+    ]);
+  });
+  it("says a provider keeps nothing only when OpenRouter lists every one that serves the model", () => {
+    const keepers = { data: [{ model_id: "x/one:free", tag: "a" }, { model_id: "x/two:free", tag: "b" }] };
+    expect(readFree("x/one:free", providers(["a", 96.6]), keepers)).toEqual({ up: 97, keepsNothing: true });
+    expect(readFree("x/one:free", providers(["a", 20], ["b", 99]), keepers)).toEqual({ up: 99, keepsNothing: false });
+    expect(readFree("x/one:free", providers(["a", 99]), null).keepsNothing).toBe(false);
+    // Nobody serves it, which is known, and is not the same as no answer.
+    expect(readFree("x/one:free", providers(), keepers)).toEqual({ up: 0, keepsNothing: false });
+    expect(readFree("x/one:free", null, keepers)).toEqual({ up: null, keepsNothing: false });
+  });
+  it("puts the ones that are up first, whatever their score", () => {
+    const one = (id: string, up: number | null, scores: Record<string, number> = {}) => ({ ...everything[0]!, id, scores, free: { up, keepsNothing: false } });
+    expect(freeFirst([...models, one("failing", 27, { overall: 60 }), one("untested", 100), one("unknown", null, { overall: 20 }), one("best", 95, { overall: 30 })]).map(({ id }) => id)).toEqual(["best", "unknown", "untested", "failing"]);
+  });
+});
+
 describe("saving which models are on", () => {
   /** What Workstation then offers, starting from the list it ships. */
   const offered = (value: Record<string, unknown>) => enabledModels({ model: "openai/gpt-6-luna", off: value.modelsOff as string[], added: value.modelsAdded as string[] });
@@ -126,6 +161,22 @@ describe("saving which models are on", () => {
     expect(configSchema.safeParse(on).success).toBe(true);
     expect(configSchema.safeParse(withModel({ user: null, folder: on }, "openrouter:x/other", false)).success).toBe(true);
   });
+  it("waits for the restart that has a model's own account asked first, also when another is added meanwhile", () => {
+    const none = { user: null, folder: {} };
+    const free = withModel(none, "google/gemma-5:free", true, "openrouter");
+    const more = withModel({ user: null, folder: free }, "x/one", true);
+    expect(waits(none, free, [])).toBe(true);
+    expect(waits({ user: null, folder: free }, more, ["google/gemma-5"])).toBe(true);
+    expect(waits({ user: null, folder: free }, more, ["google/gemma-5:free"])).toBe(false);
+    expect(waits({ user: null, folder: free }, withModel({ user: null, folder: free }, "google/gemma-5:free", false), [])).toBe(false);
+    expect(waits(none, withModel(none, "x/one", true), [])).toBe(false);
+  });
+  it("adds a free version beside the paid one, and takes off only the one asked for", () => {
+    const both = withModel({ user: null, folder: withModel(null, "x/one", true) }, "x/one:free", true);
+    expect(configSchema.safeParse(both).success).toBe(true);
+    expect(offered(both)).toEqual(expect.arrayContaining(["x/one", "x/one:free"]));
+    expect(offered(withModel({ user: null, folder: both }, "x/one:free", false))).toContain("x/one");
+  });
   it("starts from the user's own lists while the folder has none, or a change would drop the rest", () => {
     const user = { modelsAdded: ["x/from-user"], modelsOff: ["x/off"] };
     expect(withModel({ user, folder: null }, "x/new", true)).toEqual({ modelsAdded: ["x/from-user", "x/new"], modelsOff: ["x/off"] });
@@ -145,12 +196,15 @@ describe("models-gallery plugin", () => {
     let down = false;
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       sent.push({ url: String(url), init });
-      return down ? new Response("", { status: 503 }) : Response.json(String(url).includes("openrouter") ? OPENROUTER : VERCEL);
+      if (down) return new Response("", { status: 503 });
+      if (String(url).endsWith("/endpoints")) return Response.json(providers(["a", 100]));
+      if (String(url).endsWith("/zdr")) return Response.json({ data: [{ model_id: "openai/gpt-6-luna:free", tag: "a" }] });
+      return Response.json(String(url).includes("openrouter") ? OPENROUTER : VERCEL);
     });
     vi.stubEnv("AI_GATEWAY_API_KEY", "made-up");
     vi.stubEnv("ANTHROPIC_API_KEY", "made-up-too");
     let app = await openPlugin(SLUG);
-    type Shown = { catalog: { at: number; models: { id: string; served: { via: string | null; id: string | null } }[] } | null };
+    type Shown = { catalog: { at: number; models: { id: string; free: unknown; served: { via: string | null; id: string | null } }[] } | null };
     const show = async (user = "alice", input: object = {}) => (await app.client(user).view(viewRef(SLUG, "show"), input as never)).value as Shown;
     const refresh = async () => (await app.client().flow(SLUG).send("refresh", {}, { sessionId: "s1" })).result();
 
@@ -167,14 +221,15 @@ describe("models-gallery plugin", () => {
     expect((await served({ order: ["openrouter"] }))["openai/gpt-6-luna"]).toEqual({ via: null, id: null });
     expect(JSON.stringify(await show())).not.toContain("made-up");
     // The requests say nothing about who asks.
-    expect(sent.map((one) => one.url)).toEqual(["https://openrouter.ai/api/v1/models?sort=top-weekly", "https://ai-gateway.vercel.sh/v1/models"]);
+    expect(sent.map((one) => one.url)).toEqual(["https://openrouter.ai/api/v1/models?sort=top-weekly", "https://ai-gateway.vercel.sh/v1/models", "https://openrouter.ai/api/v1/endpoints/zdr", "https://openrouter.ai/api/v1/models/openai/gpt-6-luna:free/endpoints"]);
+    expect((await show()).catalog!.models.find((one) => one.id.endsWith(":free"))!.free).toEqual({ up: 100, keepsNothing: true });
     expect(sent.every((one) => one.init?.headers === undefined && one.init?.body === undefined && one.init?.redirect === "error")).toBe(true);
     expect((await show("bob")).catalog).toBeNull();
 
     down = true;
     expect((await refresh()).status).not.toBe("completed");
     app = await app.restart();
-    expect((await show()).catalog!.models).toHaveLength(5);
+    expect((await show()).catalog!.models).toHaveLength(6);
   });
 
   it("reaches every maker's models with one OpenRouter key", async () => {
@@ -186,6 +241,19 @@ describe("models-gallery plugin", () => {
     await (await app.client().flow(SLUG).send("refresh", {}, { sessionId: "s1" })).result();
     const shown = (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as { catalog: { models: { served: unknown }[] } };
     expect(shown.catalog.models.map((one) => one.served)).toEqual(makers.map((id) => ({ via: "OpenRouter", id })));
+  });
+
+  it("has OpenRouter serve a free model, and no other account, whatever the order", async () => {
+    const list = { data: [listed("google/gemma-5:free", "Google: Gemma 5 (free)", "2026-10-01", 30, ["0", "0"])] };
+    vi.stubGlobal("fetch", async (url: string) => (String(url).includes("/models?") ? Response.json(list) : Response.json(VERCEL)));
+    for (const name of ["GOOGLE_GENERATIVE_AI_API_KEY", "AI_GATEWAY_API_KEY"]) vi.stubEnv(name, "made-up");
+    const app = await openPlugin(SLUG);
+    await (await app.client().flow(SLUG).send("refresh", {}, { sessionId: "s1" })).result();
+    const served = async (input: object = {}) => ((await app.client().view(viewRef(SLUG, "show"), input as never)).value as { catalog: { models: { served: unknown }[] } }).catalog.models[0]!.served;
+    expect(await served()).toEqual({ via: null, id: null });
+    vi.stubEnv("OPENROUTER_API_KEY", "made-up");
+    // The app asks nobody else for it, so nothing has to be saved about who is first, and it is on at once.
+    expect(await served()).toEqual({ via: "OpenRouter", id: "google/gemma-5:free" });
   });
 
   it("asks a gateway for an open model its maker's own key can't run, and doesn't guess what an unread gateway serves", async () => {

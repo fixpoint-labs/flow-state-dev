@@ -135,6 +135,30 @@ export function estimateHarnessCost(usage: ModelUsageEntry | null, model: string
   return { usd: modelPricingEstimator().estimate(usage, model), basis: "estimated" };
 }
 
+/**
+ * A tool call the harness refused on its own account, with no person asked.
+ *
+ * Not a person's "no": a permission mode or rule decided, so a host names
+ * `by` and never says the user declined. Only a call the run ended on is
+ * listed (no later call ran), since a run that worked around a refusal is not
+ * waiting on anyone.
+ */
+export interface HarnessDeclinedCall {
+  /** The tool's name. */
+  toolName: string;
+  /** The file, command or other thing the call touched, or `null`. */
+  touches: string | null;
+  /** What declined it, in words a person reads ("the run's permission mode"). */
+  by: string;
+}
+
+/** Runtime validator for {@link HarnessDeclinedCall}. */
+const harnessDeclinedCallSchema = z.object({
+  toolName: z.string(),
+  touches: z.string().nullable(),
+  by: z.string(),
+});
+
 /** What a caller hands a harness for one run. */
 export interface HarnessRunInput {
   /** The instruction to run. */
@@ -210,6 +234,8 @@ export interface HarnessRunHandle extends HarnessRunEnvelope {
   usage: HarnessRunUsage | null;
   /** What the run cost and how that was arrived at, or `null` when neither is known. */
   cost: HarnessRunCost | null;
+  /** Calls the harness refused itself that the run ended on, so it may be waiting for a go-ahead. Absent means none. */
+  declined?: HarnessDeclinedCall[];
 }
 
 /**
@@ -232,6 +258,7 @@ export const harnessRunHandleSchema = harnessRunEnvelopeSchema.extend({
     .object({ usd: z.number(), basis: harnessCostBasisSchema })
     .nullable()
     .default(null),
+  declined: z.array(harnessDeclinedCallSchema).optional(),
 });
 
 /**
@@ -971,12 +998,13 @@ export interface Harness {
    * {@link narrowestAccess}; it never widens a place. Absent: no narrowing.
    */
   readonly access?: HarnessAccess;
-  // FIX-3452.
+  // FIX-3452, FIX-3453.
   /**
-   * Nothing can check what a run of it reads from outside by itself (the web, MCP tools, `gh`)
-   * for attempts to misuse it, so a runner tells it so at the start of its task. Absent: it isn't told.
+   * What a run of it reads from outside by itself with nothing checking it for attempts to misuse
+   * it, each named as the run is told it (`"web search"`). A runner says so at the start of its
+   * task. Absent or empty: it isn't told.
    */
-  readonly readsUnchecked?: true;
+  readonly readsUnchecked?: readonly string[];
 }
 
 const harnessFunction = (message: string) =>
@@ -994,6 +1022,6 @@ export const harnessSchema: z.ZodType<Harness, z.ZodTypeDef, unknown> = z
     defaultModel: harnessModelSchema.optional(),
     models: harnessFunction("a harness's `models` lists its models").optional(),
     access: harnessAccessSchema.optional(),
-    readsUnchecked: z.literal(true).optional(),
+    readsUnchecked: z.array(z.string(), { message: "a harness's `readsUnchecked` lists what nothing checks" }).optional(),
   })
   .passthrough() as never;

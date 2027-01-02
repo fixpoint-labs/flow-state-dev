@@ -33,7 +33,6 @@ on:
       - "packages/workstation/cli/**"
       - "packages/workstation/package.json"
       - "packages/workstation/src/components/DesktopPacks.tsx"
-      - "packages/workstation/src/lib/desktop-packs.ts"
       - ".github/workflows/workstation-desktop.yml"
   push:
     branches: [main]

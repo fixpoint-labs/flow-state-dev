@@ -353,6 +353,17 @@ export interface ClaudeCodeAgentOptions {
   mcpTools?:
     | ClaudeCodeMcpTools
     | ((ctx: HarnessCallbackContext) => ClaudeCodeMcpTools | Promise<ClaudeCodeMcpTools>);
+  /**
+   * Tools the host vouches change nothing outside the run (a read of an
+   * outside service on a credential the host holds), served like `mcpTools`
+   * to a `read-only` run only, which drops every other tool. The host is the
+   * judge of "reads only"; nothing here checks a tool's effect. Any other run
+   * has a shell and is handed `mcpTools` alone. The host owns these: a
+   * server's `close` is never called, since the host may serve them to the
+   * next run. Absent: a read-only run has the three reading tools and nothing
+   * else.
+   */
+  readTools?: ClaudeCodeMcpTools;
   /** Mixins installed on the block, forwarded to `handler()`'s `uses`. */
   uses?: UsesSlot;
   /**
@@ -507,9 +518,10 @@ export interface ClaudeCodeAgentOptions {
    * `undefined` (or no resolver) is this block's options as they are. Each
    * level wins over anything these options set (`claudeCodeAccessOptions`).
    * `"read-only"` runs the SDK with its `tools` ceiling at `Read`, `Grep` and
-   * `Glob`, in `dontAsk` mode, with no `onToolApproval` seam, no relayed MCP
-   * tools and no MCP server but none (`strictMcpConfig`, the account's
-   * connectors off), no setting sources and every hook off. `"contained"`
+   * `Glob`, in `dontAsk` mode, with no `onToolApproval` seam, no `mcpTools`
+   * and no MCP server but the host's vouched `readTools`, if any
+   * (`strictMcpConfig`, the account's connectors off), no setting sources and
+   * every hook off. `"contained"`
    * runs in the containment sandbox on the working directory alone, failing
    * rather than unsandboxed, with no relocation tool, no setting sources and a
    * hook that refuses a file tool's write outside the directory; it needs
@@ -715,6 +727,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
     env,
     sandbox,
     mcpTools,
+    readTools,
     uses,
     hooks,
     outsideText,
@@ -843,6 +856,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // Set once the host held a call for a person's answer; a stop after it
       // is that wait, not a failure, so it leaves no error item.
       let heldACall = false;
+      // Calls Claude Code refused itself that nothing has run after, and each call's arguments to name what it touched.
+      const declined: Array<{ callId: string; toolName: string; touches: string | null; by: string }> = [];
+      const calledWith = new Map<string, string>();
       let queryOptions: ClaudeCodeQueryOptions = {
         model: runModel,
         ...(runEffort === undefined ? {} : { effort: runEffort }),
@@ -959,12 +975,9 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
       // throw, abort, and any throw before the return, so nothing can skip it.
       try {
         // Resolved late and raced against the signal (`resolveMcpTools`). A
-        // read-only run relays no MCP tools, so nothing is connected.
-        handedTools = readOnly
-          ? undefined
-          : typeof mcpTools === "function"
-            ? await resolveMcpTools(mcpTools, ctx)
-            : mcpTools;
+        // read-only run relays none of `mcpTools`: its set is the host's vouched
+        // `readTools`, or empty, built here once.
+        handedTools = readOnly ? (readTools ?? {}) : typeof mcpTools === "function" ? await resolveMcpTools(mcpTools, ctx) : mcpTools;
         if (handedTools !== undefined) {
           Object.assign(queryOptions, mcpQueryOptions(handedTools, runSettings));
           // With `mcpTools` set, the relayed tools are allowed without asking.
@@ -974,7 +987,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           handedServers = new Set(Object.keys(handedTools));
         }
         // The level's limits, over everything the block built (`./access`).
-        queryOptions = claudeCodeAccessOptions(level, queryOptions, workingDirectory, () => mcpQueryOptions({}, runSettings));
+        queryOptions = claudeCodeAccessOptions(level, queryOptions, workingDirectory, relayedToolNames(readTools ?? {}));
         try {
           // The loop is RACED against the block's signal, not awaited: the
           // vendor's stream may not close promptly on abort, which would bound
@@ -1126,6 +1139,15 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
               // `observe` is synchronous and never throws, and no `await`
               // separates it from the abort check above.
               for (const event of events) recorder?.observe(event);
+              for (const event of events) {
+                // A refused call the run then went past is worked around; only one it ended on is waiting.
+                if (event.kind === "tool_call") {
+                  calledWith.set(event.callId, event.arguments);
+                  if (declined.length > 0 && !declined.some((d) => d.callId === event.callId)) declined.length = 0;
+                } else if (event.kind === "declined") {
+                  declined.push({ callId: event.callId, toolName: event.name, touches: touchedBy(calledWith.get(event.callId)), by: event.by });
+                }
+              }
               // Spend first, so a failed write below cannot lose it.
               for (const event of events) {
                 if (event.kind !== "result") continue;
@@ -1267,6 +1289,7 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
           cost: costUsd === null ? null : { usd: costUsd, basis: "reported" },
           resultSubtype,
           toolsObserved: emitState.toolsObserved,
+          ...(declined.length > 0 ? { declined: declined.map(({ toolName, touches, by }) => ({ toolName, touches, by })) } : {}),
         };
 
         // Detached, nothing is written under the undeclared keys; the handle
@@ -1308,10 +1331,26 @@ export function claudeCodeAgent(options: ClaudeCodeAgentOptions = {}) {
         } catch {
           // Deliberately empty: see above.
         }
-        await closeMcpTools(handedTools);
+        // The host's `readTools` are its own, and it may serve them to the next run: never closed here.
+        if (!readOnly) await closeMcpTools(handedTools);
       }
     },
   }), { stopsOnAbort: true as const, accepts: CLAUDE_CODE_ACCEPTS, enforcesAccess: CLAUDE_CODE_ACCESS });
+}
+
+/** The file, command or pattern a call's JSON arguments name, or `null`. */
+function touchedBy(argumentsJson: string | undefined): string | null {
+  if (argumentsJson === undefined) return null;
+  try {
+    const input = JSON.parse(argumentsJson) as Record<string, unknown>;
+    for (const key of ["file_path", "path", "command", "pattern", "url"]) {
+      const value = input[key];
+      if (typeof value === "string" && value !== "") return value;
+    }
+  } catch {
+    // Arguments that aren't JSON name nothing.
+  }
+  return null;
 }
 
 /** What a running query's `accountInfo()` answers, as far as a run reads it. */

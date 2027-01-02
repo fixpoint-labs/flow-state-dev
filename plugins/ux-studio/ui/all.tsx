@@ -7,7 +7,7 @@ import { Picture } from "./pictures";
 import { newest, standing } from "./words";
 
 export function All({ archived, openPage }: { archived: boolean } & Pick<WorkstationLinks, "openPage">) {
-  const { value, failed, refresh } = useList();
+  const { value, answered, failed, refresh } = useList();
   const studio = useStudio();
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -32,8 +32,10 @@ export function All({ archived, openPage }: { archived: boolean } & Pick<Worksta
     }
     setBusy(false);
   };
-  const lines = value && newest(value.brainstorms, archived);
-  const away = value && newest(value.brainstorms, true).length;
+  // An empty list kept from before may have its first brainstorm by now.
+  const known = value !== undefined && (answered || value.brainstorms.length > 0) ? value.brainstorms : undefined;
+  const lines = known && newest(known, archived);
+  const away = known && newest(known, true).length;
   return (
     <>
       {problem === undefined ? null : <Problem>{problem}</Problem>}

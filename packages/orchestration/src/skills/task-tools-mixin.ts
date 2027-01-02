@@ -101,7 +101,8 @@ const taskNotFoundError = (id: string) => ({ ok: false as const, error: "task_no
 
 /**
  * The longest input or output `getTask` returns, in characters of JSON. A tool's output is
- * recorded on the turn, so a longer value comes back cut, with `inputCut` / `outputCut` set.
+ * recorded on the turn, so a longer value comes back cut, with `inputCut` / `outputCut` set;
+ * a cut output also says its whole length, and `outputFrom` reads on from there.
  */
 export const READ_OUTPUT_LIMIT = 20_000;
 
@@ -138,11 +139,15 @@ function withCurrentId(current: Task | undefined): { current?: { id: string } } 
   return current === undefined ? {} : { current: { id: current.id } };
 }
 
-/** A value as `getTask` returns it: whole, or its JSON cut to {@link READ_OUTPUT_LIMIT}. */
-export function readable(value: unknown): { value: unknown; cut: boolean } {
+/**
+ * A value as `getTask` returns it: whole, or {@link READ_OUTPUT_LIMIT} characters of its text
+ * (itself when a string, else its JSON) starting at `from`. `cut` says text is left after the
+ * slice; `length` is the whole text's, so a reader can page to its end.
+ */
+export function readable(value: unknown, from = 0): { value: unknown; cut: boolean; length: number } {
   const text = typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
-  if (text.length <= READ_OUTPUT_LIMIT) return { value, cut: false };
-  return { value: text.slice(0, READ_OUTPUT_LIMIT), cut: true };
+  if (from === 0 && text.length <= READ_OUTPUT_LIMIT) return { value, cut: false, length: text.length };
+  return { value: text.slice(from, from + READ_OUTPUT_LIMIT), cut: from + READ_OUTPUT_LIMIT < text.length, length: text.length };
 }
 
 /** What a task waits on now: its open holds. */
@@ -178,11 +183,14 @@ async function oneFilingAtATime<T>(board: string, file: () => Promise<T>): Promi
 
 /**
  * One task as `getTask` reads it, with input, output and metadata each cut to
- * {@link READ_OUTPUT_LIMIT}. Exported so a woken turn can show an ending in the tool's shape.
+ * {@link READ_OUTPUT_LIMIT}; its output read from character `outputFrom`. Exported so a woken
+ * turn can show an ending in the tool's shape.
  */
-export function readTaskView(t: Task, rows: readonly Task[]) {
+export function readTaskView(t: Task, rows: readonly Task[], outputFrom = 0) {
   const taskInput = t.input === undefined ? undefined : readable(t.input);
-  const output = t.output === undefined ? undefined : readable(t.output);
+  const output = t.output === undefined ? undefined : readable(t.output, outputFrom);
+  // Its whole length whenever this read is not all of it, so the reader knows where it ends.
+  const paged = output !== undefined && (output.cut || outputFrom > 0);
   const metadata = t.metadata === undefined ? undefined : readable(t.metadata);
   const current = currentFor(t, latestCompletedByRoot(rows).get(t.followUpOf ?? t.id));
   const currentOutput = current?.output === undefined ? undefined : readable(current.output);
@@ -203,7 +211,9 @@ export function readTaskView(t: Task, rows: readonly Task[]) {
     ...(t.resultTo !== undefined ? { resultTo: t.resultTo } : {}),
     ...(t.target !== undefined ? { target: t.target } : {}),
     ...(taskInput !== undefined ? { input: taskInput.value, ...(taskInput.cut ? { inputCut: true as const } : {}) } : {}),
-    ...(output !== undefined ? { output: output.value, ...(output.cut ? { outputCut: true as const } : {}) } : {}),
+    ...(output !== undefined
+      ? { output: output.value, ...(output.cut ? { outputCut: true as const } : {}), ...(paged ? { outputLength: output.length } : {}) }
+      : {}),
     ...(t.checkpointed === true ? { checkpoint: true as const } : {}),
     ...(t.statusNote !== undefined ? { statusNote: t.statusNote } : {}),
     ...(t.error !== undefined ? { error: t.error } : {}),
@@ -1432,7 +1442,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   const createTask = defineTool({
     name: named("createTask"),
     description: createTaskDescription,
-    // Passthrough, so a retired wait field or the old `questions` reaches `execute` to be refused by name.
+    // Passthrough, so a field it doesn't take reaches `execute` to be refused by name, not dropped.
     inputSchema: z.object(createTaskFields).passthrough(),
     outputSchema: z.union([
       z.object({ ok: z.literal(true), taskId: z.string(), status: z.literal("waiting").optional() }),
@@ -1459,6 +1469,17 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           error:
             'questions_renamed: createTask\'s questions is now askUser, one or more { kind: "question", prompt } or ' +
             'exactly one { kind: "approval", prompt }. Nothing was filed.',
+        };
+      }
+      // Anything else it doesn't take, most often a setting for the worker put beside `goal`: dropping it would
+      // file a task that does something other than what was asked.
+      const unknown = Object.keys(input).filter((field) => input[field] !== undefined && !(field in createTaskFields));
+      if (unknown.length > 0) {
+        return {
+          ok: false as const,
+          error:
+            `unknown_field: createTask takes no ${unknown.join(" or ")}. ` +
+            "What the worker itself takes goes inside input: { goal, input: { … } }. Nothing was filed.",
         };
       }
       // A follow-up takes the task's worker: another worker is another
@@ -1985,7 +2006,11 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       "context and input), every field you can edit before it starts, how it stands, its " +
       "worker's latest status note, and its output: the result so far while it runs, or its " +
       "result once it completed. checkpoint: true means the output came from a reported " +
-      "checkpoint. Its error when it failed. holds are what it waits on now: a question " +
+      "checkpoint. An output longer than " +
+      `${READ_OUTPUT_LIMIT.toLocaleString("en-US")} characters (of its JSON, when not text) comes ` +
+      "back cut: outputCut is true and outputLength is its whole length; read the rest with " +
+      "outputFrom, the character to start at, before you answer from it. Its error when it " +
+      "failed. holds are what it waits on now: a question " +
       "(answer it with updateTask, naming it), or a stop for the user. current is the latest follow-up in its chain that completed, with its output: " +
       "the version that stands now; output stays the task's own. steers are the messages sent " +
       "into it, oldest first, each marked taken once its work read it. When this read is how you " +
@@ -1998,6 +2023,12 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     inputSchema: z
       .object({
         id: z.string(),
+        outputFrom: z
+          .number()
+          .int()
+          .nonnegative()
+          .optional()
+          .describe("Read the output from this character on: the next part of an output that came back cut."),
         ...(wait
           ? {
               wait: z.boolean().optional().describe("Wait until the task ends, or until the deadline, before reading it."),
@@ -2037,8 +2068,10 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           inputCut: z.literal(true).optional(),
           /** The task's output: its result, or its worker's latest checkpoint; a string, cut, when too long to return. */
           output: z.unknown().optional(),
-          /** True when `output` was cut to {@link READ_OUTPUT_LIMIT} characters. */
+          /** True when text of the output is left after this read's {@link READ_OUTPUT_LIMIT} characters. */
           outputCut: z.literal(true).optional(),
+          /** The output's whole length in characters, when this read is not all of it: page to it with `outputFrom`. */
+          outputLength: z.number().optional(),
           /** True when `output` is a checkpoint its worker reported (`reportProgress`). */
           checkpoint: z.literal(true).optional(),
           /** Its worker's last one-line progress note. */
@@ -2083,7 +2116,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       z.object({ ok: z.literal(false), error: z.string(), taskId: z.string().optional() }),
     ]),
     execute: async (raw, ctx) => {
-      const input = raw as { id: string; wait?: unknown; deadline?: unknown };
+      const input = raw as { id: string; outputFrom?: number; wait?: unknown; deadline?: unknown };
       // Before the schema could drop them: a wait this request can't make is refused by name.
       if (!wait && (input.wait !== undefined || input.deadline !== undefined)) {
         return {
@@ -2158,7 +2191,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
       await collection.loadFollowUpsOf?.(t.followUpOf ?? t.id);
       return {
         ok: true as const,
-        task: readTaskView(t, collection.list()),
+        task: readTaskView(t, collection.list(), input.outputFrom),
         ...(cancelled.length > 0 ? { cancelled } : {}),
       };
     },

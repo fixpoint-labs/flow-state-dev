@@ -72,6 +72,7 @@ describe("the installed SDK against the pinned wire", () => {
     expect(argv).toContain("--model gpt-5.4-codex");
     expect(argv).toContain("--cd /tmp");
     expect(argv).toContain("--skip-git-repo-check");
+    expect(argv).toContain('approval_policy="never"');
     // The prompt travels on stdin, never on the argv a process list would show.
     expect(argv).toContain("STDIN: write notes.md");
     expect(argv.split("\n")[0]).not.toContain("write notes.md");
@@ -116,7 +117,7 @@ describe("the installed SDK against the pinned wire", () => {
     });
     const { output } = await testBlock(block, { input: { prompt: "continue" } });
 
-    expect(log()).toMatch(/ARGV: exec --experimental-json .*resume thr_saved_42$/m);
+    expect(log()).toMatch(/ARGV: exec --experimental-json .*resume -- thr_saved_42$/m);
     expect((output as CodexAgentHandle).sessionId).toBe("thr_saved_42");
   });
 
