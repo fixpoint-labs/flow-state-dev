@@ -1,0 +1,29 @@
+/* The Threads plugin's parts, in Workstation's own colours. */
+.threads-tab { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.threads-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.threads-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 500; }
+.threads-meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; color: var(--ink3); }
+.threads-meta time { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; }
+.threads-state { color: var(--blue); }
+/* The app's highlighter: it means you need to act, and only that. */
+.threads-state[data-state="waiting"] { padding: 0 6px; border-radius: 999px; background: var(--hl); color: var(--onhl); font-weight: 500; }
+.threads-empty { display: grid; justify-items: center; gap: 6px; max-width: 34ch; margin: 0 auto; padding: 32px 8px; text-align: center; font-size: 13px; line-height: 1.5; color: var(--ink3); }
+.threads-empty strong { font-weight: 600; color: var(--ink); }
+.threads-empty p { margin: 0; }
+.threads-icon { width: 28px; height: 28px; margin-bottom: 4px; color: var(--blue); }
+.threads-note { margin: 0; font-size: 13px; color: var(--ink3); }
+.threads-tab summary, .threads-quote summary { cursor: pointer; padding: 4px 0; font-size: 12px; font-weight: 600; color: var(--ink3); }
+
+/* The chat scrolls by itself and brings its own edges, so the sheet's padding goes. */
+.threads-sheet { display: flex; height: calc(100% + 32px); min-height: 0; flex-direction: column; margin: -16px -20px; }
+.threads-top { display: flex; flex: none; align-items: start; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--line2); }
+.threads-quote { flex: 1; min-width: 0; padding: 6px 12px; border-left: 3px solid var(--line2); background: var(--wash); }
+.threads-quote blockquote { max-height: 14em; margin: 0; padding: 4px 0; overflow: auto; color: var(--ink2); }
+.threads-quote summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.threads-gist { margin-left: 8px; font-weight: 400; }
+.threads-quote[open] .threads-gist { display: none; }
+.threads-quiet { flex: none; padding: 9px 0; border: 0; font-size: 13px; color: var(--ink3); }
+.threads-quiet:hover { color: var(--ink); text-decoration: underline; }
+.threads-problem { margin: 0; font-size: 13px; color: var(--red); }
+.threads-sheet > .threads-problem { padding: 8px 16px; }
+.threads-top button:focus-visible, .threads-top summary:focus-visible, .threads-problem button:focus-visible, .threads-tab summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
