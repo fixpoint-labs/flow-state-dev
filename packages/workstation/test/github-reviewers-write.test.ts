@@ -246,6 +246,7 @@ describe("the trusted GitHub reviewers on the lab's host", () => {
       "rules_remove",
       "saveRoutine",
       "setGitHubReviewers",
+      "showWaitingTask",
       "tell",
       "updateTask"
     ]);

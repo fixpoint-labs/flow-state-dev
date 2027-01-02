@@ -76,6 +76,7 @@ export const TOOL_VERB_MAP: Record<string, ToolVerbs> = {
   getTask: { singular: "checked on a task", present: "checking on a task", plural: (n) => `checked on tasks ${n} times` },
   updateTask: { singular: "updated a task", present: "updating a task", plural: (n) => `updated tasks ${n} times` },
   listTasks: { singular: "looked over the tasks", present: "looking over the tasks", plural: (n) => `looked over the tasks ${n} times` },
+  showWaitingTask: { singular: "showed what waits on you", present: "showing what waits on you", plural: () => "showed what waits on you" },
   askUser: { singular: "asked you", present: "asking you", plural: (n) => `asked you ${n} times` },
   askSession: { singular: "asked a teammate", present: "asking a teammate", plural: (n) => `asked teammates ${n} times` },
   tell: { singular: "sent a message", present: "sending a message", plural: (n) => `sent ${n} messages` },
