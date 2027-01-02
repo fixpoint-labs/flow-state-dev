@@ -25,7 +25,7 @@ import {
 } from "../../src/host";
 import { createInboundTransportHost } from "../../src/host";
 import { createCheckpointDurabilityProvider } from "../../src/durability/checkpoint-durability-provider";
-import { resumeUnderLease } from "../../src/durability/resume-under-lease";
+import { RESUME_LEASE_MS, resumeUnderLease } from "../../src/durability/resume-under-lease";
 import { redriveResolvedGate, stopSuspendedRequest } from "../../src/durability/stop-suspended";
 import { createConcurrencyArbiter } from "../../src/transports/concurrency/arbiter";
 import {
@@ -96,6 +96,18 @@ function buildHost(
                 inputSchema: z.any(),
                 outputSchema: z.unknown(),
                 execute: async (_input, ctx) => ctx.suspend!({ reason: "user_approval", message: "Go?" })
+              })
+            )
+            .step(
+              handler({
+                name: "writeState",
+                inputSchema: z.any(),
+                outputSchema: z.any(),
+                // No delta for the store to apply: it writes the whole request record.
+                execute: async (_input, ctx) => {
+                  await ctx.request.atomicState((state) => ({ ...state, wrote: true }));
+                  return { ok: true };
+                }
               })
             )
             .step(handler({ name: "afterApproval", inputSchema: z.any(), outputSchema: z.any(), execute: block("resumed") }))
@@ -328,6 +340,31 @@ describe.each<Backend>(["in-memory", "supplied"])("a resumed request takes its t
     h.release("resumed");
     await until(async () => (await statusOf(h, requestId)) === "completed");
     expect(h.overlapped).toBe(false);
+  });
+});
+
+// FIX-3579.
+describe("a resumed request that writes its own state", () => {
+  // Stored as parked again, the running request looked like one whose answer was never acted on: once the
+  // resume's lease lapsed, the sweep started it a second time, and the task it worked waited forever.
+  it("stays in progress, so the sweep never runs it a second time", async () => {
+    const h = buildHost("queue");
+    const { requestId, gate } = await h.park();
+    expect((await approveViaRoute(h, requestId, gate)).status).toBe(202);
+    await until(() => h.live.has("resumed"));
+
+    const record = (await h.stores.request.get(requestId))!;
+    expect(record.state).toMatchObject({ wrote: true });
+    expect(record.status).toBe("in_progress");
+
+    // The lease a resume takes lasts a minute; a turn can run longer.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + RESUME_LEASE_MS + 1 });
+    const answered = (await h.provider.loadSuspension(requestId, gate.suspensionId))!;
+    expect(await redriveResolvedGate(h.deps, answered)).toBe("not-parked");
+    vi.useRealTimers();
+
+    h.release("resumed");
+    await until(async () => (await statusOf(h, requestId)) === "completed");
   });
 });
 

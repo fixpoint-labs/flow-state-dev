@@ -284,7 +284,7 @@ describe("the workstation screen", () => {
     // The script stamps items with a sequence, not a clock, so its turn's time says nothing here.
     await waitFor(() => expect(within(conversation()).getByRole("status", OUTSIDE_COMPOSER).textContent).toMatch(/^Lead · thinking · /));
     act(() => researcherAnswers());
-    await waitFor(() => expect(conversation().querySelector("[data-pending]")?.textContent).toBe("← Researcher replied · Lead reads it after this turn"), {
+    await waitFor(() => expect(conversation().querySelector("[data-pending-line]")?.textContent).toBe("← Researcher replied · Lead reads it after its reply to you"), {
       interval: 5,
       timeout: 2000,
     });

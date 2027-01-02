@@ -616,7 +616,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     items: inboxItems({
       rows: [],
       suspensions: [...approvals].map(([suspensionId, { w, turn, kind, prompt, title, since }]) => ({
-        sessionId: w.sessionId, flowId: "agent", requestId: turn.id, suspensionId, kind, prompt, since, ...(title === undefined ? {} : { title }), detail: { sessionId: w.sessionId, workerId: w.teammate.id },
+        sessionId: w.sessionId, flowId: "agent", requestId: turn.id, suspensionId, kind, prompt, since, ...(title === undefined ? {} : { title }), detail: { sessionId: w.sessionId, workerId: w.teammate.id, kind, message: prompt, allow: kind === "input" ? ["submit"] : ["approve", "reject"], ...(title === undefined ? {} : { title }) },
       })),
       flowOf: () => "agent",
     }),

@@ -9,7 +9,7 @@
  * work while it waits for its user (FIX-2058 ER-2's rule that both a stop and
  * a question hold a task).
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ledger = {
   collectionId: "conversations",
@@ -29,7 +29,7 @@ vi.mock("../src/conversation-board/ledger", async (original) => {
   };
 });
 
-const { queueBehindUser, QUESTION_RECHECK_MS } = await import("../src/messages/queue");
+const { queueBehindUser, QUESTION_RECHECK_MS, QUEUE_LIMIT_MS } = await import("../src/messages/queue");
 
 /** The coder's task, in session `s_task`, held on a question until `answered`. */
 const taskRow = (answered: boolean) => ({
@@ -96,7 +96,7 @@ describe("a message to a task held on a question", () => {
   it("parks bound to the task with a short deadline, says it is queued, and lands once the question is answered", async () => {
     const { ctx, parked, row } = harness();
     const before = Date.now();
-    expect(await queueBehindUser(ctx as never, { id: "msg_1" })).toBe("admitted");
+    expect(await queueBehindUser(ctx as never, { id: "msg_1", at: Date.now() })).toBe("admitted");
     expect(parked).toHaveLength(1);
     expect(parked[0]).toMatchObject({ reason: "wait", data: { board: "conversations", taskId: "t1" } });
     expect(parked[0]!.suspensionId).toMatch(/^queue:msg_1#/);
@@ -110,7 +110,7 @@ describe("a message to a task held on a question", () => {
   it("lands at once when nothing holds the task", async () => {
     ledger.rows = [taskRow(true)];
     const { ctx, parked } = harness();
-    expect(await queueBehindUser(ctx as never, { id: "msg_1" })).toBe("admitted");
+    expect(await queueBehindUser(ctx as never, { id: "msg_1", at: Date.now() })).toBe("admitted");
     expect(parked).toEqual([]);
   });
 
@@ -118,7 +118,7 @@ describe("a message to a task held on a question", () => {
   // nothing would, and the message would sit parked after the question was answered.
   it("lands as before, parking nothing, on a host with no sweeper to resume a wait at its deadline", async () => {
     const { ctx, parked, row } = harness({ sweeper: false });
-    expect(await queueBehindUser(ctx as never, { id: "msg_1" })).toBe("admitted");
+    expect(await queueBehindUser(ctx as never, { id: "msg_1", at: Date.now() })).toBe("admitted");
     expect(parked).toEqual([]);
     expect(row.queuedBehind).toBeUndefined();
   });
@@ -131,11 +131,48 @@ describe("a message to a task held on a question", () => {
       return async () => (first ? ((first = false), { requestId: "r_stopped" }) : undefined);
     })();
     ledger.rows = [];
-    expect(await queueBehindUser(stopped.ctx as never, { id: "msg_1" })).toBe("admitted");
+    expect(await queueBehindUser(stopped.ctx as never, { id: "msg_1", at: Date.now() })).toBe("admitted");
     expect(stopped.parked[0]).toMatchObject({ data: { requestId: "r_stopped" } });
 
     const deep = harness({ userStop: "r_stopped", depth: 6 });
-    expect(await queueBehindUser(deep.ctx as never, { id: "msg_1" })).toBe("not_admitted");
+    expect(await queueBehindUser(deep.ctx as never, { id: "msg_1", at: Date.now() })).toBe("not_admitted");
     expect(deep.parked).toEqual([]);
+  });
+});
+
+// FIX-3579. A question nobody answered kept a message unread for good, with every later one behind it.
+describe("a message whose hold never ends", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** Park as the sweeper does: each resumes at its deadline, with the hold still there. */
+  function unanswered(options: Parameters<typeof harness>[0]) {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+    const built = harness(options);
+    built.ctx.suspend = async (park) => {
+      built.parked.push({ ...park, queuedBehind: built.row.queuedBehind });
+      vi.setSystemTime(park.data.deadline);
+      return { answered: false, deadline: true };
+    };
+    return built;
+  }
+
+  it.each([
+    ["a stopped request", { userStop: "r_stopped" }],
+    ["a question on the task", {}]
+  ])("lands at the limit behind %s, no sooner, and no longer says it is queued", async (_hold, options) => {
+    const { ctx, parked, row: entry } = unanswered(options);
+    const sentAt = Date.now();
+    expect(await queueBehindUser(ctx as never, { id: "msg_1", at: sentAt })).toBe("admitted");
+    expect(Date.now() - sentAt).toBe(QUEUE_LIMIT_MS);
+    expect(parked.every((park) => park.queuedBehind === "user")).toBe(true);
+    expect(entry.queuedBehind).toBeUndefined();
+  });
+
+  it("counts from when it was sent, so a message taken again after a restart doesn't wait the limit over", async () => {
+    const { ctx, parked, row: entry } = unanswered({ userStop: "r_stopped" });
+    entry.queuedBehind = "user";
+    expect(await queueBehindUser(ctx as never, { id: "msg_1", at: Date.now() - QUEUE_LIMIT_MS })).toBe("admitted");
+    expect(parked).toEqual([]);
+    expect(entry.queuedBehind).toBeUndefined();
   });
 });

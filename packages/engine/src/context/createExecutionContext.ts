@@ -676,6 +676,19 @@ function buildTraceEmitters(
   };
 }
 
+/** The engine's own key for {@link noteRequestRecordFields}, so only the engine can reach it. */
+const REQUEST_RECORD_FIELDS: unique symbol = Symbol("@flow-state-dev/engine/request-record-fields");
+
+// FIX-3579.
+/**
+ * Tell a run's context which `fields` the engine just wrote on its request
+ * record. A request-state write that isn't a delta stores the whole record the
+ * context holds, so a field written beside it is put back unless it is noted here.
+ */
+export function noteRequestRecordFields(ctx: object, fields: Partial<RequestRecord>): void {
+  (ctx as { [REQUEST_RECORD_FIELDS]?: (fields: Partial<RequestRecord>) => void })[REQUEST_RECORD_FIELDS]?.(fields);
+}
+
 export async function createExecutionContext<
   TRequestState extends JsonObject = JsonObject,
   TSessionState extends JsonObject = JsonObject,
@@ -5342,6 +5355,9 @@ export async function createExecutionContext<
   // identity is preserved across the entire request scope.
   rootContext._requestSideChainPool = requestSideChainPool;
   attachRequestEndRegistry(rootContext, requestEndRegistry);
+  (rootContext as { [REQUEST_RECORD_FIELDS]?: (fields: Partial<RequestRecord>) => void })[REQUEST_RECORD_FIELDS] = (fields) => {
+    requestRef.current = { ...requestRef.current, ...fields };
+  };
   (rootContext as { [REQUEST_SPEND_SEAM]?: RequestSpendSeam })[REQUEST_SPEND_SEAM] = requestSpendLedger;
   (rootContext as { [REQUEST_RESUME_SEAM]?: () => RequestResume | undefined })[REQUEST_RESUME_SEAM] = readResume;
   attachBuiltInHost(rootContext, builtInHost);

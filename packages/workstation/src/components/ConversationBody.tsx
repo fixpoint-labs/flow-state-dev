@@ -19,7 +19,7 @@ import { dayLabel } from "../lib/day-label";
 import type { Look } from "../lib/looks";
 import { displayName } from "../lib/roster";
 import { answeringStep, answeringText, turnStartedAt } from "../lib/status";
-import { ANSWERED_LINES_MAX, pendingFor, useTalk } from "../lib/talk";
+import { ANSWERED_LINES_MAX, pendingFor, runningTurn, useTalk } from "../lib/talk";
 import { taskStatus, workerOf } from "../lib/task";
 import { WAITING_CARD_DATA_TYPE } from "../lib/waiting-card";
 import { useNow } from "../lib/use-watch";
@@ -30,6 +30,7 @@ import { Divider } from "./Divider";
 import { SaidAt } from "./LineTime";
 import { drawsLine, LaterMessages, Line, textOf, ToolCallsOf, useLinesNames, workstationRenderers } from "./lines";
 import { LoadEarlier } from "./LoadEarlier";
+import { PendingMessage } from "./PendingMessage";
 import { answerIn } from "./Popups";
 import { ReplyButtonsProvider } from "./ReplyButtons";
 import { StepWords, wordsNow } from "./step-words";
@@ -120,8 +121,8 @@ type Box = ComponentProps<typeof Composer>;
  * sent is a chapter, listed from the ticks in the top left corner (`Chapters`). A task card
  * is drawn at its full size the moment it is filed, before its row arrives,
  * and "is answering" shows only until the turn's answer text starts. A
- * message another worker sent that waits for the current answer shows as a
- * pending line until it lands.
+ * message another worker sent that waits to be read shows as a card at the
+ * end until it lands (`PendingMessage`).
  *
  * Stop, beside Send, stops every turn the worker is answering; so do Esc twice
  * and Cmd/Ctrl+., from anywhere on the page, never one Esc. A stopped turn
@@ -354,13 +355,14 @@ export function ConversationBody({
               </div>
             ) : null}
             {pending.map((m) => (
-              <div
+              <PendingMessage
                 key={m.id}
-                data-pending={m.id}
-                className="w-fit rounded-md border border-dashed border-attention bg-attention/15 px-3 py-1.5 font-mono text-xs text-foreground"
-              >
-                ← {nameOf(m.from)} {m.inReplyTo ? "replied" : "sent a message"} · {workerName} reads it {running ? "after this turn" : "next"}
-              </div>
+                message={m}
+                sessionId={sessionId!}
+                from={nameOf(m.from)}
+                own={m.from === worker.id}
+                reads={`${workerName} reads it ${running ? `after ${runningTurn(lines, nameOf)}` : "next"}`}
+              />
             ))}
             {children}
           </div>

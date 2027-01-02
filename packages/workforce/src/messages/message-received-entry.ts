@@ -31,7 +31,7 @@
  * a message; one that acted on nothing (a copy) outputs no reply, and an
  * entry with no turn outputs `{ turnless: true }`. Between the take and the
  * items, a message to a session stopped for the user, or to a task held on
- * one, queues until nothing holds it (`./queue`). A message to a task session
+ * one, queues until nothing holds it, for a limited time (`./queue`). A message to a task session
  * whose task waits on something outside the board (an `external` hold) answers that wait instead, and runs no turn here: the task's owed
  * turn reads it.
  *
