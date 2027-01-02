@@ -4,8 +4,7 @@ import { viewRef } from "@flow-state-dev/client";
 import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
 import { FLOW, type Source } from "./api";
-import { dataOf } from "./attach";
-import { type Image, readImage } from "./image";
+import { dataOf, type Image, readImage } from "./image";
 import type { Size } from "./rules";
 
 type Apps = { browser: boolean; apps: readonly { url: string; title: string }[] };
