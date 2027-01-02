@@ -72,6 +72,8 @@ export type DebugResourceEntry = {
    * unset — so it never stands in for it. Absent when undeclared.
    */
   llmWritable?: boolean;
+  /** Whether users may be offered it (`userVisible`); `false` when undeclared. A server that predates this sends nothing. */
+  userVisible?: boolean;
 };
 
 /** The debug resource tree for one session. */

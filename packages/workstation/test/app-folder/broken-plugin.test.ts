@@ -13,6 +13,7 @@ import { createInProcessFetch } from "@flow-state-dev/engine";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { workstation } from "../../kit.mts";
+import { mentionsView } from "../../server/mentions-ref.ts";
 import { workstationApp } from "../../server/app.ts";
 
 let root: string;
@@ -74,16 +75,17 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-/** Start, and answer the plugins the page is told were turned off. */
-async function turnedOffByStart(): Promise<string[] | undefined> {
+/** Start, and answer what `read` reads as the page does. */
+async function started<T>(read: (client: ReturnType<typeof createClient>) => Promise<T>): Promise<T> {
   const state = await workstationApp(await open());
   try {
-    const client = createClient({ userId: "you", baseUrl: "", fetcher: createInProcessFetch(state as never) as unknown as typeof fetch });
-    return (await client.view(appContextView, {})).value.pluginsTurnedOff;
+    return await read(createClient({ userId: "you", baseUrl: "", fetcher: createInProcessFetch(state as never) as unknown as typeof fetch }));
   } finally {
     await state.dispose().catch(() => {});
   }
 }
+/** Start, and answer the plugins the page is told were turned off. */
+const turnedOffByStart = () => started(async (client) => (await client.view(appContextView, {})).value.pluginsTurnedOff);
 
 describe("a start with a plugin it can't start with", () => {
   it("turns off one whose kit no longer loads, keeps the others, and comes up as usual the next time", async () => {
@@ -142,6 +144,40 @@ describe("a start with a plugin it can't start with", () => {
     await install("first", { kit: flow("first") });
     expect(await turnedOffByStart()).toEqual(["first"]);
     expect(await on()).toEqual(["second"]);
+  }, 90_000);
+});
+
+describe("a start with a plugin that offers its items to mention", () => {
+  const head = (marked: string) => `import { defineResourceCollection, defineView, handler } from "@flow-state-dev/core";
+import { z } from "zod";
+const shelf = defineResourceCollection({ scope: "user", pattern: "shelf/things/*", stateSchema: z.object({ title: z.string() })${marked} });
+const found = defineView({ scope: "user", block: handler({ name: "find", inputSchema: z.object({ words: z.string() }), outputSchema: z.array(z.object({ id: z.string(), title: z.string() })), execute: () => [] }) });
+const whole = defineView({ scope: "user", block: handler({ name: "read", inputSchema: z.object({ id: z.string() }), outputSchema: z.object({ title: z.string(), text: z.string() }), execute: () => ({ title: "", text: "" }) }) });
+`;
+  const MENTIONS = { title: "Things", page: "shelf", find: "shelf-mentions/find", read: "shelf-mentions/read" };
+  const shelf = (marked: string) => kit("shelf", `contributes: () => ({ "workstation.mentions": { things: ${JSON.stringify(MENTIONS)} } }),
+  install: () => ({ flows: [defineFlow({ kind: "shelf-mentions", actions: {}, resources: { shelf }, views: { find: found, read: whole } })()] })`, head(marked));
+
+  it("turns it off when its flow holds a resource that isn't for users, though no view declares it, and says which", async () => {
+    await install("good");
+    await install("shelf", { kit: shelf("") });
+    expect(await turnedOffByStart()).toEqual(["shelf"]);
+    expect(await on()).toEqual(["good"]);
+    expect(said).toMatch(/flow "shelf-mentions"[^\n]*"shelf"[^\n]*userVisible/);
+  }, 90_000);
+
+  it("keeps it on once the resource is marked, and tells the page how to find and read its items", async () => {
+    await install("shelf", { kit: shelf(", userVisible: true") });
+    const offered = await started(async (client) => (await client.view(mentionsView, {})).value);
+    expect(await on()).toEqual(["shelf"]);
+    expect(offered).toEqual({ things: MENTIONS });
+  }, 90_000);
+
+  it("blames the plugin that offers them, not the one whose flow it names", async () => {
+    await install("other", { kit: kit("other", `contributes: () => ({ "workstation.mentions": { things: ${JSON.stringify(MENTIONS)} } }), ${NO_FLOWS}`) });
+    await install("shelf", { kit: shelf("").replace(/"workstation\.mentions": \{.*\} \}\)/, "})") });
+    expect(await turnedOffByStart(), said).toEqual(["other"]);
+    expect(await on()).toEqual(["shelf"]);
   }, 90_000);
 });
 
