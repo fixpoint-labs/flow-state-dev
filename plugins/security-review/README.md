@@ -7,7 +7,7 @@ Finds security holes in the project you have open, and keeps each one until you 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/security-review --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.4.1.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.4.2.fsd-plugin`, approve it and restart.
 3. Open **Security Review** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample. Under **Areas to test**, untick what you don't care about, then choose a model and start. The screen says how much code is sent, and to which models, before you press.
 
