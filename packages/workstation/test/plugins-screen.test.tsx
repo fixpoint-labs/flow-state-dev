@@ -15,7 +15,7 @@
  *   in, each library, and an install-script switch off until turned on. Its one Apply names the
  *   hashes shown and the scripts allowed, and makes exactly the changes listed.
  * - **Several installs, one restart.** The server stages one pack at a time, so a waiting pack is
- *   staged again right before its own Apply when another took its place, and never applied as anything the person wasn't shown.
+ *   staged again right before its own Apply when another took its place, and never applied as anything the user wasn't shown.
  *
  * The server is stood in for at the client's fetch (`stub-server.ts`); the guarded flow's real
  * actions are `packages/app`'s admin tests'.
@@ -233,7 +233,7 @@ describe("the Plugins screen", () => {
     expect(asked).toBe(2);
   });
 
-  it("says so when the person stopped the sign-in, and sends nothing", async () => {
+  it("says so when the user stopped the sign-in, and sends nothing", async () => {
     window.history.replaceState(null, "", `/?error=access_denied&state=${STATE}`);
     const stand = signInServer(() => "signed-out");
     drawn(stand);
@@ -333,7 +333,7 @@ describe("the Plugins screen", () => {
     const { dialog, approval } = await pickPack("decision-log-0.3.0.fsd-plugin");
     expect(uploads).toHaveLength(1);
     expect(within(dialog).getByText("decision-log-0.3.0.fsd-plugin · 2 KB")).toBeTruthy();
-    // What the person approves: the whole hash, the pulled-in tree by its own hash and files, every library by name and version.
+    // What the user approves: the whole hash, the pulled-in tree by its own hash and files, every library by name and version.
     expect(approval.querySelector('[data-change-kind="install"] [data-hash]')?.getAttribute("data-hash")).toBe("4b9e1c7a99");
     expect(approval.querySelector('[data-dependency="tally"] [data-hash]')?.getAttribute("data-hash")).toBe("7a7a7a7a7a");
     expect(approval.querySelector('[data-dependency="tally"] [data-file="notes/tally.md"]')).not.toBeNull();
