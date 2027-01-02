@@ -6,7 +6,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { compositionPlan, lastsOf, lyriaPrompt } from "../../../plugins/music-studio/kit/makers";
 import { SAMPLE } from "../../../plugins/music-studio/kit/sample";
 import { sketch } from "../../../plugins/music-studio/kit/sketch";
-import { apply, BLANK, checked, lengthOf, type Plan, priceOf, readChord, readKey, sameMoment, type Song, soundsIn, soundsSame } from "../../../plugins/music-studio/ui/rules";
+import { apply, BLANK, checked, lengthOf, type Plan, lineOf, priceOf, readChord, readKey, sameMoment, type Song, soundsIn, soundsSame } from "../../../plugins/music-studio/ui/rules";
 import { sungIn } from "../../../plugins/music-studio/ui/sung";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -88,6 +88,15 @@ describe("music-studio plugin", () => {
       expect(fill, slot).toBeDefined();
       expect(fill!.error, slot).toBeUndefined();
     }
+  });
+
+  it("says in the list what a song looks like and which take to play: the favorite, or else the newest", () => {
+    const take = { part: null, model: "sketch", follows: false, state: "ready", why: "", at: 1, seconds: 10, cost: 0, mediaType: "audio/wav", timed: false, heard: false, draft: false, plan: SAMPLE } as const;
+    const song: Song = { id: "a", title: "A", brief: "", by: "user", at: 1, rev: 1, edition: 1, chat: null, plan: SAMPLE, past: [], best: null, sample: false, takes: [{ ...take, id: "t1", n: 1 }, { ...take, id: "t2", n: 2 }, { ...take, id: "t3", n: 3, state: "failed" }] };
+    expect(lineOf(song).shape!.map(([seconds, energy]) => [Math.round(seconds), energy])).toEqual([[10, 1], [20, 2], [20, 4], [20, 3], [20, 5], [10, 1]]);
+    expect(lineOf(song).play).toBe("t2");
+    expect(lineOf({ ...song, best: "t1" }).play).toBe("t1");
+    expect(lineOf({ ...song, plan: null, takes: [] })).toMatchObject({ shape: [], play: null });
   });
 
   it("has whole songs and single sections made, keeps what came and what it cost, per user and over a restart", async () => {

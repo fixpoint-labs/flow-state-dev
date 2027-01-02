@@ -40,5 +40,5 @@ export const songSchema = z.object({
   best: z.string().nullable(),
   sample: z.boolean(),
 });
-export const lineSchema = z.object({ id, title: z.string(), at: z.number(), rev: z.number(), seconds: z.number(), takes: z.number(), making: z.boolean(), unheard: z.number(), sample: z.boolean() });
+export const lineSchema = z.object({ id, title: z.string(), at: z.number(), rev: z.number(), seconds: z.number(), takes: z.number(), making: z.boolean(), unheard: z.number(), sample: z.boolean(), shape: z.array(z.tuple([z.number(), z.number()])).optional(), play: z.string().nullable().optional() });
 export const listSchema = z.object({ songs: z.array(lineSchema).default([]) });
