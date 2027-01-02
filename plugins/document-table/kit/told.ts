@@ -29,10 +29,10 @@ const many = (count: number, what: string): string => `${count} ${what}${count =
 
 /** Said first on a line, so words from a document can't pass for it. */
 const STANDING: Record<State["kind"], string> = { checked: "checked by the user", unchecked: "not checked", look: "doubtful", reading: "being read now", open: "not read yet", failed: "not read yet" };
-function lineOf(document: Document, question: Question, now: number): string {
+function lineOf(document: Document, question: Question, sample: boolean, now: number): string {
   const state = stateOf(document, question, now);
   const cell = document.cells[question.id] ?? NO_CELL;
-  const head = `- [${STANDING[state.kind]}] ${oneLine(question.text)}`;
+  const head = `- [${sample ? "made-up sample, " : ""}${STANDING[state.kind]}] ${oneLine(question.text)}`;
   const answer = answerOf(cell);
   if (state.kind === "open" || state.kind === "failed" || state.kind === "reading" || answer === undefined) return head;
   // A corrected answer isn't what the quote says, so it goes without one.
@@ -62,7 +62,10 @@ function overview(all: readonly Full[]): string {
 }
 
 /** What the tables say about `ask`. Only what is stored: nothing is read anew for it. */
-export function told(all: readonly Full[], ask: string, now: number): string {
+export function told(tables: readonly Full[], ask: string, now: number): string {
+  // Beside the user's own documents, the made-up ones would pass for theirs.
+  const own = tables.filter((one) => !one.table.sample);
+  const all = own.length > 0 ? own : tables;
   if (all.length === 0) return "Document Table has no table yet. The user makes one on its page, from their own documents.";
   const sought = wordsOf(ask.slice(0, 4_000)).slice(0, 200);
   const found = all.map((full) => {
@@ -93,7 +96,7 @@ export function told(all: readonly Full[], ask: string, now: number): string {
     fill: for (let at = 0; at < MOST.questions; at += 1)
       for (const { document, questions } of wanted) {
         if (questions[at] === undefined) continue;
-        const line = lineOf(document, questions[at], now);
+        const line = lineOf(document, questions[at], table.sample, now);
         const name = lines.has(document) ? 0 : document.name.length + 2;
         if (line.length + 1 + name > room) break fill;
         room -= line.length + 1 + name;
@@ -101,6 +104,7 @@ export function told(all: readonly Full[], ask: string, now: number): string {
         told += 1;
       }
     const notes = [
+      ...(table.sample ? ["Its documents are made up, for trying the plugin out: say so when you pass an answer on."] : []),
       ...(named.length === 0 && documents.length > 1 ? ["No document was picked out by name, so this covers all of them."] : []),
       ...(all > told ? [`${many(all - told, "more answer")} didn't fit here. Ask about fewer documents or one question.`] : []),
       ...(named.length > 0 && documents.length > named.length ? [`${many(documents.length - named.length, "other document")} in this table.`] : []),

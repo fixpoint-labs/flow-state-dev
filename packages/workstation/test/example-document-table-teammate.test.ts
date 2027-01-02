@@ -63,7 +63,15 @@ describe("what a teammate is told", () => {
     expect(none).toContain("Questions: Monthly rent?");
     expect(none).not.toContain("50 GBP");
     expect(told([], "What is the fee?", NOW)).toContain("no table yet");
-    expect(told([{ ...suppliers, table: { ...suppliers.table, sample: true } }], "fee", NOW)).toContain("(a made-up sample)");
+  });
+
+  it("says on every line that the sample is made up, and leaves it out beside the user's own documents", () => {
+    const sample = { ...suppliers, table: { ...suppliers.table, name: "Sample", sample: true } };
+    const said = told([sample], "fee", NOW);
+    expect(said.match(/^- \[made-up sample, /gm)).toHaveLength(said.match(/^- \[/gm)!.length);
+    const both = told([sample, table("Mine", { "Initech.pdf": { fee: fee(12) } })], "Which is the highest fee?", NOW);
+    expect(both).toContain("12 GBP");
+    expect(both).not.toMatch(/sample|900/i);
   });
 
   it("fits in a message with the most a table can hold, and counts what it left out", () => {

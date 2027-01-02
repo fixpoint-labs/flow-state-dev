@@ -29,6 +29,7 @@ Add a file with the same name to replace a document. Only that line is read agai
 Ask Chief of Staff "when does the Northwind agreement end?" or "which supplier costs the most?". It puts the question to this plugin's own teammate and answers from your tables.
 
 - **The answer is what the table holds**, put in words by code: the answer, the words behind it, and whether you checked it, a model read it, or it is doubtful. Name the document or use the words of a question, since that is how it is found.
+- The made-up sample is used only while you have no table of your own.
 - **It reads no document and changes nothing.** Adding documents, asking new questions and checking stay with you, on the page.
 - **You don't see this teammate in your list.** Everything you do yourself is on the page.
 - The answers and quotes it gives go to the model of the teammate who asked. They are marked as words from a file, not yours. A mark lowers the risk that a model follows a request planted in a document. It doesn't rule it out.

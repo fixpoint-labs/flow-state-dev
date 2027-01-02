@@ -418,10 +418,10 @@ ${lines.join("\n").replace(/<(?=\s*\/?\s*from-documents)/gi, "\u2039")}
 var cut = (text, most) => text.length <= most ? text : `${text.slice(0, most - 1)}\u2026`;
 var many = (count2, what) => `${count2} ${what}${count2 === 1 ? "" : "s"}`;
 var STANDING = { checked: "checked by the user", unchecked: "not checked", look: "doubtful", reading: "being read now", open: "not read yet", failed: "not read yet" };
-function lineOf(document, question, now) {
+function lineOf(document, question, sample, now) {
   const state = stateOf(document, question, now);
   const cell = document.cells[question.id] ?? NO_CELL;
-  const head = `- [${STANDING[state.kind]}] ${oneLine(question.text)}`;
+  const head = `- [${sample ? "made-up sample, " : ""}${STANDING[state.kind]}] ${oneLine(question.text)}`;
   const answer3 = answerOf(cell);
   if (state.kind === "open" || state.kind === "failed" || state.kind === "reading" || answer3 === void 0) return head;
   const from = cell.reading?.at == null || state.kind === "checked" && state.changed ? "" : ` Its words${cell.reading.at.page === null ? "" : `, page ${cell.reading.at.page}`}: "${cut(oneLine(cell.reading.quote).replace(/"/g, "'"), QUOTE)}"`;
@@ -445,7 +445,9 @@ function overview(all) {
     ...shownTables < all.length ? [`${many(all.length - shownTables, "more table")} not listed here.`] : []
   ].join("\n\n");
 }
-function told(all, ask2, now) {
+function told(tables, ask2, now) {
+  const own = tables.filter((one) => !one.table.sample);
+  const all = own.length > 0 ? own : tables;
   if (all.length === 0) return "Document Table has no table yet. The user makes one on its page, from their own documents.";
   const sought = wordsOf(ask2.slice(0, 4e3)).slice(0, 200);
   const found = all.map((full) => {
@@ -471,7 +473,7 @@ function told(all, ask2, now) {
     fill: for (let at = 0; at < MOST.questions; at += 1)
       for (const { document, questions } of wanted) {
         if (questions[at] === void 0) continue;
-        const line2 = lineOf(document, questions[at], now);
+        const line2 = lineOf(document, questions[at], table.sample, now);
         const name = lines.has(document) ? 0 : document.name.length + 2;
         if (line2.length + 1 + name > room) break fill;
         room -= line2.length + 1 + name;
@@ -479,6 +481,7 @@ function told(all, ask2, now) {
         told2 += 1;
       }
     const notes = [
+      ...table.sample ? ["Its documents are made up, for trying the plugin out: say so when you pass an answer on."] : [],
       ...named2.length === 0 && documents.length > 1 ? ["No document was picked out by name, so this covers all of them."] : [],
       ...all2 > told2 ? [`${many(all2 - told2, "more answer")} didn't fit here. Ask about fewer documents or one question.`] : [],
       ...named2.length > 0 && documents.length > named2.length ? [`${many(documents.length - named2.length, "other document")} in this table.`] : []
