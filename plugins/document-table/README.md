@@ -24,6 +24,15 @@ It needs a Workstation that has the shared screen parts (`@flow-state-dev/workst
 
 Add a file with the same name to replace a document. Only that line is read again.
 
+## Ask about your documents in a conversation
+
+Ask Chief of Staff "when does the Northwind agreement end?" or "which supplier costs the most?". It puts the question to this plugin's own teammate and answers from your tables.
+
+- **The answer is what the table holds**, put in words by code: the answer, the words behind it, and whether you checked it, a model read it, or it is doubtful. Name the document or use the words of a question, since that is how it is found.
+- **It reads no document and changes nothing.** Adding documents, asking new questions and checking stay with you, on the page.
+- **You don't see this teammate in your list.** Everything you do yourself is on the page.
+- The answers and quotes it gives go to the model of the teammate who asked. They are marked as words from a file, not yours. A mark lowers the risk that a model follows a request planted in a document. It doesn't rule it out.
+
 ## What it reads
 
 PDF, Word (.docx), and text files: up to 50 documents and 20 questions in a table. A PDF can be 20 MB and 100 pages, and no document can hold more than 200 KB of words. A scanned page has no words to read, and the table says so. A scan with a few typed words of its own on it isn't always noticed, so look through signed amendments yourself. From a Word file, headers, footers, pictures and automatic clause numbers are left out.
