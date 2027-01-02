@@ -85,7 +85,7 @@ export function told(tables: readonly Full[], ask: string, now: number): string 
 
   const parts: string[] = [];
   let room = ROOM - 1_100;
-  for (const { table, documents, named, asked, ...rest } of picked) {
+  for (const { table, documents, named, asked } of picked) {
     const over = named.length > 0 ? named : documents;
     // A question may be worded otherwise than the ask, so a named document is told in full, what fits best first.
     const wanted = over.map((document, at) => ({ document, questions: named.length > 0 && at < IN_FULL ? [...asked, ...table.questions.filter((one) => !asked.includes(one))] : asked.length > 0 ? asked : table.questions }));

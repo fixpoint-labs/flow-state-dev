@@ -464,7 +464,7 @@ function told(tables, ask2, now) {
   const picked = (naming.length > 0 ? naming : found.filter((one) => one.score === best)).sort((a, b) => b.score - a.score);
   const parts = [];
   let room = ROOM - 1100;
-  for (const { table, documents, named: named2, asked, ...rest } of picked) {
+  for (const { table, documents, named: named2, asked } of picked) {
     const over = named2.length > 0 ? named2 : documents;
     const wanted = over.map((document, at) => ({ document, questions: named2.length > 0 && at < IN_FULL ? [...asked, ...table.questions.filter((one) => !asked.includes(one))] : asked.length > 0 ? asked : table.questions }));
     const lines = /* @__PURE__ */ new Map();
