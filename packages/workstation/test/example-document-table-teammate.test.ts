@@ -29,7 +29,7 @@ const suppliers = table("Suppliers", {
 });
 
 describe("what a teammate is told", () => {
-  it("tells a named document in full, and says which answers a person checked", () => {
+  it("tells a named document in full, and says which answers the user checked", () => {
     const said = told([suppliers], "What does Northwind cost us?", NOW);
     expect(said).toContain(`- [checked by the user] What is the annual fee? Answer: 900 GBP Its words, page 2: "The annual fee is GBP 900."`);
     expect(said).toContain("- [not checked] When does it end? Answer: 31 Mar 2027");
