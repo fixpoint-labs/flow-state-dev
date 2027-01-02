@@ -72,6 +72,8 @@ export type DebugResourceEntry = {
    * unset — so it never stands in for it. Absent when undeclared.
    */
   llmWritable?: boolean;
+  /** Whether users may be offered it (`userVisible`); `false` when undeclared. A server that predates this sends nothing. */
+  userVisible?: boolean;
 };
 
 /** The debug resource tree for one session. */
@@ -126,6 +128,8 @@ export type DebugStoredResource = {
   bytes: number;
   /** Fields the definition marks secret. No read sends their values. */
   secret: string[];
+  /** Whether users may be offered it (`userVisible`): true only when every flow in `declaredBy` says so. */
+  userVisible: boolean;
   writable?: boolean;
   llmWritable?: boolean;
 };

@@ -1,3 +1,5 @@
+import type { FileSource } from "../attachments";
+
 /**
  * Base properties shared by all content types.
  * `ephemeral` content is streamed to the client via SSE but stripped
@@ -29,6 +31,7 @@ export type FileContent = ContentBase & {
   mediaType: string;
   data: string;
   filename?: string;
+  source?: FileSource;
 };
 
 export type OutputAudioContent = ContentBase & {

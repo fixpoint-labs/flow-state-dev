@@ -45,15 +45,17 @@ import { workerOf } from "../lib/task";
 import { useStale } from "../lib/use-watch";
 import { Avatar } from "./Avatar";
 import { SuspensionCard } from "@flow-state-dev/ui/components/suspension-card.tsx";
-import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
+import { ApprovalLine, conversationLineRenderers, useLineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
 import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { FoldTrigger, SentLine, sentWords, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
-import { clockTime, LineTime } from "./LineTime";
+import { useFillLinks } from "./fill-links";
+import { clockTime, LineTime, SaidAt, SaidTime } from "./LineTime";
 import { PluginChangeCard } from "./PluginChangeCard";
 import { PluginDraftCard } from "./PluginDraftCard";
 import { RailTips } from "./RailTip";
 import { ReplyButtons, ToolbarButton } from "./ReplyButtons";
+import { Steps } from "./step-words";
 import { TaskCard } from "./TaskCard";
 import { TaskLanded, TaskReply } from "./TaskResult";
 import { CHEVRON, toggleOnHeader, WorkEntry, type EntryState } from "./WorkEntry";
@@ -96,21 +98,27 @@ export const filesOf = (item: MessageItem): FileContent[] => item.content.filter
 /** What you said, and what the worker said. */
 function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   const { readFile } = useLineContext();
+  const { openPage } = useFillLinks();
   const compact = useContext(InPopup);
+  // In a plugin's chat the time stands beside your words, in view where the chat says so.
+  const beside = useContext(SaidAt) !== undefined;
   if (line?.kind === "user") {
     const files = filesOf(item);
     const text = textOf(item);
     const at = clockTime(item.ts);
     return (
-      <div className="group/mine relative flex flex-col items-end gap-1.5">
-        {files.length > 0 ? <MessageFiles files={files} readFile={readFile} /> : null}
+      <div className={cn("group/mine relative flex", beside ? "items-baseline-last justify-end gap-2" : "flex-col items-end gap-1.5")}>
+        {beside ? <SaidTime /> : null}
+        <div className={beside ? "flex max-w-[min(560px,85%)] min-w-0 flex-col items-end gap-1.5" : "contents"}>
+        {files.length > 0 ? <MessageFiles files={files} readFile={readFile} onOpenSource={({ page, item: of }) => openPage(page, of)} /> : null}
         {/* A line of files alone has no words to box. */}
         {text !== "" || files.length === 0 ? (
-          <div className="max-w-[min(560px,85%)] rounded-xl bg-(--mine) px-4 py-2.5 text-base leading-[1.5] wrap-anywhere whitespace-pre-wrap text-(--on-mine)" data-entry="user">
+          <div className={cn("rounded-xl bg-(--mine) px-4 py-2.5 text-base leading-[1.5] wrap-anywhere whitespace-pre-wrap text-(--on-mine)", beside ? "max-w-full" : "max-w-[min(560px,85%)]")} data-entry="user">
             {text}
           </div>
         ) : null}
-        {at === undefined ? null : (
+        </div>
+        {beside || at === undefined ? null : (
           <time dateTime={new Date(item.ts).toISOString()} className={"absolute top-full right-1 pt-1 font-mono text-xs text-text-3 opacity-0 transition-opacity group-hover/mine:opacity-100 pointer-coarse:static pointer-coarse:pt-0 pointer-coarse:opacity-100"} data-part="time">
             {at}
           </time>
@@ -126,6 +134,8 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
       <MarkdownText compact={compact} text={text} />
       {incomplete ? <span className="mt-1 block text-xs text-text-3">Incomplete</span> : null}
       {moved === undefined ? null : <span className="mt-1 block text-xs text-text-3" data-part="model-moved">{moved}</span>}
+      {/* Under the words, since that is when they ended. One out of view takes no room. */}
+      {incomplete || item.status === "in_progress" ? null : <SaidTime className="pointer-events-none absolute top-full left-0 group-data-timed/line:static group-data-timed/line:mt-1 group-data-timed/line:block" />}
       {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
       {compact || text.trim() === "" ? null : (
         // Runs the reply's height, so the toolbar stays on screen while a reply taller than the screen is read.
@@ -923,7 +933,7 @@ export function PluginCards({ children }: { children?: ReactNode }) {
  * streamed chunk redraws only the line that changed.
  */
 export const Line = memo(function Line({ line }: { line: ItemLine }): ReactNode {
-  return <ItemsRenderer lines={[line]} toolGroupRenderer={CompactSteps} />;
+  return <ItemsRenderer lines={[line]} toolGroupRenderer={Steps} />;
 });
 
 /** {@link linesNames}, kept one object while its inputs don't change. */
