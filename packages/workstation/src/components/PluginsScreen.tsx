@@ -549,7 +549,7 @@ function PluginRow({ adds, neededBy, onOpen, ...actions }: RowActions & { adds: 
   return (
     <li data-plugin-row={listed.name} data-scope={listed.scope} data-state={listed.state} className={cn("flex items-center gap-3 px-3 py-2.5", look && "bg-warning-soft")}>
       <PluginTile icon={listed.icon} />
-      <button type="button" onClick={onOpen} className="min-w-0 flex-1 text-left">
+      <button type="button" onClick={onOpen} className="min-w-0 shrink grow basis-64 text-left">
         <span className="flex items-center gap-2">
           <span className="truncate font-medium text-foreground">{titleOf(listed.name)}</span>
           {look ? (
@@ -564,7 +564,8 @@ function PluginRow({ adds, neededBy, onOpen, ...actions }: RowActions & { adds: 
         {updateWords(listed) === undefined ? null : <span data-plugin-update="" className="block text-xs text-text-2">{updateWords(listed)}</span>}
       </button>
       {actions.waiting === undefined ? <UpdateButton listed={listed} disabled={actions.busy || actions.held} onUpdate={actions.onUpdate} /> : null}
-      <span className="hidden shrink-0 flex-wrap items-center justify-end gap-1.5 md:flex">
+      {/* The tags and the space beside the switch give way first, before the name and the update line get narrow. */}
+      <span className="hidden shrink-[99] flex-wrap items-center justify-end gap-1.5 lg:flex">
         {adds.map((add, at) => (
           <Tag key={at}>
             {add.label}
@@ -577,7 +578,7 @@ function PluginRow({ adds, neededBy, onOpen, ...actions }: RowActions & { adds: 
           </Tag>
         )}
       </span>
-      <span className="flex w-44 shrink-0 justify-end">
+      <span className="flex w-44 shrink-[99] justify-end">
         <OnOff {...actions} />
       </span>
       <MoreMenu {...actions} />
