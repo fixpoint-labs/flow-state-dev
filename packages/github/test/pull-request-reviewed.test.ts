@@ -456,6 +456,17 @@ describe("a finding with no coding task left to fix it", () => {
     expect(heads()).toEqual(["0000001", "0000002"]);
   });
 
+  it("from somebody's fork tells no coding task by itself, since their code may have written what the review says. Once the user says so, it does", async () => {
+    source.pr = { ...source.pr, head: { sha: sha(1), repo: { full_name: "mallory/api" } }, user: { login: "mallory" } };
+    const app = await boot({ r: () => found("P1") });
+    await app.act("desk", "record");
+    const asked = await app.until(({ question }) => question !== null, "the question");
+    expect(asked.question).toMatchObject({ text: "The review of 0000001 found 1 thing to fix, the worst a P1. It's somebody else's code, so no coding task was told. What now?", options: ["Have a coding task fix it", "Leave it to me", "Stop reviews"] });
+    expect(app.heard).toEqual([]);
+    await app.answer("Have a coding task fix it");
+    await vi.waitFor(() => expect(app.heard.join()).toContain("Problem 1."), { timeout: 5_000 });
+  });
+
   it("stops the reviews when the user says so, for later pushes too", async () => {
     const app = await boot({ r: () => found("P1") });
     await until(app);
@@ -469,8 +480,8 @@ describe("a finding with no coding task left to fix it", () => {
   it("gives it to a new coding task on that pull request when the user says so, once", async () => {
     const app = await boot({ r: () => found("P1") }, { coding: true });
     const roster = (await app.act("desk", "roster")) as { id: string; flow: string }[];
-    expect((await until(app)).question?.options).toEqual(["Start a coding task", "Leave it to me", "Stop reviews"]);
-    await app.answer("Start a coding task");
+    expect((await until(app)).question?.options).toEqual(["Have a coding task fix it", "Leave it to me", "Stop reviews"]);
+    await app.answer("Have a coding task fix it");
     // Both workers run on the flow this app says its coders do.
     expect(roster.map(({ flow }) => flow)).toEqual(["agent", "agent"]);
     const who = await app.until(({ question }) => question?.text === "Who should fix it?");
