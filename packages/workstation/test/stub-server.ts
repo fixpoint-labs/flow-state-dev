@@ -213,7 +213,7 @@ export function stubServer(data: StubData = {}) {
       if (path.endsWith("/flows/work-item/views/needsYou")) return json({ output: data.work?.needs ?? [], topics: [] });
       if (path.endsWith("/flows/work-item/views/needsYouCount")) return json({ output: data.work?.needs?.length ?? 0, topics: [] });
       if (path.endsWith("/flows/work-item/views/tasks")) return json({ output: data.work?.tasks ?? [], topics: [] });
-      if (path.endsWith("/flows/work-item/views/talk")) return json({ output: data.work?.talk ?? null, topics: [] });
+      if (path.endsWith("/flows/work-item/views/conversation")) return json({ output: data.work?.talk ?? null, topics: [] });
       // Nobody to hand work to: a test that needs delegates reads them off the scripted server.
       if (path.endsWith("/views/delegates")) return json({ output: { delegates: [], fallback: null, max: 25, filingSessionId: "s1" }, topics: [] });
       const posted = { path, body };

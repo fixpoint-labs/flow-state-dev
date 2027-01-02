@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { WorkItemViews } from "../src/views";
-import { workItemListView, workItemsNeedYouView, workItemTalkView, workItemTasksView } from "../src/browser";
+import { workItemListView, workItemsNeedYouView, workItemConversationView, workItemTasksView } from "../src/browser";
 import { bootApp, changeType, essaySteps, essayType, reportType, until, type EssaySteps } from "./harness";
 
 const apps: Awaited<ReturnType<typeof bootApp>>[] = [];
@@ -87,7 +87,7 @@ it("finds where a user's own orchestrator runs, and nobody else's", async () => 
   const { as } = await boot();
   const [mia, leo] = [as("mia"), as("leo")];
   const { item } = await mia.act("create", { type: "essay", title: "On rivers", start: true });
-  const talk = async (who: Who) => (await who.client.view(workItemTalkView, { type: "essay", key: item.key })).value;
+  const talk = async (who: Who) => (await who.client.view(workItemConversationView, { type: "essay", key: item.key })).value;
   expect(await until(() => talk(mia), "a session")).toMatchObject({ session: expect.any(String) });
   expect(await talk(leo)).toBeNull();
   // An orchestrator's own task is on no list.

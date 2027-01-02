@@ -12,7 +12,7 @@ import { WORKER_TASK_BOARD_ID } from "@flow-state-dev/workforce";
 import { conversationLedgerResources } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { TASK_LINK, workItemTaskLinkSchema } from "./filing";
-import { LISTED_ITEMS_VIEW, NAMED_ITEMS_VIEW, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, ITEM_TASKS_VIEW, TALK_VIEW } from "./names";
+import { LISTED_ITEMS_VIEW, NAMED_ITEMS_VIEW, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, ITEM_TASKS_VIEW, CONVERSATION_VIEW } from "./names";
 import { factsOf, firstRecords, isOpen, itemId, openRecordsForSomebody, parentOf, refOfId, savedRecord, statusOf, titleOf, workItemRefSchema, workItemResources, workItemSchema, type WorkItemRecord } from "./record";
 import { runSessionOf, runsResources } from "./runs";
 import { roundsOf } from "./steps";
@@ -186,7 +186,7 @@ export function listViews(types: WorkItemTypes) {
     [NEEDS_YOU_VIEW]: defineView({ scope: "user", block: needsYou }),
     [NEEDS_YOU_COUNT_VIEW]: defineView({ scope: "user", block: needsYouCount }),
     [ITEM_TASKS_VIEW]: defineView({ scope: "user", block: tasks }),
-    [TALK_VIEW]: defineView({ scope: "user", block: talk }),
+    [CONVERSATION_VIEW]: defineView({ scope: "user", block: talk }),
   } as const;
 }
 

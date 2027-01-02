@@ -9,7 +9,7 @@ import { BanIcon, CircleCheckIcon, CircleDashedIcon, CircleXIcon, PencilIcon, Pl
 import type { PullRequestFacts } from "@flow-state-dev/github/browser";
 import { conversationLines, useSessionFeed, useView } from "@flow-state-dev/react";
 import type { OutputItem } from "@flow-state-dev/core/items";
-import { workItemTalkView, workItemView, type WorkItem, type WorkItemList, type WorkItemRef } from "@flow-state-dev/work-items/browser";
+import { workItemConversationView, workItemView, type WorkItem, type WorkItemList, type WorkItemRef } from "@flow-state-dev/work-items/browser";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { Loading, Problem } from "../../../plugin-ui/parts";
 import { useTeam } from "../../../plugin-ui/data";
@@ -504,7 +504,7 @@ function Conversation({ item, me }: { item: WorkItem; me: string }) {
 
 function Talk({ item, me }: { item: WorkItem; me: string }) {
   const { client, pollIntervalMs } = useAppClient();
-  const talk = useView(workItemTalkView, { type: item.type, key: item.key }, { client, pollIntervalMs }).value;
+  const talk = useView(workItemConversationView, { type: item.type, key: item.key }, { client, pollIntervalMs }).value;
   const feed = useSessionFeed(talk?.session ?? null, { client });
   const renderers = useLineRenderers();
   const team = useTeam();

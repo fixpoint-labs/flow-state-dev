@@ -6,7 +6,7 @@ import { viewRef, type Client, type ViewRef } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition, ViewDefinition } from "@flow-state-dev/core/types";
 import type { ZodType } from "zod";
-import { ITEM_TASKS_VIEW, LISTED_ITEMS_VIEW, LOOK_ACTION, NAMED_ITEMS_VIEW, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, TALK_VIEW, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
+import { ITEM_TASKS_VIEW, LISTED_ITEMS_VIEW, LOOK_ACTION, NAMED_ITEMS_VIEW, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, CONVERSATION_VIEW, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
 import type { WorkItem, WorkItemRef } from "./record";
 import type { WorkItemViews } from "./views";
 
@@ -31,7 +31,7 @@ export const workItemsNeedYouView = viewRef<WorkItemViews[typeof NEEDS_YOU_VIEW]
 /** The user's own tasks for items, live. */
 export const workItemTasksView = viewRef<WorkItemViews[typeof ITEM_TASKS_VIEW]>(WORK_ITEM_FLOW, ITEM_TASKS_VIEW);
 /** The session where the user's orchestrator for an item runs, live. Null when they never started it. */
-export const workItemTalkView = viewRef<WorkItemViews[typeof TALK_VIEW]>(WORK_ITEM_FLOW, TALK_VIEW);
+export const workItemConversationView = viewRef<WorkItemViews[typeof CONVERSATION_VIEW]>(WORK_ITEM_FLOW, CONVERSATION_VIEW);
 
 /**
  * Look at an item's source again, with the caller's own access, and wait for the item as it then

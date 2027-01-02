@@ -19,7 +19,7 @@ export const NEEDS_YOU_COUNT_VIEW = "needsYouCount";
 /** The user's tasks for items. */
 export const ITEM_TASKS_VIEW = "tasks";
 /** Where the user's talk with an item's orchestrator is. */
-export const TALK_VIEW = "talk";
+export const CONVERSATION_VIEW = "conversation";
 /** Add an item by hand, and start it when asked. */
 export const ADD_BY_HAND_ACTION = "create";
 /** Make the item of something that's there at its source already, for the user. */
