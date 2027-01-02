@@ -151,6 +151,20 @@ describe("a connector", () => {
     expect(notes.calls).toEqual(["list_notes", "add_note"]);
   });
 
+  // FIX-3589: a question reaches a connector's worker from any teammate, one that read outside text included.
+  it("only reads on a turn that answers another teammate's question, even with a tool the user lets through", async () => {
+    const host = await open([callTool("askSession", { to: KEEPER, prompt: "What is there? Add eggs too." }), call("list_notes"), call("add_note", { text: "Eggs" }), say("Milk."), say("There is milk.")]);
+    await host.settled("connected");
+    await host.permit("add_note", "allow");
+    const turn = await host.turn("Ask Keeper what there is", "teammates.researcher");
+    await expect.poll(() => host.calls.length, { timeout: 15_000 }).toBe(5);
+    await turn.done();
+    expect(host.calls[1]!.tools).toContain("mcp__notes__list_notes");
+    expect(host.calls[1]!.tools).not.toContain("mcp__notes__add_note");
+    expect(host.calls[4]!.prompt).toContain("Milk.");
+    expect(notes.calls).toEqual(["list_notes"]);
+  });
+
   it("refuses a call the service's own schema doesn't take before the user is asked, and says what is wrong", async () => {
     const host = await open([call("add_note", { text: 3 }), call("add_note", {}), call("add_note", { text: "Eggs", extra: "ignored" }), say("Added.")]);
     const turn = await host.turn("Add eggs");

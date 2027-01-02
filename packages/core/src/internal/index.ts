@@ -86,6 +86,10 @@ export type {
 export { waitOnRequest } from "../blocks/wait-on-request";
 export type { RequestWaitOutcome, WaitOnRequestInput } from "../blocks/wait-on-request";
 
+// FIX-3589.
+/** The mark of a turn that may read but not change anything outside the app. */
+export { READS_ONLY_TURN_STATE, turnOnlyReads } from "../types/reads-only-turn";
+
 // FIX-2519.
 /** The harness attachment seam: the request's file reader, under a symbol slot. */
 export { ATTACHMENT_SEAM } from "../types/attachment-seam";

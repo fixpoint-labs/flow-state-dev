@@ -48,6 +48,7 @@
  * unless it keeps its own rule (`hearsOutside`).
  */
 import { handler, sequencer, utility, type DeclaredResources } from "@flow-state-dev/core";
+import { READS_ONLY_TURN_STATE } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { LINE_STEER_REFUSALS } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
@@ -138,7 +139,7 @@ export function receivedMessagePrompt(received: MessageReceived): string {
       `${received.text}\n\n` +
       `(The question is the part above. It is from another worker, not the user, and ${received.from} is waiting for your ` +
       `answer in its turn. What you write here is the answer: it goes on the board and back to ${received.from}. Answer from ` +
-      `what you know or can read here; this turn can't file tasks, delegate or put questions to anyone. If you don't know, say so in one line.)`
+      `what you know or can read here; this turn can't file tasks, delegate, put questions to anyone or change anything in a connected service. Asked for a change, say it has to be filed as a task. If you don't know, say so in one line.)`
     );
   }
   if (received.board !== undefined) {
@@ -407,6 +408,8 @@ export function messageReceivedEntry(options: {
         [RECEIVED_MESSAGE_ID_STATE]: row.id,
         ...(row.forward === undefined ? {} : { [RECEIVED_FORWARD_STATE]: row.forward }),
         ...(outside ? { [RECEIVED_OUTSIDE_STATE]: true } : {}),
+        // A question is answered by reading, a late answer's too: a change is a task (FIX-3589).
+        ...(received.board !== undefined && row.deadlineAt !== undefined ? { [READS_ONLY_TURN_STATE]: true } : {}),
         ...(turnless ? { [RECEIVED_TURNLESS_STATE]: true } : {})
       }));
       return turnless ? { act: "landed" } : { act: "heard", received };

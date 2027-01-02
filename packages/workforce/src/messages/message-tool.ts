@@ -19,7 +19,6 @@
  * message board and off one answering a waited question.
  */
 import { defineMixin, handler, sequencer } from "@flow-state-dev/core";
-import { canHoldWait } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { WorkerInstallation } from "../workers/installation";
@@ -27,8 +26,7 @@ import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { messageTurnStateSchema } from "./hop";
 import { SENDS_MESSAGES_MARK, TELL_TOOL } from "./keys";
 import { writeSentLine } from "./line-values";
-import { onPairMessageBoard } from "./message-board";
-import { answersWaitedQuestion, MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
+import { answersWaitedQuestion, offersQuestions, MAX_MESSAGE_CHARS, workerMessagesResources } from "./message-log";
 import { conversationLedgerResources } from "../conversation-board/ledger";
 import { sendMessage, type ChainPause } from "./send-message";
 import { defineLoopCheck, loopCheckDue } from "./loop-check";
@@ -209,7 +207,7 @@ export function defineTellMixin(installation: WorkerInstallation, flowKind: () =
           // a turn answering a waited question is held to that, and it was left with no tools above
           // (FIX-3311). A host that can't hold a wait would refuse every question `wait_unavailable`, so
           // it isn't offered there (FIX-3300).
-          if (list === undefined || onPairMessageBoard(ctx) || !canHoldWait(ctx)) return [tool];
+          if (list === undefined || !(await offersQuestions(ctx))) return [tool];
           const questionText = `${SESSION_QUESTION_DESCRIPTION}\n\nWorkers you can put a question to:\n${list}`;
           let question = questions.get(questionText);
           if (question === undefined) {

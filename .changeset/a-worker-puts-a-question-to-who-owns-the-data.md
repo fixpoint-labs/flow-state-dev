@@ -1,0 +1,9 @@
+---
+"@flow-state-dev/core": patch
+"@flow-state-dev/tools": patch
+"@flow-state-dev/workforce": patch
+---
+
+A worker that needs what a teammate holds, such as an issue in Linear, puts a question to that teammate. Before, a worker with no `delegates:` tried to file a task, was refused, and told the user the teammate wasn't available. Its prompt, the `askSession` tool and the refusal of such a task now all say to use `askSession`. A worker whose teammates all take its tasks is told nothing new, and still files lookups as tasks.
+
+A worker answering a question can no longer change anything in a connected service: the turn is given only the connector's tools that read, even ones the user lets run without asking. A change has to be filed as a task. Tools a plugin gives its worker without `defineConnector` aren't held to this. FIX-3589
