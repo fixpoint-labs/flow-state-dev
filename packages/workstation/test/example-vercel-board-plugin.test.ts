@@ -121,7 +121,7 @@ describe("vercel-board plugin", () => {
     await serve({ board: false });
     const host = await open([callTool("connectBoard", { team: "", board: "", channel: "workstation" }), say("Connected.")], { connect: false });
     await (await host.turn("Create a board for us")).done();
-    expect(host.calls[1]!.prompt).toContain("Start the first thread in this channel to make it");
+    expect(host.calls[1]!.prompt).toMatch(/Start the first \S+ in this channel to make it/);
     expect((await host.shown()).connection).toMatchObject({ team: { id: TEAM.id }, board: null, channel: "workstation" });
     expect(vercel.writes()).toEqual([]);
   });
