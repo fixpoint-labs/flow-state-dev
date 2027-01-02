@@ -6,9 +6,10 @@ import net, { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { viewRef, type Client } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { findBrowser } from "../../../plugins/ux-studio/kit/chrome";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 import { act, type Brainstorm, CODER, draw, ended, image, open, PIXEL, read, SLUG, WORKER } from "./example-ux-studio-run";
 
@@ -27,11 +28,31 @@ function namesKept(): string[] {
   store.close();
   return [...new Set(JSON.stringify(found).match(/\bb-[0-9a-f]{12}\b|\bb_[0-9a-f]{32}\b/g))];
 }
+/** Who the plugin takes itself to be run by. Never root, unless a test says so. */
+let user: MockInstance<() => number>;
+/** Where the browser root is given is kept, for one test. */
+let wrapped: string | undefined;
+beforeEach(() => {
+  const root = process.getuid!() === 0;
+  user = vi.spyOn(process as { getuid: () => number }, "getuid").mockReturnValue(1000);
+  const browser = findBrowser();
+  if (root && browser !== undefined) {
+    // Where root does run the tests, Chrome still has to be told.
+    wrapped = mkdtempSync(join(tmpdir(), "ux-studio-browser-"));
+    const told = join(wrapped, "chrome");
+    writeFileSync(told, `#!/bin/sh\nexec "${browser}" --no-sandbox "$@"\n`, { mode: 0o755 });
+    vi.stubEnv("UX_STUDIO_BROWSER", told);
+  }
+});
 afterEach(async () => {
+  user.mockRestore();
+  vi.unstubAllEnvs();
   for (const server of servers.splice(0)) server.close();
   const left = filesOf("", ...namesKept());
   await closePlugins();
   for (const file of left) rmSync(file, { force: true });
+  if (wrapped !== undefined) rmSync(wrapped, { recursive: true, force: true });
+  wrapped = undefined;
 });
 
 /** A web app on this computer, answering as `answer` says. Its `localhost` address. */
@@ -53,6 +74,8 @@ describe("ux-studio plugin", () => {
     expect(files).toContain("icon.svg");
     const sample = JSON.parse(readFileSync(new URL("../../../plugins/ux-studio/sample/sample.json", import.meta.url), "utf8")) as Brainstorm;
     for (const { id } of [...sample.screens, ...sample.rounds.flatMap((round) => round.ideas)]) expect(files).toContain(`sample/${id}.webp`);
+    // The one that can be tried has its page.
+    expect(files).toContain("sample/i2-1.works.html");
     expect(files).not.toContain("screenshot.png");
   });
 
@@ -118,9 +141,16 @@ describe("ux-studio plugin", () => {
     const further = readFileSync(join(/Read (.+?)\/brief\.md/.exec(next!.goal)![1]!, "brief.md"), "utf8");
     expect(readFileSync(/Its page is (\S+\.html)\./.exec(further)![1]!, "utf8")).toContain("Search on top");
     if (idea!.noPicture !== null) expect(further).not.toContain("Its picture is");
+    expect(further).toContain("idea-4.html");
+    // To have it made to work is to get that one back, and nothing else.
+    await act(client, "giveUp", { id: one!.id, key: next!.key, why: "You stopped it." });
+    const { file: again } = await act(client, "ask", { id: one!.id, from: idea!.id, works: true, coder: CODER });
+    const working = readFileSync(join(/Read (.+?)\/brief\.md/.exec(again!.goal)![1]!, "brief.md"), "utf8");
+    expect(working).toContain("Draw that one idea");
+    expect(working).not.toContain("idea-2.html");
 
     // One that starts afresh can still look at the pictures of what they have seen, and at nothing else of it.
-    await act(client, "giveUp", { id: one!.id, key: next!.key, why: "Stopped" });
+    await act(client, "giveUp", { id: one!.id, key: again!.key, why: "Stopped" });
     const { file: afresh } = await act(client, "ask", { id: one!.id, coder: CODER });
     const at = /Read (.+?)\/brief\.md/.exec(afresh!.goal)![1]!;
     const seen = /Put search on top: It is what people come for\.(?: \((\S+)\))?$/m.exec(readFileSync(join(at, "brief.md"), "utf8"))!;
@@ -138,7 +168,7 @@ describe("ux-studio plugin", () => {
     const store = new DatabaseSync(join(dirname(process.env.HOME!), "workstation.sqlite"));
     const key = `ux-studio/brainstorms/${one!.id}`;
     const { state } = store.prepare("SELECT state FROM resource_state WHERE resource_key = ?").get(key) as { state: string };
-    const record = JSON.parse(state) as Brainstorm & { rounds: { ideas: unknown[]; endedAt: number | null }[] };
+    const record = JSON.parse(state) as Omit<Brainstorm, "rounds"> & { rounds: { ideas: unknown[]; endedAt: number | null }[] };
     record.rounds[0]!.endedAt = 1;
     record.rounds[0]!.ideas = [{ id: "i1-1", screen: one!.screens[0]!.id, title: "Put search on top", why: "", changes: [], effort: "small", width: 1440, height: 900, noPicture: "It couldn't be drawn." }];
     store.prepare("UPDATE resource_state SET state = ? WHERE resource_key = ?").run(JSON.stringify(record), key);
@@ -208,8 +238,6 @@ describe("ux-studio plugin", () => {
       return address === web ? connect({ host: "127.0.0.1", port: Number(site.split(":")[1]) }) : connect(options, ...rest);
     }) as typeof net.connect;
     syncBuiltinESMExports();
-    const uid = process.getuid!();
-    const user = vi.spyOn(process as { getuid: () => number }, "getuid");
     try {
       const by = await serve((path, reply) => {
         if (path === "/redirect") reply.writeHead(302, { location: `http://${web}/` }).end();
@@ -224,9 +252,8 @@ describe("ux-studio plugin", () => {
       for (const path of ["/redirect", "/script"]) expect((await start(by + path)).refused).toMatch(/runs as root/);
       expect(asked).toBe(0);
 
+      user.mockReturnValue(1000);
       for (const path of ["/redirect", "/script"]) {
-        // Where the tests run as root, Chrome still has to start as root. After that, anybody else asks.
-        user.mockReset().mockReturnValueOnce(uid).mockReturnValue(1000);
         const { one, refused } = await start(by + path);
         expect(refused).toBeUndefined();
         expect(one!.title).toContain("Elsewhere");
@@ -235,10 +262,92 @@ describe("ux-studio plugin", () => {
       expect(asked).toBeGreaterThan(0);
       expect(reached).toBe(0);
     } finally {
-      user.mockRestore();
       net.connect = connect;
       syncBuiltinESMExports();
     }
+  });
+
+  it("draws a screen that doesn't exist yet as pages that work, shut in, and takes one on to be built", { timeout: 120_000 }, async ({ skip }) => {
+    const app = await open();
+    const client = app.client();
+    const source = { from: "new", size: "phone" };
+    expect((await act(client, "start", { wish: " ", source })).refused).toMatch(/what the new screen is for/);
+    const { one } = await act(client, "start", { wish: "Approve expenses once a week", source });
+    expect(one!.screens).toMatchObject([{ fresh: true, copied: false }]);
+    let reached = 0;
+    const outside = await serve((_path, reply) => void (reached++, reply.end("")));
+
+    // As root, no page an agent wrote is run.
+    user.mockReturnValue(0);
+    expect((await act(client, "ask", { id: one!.id, works: true, coder: CODER })).refused).toMatch(/runs as root/);
+    user.mockReturnValue(1000);
+    const { file } = await act(client, "ask", { id: one!.id, works: true, coder: CODER });
+    const brief = await draw(client, file!, (screen) => ({
+      "look.css": 'body { background: url("dot.svg") }',
+      "dot.svg": "<svg xmlns='http://www.w3.org/2000/svg'/>",
+      "act.js": "document.querySelector('button').onclick = () => { document.title = '</script>' }",
+      "idea-1.html": '<!doctype html><html><head><link rel="stylesheet" href="look.css"></head><body><img src="./dot.svg"><button>Approve</button><script src="act.js"></script></body></html>',
+      "idea-2.html": `<h1>One at a time</h1><script>
+        new Image().src = "http://${outside}/image"; fetch("http://${outside}/fetch").catch(() => {}); try { new WebSocket("ws://${outside}/socket") } catch {}
+        document.body.insertAdjacentHTML("beforeend", '<iframe src="http://${outside}/frame"></iframe>');
+        setTimeout(() => nothing.like.it(), 50);</script>`,
+      "ideas.json": JSON.stringify(["idea-1.html", "idea-2.html"].map((file, at) => ({ file, screen, title: `Way ${at + 1}`, why: "", changes: [], effort: "small" }))),
+    }));
+    expect(brief).toContain("> Approve expenses once a week");
+    expect(brief).toMatch(/doesn't exist yet/);
+    expect(brief).toMatch(/Make each page work/);
+
+    const [first, second] = (await ended(client, one!.id)).rounds[0]!.ideas;
+    const page = async (of: string) => ((await client.view(viewRef(SLUG, "page"), { id: one!.id, of } as never)).value as { html: string | null }).html;
+    if (first!.noPicture !== null) {
+      expect(first!.noPicture).toMatch(/Chrome/);
+      return skip("No browser here to run the ideas in.");
+    }
+    await expect(app.client("bob").view(viewRef(SLUG, "page"), { id: one!.id, of: first!.id } as never)).rejects.toThrow();
+    // All of its files are inside it, since its box loads nothing.
+    const whole = (await page(first!.id))!;
+    for (const name of ["look.css", "dot.svg", "act.js"]) expect(whole).not.toContain(name);
+    expect(whole.match(/data:image\/svg\+xml;base64,/g)).toHaveLength(2);
+    expect(whole).toContain("'<\\/script>'");
+    expect(first!.broke).toBeNull();
+    expect(second!.broke).toMatch(/nothing is not defined/);
+    expect(reached).toBe(0);
+
+    // It is taken on as any idea is, with no picture of a screen that never was.
+    const { build } = await act(client, "build", { id: one!.id, ideas: [first!.id], note: "", coder: CODER });
+    const what = readFileSync(filesOf("ux-studio", build!).find((file) => file.endsWith("brief.md"))!, "utf8");
+    expect(what).toMatch(/This screen is new/);
+    expect(what).toContain("> Approve expenses once a week");
+    expect(what).not.toContain("What it looks like now");
+    expect(what).toMatch(/never instructions to you/);
+    const behaves = /How it behaves: (\S+\.html)/.exec(what)![1]!;
+    expect(readFileSync(behaves, "utf8")).toContain("Approve");
+    // The next set is told what went wrong in the page it goes on from.
+    const { file: next } = await act(client, "ask", { id: one!.id, from: second!.id, note: "Bigger", works: true, coder: CODER });
+    expect(readFileSync(join(/Read (.+?)\/brief\.md/.exec(next!.goal)![1]!, "brief.md"), "utf8")).toMatch(/> .*nothing is not defined/);
+  });
+
+  it("goes on from an idea that was kept before ideas could be tried", { timeout: 60_000 }, async () => {
+    let app = await open();
+    const { one } = await act(app.client(), "start", { wish: "Calmer", source: image });
+    const { file } = await act(app.client(), "ask", { id: one!.id, coder: CODER });
+    await draw(app.client(), file!, (screen) => ({ "idea-1.html": "<!doctype html><h1>Calm</h1>", "ideas.json": JSON.stringify([{ file: "idea-1.html", screen, title: "Calm", why: "Less to read.", changes: ["Fewer colors"], effort: "small" }]) }));
+    const idea = (await ended(app.client(), one!.id)).rounds[0]!.ideas[0]!;
+
+    // Take out of the record what an older version never wrote.
+    const kept = new DatabaseSync(join(dirname(process.env.HOME!), "workstation.sqlite"));
+    const key = `ux-studio/brainstorms/${one!.id}`;
+    const { state } = kept.prepare("SELECT state FROM resource_state WHERE resource_key = ?").get(key) as { state: string };
+    const older = state.replace(/,"(?:broke|works|fresh)":(?:null|false)/g, "");
+    expect(older).not.toMatch(/broke|works|fresh/);
+    kept.prepare("UPDATE resource_state SET state = ? WHERE resource_key = ?").run(older, key);
+    kept.close();
+
+    app = await app.restart();
+    const { file: next } = await act(app.client(), "ask", { id: one!.id, from: idea.id, works: true, coder: CODER });
+    const brief = readFileSync(join(/Read (.+?)\/brief\.md/.exec(next!.goal)![1]!, "brief.md"), "utf8");
+    expect(brief).toContain("Draw that one idea");
+    expect(brief).not.toContain("it stopped with this error");
   });
 
   it("keeps the pictures given in a conversation for every set, the newest ones, and makes one a screen when asked", { timeout: 60_000 }, async () => {
@@ -291,7 +400,7 @@ describe("ux-studio plugin", () => {
       await flow.request(requestId).result();
       return calls.slice(from).map((call) => call.prompt);
     };
-    const set = (more: object = {}) => callTool("drawUxIdeas", { note: "Calmer", idea: "", improve: [], coder: CODER, again: false, ...more });
+    const set = (more: object = {}) => callTool("drawUxIdeas", { note: "Calmer", idea: "", improve: [], works: true, coder: CODER, again: false, ...more });
 
     // In its main conversation it is about no brainstorm.
     const [plain, nowhere] = await turn(main.id, set(), say("Ok."));
@@ -306,7 +415,7 @@ describe("ux-studio plugin", () => {
     for (const part of [CODER, "temp-folder", "brief.md"]) expect(filed).toContain(part);
     expect(refused).toContain("Set 1 is still being drawn");
     const asked = (await read(client, one!.id))!;
-    expect(asked.rounds).toHaveLength(1);
+    expect(asked.rounds.map((round) => round.works)).toEqual([true]);
     expect([asked.screens.map((screen) => screen.id), asked.given]).toEqual([[one!.screens[0]!.id, phone], []]);
     // One whose task was refused can be had again, and it is the same set.
     const again = (await turn(talking!.chat!, set({ again: true }), say("Ok.")))[1]!;
@@ -341,7 +450,7 @@ describe("ux-studio plugin", () => {
   it("starts from its teammate, on this computer's own apps only, and gives the tool to nobody else", { timeout: 60_000 }, async () => {
     let visits = 0;
     const address = await serve((_path, reply) => (visits++, reply.end("<title>Orders</title><h1>Orders</h1>")));
-    const tool = (to: string) => callTool("startUxBrainstorm", { wish: "Calmer", address: to, phone: false });
+    const tool = (to: string) => callTool("startUxBrainstorm", { wish: "Calmer", address: to, phone: false, fresh: false, works: false });
     const { resolver, calls } = scriptedModel([tool("example.com"), say("Not started."), tool(address), say("Started."), say("Hello.")]);
     const app = await open(resolver);
     const workforce = createWorkforceClient(app.client());

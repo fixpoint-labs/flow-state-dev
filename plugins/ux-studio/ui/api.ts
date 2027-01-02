@@ -12,10 +12,13 @@ export const FLOW = "ux-studio";
 export const DESIGNER = "ux-studio.designer";
 const ROSTER = "workforce-roster";
 
-/** Where a new picture comes from. `kit/schema.ts` has the same shape. */
+/** What a brainstorm looks at. `kit/schema.ts` has the same shapes. */
 export type Source =
   | { readonly from: "app"; readonly address: string; readonly size: Size }
   | { readonly from: "images"; readonly images: readonly { readonly name: string; readonly base64: string; readonly width: number; readonly height: number }[] };
+
+/** What a brainstorm begins from. `new`: a screen that doesn't exist yet. */
+export type Start = Source | { readonly from: "new"; readonly size: Size };
 
 export const useList = () => useLive<{ brainstorms: readonly Line[] }>(FLOW, "list");
 
@@ -176,8 +179,15 @@ async function stop(client: Client, task: Task): Promise<void> {
   });
 }
 
+/** What a set is asked for with. */
+export interface NextSet {
+  readonly note: string;
+  readonly from: string | null;
+  readonly works: boolean;
+  readonly coder: string;
+}
 /** Ask for a set of ideas, and file the task that draws it. Answers the brainstorm as it then is. */
-export async function askForSet(client: Client, studio: ReturnType<typeof useStudio>, id: string, by: { note: string; from: string | null; coder: string }, take: (next: Brainstorm | undefined) => void = () => undefined): Promise<void> {
+export async function askForSet(client: Client, studio: ReturnType<typeof useStudio>, id: string, by: NextSet, take: (next: Brainstorm | undefined) => void = () => undefined): Promise<void> {
   const { one, file: task } = await studio<{ file: { title: string; goal: string; key: string } }>("ask", { id, ...by });
   take(one);
   const { key, ...rest } = task;
@@ -217,7 +227,7 @@ export interface Held {
   readonly addPictures: (source: Source) => Promise<boolean>;
   /** Send the designer a message in the brainstorm's conversation, with its files. The brainstorm keeps those `given`. Throws what went wrong. Answers the reply as it comes. */
   readonly say: (text: string, files: readonly FileContent[], given: readonly File[]) => Promise<Response>;
-  readonly askForSet: (by: { note: string; from: string | null; coder: string }) => Promise<boolean>;
+  readonly askForSet: (by: NextSet) => Promise<boolean>;
   readonly stopSet: (round: Round, task: Task | undefined) => Promise<boolean>;
   readonly build: (by: { ideas: readonly string[]; note: string; coder: string }) => Promise<boolean>;
   readonly stopBuild: (task: Task) => Promise<boolean>;
@@ -338,7 +348,7 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
       });
     },
     addPictures: (source: Source) => during("pictures", async () => take((await studio("addPictures", { id, source })).one)),
-    askForSet: (by: { note: string; from: string | null; coder: string }) => during("set", () => askForSet(client, studio, id, by, take)),
+    askForSet: (by: NextSet) => during("set", () => askForSet(client, studio, id, by, take)),
     stopSet: (round: Round, task: Task | undefined) =>
       during("stop", async () => {
         if (task !== undefined && !ENDED.includes(task.status) && !dead(task)) await stop(client, task);
@@ -447,6 +457,23 @@ export function usePicture(brainstorm: string, of: string | null): string | null
     };
   }, [client, brainstorm, of, key]);
   return of === null ? null : got?.of === key ? got.data : undefined;
+}
+
+/** The page of a working idea: `undefined` while it loads, `null` when it didn't. */
+export function usePage(brainstorm: string, of: string): string | null | undefined {
+  const client = useClient();
+  const [html, setHtml] = useState<string | null>();
+  useEffect(() => {
+    let over = false;
+    client
+      .view(viewRef(FLOW, "page"), { id: brainstorm, of } as never)
+      .then((read) => !over && setHtml((read.value as { html: string | null }).html))
+      .catch(() => !over && setHtml(null));
+    return () => {
+      over = true;
+    };
+  }, [client, brainstorm, of]);
+  return html;
 }
 
 /** `value`, kept in this browser under `key`, so half-written words outlive the page. */

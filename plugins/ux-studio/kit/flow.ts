@@ -2,12 +2,12 @@
 import { randomBytes } from "node:crypto";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { apply, chatOf, type Change, MOST } from "../ui/rules";
+import { apply, chatOf, type Change, MOST, roundOf } from "../ui/rules";
 import { findBrowser } from "./chrome";
-import { forget, pictureIn, takeBack } from "./files";
+import { forget, pictureIn, takeBack, workingPage } from "./files";
 import { running } from "./running";
-import { loadSample, samplePicture } from "./sample";
-import { brainstormSchema, filedSchema, id, imagesSchema, listSchema, sourceSchema } from "./schema";
+import { loadSample, samplePage, samplePicture } from "./sample";
+import { brainstormSchema, filedSchema, id, imagesSchema, listSchema, sourceSchema, startSchema } from "./schema";
 import { change, drop, listResources, needOne, readList, readOne, resources, told } from "./store";
 import { addPictures, ask, begin, buildToFile, give } from "./studio";
 
@@ -18,7 +18,7 @@ const note = z.string().max(MOST.note).default("");
 
 const start = handler({
   name: "start",
-  inputSchema: z.object({ wish: z.string().max(MOST.wish).default(""), source: sourceSchema }),
+  inputSchema: z.object({ wish: z.string().max(MOST.wish).default(""), source: startSchema }),
   outputSchema: answer,
   resources,
   execute: (input, ctx) => told(async () => ({ one: await begin(ctx, { ...input, by: "user" }) })) as never,
@@ -67,7 +67,7 @@ const edit = handler({
 });
 const askForSet = handler({
   name: "ask",
-  inputSchema: z.object({ id, note, from: id.nullable().default(null), coder: z.string().max(200) }),
+  inputSchema: z.object({ id, note, from: id.nullable().default(null), works: z.boolean().default(false), coder: z.string().max(200) }),
   outputSchema: answer.extend({ file: fileSchema.optional() }),
   resources,
   execute: ({ id, ...by }, ctx) => told(() => ask(ctx, id, by)) as never,
@@ -143,8 +143,24 @@ const image = defineView({
       const one = await needOne(ctx, input.id);
       if (one.sample) return { data: await samplePicture(input.of) };
       if ([...one.screens, ...one.given].some((screen) => screen.id === input.of)) return { data: await pictureIn(ctx, `${one.id}/${input.of}`, "screen") };
-      const round = one.rounds.find((round) => round.ideas.some((idea) => idea.id === input.of));
+      const round = roundOf(one, input.of);
       return { data: round === undefined ? null : await pictureIn(ctx, `${one.id}/${round.key}`, input.of) };
+    },
+  }),
+});
+const page = defineView({
+  scope: "user",
+  description: "The page of an idea that works, in one file. It runs only in the box of `ui/frame.ts`.",
+  block: handler({
+    name: "page",
+    inputSchema: z.object({ id, of: id }),
+    outputSchema: z.object({ html: z.string().nullable() }),
+    resources,
+    execute: async (input, ctx) => {
+      const one = await needOne(ctx, input.id);
+      if (one.sample) return { html: await samplePage(input.of) };
+      const round = roundOf(one, input.of);
+      return { html: round === undefined ? null : await workingPage(ctx, `${one.id}/${round.key}`, input.of) };
     },
   }),
 });
@@ -163,5 +179,5 @@ export const createFlow = () =>
   defineFlow({
     kind: "ux-studio",
     actions: Object.fromEntries([start, picture, given, talk, edit, askForSet, giveUp, build, remove, sample].map((block) => [block.name, { inputSchema: block.inputSchema, block }])) as never,
-    views: { list, one, image, apps, waiting },
+    views: { list, one, image, page, apps, waiting },
   })({ id: "ux-studio" });

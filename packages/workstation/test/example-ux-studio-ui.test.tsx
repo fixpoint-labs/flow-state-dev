@@ -7,6 +7,7 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { viewRef } from "@flow-state-dev/client";
 import { FlowProvider } from "@flow-state-dev/react";
 import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
 import * as workforce from "@flow-state-dev/workforce/browser";
@@ -71,6 +72,45 @@ describe("ux-studio screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Harbor Front Desk/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Remove sample" }));
     expect(await screen.findByRole("button", { name: "Show me a sample" }, { timeout: 10_000 })).toBeTruthy();
+  });
+
+  it("opens an idea that works in a box of its own, and starts a brainstorm for a new screen from words", { timeout: 30_000 }, async () => {
+    const app = await show();
+    fireEvent.click(await screen.findByRole("button", { name: "Show me a sample" }, { timeout: 10_000 }));
+    // The first set is pictures. Only the idea that was made to work can be tried.
+    const [open, ...more] = await screen.findAllByRole("button", { name: /^Try it/ }, { timeout: 10_000 });
+    expect(more).toEqual([]);
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(readonly tell: (entries: object[]) => void) {}
+      observe = () => this.tell([{ contentRect: { width: 720, height: 450 } }]);
+      disconnect = () => undefined;
+    });
+    onTestFinished(() => void vi.unstubAllGlobals());
+    fireEvent.click(open!);
+    const window = within(await screen.findByRole("dialog"));
+    const frame = (await window.findByTitle("Put the guests still to arrive first", {}, { timeout: 10_000 })) as HTMLIFrameElement;
+    // Scripts a coding agent wrote run in there: never with the app's origin, and with nowhere to send anything.
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+    expect(frame.srcdoc).toMatch(/default-src 'none'.*frame-src 'none'.*<iframe[^>]* sandbox="allow-scripts allow-forms"/s);
+    // Drawn for a window twice as wide.
+    expect([frame.style.width, frame.style.height, frame.style.transform]).toEqual(["1440px", "900px", "scale(0.5)"]);
+    // Only the page in the box is listened to.
+    fireEvent(globalThis.window, new MessageEvent("message", { data: { idea: "escape" }, source: globalThis.window }));
+    expect(screen.queryByRole("dialog")).toBeTruthy();
+    fireEvent.click(window.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "← All brainstorms" }));
+    fireEvent.click(await screen.findByRole("button", { name: "A new screen" }));
+    expect((screen.getByRole("checkbox", { name: "Ideas I can try" }) as HTMLInputElement).checked).toBe(true);
+    const draw = screen.getByRole("button", { name: /Draw ideas|Start/ }) as HTMLButtonElement;
+    expect(draw.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/what must it do/), { target: { value: "Approve expenses once a week" } });
+    await waitFor(() => expect(draw.disabled).toBe(false), { timeout: 10_000 });
+    fireEvent.click(draw);
+    expect(await screen.findByText(/doesn't exist yet/, {}, { timeout: 10_000 })).toBeTruthy();
+    const { brainstorms } = (await app.client().view(viewRef(SLUG, "list"), {} as never)).value as { brainstorms: { title: string }[] };
+    expect(brainstorms.map((line) => line.title)).toContain("Approve expenses once a week");
   });
 
   it("copies the picture that shows, as an image, and offers the file where the browser refuses", { timeout: 30_000 }, async () => {
@@ -207,13 +247,13 @@ describe("ux-studio screens", () => {
   });
 
   it("shows an idea's build in place of its checkbox, and says which one an update left behind", { timeout: 60_000 }, async () => {
-    const idea = (id: string, title: string) => ({ id, screen: "s-1", title, why: "It helps.", changes: [], effort: "small", width: 1440, height: 900, noPicture: "No browser" });
+    const idea = (id: string, title: string) => ({ id, screen: "s-1", title, why: "It helps.", changes: [], effort: "small", width: 1440, height: 900, noPicture: "No browser", broke: null });
     const ideas = [idea("i-1", "Search on top"), idea("i-2", "Fewer columns"), idea("i-3", "Bigger rows")];
     const build = (id: string, of: string) => ({ id, at: 1, ideas: [of], note: "", coder: "teammates.claude-code", failed: null });
     const one = {
       id: "b-1", title: "Orders", wish: "", by: "user", at: 1, rev: 1, seen: 1, chosen: [], sample: false,
-      screens: [{ id: "s-1", label: "Orders", at: 1, size: "desktop", width: 1440, height: 900, url: null, copied: false }],
-      rounds: [{ n: 1, at: 1, note: "", from: null, screens: ["s-1"], key: "r-1", coder: null, task: null, ideas, failed: null, endedAt: 2 }],
+      screens: [{ id: "s-1", label: "Orders", at: 1, size: "desktop", width: 1440, height: 900, url: null, copied: false, fresh: false }],
+      rounds: [{ n: 1, at: 1, note: "", from: null, works: false, screens: ["s-1"], key: "r-1", coder: null, task: null, ideas, failed: null, endedAt: 2 }],
       builds: [build("d-running", "i-1"), build("d-left", "i-2")],
     };
     const task = (name: string, owner: string, status: string) => ({
@@ -362,7 +402,7 @@ describe("ux-studio screens", () => {
       const answers = options.messages.slice(from + 1).filter((message) => message.role === "tool").map(words);
       if (answers.length === 0) asked.push({ words: words(last), pictures: Array.isArray(last.content) ? last.content.filter((part: { type: string }) => part.type !== "text").length : 0, system: options.messages.map(words).join("\n") });
       if (words(last).includes("Calmer")) {
-        if (answers.length === 0) return callTool("drawUxIdeas", { note: "Calmer", idea: "i1-1", improve: [], coder: CODER, again: false });
+        if (answers.length === 0) return callTool("drawUxIdeas", { note: "Calmer", idea: "i1-1", improve: [], works: false, coder: CODER, again: false });
         const goal = /Draw a set of UI ideas for UX Studio\. [^"\\]+?\[ux-studio:[\w-]+\]/.exec(answers[0]!)![0];
         if (answers.length === 1) return callTool("createTask", { title: "UI ideas: Orders", goal, assignee: CODER, input: { workIn: "temp-folder" } });
         return say("A calmer set is on its way.");

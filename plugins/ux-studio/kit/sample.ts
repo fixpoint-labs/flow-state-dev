@@ -13,6 +13,8 @@ const folder = join(dirname(fileURLToPath(import.meta.url)), "..", "sample");
 
 export const samplePicture = (name: string): Promise<string | null> => sharpest(name, (file) => readInside(folder, file));
 
+export const samplePage = async (name: string): Promise<string | null> => (await readInside(folder, `${name}.works.html`))?.toString("utf8") ?? null;
+
 export async function loadSample(ctx: BlockContext): Promise<Brainstorm> {
   const there = await readOne(ctx, SAMPLE);
   if (there !== undefined) return there;

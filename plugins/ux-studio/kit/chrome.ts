@@ -9,6 +9,7 @@ import { mkdtemp, open, realpath, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, extname, join, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { BOX_HEADER, errorIn, guarded } from "../ui/frame";
 import { MOST, Refused, type Size, SIZES } from "../ui/rules";
 import { type Copied, copyPage } from "./copy-page";
 import { openWay } from "./reach";
@@ -169,6 +170,10 @@ const QUIET = `new Promise((done) => {
 /** Whether the browser must run without its own sandbox: Chrome doesn't start as root with it. */
 const asRoot = (): boolean => process.getuid?.() === 0;
 const HERE_ONLY = "Workstation runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.";
+/** Throws where a page's scripts mustn't run: as root, a page that breaks out of Chrome has the whole computer. */
+export function mayRunPages(): void {
+  if (asRoot()) throw new Refused("Workstation runs as root here, where Chrome can't be shut in, so UX Studio draws no ideas you can try. Ask for pictures instead.");
+}
 const NOTHING: Copied = { html: "", css: "", assets: [] };
 
 /**
@@ -230,7 +235,7 @@ export async function photographApp(url: string, size: Size, localOnly: boolean)
   }
 }
 
-export const TYPES: Readonly<Record<string, string>> = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
+export const TYPES: Readonly<Record<string, string>> = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
 /** An address no network has. Everything an idea's page asks for is under it, and answered from its own files. */
 const NOWHERE = "https://idea.invalid/";
 
@@ -257,26 +262,52 @@ export async function readInside(folder: string, path: string): Promise<Buffer |
  * nothing but the files `read` has: every request is answered here, and the browser finds no address at all.
  */
 export function photographIdea(read: (path: string) => Promise<Buffer | undefined>, file: string, size: Size): Promise<Picture> {
-  return withTab(["--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=127.0.0.1:9", "--disable-features=NetworkPrediction"], 40_000, async (tab) => {
+  return withTab(CUT_OFF, 40_000, async (tab) => {
     await sized(tab, size);
     await tab.send("Emulation.setScriptExecutionDisabled", { value: true });
-    await tab.send("Page.enable");
-    let found = false;
-    tab.on("Fetch.requestPaused", (paused) => {
-      const { requestId, request } = paused as { requestId: string; request: { url: string } };
-      const answer = async () => {
-        const path = request.url.startsWith(NOWHERE) ? decodeURIComponent(new URL(request.url).pathname.slice(1)) : undefined;
-        const body = path === undefined ? undefined : await read(path);
-        if (body === undefined) return tab.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
-        if (path === file) found = true;
-        return tab.send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: TYPES[extname(path!).toLowerCase()] ?? "application/octet-stream" }, { name: "Access-Control-Allow-Origin", value: "*" }], body: body.toString("base64") });
-      };
-      answer().catch(() => tab.send("Fetch.failRequest", { requestId, errorReason: "Failed" }).catch(() => undefined));
-    });
-    await tab.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
-    await goTo(tab, NOWHERE + encodeURIComponent(file));
-    if (!found) throw new Refused("Its page is missing.");
+    if (!(await openOwn(tab, read, file))) throw new Refused("Its page is missing.");
     await wait(300);
     return photograph(tab, size);
   });
+}
+/**
+ * Photograph `page`, a working idea in one file, as it stands once its scripts ran. They run in the same box as in
+ * the user's window (`ui/frame.ts`). Answers the first thing that went wrong in it too. One that never comes to rest is refused here.
+ */
+export function photographWorking(page: string, size: Size): Promise<Picture & { broke?: string }> {
+  mayRunPages();
+  return withTab(CUT_OFF, 40_000, async (tab) => {
+    await sized(tab, size);
+    let broke: string | undefined;
+    tab.on("Runtime.exceptionThrown", (thrown) => {
+      const { exception, text } = (thrown as { exceptionDetails: { text: string; exception?: { description?: string; value?: unknown } } }).exceptionDetails;
+      broke ??= errorIn((exception?.description?.split("\n")[0] ?? String(exception?.value ?? "")) || text);
+    });
+    await tab.send("Runtime.enable");
+    if (!(await openOwn(tab, async (path) => (path === "idea.html" ? Buffer.from(guarded(page)) : undefined), "idea.html", BOX_HEADER))) throw new Refused("Its page didn't open.");
+    await tab.send("Runtime.evaluate", { expression: QUIET, awaitPromise: true });
+    return { ...(await photograph(tab, size)), broke };
+  });
+}
+
+/** A browser that finds no address at all, this computer's own included, and offers none to a script. */
+const CUT_OFF = ["--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=127.0.0.1:9", "--proxy-bypass-list=<-loopback>", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-features=NetworkPrediction"];
+/** Open `file` from what `read` has, and answer every request from there. `policy` is its page's own. Answers whether there was such a file. */
+async function openOwn(tab: Tab, read: (path: string) => Promise<Buffer | undefined>, file: string, policy?: string): Promise<boolean> {
+  await tab.send("Page.enable");
+  let found = false;
+  tab.on("Fetch.requestPaused", (paused) => {
+    const { requestId, request } = paused as { requestId: string; request: { url: string } };
+    const answer = async () => {
+      const path = request.url.startsWith(NOWHERE) ? decodeURIComponent(new URL(request.url).pathname.slice(1)) : undefined;
+      const body = path === undefined ? undefined : await read(path);
+      if (body === undefined) return tab.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+      if (path === file) found = true;
+      return tab.send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: TYPES[extname(path!).toLowerCase()] ?? "application/octet-stream" }, { name: "Access-Control-Allow-Origin", value: "*" }, ...(policy === undefined ? [] : [{ name: "Content-Security-Policy", value: policy }])], body: body.toString("base64") });
+    };
+    answer().catch(() => tab.send("Fetch.failRequest", { requestId, errorReason: "Failed" }).catch(() => undefined));
+  });
+  await tab.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+  await goTo(tab, NOWHERE + encodeURIComponent(file));
+  return found;
 }

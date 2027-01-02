@@ -7,6 +7,16 @@ import { FLOW, type Source } from "./api";
 import { dataOf, type Image, readImage } from "./image";
 import type { Size } from "./rules";
 
+export const SizeTabs = ({ size, onSize }: { size: Size; onSize: (size: Size) => void }) => (
+  <div className="ux-tabs" role="group" aria-label="Screen size">
+    {(["desktop", "phone"] as const).map((one) => (
+      <button key={one} type="button" className="ux-tab" aria-pressed={size === one} onClick={() => onSize(one)}>
+        {one === "desktop" ? "Desktop" : "Phone"}
+      </button>
+    ))}
+  </div>
+);
+
 type Apps = { browser: boolean; apps: readonly { url: string; title: string }[] };
 const host = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 const LAST = "ux-studio.address";
@@ -74,14 +84,16 @@ export function useSource(most: number, onProblem: (problem: string | undefined)
 }
 type Given = ReturnType<typeof useSource>;
 
-/** One box: what to look at on top, `children` under it, and at its foot the images button and `foot`. Images can be dropped anywhere on it. */
-export function SourceBox({ given, foot, children }: { given: Given; foot: ReactNode; children?: ReactNode }) {
+/** One box: what to look at on top, `children` under it, and at its foot the images button and `foot`. Images can be dropped anywhere on it. `instead` stands on top when there is nothing to look at. */
+export function SourceBox({ given, instead, foot, children }: { given: Given; instead?: ReactNode; foot: ReactNode; children?: ReactNode }) {
   const { images, address, size } = given;
   const [over, setOver] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   return (
     <div className="ux-box" data-over={over || undefined} onDragOver={(event) => (event.preventDefault(), setOver(true))} onDragLeave={() => setOver(false)} onDrop={(event) => (event.preventDefault(), setOver(false), void given.give([...event.dataTransfer.files]))}>
-      {images.length > 0 ? (
+      {instead !== undefined ? (
+        <div className="ux-bar">{instead}</div>
+      ) : images.length > 0 ? (
         <ul className="ux-given">
           {images.map((image, at) => (
             <li key={at}>
@@ -96,21 +108,17 @@ export function SourceBox({ given, foot, children }: { given: Given; foot: React
         <div className="ux-bar">
           <Drawn d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM2 8h12M8 2c-4 4-4 8 0 12M8 2c4 4 4 8 0 12" />
           <input aria-label="Address of the running app or page" value={address} placeholder="localhost:3000" spellCheck={false} autoCapitalize="off" onChange={(event) => given.type(event.target.value)} />
-          <div className="ux-tabs" role="group" aria-label="Screen size">
-            {(["desktop", "phone"] as const).map((one) => (
-              <button key={one} type="button" className="ux-tab" aria-pressed={size === one} onClick={() => given.setSize(one)}>
-                {one === "desktop" ? "Desktop" : "Phone"}
-              </button>
-            ))}
-          </div>
+          <SizeTabs size={size} onSize={given.setSize} />
         </div>
       )}
       {children}
       <div className="ux-foot">
-        <Button look="quiet" title="Or drop them here, or paste one" onClick={() => picker.current?.click()}>
-          <Drawn d="M8 3.5v9M3.5 8h9" />
-          {images.length > 0 ? "Another image" : "Use images instead"}
-        </Button>
+        {instead !== undefined ? null : (
+          <Button look="quiet" title="Or drop them here, or paste one" onClick={() => picker.current?.click()}>
+            <Drawn d="M8 3.5v9M3.5 8h9" />
+            {images.length > 0 ? "Another image" : "Use images instead"}
+          </Button>
+        )}
         <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(event) => (void given.give([...(event.target.files ?? [])]), (event.target.value = ""))} />
         {foot}
       </div>
