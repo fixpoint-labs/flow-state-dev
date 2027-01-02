@@ -19,7 +19,7 @@ export function SessionsList({ name, listed, waitsOnYou, current, unread, onPick
   waitsOnYou: (sessionId: string) => boolean;
   /** The session on screen, when it is one of these. */
   current: string | undefined;
-  /** The new lines in Main since you last looked. */
+  /** The new replies in Main since you last looked. */
   unread: number;
   onPick: (sessionId: string) => void;
   /** The sessions pinned to the rail, among other pins. */
