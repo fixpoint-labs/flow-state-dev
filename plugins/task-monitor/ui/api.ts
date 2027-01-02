@@ -4,7 +4,7 @@ import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient, rosterView, workerSessionsViewRef } from "@flow-state-dev/workforce/browser";
 import { errorText, messageTeammate, newId, useLive, useRun, useTeam } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
-import { ANALYST, type Area, type Case, DAY, evidenceOf, type Handed, ITEM_TYPES, line, linesOf, observe, type State, type Timeline, timelineOf } from "./rules";
+import { aboutCase, ANALYST, type Area, type Case, DAY, evidenceOf, type Handed, ITEM_TYPES, line, linesOf, observe, type State, type Timeline, timelineOf } from "./rules";
 
 const SLUG = "task-monitor";
 export const useShown = () => useLive<State>(SLUG, "show");
@@ -272,8 +272,8 @@ export function useHand() {
     [client, run],
   );
 }
-/** Have the analyst look into a finding. The message holds only its key, and no words from a conversation. */
+/** Have the analyst check a finding against the code, in its one conversation. */
 export function useAnalyst() {
   const client = useClient();
-  return useCallback((one: Case) => messageTeammate(client, ANALYST, `Look into [task-monitor:${one.id}] properly: find the cause, in the app’s code if it is there, and recommend what to change.`), [client]);
+  return useCallback((one: Case) => messageTeammate(client, ANALYST, aboutCase(one.id, "Look into this properly: find the cause, in the app’s code if it is there, and recommend what to change.")), [client]);
 }

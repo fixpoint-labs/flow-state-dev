@@ -8,7 +8,7 @@ import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
 import * as workforceBrowser from "@flow-state-dev/workforce/browser";
 import type { State } from "../../../plugins/task-monitor/ui/rules";
-import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say, scriptedModel } from "./example-plugin-host";
+import { callTool, closePlugins, loadAlone, loadScreen, onPage, openPlugin, type OpenedPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "task-monitor";
 const { createWorkforceClient } = workforceBrowser;
@@ -112,17 +112,18 @@ describe("task-monitor screens", () => {
     afterEach(() => void play.splice(0));
 
     it.each([["the card", "case-card.tsx", (id: string) => ({ item: { value: { id } } })], ["the sheet", "case-sheet.tsx", (id: string) => ({ item: id })]])("doesn't call a finding deleted on %s before the list was read again", async (_what, file, props) => {
-      const [app, Part] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(play).resolver }), loadScreen<Record<string, unknown>>(SLUG, file)]);
+      const [app, Part] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(play).resolver }), loadAlone<Record<string, unknown>>(SLUG, file)]);
       const { id } = await found(app);
       let hold: Promise<void> | undefined;
       const fetcher: typeof app.fetcher = async (...args) => {
         await hold;
         return app.fetcher(...args);
       };
-      // One provider throughout, so the second screen starts from what the first one read.
+      // One page throughout, so the second screen starts from what the first one read.
+      const OnPage = await onPage(({ one }: { one: string }) => <Part key={one} {...links()} {...props(one)} />);
       const at = (one: string) => (
         <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-          <Part key={one} {...links()} {...props(one)} />
+          <OnPage one={one} />
         </FlowProvider>
       );
       const view = render(at(id));
@@ -187,16 +188,50 @@ describe("task-monitor screens", () => {
       expect(screen.queryByRole("button", { name: "Log an issue" })).toBeNull();
     }, 30_000);
 
-    it("shows it as a card in the conversation and in the panel, each opening the sheet", async () => {
-      const [app, Card, Panel] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(play).resolver }), loadScreen<Record<string, unknown>>(SLUG, "case-card.tsx"), loadScreen<Record<string, unknown>>(SLUG, "panel.tsx")]);
+    it("opens it in the sheet from its card in any conversation", async () => {
+      const [app, Card] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(play).resolver }), loadScreen<Record<string, unknown>>(SLUG, "case-card.tsx")]);
       const { id } = await found(app);
       const openSheet = vi.fn();
-      const card = show(app, Card, { item: { id: "i", dataType: "task-monitor:case", value: { id } }, openSheet });
+      show(app, Card, { item: { id: "i", dataType: "task-monitor:case", value: { id } }, openSheet });
       fireEvent.click(await screen.findByRole("button", { name: "See why, and what to do" }, slow));
       expect(openSheet).toHaveBeenCalledWith("task-monitor/case", id);
-      card.unmount();
-      show(app, Panel, { workerId: ANALYST, sessionId: "s", SheetItem: ({ sheet, item, children }: { sheet: string; item: string; children: React.ReactNode }) => <div data-testid={`${sheet} ${item}`}>{children}</div> });
-      expect((await screen.findByTestId(`task-monitor/case ${id}`, {}, slow)).textContent).toContain("It filed research for an opinion.");
     }, 30_000);
+
+    it("keeps the analyst's one conversation beside the page: a card opens its finding there, and a question about one says which", async () => {
+      const { resolver, calls } = scriptedModel(play);
+      const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx")]);
+      const { id, sessionId } = await found(app);
+      const openSheet = vi.fn();
+      const openTeammate = vi.fn();
+      show(app, Page, { openSheet, openTeammate });
+      const talk = within(await screen.findByRole("region", { name: "Session Analyst" }, slow));
+      // What was said before the page had it is still there.
+      expect(await talk.findByText("What went wrong?", {}, slow)).toBeTruthy();
+      expect(screen.queryByText("Nothing stops it.")).toBeNull();
+      fireEvent.click(await talk.findByRole("button", { name: "See why, and what to do" }, slow));
+      expect(await screen.findByText("Nothing stops it.", {}, slow)).toBeTruthy();
+      expect(openSheet).not.toHaveBeenCalled();
+
+      play.push(say("Because nothing told it not to."));
+      fireEvent.click(screen.getByRole("button", { name: "Ask about it" }));
+      expect(await talk.findByText(/About “It filed research for an opinion\.”/, {}, slow)).toBeTruthy();
+      const box = talk.getByRole("textbox");
+      fireEvent.change(box, { target: { value: "Does this happen often?" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(await talk.findByText("Because nothing told it not to.", {}, slow)).toBeTruthy();
+      // The analyst is told which finding by its key. The user reads their own words, and no key.
+      expect(calls.at(-1)!.prompt).toContain(`[task-monitor:${id}]`);
+      expect(talk.getByText("Does this happen often?")).toBeTruthy();
+      expect(talk.queryByText(/\[task-monitor:/)).toBeNull();
+      expect(openTeammate).not.toHaveBeenCalled();
+      const mine = await createWorkforceClient(app.client()).ensureWorkerSession({ worker: ANALYST });
+      expect(mine.id).toBe(sessionId);
+    }, 30_000);
+  });
+
+  it("keeps the analyst off the team list, where others can still hand it a task", async () => {
+    const app = await openPlugin(SLUG);
+    const team = await createWorkforceClient(app.client()).roster();
+    expect(team.find((one) => one.id === "task-monitor.analyst")).toMatchObject({ userSession: "none" });
   });
 });

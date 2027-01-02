@@ -17,7 +17,7 @@ export default function CaseSheet({ item, openPage, openTask, openTeammate }: Wo
         <p className="tkm-quiet">This one was deleted.</p>
       ) : (
         <>
-          <FindingView one={one} fix={state.fixes.find((fix) => fix.caseId === one.id)} name={names(one.worker)} sample={state.sample} refresh={refresh} openTask={openTask} openTeammate={openTeammate} />
+          <FindingView one={one} fix={state.fixes.find((fix) => fix.caseId === one.id)} name={names(one.worker)} sample={state.sample} refresh={refresh} onAsked={() => openPage("task-monitor", one.id)} openTask={openTask} openTeammate={openTeammate} />
           <div className="tkm-actions">
             <Button look="quiet" onClick={() => openPage("task-monitor", one.id)}>
               See it in Task Monitor

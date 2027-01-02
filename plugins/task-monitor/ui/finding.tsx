@@ -1,7 +1,7 @@
 /** One look into a problem: what happened, where it went wrong, why, and what to do about it. */
 import { useEffect, useState } from "react";
 import { Announce, Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { ANALYST, AREAS, briefOf, type Case, CAUSES, CUT_OFF, type Fix, type Handed } from "./rules";
+import { AREAS, briefOf, type Case, CAUSES, CUT_OFF, type Fix, type Handed } from "./rules";
 import { type About, type Taker, useActions, useAnalyst, useCoders, useHand, useInvestigate, useIssueKeeper, useNames, useRule } from "./api";
 
 export const clock = (at: number) => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -10,7 +10,8 @@ const SURE = { high: "Clear from the record", medium: "Likely", low: "A guess" }
 
 export const aboutOf = (one: Case): About => ({ id: one.id, area: one.area, note: one.note, sessionId: one.sessionId, worker: one.worker, turn: one.turn, taskId: one.taskId, title: one.title });
 
-export function FindingView({ one, fix, name, sample, refresh, openTask, openTeammate }: { one: Case; fix: Fix | undefined; name: string; sample: boolean; refresh: () => void } & Pick<WorkstationLinks, "openTask" | "openTeammate">) {
+/** `onAsk` starts a message to the analyst about it, where the box for one is beside it. `onAsked` is told once the analyst was sent off to check it. */
+export function FindingView({ one, fix, name, sample, refresh, onAsk, onAsked, openTask, openTeammate }: { one: Case; fix: Fix | undefined; name: string; sample: boolean; refresh: () => void; onAsk?: () => void; onAsked: () => void } & Pick<WorkstationLinks, "openTask" | "openTeammate">) {
   const run = useActions();
   const investigate = useInvestigate();
   const ask = useAnalyst();
@@ -110,17 +111,18 @@ export function FindingView({ one, fix, name, sample, refresh, openTask, openTea
               onClick={() =>
                 void act(async () => {
                   await ask(one);
-                  openTeammate(ANALYST);
+                  onAsked();
                 })
               }
             >
-              Ask Session Analyst
+              Check the code
             </Button>
-            <span className="tkm-quiet">It reads the whole conversation, {name}’s instructions and the app’s code, and can say what to change.</span>
+            <span className="tkm-quiet">Session Analyst reads the whole conversation, {name}’s instructions and the app’s code, and can say what to change.</span>
           </div>
         </section>
       )}
       <div className="tkm-actions">
+        {sample || onAsk === undefined ? null : <Button onClick={onAsk}>Ask about it</Button>}
         <Button
           onClick={() =>
             void act(async () => {

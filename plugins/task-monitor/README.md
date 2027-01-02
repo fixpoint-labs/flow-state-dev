@@ -12,12 +12,15 @@ Finds out where task handling goes wrong. It watches how your teammates file tas
 
 When a reply isn't right, press **Look into this** under it and say what was wrong, without leaving the conversation.
 
-## Ask Session Analyst
+## Talk to Session Analyst
+
+Its conversation is beside the page, and there is one: it goes on each time you come back. On a small window, press **Session Analyst** to switch to it. It isn't on your team list.
 
 Tell it what bothered you, in your own words: "Writer's announcement had the wrong date in it. Where did that go wrong?" It finds the conversation, reads it back to the line that made the rest happen, and checks the cause where it lives: in the teammate's instructions, or in the code of the project that's open. When your teammate did handle it right, it says so. When the answer is somewhere it can't read, such as Linear, it asks the teammate who owns that and tells you what came back. Chief of Staff can hand it such a question too.
 
-What it recommends comes as a card in the conversation, and under **Found out** in the panel on the right. Open one for the whole story and its buttons:
+What it recommends comes as a card in the conversation and under **What was found out** on the page. Press the card and the page opens it, with the whole story and its buttons:
 
+- **Ask about it** puts your next message about that finding.
 - **Add rule** puts a standing rule in place for that teammate.
 - **Log an issue** hands it to the teammate of a connector that can make issues, such as Linear. You see the button only while one is connected.
 - **Make the fix** gives it to a coding agent. The change stays on a branch on your computer until you accept it. You see the button only when a coding agent is ready and the recommendation names files of the open project.

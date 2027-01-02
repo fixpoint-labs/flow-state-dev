@@ -65,7 +65,7 @@ export default function ReportSheet({ item, openPage, openTask, openTeammate }: 
           <blockquote className="tkm-about">{line(reply?.text ?? "", 280)}</blockquote>
           {found !== undefined ? (
             <>
-              <FindingView one={found} fix={value?.fixes.find((fix) => fix.caseId === found.id)} name={names(worker)} sample={false} refresh={refresh} openTask={openTask} openTeammate={openTeammate} />
+              <FindingView one={found} fix={value?.fixes.find((fix) => fix.caseId === found.id)} name={names(worker)} sample={false} refresh={refresh} openTask={openTask} openTeammate={openTeammate} onAsked={() => openPage("task-monitor", found.id)} />
               <div className="tkm-actions">
                 <Button look="quiet" onClick={() => openPage("task-monitor", found.id)}>
                   See it in Task Monitor

@@ -3,6 +3,11 @@ import { dirname as dirname2, join as join2 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
+// ../../plugins/task-monitor/kit/analyst.ts
+import { randomUUID } from "node:crypto";
+import { defineMixin, handler as handler3 } from "@flow-state-dev/core";
+import { z as z4 } from "zod";
+
 // ../../plugins/task-monitor/ui/rules.ts
 var AREAS = {
   unneeded: { title: "Tasks nobody needed", about: "Filed when you hadn't given it work, or filed twice." },
@@ -318,11 +323,6 @@ function briefOf(one, name) {
     `Conversation ${one.sessionId}${one.taskId === "" ? "" : `, task ${one.taskId}`}`
   ].join("\n\n");
 }
-
-// ../../plugins/task-monitor/kit/analyst.ts
-import { randomUUID } from "node:crypto";
-import { defineMixin, handler as handler3 } from "@flow-state-dev/core";
-import { z as z4 } from "zod";
 
 // ../../plugins/task-monitor/kit/code.ts
 import { existsSync } from "node:fs";
@@ -1053,7 +1053,7 @@ var watch = handler6({
 });
 
 // ../../plugins/task-monitor/kit/index.ts
-var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sheets: "workstation.sheets", replyButtons: "workstation.replyButtons", panelTabs: "workstation.panelTabs" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", sheets: "workstation.sheets", replyButtons: "workstation.replyButtons" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", flows: "workforce.flows", hooks: { requestFinished: "workforce.hooks.requestFinished" } } };
 var CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } };
 var ui = (file) => join2(dirname2(fileURLToPath(import.meta.url)), "..", "ui", file);
@@ -1069,7 +1069,6 @@ var index_default = defineKit({
       [WORKFORCE.slots.hooks.requestFinished]: [watch],
       [WORKSTATION.slots.pages]: { "task-monitor": { title: "Task Monitor", icon: "target", waiting: "task-monitor/waiting", entry: ui("main-page.tsx") } },
       [WORKSTATION.slots.sheets]: { "task-monitor/report": { title: "Look into this", entry: ui("report-sheet.tsx") }, "task-monitor/case": { title: "What was found out", entry: ui("case-sheet.tsx") } },
-      [WORKSTATION.slots.panelTabs]: { "task-monitor": { title: "Found out", icon: "target", worker: ANALYST, entry: ui("panel.tsx") } },
       [CARDS.slots.renderers]: { "data:task-monitor:case": { entry: ui("case-card.tsx") } },
       [WORKSTATION.slots.replyButtons]: { "task-monitor": { title: "Look into this", icon: "target", entry: ui("reply-button.tsx") } }
     };

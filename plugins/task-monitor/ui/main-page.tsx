@@ -1,12 +1,13 @@
 /** Task Monitor's page (`workstation.pages`): where task handling goes wrong, what was found out, and whether the fixes hold. */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Announce, Button, Loading, Problem, SampleNote, Screen, Welcome, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { Announce, Button, Loading, Problem, SampleNote, Screen, Split, SplitToggle, Welcome, errorText, useSplit, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
 import { PluginIcon } from "./icon";
 import { type Area, AREA_KEYS, AREAS, type Case, effect, type Fix, live, RULES, type Signal, started, type State, tally } from "./rules";
 import { type About, type Conversation, conversationsSince, PAST_DAYS, useActions, useInvestigate, useLook, useNames, useRule, useShown } from "./api";
 import { clock, FindingView } from "./finding";
 import { ReportForm } from "./report-form";
+import { Talk } from "./talk";
 import "./task-monitor.css";
 
 const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -22,7 +23,7 @@ function Bars({ days, label }: { days: readonly number[]; label: string }) {
   );
 }
 
-type Shared = { state: State; names: (id: string) => string; refresh: () => void; look: (about: About) => void; busy: boolean } & WorkstationLinks;
+type Shared = { state: State; names: (id: string) => string; refresh: () => void; look: (about: About) => void; busy: boolean; onAsk: (id: string) => void; onAsked: () => void } & WorkstationLinks;
 
 function Spotted({ signal, shared, onDismiss }: { signal: Signal; shared: Shared; onDismiss: (key: string) => void }) {
   const { state, names, look, busy, openTask, openTeammate } = shared;
@@ -86,11 +87,12 @@ function AreaPanel({ area, shared, now, onDismiss }: { area: Area; shared: Share
   );
 }
 
-function CaseEntry({ one, open, shared }: { one: Case; open: boolean; shared: Shared }) {
-  const { state, names, refresh, openTask, openTeammate } = shared;
-  const [shown, setShown] = useState(open);
+/** `open` is 0, or counts the times something opened it. */
+function CaseEntry({ one, open, shared }: { one: Case; open: number; shared: Shared }) {
+  const { state, names, refresh, onAsk, onAsked, openTask, openTeammate } = shared;
+  const [shown, setShown] = useState(open > 0);
   useEffect(() => {
-    if (open) setShown(true);
+    if (open > 0) setShown(true);
   }, [open]);
   const status = one.state === "looking" ? "Looking" : one.state === "failed" ? "Didn’t finish" : one.settled ? "Dealt with" : "To read";
   return (
@@ -107,7 +109,7 @@ function CaseEntry({ one, open, shared }: { one: Case; open: boolean; shared: Sh
           {status}
         </span>
       </summary>
-      {shown ? <FindingView one={one} fix={state.fixes.find((fix) => fix.caseId === one.id)} name={names(one.worker)} sample={state.sample} refresh={refresh} openTask={openTask} openTeammate={openTeammate} /> : null}
+      {shown ? <FindingView one={one} fix={state.fixes.find((fix) => fix.caseId === one.id)} name={names(one.worker)} sample={state.sample} refresh={refresh} onAsk={() => onAsk(one.id)} onAsked={onAsked} openTask={openTask} openTeammate={openTeammate} /> : null}
     </details>
   );
 }
@@ -288,9 +290,13 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState(false);
-  const [open, setOpen] = useState(item);
+  const split = useSplit("task-monitor");
+  const [about, setAbout] = useState<string>();
+  const [called, setCalled] = useState(0);
+  const [{ id: open, times }, setOpened] = useState({ id: item, times: 1 });
+  const setOpen = useCallback((id: string | undefined) => setOpened((now) => ({ id, times: now.times + 1 })), []);
   const [gone, setGone] = useState<string>();
-  useEffect(() => setOpen(item), [item]);
+  useEffect(() => setOpen(item), [item, setOpen]);
   const act = useCallback(
     async (work: () => Promise<unknown>) => {
       setBusy(true);
@@ -321,7 +327,7 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
     let scroller: HTMLElement | null = entry.parentElement;
     while (scroller !== null && scroller !== page && scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement;
     if (scroller !== null) scroller.scrollTop += entry.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
-  }, [there, open]);
+  }, [there, open, times]);
 
   if (state === undefined)
     return <Screen accent="coral" className="tkm-root tkm-page">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</Screen>;
@@ -335,7 +341,12 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
     setGone(back ? undefined : key);
     void act(() => run("dismiss", { key, back }));
   };
-  const shared: Shared = { state, names, refresh, look, busy, ...links };
+  const talk = (id?: string) => {
+    setAbout(id);
+    split.showSide();
+    setCalled((now) => now + 1);
+  };
+  const shared: Shared = { state, names, refresh, look, busy, onAsk: talk, onAsked: () => talk(), ...links };
   const reading = past.progress === undefined ? undefined : past.progress.of === 0 ? "Finding your conversations" : `Reading ${past.progress.done} of ${count(past.progress.of, "conversation")}`;
   const troubles = (
     <>
@@ -381,8 +392,8 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
     const of = (area: Area) => tally(live(state).filter((signal) => signal.area === area), now);
     return of(b).week - of(a).week || of(b).before - of(a).before;
   });
-  return (
-    <Screen accent="coral" className="tkm-root tkm-page">
+  const work = (
+    <>
       {troubles}
       {state.sample ? (
         <SampleNote busy={busy} onRemove={() => void act(() => run("clearSample"))}>
@@ -401,9 +412,12 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
           <span className="tkm-quiet"> {reading ?? `The week before: ${week.before} over ${filed.before}.`}</span>
         </p>
         {state.sample ? null : (
-          <Button look="primary" disabled={busy} aria-expanded={report} onClick={() => setReport(!report)}>
-            Report a problem
-          </Button>
+          <div className="tkm-actions">
+            <Button look="primary" disabled={busy} aria-expanded={report} onClick={() => setReport(!report)}>
+              Report a problem
+            </Button>
+            <SplitToggle split={split}>Session Analyst</SplitToggle>
+          </div>
         )}
       </header>
       {report ? <Report shared={shared} onDone={() => setReport(false)} /> : null}
@@ -416,9 +430,9 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
       <section className="tkm-section" aria-labelledby="tkm-found">
         <h3 id="tkm-found">What was found out</h3>
         {cases.length === 0 ? (
-          <p className="tkm-quiet">Nothing looked into yet. Press “Find out why” on a problem below, or “Look into this” under any reply.</p>
+          <p className="tkm-quiet">Nothing looked into yet. Press “Find out why” on a problem below, “Look into this” under any reply, or tell Session Analyst.</p>
         ) : (
-          cases.map((one) => <CaseEntry key={one.id} one={one} open={one.id === open || (state.sample && one === cases[0])} shared={shared} />)
+          cases.map((one) => <CaseEntry key={one.id} one={one} open={one.id === open || (state.sample && one === cases[0]) ? times : 0} shared={shared} />)
         )}
       </section>
       <section className="tkm-section" aria-labelledby="tkm-areas">
@@ -438,6 +452,27 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
         </section>
       )}
       <Tasks shared={shared} />
+    </>
+  );
+  // A sample has no conversation the analyst could read.
+  if (state.sample) return <Screen accent="coral" className="tkm-root tkm-page">{work}</Screen>;
+  const beside = (
+    <Talk
+      cases={state.cases}
+      about={about}
+      onAbout={setAbout}
+      called={called}
+      onOpen={(id) => {
+        split.showMain();
+        setOpen(id);
+      }}
+    />
+  );
+  return (
+    <Screen accent="coral" className="tkm-root">
+      <Split split={split} label="Conversation" title={<strong>Session Analyst</strong>} back="Task Monitor" side={beside}>
+        {work}
+      </Split>
     </Screen>
   );
 }

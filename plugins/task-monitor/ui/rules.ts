@@ -506,6 +506,13 @@ export interface Case {
 }
 /** The teammate that analyzes conversations. */
 export const ANALYST = "task-monitor.analyst";
+/** A message to the analyst about a finding. It names the finding by its key alone: the finding's own words aren't the user's. */
+export const aboutCase = (id: string, words: string) => `[task-monitor:${id}]\n\n${words}`;
+/** What {@link aboutCase} put together, taken apart again. */
+export function caseIn(text: string): { id?: string; words: string } {
+  const found = /^\[task-monitor:([\w-]+)\]\n\n/.exec(text);
+  return found === null ? { words: text } : { id: found[1], words: text.slice(found[0].length) };
+}
 export interface Fix {
   readonly id: string;
   readonly at: number;

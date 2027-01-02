@@ -379,6 +379,15 @@
   .tkm-page {
     padding: 16px 14px 32px;
   }
+  .tkm-kinds span {
+    min-height: 40px;
+  }
+}
+/* By the room beside the conversation, not by the window. */
+.tkm-section {
+  container: tkm-section / inline-size;
+}
+@container tkm-section (width < 600px) {
   .tkm-area > summary {
     flex-wrap: wrap;
   }
@@ -390,9 +399,6 @@
   }
   .tkm-bars {
     margin-left: 22px;
-  }
-  .tkm-kinds span {
-    min-height: 40px;
   }
 }
 .tkm-files {
@@ -422,17 +428,20 @@
   align-items: flex-start;
   gap: var(--s2);
 }
-.tkm-items {
+.tkm-first {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--s2);
-  margin: 0;
-  padding: 0;
-  list-style: none;
 }
-.tkm-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  text-align: left;
+.tkm-first .wsp-btn {
+  height: auto;
+  white-space: normal;
+}
+.tkm-clear {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
 }
