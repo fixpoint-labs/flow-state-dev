@@ -141,7 +141,8 @@ refused.
 
 ## Non-goals (for now)
 
-- A plugin registry, marketplace or discovery service. Plugins come from a folder or a package;
+- A plugin registry, marketplace or discovery service. Plugins come from a folder or a package (Workstation's
+  *Discover* tab lists its own checkout's `plugins/` folder, and no other source);
   a third-party ecosystem beyond that stays out (see the `Kit` and `Plugin` glossary entries)
 - Production deployment guides or infrastructure tooling beyond running the app on a server
   behind sign-in

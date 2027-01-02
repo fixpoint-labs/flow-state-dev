@@ -1,7 +1,7 @@
 /**
  * Which built-in teammates can keep routines of their own, as the page reads it off the roster: the
- * ones whose file gives them the routine tools. The panel offers *Routines* on those alone, since its
- * *New routine* asks the teammate to save one.
+ * ones on a worker flow that carries the routine tools, whatever their own files name. The panel offers
+ * *Routines* on those alone, since its *New routine* asks the teammate to save one.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 describe("the built-in teammates that keep routines", () => {
-  it("are the three whose files give them the tools, and not Plugin Manager, Plugin Builder or a coding agent", async () => {
+  it("are the three on a flow with the tools, and not Plugin Manager, Plugin Builder or a coding agent", async () => {
     const root = mkdtempSync(join(tmpdir(), "workstation-routines-"));
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const repo = join(root, "repo");

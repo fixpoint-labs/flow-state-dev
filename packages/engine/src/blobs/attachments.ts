@@ -11,7 +11,7 @@
  * (`resources/resource-content.ts`).
  */
 import type { FileContent } from "@flow-state-dev/core/items";
-import { ATTACHMENT_LIMITS, normalizeMediaType, parseBlobRef, toBlobRef } from "@flow-state-dev/core/attachments";
+import { ATTACHMENT_LIMITS, fileContentFrom, normalizeMediaType, parseBlobRef, toBlobRef } from "@flow-state-dev/core/attachments";
 import { uint8ArrayToBase64 } from "../streaming/binary";
 import { isPdfTextBlobId, pdfTextBlobId } from "./pdf-text";
 import { newBlobId, uploadedBy } from "./shared";
@@ -263,9 +263,8 @@ export async function copyAttachments(
     copy
   );
   return read.map(({ attachment, record }, i) => ({
-    type: "file",
+    ...fileContentFrom(attachment)!,
     mediaType: record.mediaType,
-    ...(attachment.filename !== undefined ? { filename: attachment.filename } : {}),
     data: toBlobRef(ids[i]!)
   }));
 }

@@ -21,6 +21,7 @@ import { kitSettings } from "../../settings";
 import { resolveTrust } from "../../trust";
 import type { FolderTrust } from "../../where";
 import { appAdmin, type AppAdmin, type AppAdminOptions } from "../../admin/flow";
+import { updatePlugins, type PluginUpdates } from "../plugins/offered";
 import { AppHostError } from "../server/host-error";
 import { reportSettingsApplied, requestRestart } from "../server/restart-parent";
 import { buildUiFills, serveUiFills, type BuildUiFillsOptions } from "../ui-fills";
@@ -111,6 +112,12 @@ export interface OpenedFolder<S = unknown> {
     options?: BuildUiFillsOptions,
   ): Promise<{ readonly kit: KitInstance; readonly adapter: InboundTransportAdapter }>;
   /**
+   * Put the new versions in `folder`, the `plugins/` of the app's own checkout, into the installed
+   * copies that follow it (`updatePlugins`): an app that runs from one calls it once, before
+   * `startPlugins`, and passes what it answers to `admin`.
+   */
+  updatePlugins(folder: string): Promise<PluginUpdates>;
+  /**
    * The app kit's admin flows over this folder (the app's own kit settings,
    * its plugins', its keys, the last failed start and whether a change waits
    * for a restart; and, guarded, restart and the plugin changes), and their
@@ -122,7 +129,7 @@ export interface OpenedFolder<S = unknown> {
    * saved, with no restart. Its `restart` action asks the restart
    * parent for a new server (exit 75).
    */
-  admin(options: Pick<AppAdminOptions, "operator" | "keys" | "live">): AppAdmin;
+  admin(options: Pick<AppAdminOptions, "operator" | "keys" | "live" | "pluginUpdates">): AppAdmin;
 }
 
 /**
@@ -171,6 +178,8 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   gitSources?: boolean;
   /** {@link OpenedFolder.local}: `start` decides it from its own bind and sign-in. Default `false`. */
   local?: boolean;
+  /** This is the start after a failed restart was put back, as the restart parent says: it updates no plugin. Default `false`. */
+  recovering?: boolean;
 }): Promise<OpenedFolder<z.output<C>>> {
   const write = o.write ?? ((line: string) => process.stderr.write(`${line}\n`));
   if (o.former !== undefined) renameLaunchVariables(o.app, o.former.name, write);
@@ -195,7 +204,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   const models = (options: CreateModelResolverOptions = {}): ModelResolver => createModelResolver(options);
   const uiFills = async (kits: readonly KitInstance[], options?: BuildUiFillsOptions) =>
     serveUiFills(await buildUiFills(kits, join(dataRoot, "ui-fills"), options));
-  const admin = (options: Pick<AppAdminOptions, "operator" | "keys" | "live">): AppAdmin =>
+  const admin = (options: Pick<AppAdminOptions, "operator" | "keys" | "live" | "pluginUpdates">): AppAdmin =>
     appAdmin({
       ...options,
       app: o.app,
@@ -210,5 +219,5 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
       signsIn: o.signsIn === true,
       gitSources: o.gitSources === true,
     });
-  return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, local: o.local === true, models, uiFills, admin };
+  return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, local: o.local === true, models, uiFills, updatePlugins: (folder) => updatePlugins({ workingRoot, trust }, folder, { principals: o.principals, recovering: o.recovering === true }), admin };
 }

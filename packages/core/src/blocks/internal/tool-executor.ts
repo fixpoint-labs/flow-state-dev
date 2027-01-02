@@ -14,7 +14,7 @@ import type { ItemVisibility } from "../../items/types";
 import type { ToolsConfig } from "../../types/flow";
 import type { GeneratorTool } from "../generator";
 import { toError } from "./utils";
-import { withDeadline } from "../../helpers/with-timeout";
+import { untilAborted, withDeadline } from "../../helpers/with-timeout";
 import { mergeRetryPolicy, runWithRetryPolicy } from "../../helpers/retry-policy";
 import { emitToolOutputAround, ToolModelOutputMapError } from "./emit-tool-output";
 import { runRecordingModelResult } from "./record-model-result";
@@ -167,7 +167,7 @@ export function buildToolExecutor(
         // The scope also ends when its signal aborts, so the engine records the
         // attempt as failed and closes its trace row even when the tool ignores
         // the signal and never settles.
-        return untilSignalEnds(runRecordingModelResult(tool, args, scopedCtx), scopedCtx.signal);
+        return untilAborted(runRecordingModelResult(tool, args, scopedCtx), scopedCtx.signal);
       };
       return withDeadline(
         (signal) => withScope(attemptIndex, signal, attempt),
@@ -392,30 +392,5 @@ function maybeWriteCache(
     ...(ttl !== undefined ? { ttl } : {}),
     toolName: tool.name,
     ...(sourceTask !== undefined ? { sourceTask } : {}),
-  });
-}
-
-/** `work`, or a rejection with the signal's reason once `signal` aborts, whichever comes first. */
-function untilSignalEnds<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) return work;
-  return new Promise<T>((resolve, reject) => {
-    if (signal.aborted) {
-      // The work still settles later; observe it so its rejection is not unhandled.
-      work.catch(() => undefined);
-      reject(signal.reason);
-      return;
-    }
-    const onAbort = () => reject(signal.reason);
-    signal.addEventListener("abort", onAbort, { once: true });
-    work.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort);
-        resolve(value);
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort);
-        reject(error);
-      },
-    );
   });
 }

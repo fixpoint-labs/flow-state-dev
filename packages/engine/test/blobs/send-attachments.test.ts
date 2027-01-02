@@ -182,6 +182,18 @@ describe("a message's files, from the request to the model", () => {
     expect(seen.attachments).toEqual([shot, report]);
   });
 
+  // FIX-3580: what opens the thing a file was made from. Lost in a copy, the file is a dead end for whoever reads the conversation.
+  it("keeps where a file came from, and drops a source that isn't one", async () => {
+    const { upload, send, finished } = setup();
+    const note = await upload(new TextEncoder().encode("Ten dollars."), "text/markdown", "Q1-Q2 pricing.md");
+    const source = { page: "knowledge-hub", item: "n1", title: "Q1/Q2 pricing" };
+
+    const kept = await finished(await send("s1", [{ ...note, source: { ...source, more: "x" }, ephemeral: true }]));
+    expect(userLines(kept.items)[0]!.content[1]).toEqual({ ...note, source });
+    const dropped = await finished(await send("s1", [{ ...note, source: { page: "knowledge-hub", item: 7 } }]));
+    expect(userLines(dropped.items)[0]!.content[1]).toEqual(note);
+  });
+
   it("sends the model one user turn with the text, then each file's bytes", async () => {
     const { calls, upload, send, finished } = setup();
     const shot = await upload(PNG, "image/png", "shot.png");

@@ -31,6 +31,7 @@ import {
   isTextAttachmentType,
   normalizeMediaType,
   parseBlobRef,
+  type FileSource,
 } from "@flow-state-dev/core/attachments";
 import { FileIcon, PlusIcon, XIcon } from "lucide-react";
 import { nanoid } from "nanoid";
@@ -59,6 +60,8 @@ export interface PendingAttachment {
   mediaType: string;
   /** Bytes as picked, before any downscale. */
   size: number;
+  /** The app's own item it was made from ({@link Attachments.addItem}), whose title its chip shows. */
+  source?: FileSource;
   /** A local preview of an image, for the strip only. Never sent. */
   previewUrl?: string;
   status: "uploading" | "ready" | "refused";
@@ -103,6 +106,11 @@ export interface Attachments {
   /** The `accept` list the picker uses. */
   accept: string;
   add: (files: File[] | FileList) => void;
+  /**
+   * Adds something the app holds, as the Markdown file of its text, which says which item it came from. Its chip
+   * shows at once under `source`'s title, and Send waits for `read`, which answers the text and the title it has now.
+   */
+  addItem: (source: FileSource, read: () => Promise<{ title: string; text: string }>) => void;
   remove: (id: string) => void;
   clear: () => void;
   /** Waits for the draft's uploads in flight, then resolves to those files' references, leaving the draft as it is. A file added meanwhile isn't included. Rejects if the draft is cleared meanwhile, as a switch of conversation does. */
@@ -226,6 +234,23 @@ export function attachmentReadUrl(data: string, base = ""): string | undefined {
   return id === undefined ? undefined : `${base.replace(/\/+$/, "")}/api/flows/blobs/${id}`;
 }
 
+/** An item that can't be sent: why, as its chip says it. */
+class ItemRefused extends Error {
+  constructor(readonly refusal: AttachmentRefusal) {
+    super(refusal.message);
+  }
+}
+
+/** The Markdown file of an item's `text`. An upload keeps what follows the last slash of a file name, so one in the title is a dash. */
+function itemFile(title: string, text: string): File {
+  if (text.trim() === "") throw new ItemRefused({ code: "size", filename: title, message: `${title} has no text` });
+  const file = new File([text], `${title.replace(/[\\/]/g, "-")}.md`, { type: "text/markdown" });
+  if (file.size > ATTACHMENT_LIMITS.maxTextBytes) {
+    throw new ItemRefused({ code: "size", filename: title, message: `${title} is over ${formatKilobytes(ATTACHMENT_LIMITS.maxTextBytes)}` });
+  }
+  return file;
+}
+
 const hasFiles = (event: DragEvent<HTMLElement>) => Boolean(event.dataTransfer?.types?.includes("Files"));
 
 // ============================================================================
@@ -272,20 +297,24 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
   }, [setRefusals]);
 
   const upload = useCallback(
-    (entry: PendingAttachment, picked: File) => {
+    (entry: PendingAttachment, pick: () => Promise<{ data: Blob } & Partial<Pick<PendingAttachment, "filename" | "size" | "source">>>) => {
       const run = (async () => {
-        let next: Partial<PendingAttachment>;
+        let next: Partial<PendingAttachment> = {};
         try {
           const uploader = latest.current.client;
           if (!uploader) throw Object.assign(new Error("no uploader"), { status: 501 });
-          const data = await latest.current.prepare(picked);
-          const attachment = await uploader.upload({ data, mediaType: entry.mediaType, filename: entry.filename });
-          next = { status: "ready", attachment };
+          const { data, ...known } = await pick();
+          next = known;
+          const { filename, source } = { ...entry, ...known };
+          const attachment = await uploader.upload({ data, mediaType: entry.mediaType, filename });
+          // The uploader's own object, not a copy: the app may know the file by it.
+          next = { ...known, status: "ready", attachment: source === undefined ? attachment : Object.assign(attachment, { source }) };
         } catch (error) {
-          const refusal = uploadRefusal(entry.filename, error, maxFileBytes);
+          const { filename, source } = { ...entry, ...next };
+          const refusal = error instanceof ItemRefused ? error.refusal : uploadRefusal(source?.title ?? filename, error, maxFileBytes);
           // A file removed while it uploaded, or dropped with its conversation, isn't announced.
           if (filesRef.current.some((f) => f.id === entry.id)) refuse([refusal]);
-          next = { status: "refused", refusal: refusal.message };
+          next = { ...next, status: "refused", refusal: refusal.message };
         } finally {
           inFlight.current.delete(entry.id);
         }
@@ -296,6 +325,25 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
     },
     [maxFileBytes, refuse, update],
   );
+
+  /** The line for one more file of `kind` than a message takes, or `undefined` while one more still fits. */
+  const overLimit = useCallback(
+    (kind: "image" | "document", { images, documents }: { images: number; documents: number }) =>
+      maxFiles !== undefined && images + documents >= maxFiles
+        ? `Only ${maxFiles} files per message`
+        : kind === "image" && images >= imagesPerMessage
+          ? `Only ${imagesPerMessage} images per message`
+          : kind === "document" && documents >= documentsPerMessage
+            ? `Only ${documentsPerMessage} documents per message`
+            : undefined,
+    [documentsPerMessage, imagesPerMessage, maxFiles],
+  );
+  /** The draft's files that count toward the limits, by kind. */
+  const counted = () => {
+    const kept = filesRef.current.filter((f) => f.status !== "refused");
+    const images = kept.filter((f) => attachmentKind(f.mediaType) === "image").length;
+    return { images, documents: kept.length - images };
+  };
 
   const add = useCallback(
     (incoming: File[] | FileList) => {
@@ -308,10 +356,7 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
         return;
       }
       const batch: AttachmentRefusal[] = [];
-      const kept = filesRef.current.filter((f) => f.status !== "refused");
-      let images = kept.filter((f) => attachmentKind(f.mediaType) === "image").length;
-      let documents = kept.length - images;
-      let total = kept.length;
+      const count = counted();
       const overCount = new Set<string>();
       const added: Array<[PendingAttachment, File]> = [];
       for (const picked of list) {
@@ -332,23 +377,14 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
           batch.push({ code: "type", filename: name, message: `${name} isn't supported` });
           continue;
         }
-        const message =
-          maxFiles !== undefined && total >= maxFiles
-            ? `Only ${maxFiles} files per message`
-            : kind === "image" && images >= imagesPerMessage
-              ? `Only ${imagesPerMessage} images per message`
-              : kind === "document" && documents >= documentsPerMessage
-                ? `Only ${documentsPerMessage} documents per message`
-                : undefined;
+        const message = overLimit(kind, count);
         if (message !== undefined) {
           // One line per limit, however many files it turned away.
           if (!overCount.has(message)) batch.push({ code: "count", message });
           overCount.add(message);
           continue;
         }
-        total += 1;
-        if (kind === "image") images += 1;
-        else documents += 1;
+        count[kind === "image" ? "images" : "documents"] += 1;
         const entry: PendingAttachment = {
           id: nanoid(),
           filename: name,
@@ -361,9 +397,27 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
       }
       if (added.length > 0) update((prev) => [...prev, ...added.map(([entry]) => entry)]);
       if (batch.length > 0) refuse(batch);
-      for (const [entry, picked] of added) upload(entry, picked);
+      for (const [entry, picked] of added) upload(entry, async () => ({ data: await latest.current.prepare(picked) }));
     },
-    [accept, documentsPerMessage, imagesPerMessage, maxFileBytes, maxFiles, refuse, update, upload],
+    [accept, maxFileBytes, overLimit, refuse, update, upload],
+  );
+
+  const addItem = useCallback<Attachments["addItem"]>(
+    (source, read) => {
+      setRefusals(() => []);
+      const message = overLimit("document", counted());
+      const entry: PendingAttachment = { id: nanoid(), filename: source.title, mediaType: "text/markdown", size: 0, source, status: message === undefined ? "uploading" : "refused", refusal: message };
+      update((prev) => [...prev, entry]);
+      if (message !== undefined) return refuse([{ code: "count", message }]);
+      upload(entry, async () => {
+        const item = await read().catch(() => {
+          throw new ItemRefused({ code: "unavailable", filename: source.title, message: `${source.title} couldn't be read` });
+        });
+        const data = itemFile(item.title, item.text);
+        return { data, filename: data.name, size: data.size, source: { ...source, title: item.title } };
+      });
+    },
+    [overLimit, refuse, setRefusals, update, upload],
   );
 
   const remove = useCallback(
@@ -401,12 +455,14 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
 
   // The references of exactly `ids`, once their uploads finish: a file added meanwhile isn't in the batch.
   // Rejects when the draft was cleared meanwhile (a switch of conversation): a Send waiting on it must
-  // not go out without the files it was pressed with.
+  // not go out without the files it was pressed with. Rejects while an item is refused too: the words name it.
   const settleBatch = useCallback(async (ids: string[]) => {
     const at = cleared.current;
     await Promise.all(ids.map((id) => inFlight.current.get(id)).filter((p) => p !== undefined));
     if (cleared.current !== at) throw new Error("The draft's files were cleared while they uploaded");
     const batch = new Set(ids);
+    const item = filesRef.current.find((f) => batch.has(f.id) && f.source !== undefined && f.status === "refused");
+    if (item !== undefined) throw new Error(`${item.refusal}. Remove it to send without it`);
     return filesRef.current.flatMap((f) => (batch.has(f.id) && f.status === "ready" && f.attachment ? [f.attachment] : []));
   }, []);
 
@@ -491,6 +547,7 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
       dragging: dragDepth > 0,
       accept,
       add,
+      addItem,
       remove,
       clear,
       settle,
@@ -501,7 +558,7 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
       onPaste,
       dropTarget,
     }),
-    [files, refusals, uploading, dragDepth, accept, add, remove, clear, settle, take, consume, openFileDialog, onPaste, dropTarget],
+    [files, refusals, uploading, dragDepth, accept, add, addItem, remove, clear, settle, take, consume, openFileDialog, onPaste, dropTarget],
   );
 }
 
@@ -521,11 +578,13 @@ export interface AttachmentPreviewProps {
   /** The file couldn't be read: drawn as a chip that says so. */
   unavailable?: boolean;
   onRemove?: () => void;
+  /** Opens what the file was made from: its chip's name is then a button. */
+  onOpen?: () => void;
   className?: string;
 }
 
 /** One file: a thumbnail for an image, a chip (name, type, size) for anything else or an image that can't be read. */
-export function AttachmentPreview({ filename, mediaType, size, src, status, refusal, unavailable, onRemove, className }: AttachmentPreviewProps) {
+export function AttachmentPreview({ filename, mediaType, size, src, status, refusal, unavailable, onRemove, onOpen, className }: AttachmentPreviewProps) {
   const [failed, setFailed] = useState(false);
   const broken = failed || unavailable === true;
   const image = src !== undefined && !broken && mediaType.startsWith("image/") && status !== "refused";
@@ -568,7 +627,19 @@ export function AttachmentPreview({ filename, mediaType, size, src, status, refu
     >
       <FileIcon className="size-5 shrink-0 text-muted-foreground" />
       <div className="min-w-0">
-        <p className="truncate font-medium text-foreground">{filename}</p>
+        {onOpen === undefined ? (
+          <p className="truncate font-medium text-foreground">{filename}</p>
+        ) : (
+          <button
+            aria-label={`Open ${filename}`}
+            className="block max-w-full truncate font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+            onClick={onOpen}
+            title={filename}
+            type="button"
+          >
+            {filename}
+          </button>
+        )}
         <p className={cn("truncate", note !== undefined ? "text-destructive" : "text-muted-foreground")}>
           {note ?? [mediaType, size === undefined ? undefined : formatFileSize(size)].filter(Boolean).join(" · ")}
         </p>
@@ -578,6 +649,10 @@ export function AttachmentPreview({ filename, mediaType, size, src, status, refu
     </div>
   );
 }
+
+/** What a file made from one of the app's own items is drawn as: under the item's title, which opens it where `onOpenSource` does. */
+export const sourcePreview = (source: FileSource | undefined, onOpenSource?: (source: FileSource) => void): Partial<AttachmentPreviewProps> =>
+  source === undefined ? {} : { filename: source.title, mediaType: "", ...(onOpenSource === undefined ? {} : { onOpen: () => onOpenSource(source) }) };
 
 export interface AttachmentStripProps {
   attachments: Attachments;
@@ -602,9 +677,10 @@ export function AttachmentStrip({ attachments, className }: AttachmentStripProps
                 mediaType={f.mediaType}
                 onRemove={() => remove(f.id)}
                 refusal={f.refusal}
-                size={f.size}
+                size={f.source !== undefined && f.size === 0 ? undefined : f.size}
                 src={f.previewUrl}
                 status={f.status}
+                {...sourcePreview(f.source)}
               />
             </li>
           ))}
