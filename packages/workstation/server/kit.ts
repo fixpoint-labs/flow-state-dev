@@ -109,6 +109,10 @@ export interface ResolvedSettings {
   readonly pinned: readonly PinnedSetting[];
 }
 
+/** Why `WORKSTATION_GITHUB_REVIEWERS` stops the start: a reviewer it lists is never heard. */
+const REVIEWERS_VARIABLE_NOT_READ =
+  "is not read, so no reviewer it lists would reach a coding run: the trusted reviewers' default is GITHUB_REVIEWERS. Rename it.";
+
 /** A `WORKSTATION_*` variable that doesn't read as its setting's value. */
 class VariableError extends Error {
   constructor(readonly problems: readonly string[]) {
@@ -132,10 +136,12 @@ export async function keepFolderSandbox(settings: WorkstationConfig, from: ReadF
  * `settings` (as `kitSettings(workstation).read` answers them) with each `WORKSTATION_*` variable set in
  * `launchEnv` over them, then the defaults.
  *
- * @throws VariableError naming each variable whose value isn't valid for its setting, or `WORKSTATION_HARNESS`, which is gone.
+ * @throws VariableError naming each variable whose value isn't valid for its setting, `WORKSTATION_HARNESS`, which is gone,
+ *   or `WORKSTATION_GITHUB_REVIEWERS`, which was never read: set alone, no reviewer a coding run should hear reaches it.
  */
 export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly<Record<string, string | undefined>>): ResolvedSettings {
   if ((launchEnv.WORKSTATION_HARNESS ?? "").trim() !== "") throw new VariableError([`WORKSTATION_HARNESS ${HARNESS_SETTING_GONE}`]);
+  if ((launchEnv.WORKSTATION_GITHUB_REVIEWERS ?? "").trim() !== "") throw new VariableError([`WORKSTATION_GITHUB_REVIEWERS ${REVIEWERS_VARIABLE_NOT_READ}`]);
   const overrides: Record<string, unknown> = {};
   for (const [setting, variable] of Object.entries(SETTING_VARIABLES) as [keyof typeof SETTING_VARIABLES, string][]) {
     const value = launchEnv[variable]?.trim();

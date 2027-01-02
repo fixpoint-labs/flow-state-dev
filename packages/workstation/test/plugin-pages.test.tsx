@@ -189,7 +189,7 @@ describe("a plugin's page", () => {
     await screen.findByLabelText("Message Lead");
     await waitFor(async () => expect(await tabs()).toEqual(["Direct Reports", "Sessions", "Contracts"]));
     fireEvent.keyDown(document.body, { key: "k", metaKey: true });
-    fireEvent.change(await screen.findByPlaceholderText("A teammate or a page…"), { target: { value: "contr" } });
+    fireEvent.change(await screen.findByPlaceholderText("Search teammates, sessions and pages…"), { target: { value: "contr" } });
     fireEvent.click(await screen.findByRole("option", { name: "Contracts" }));
     expect(await screen.findByText("Reading every contract")).toBeTruthy();
   });
@@ -202,7 +202,7 @@ it("opens with ⌘K and Enter by its exact name, over a teammate whose name hold
   await screen.findByLabelText("Message Lead");
   await waitFor(async () => expect(await tabs()).toEqual(["Direct Reports", "Sessions", "Write"]));
   fireEvent.keyDown(document.body, { key: "k", metaKey: true });
-  const search = await screen.findByPlaceholderText("A teammate or a page…");
+  const search = await screen.findByPlaceholderText("Search teammates, sessions and pages…");
   fireEvent.change(search, { target: { value: "write" } });
   await waitFor(() => expect(screen.getAllByRole("option").map((option) => option.textContent)).toHaveLength(2));
   fireEvent.keyDown(search, { key: "Enter" });

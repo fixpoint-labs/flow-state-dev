@@ -18,9 +18,12 @@ import { failureOf, renderSchemaField } from "@flow-state-dev/react/internal";
 import type { z } from "zod";
 import {
   APP_ADMIN_CLEAR_FAILURE,
+  APP_ADMIN_DISCOVER_VIEW,
   APP_ADMIN_FLOW,
   APP_ADMIN_SAVE,
   APP_ADMIN_SETTINGS_VIEW,
+  type discoverAnswer,
+  type DiscoveredPlugin,
   type LastFailureAnswer,
   type ListedPlugin,
   type PluginPutBack,
@@ -29,6 +32,7 @@ import {
 } from "../admin/contract";
 
 const SETTINGS: ViewRef = viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW);
+const DISCOVER: ViewRef = viewRef(APP_ADMIN_FLOW, APP_ADMIN_DISCOVER_VIEW);
 
 /** What {@link useAppSettings} reads. */
 export interface AppSettings {
@@ -44,6 +48,8 @@ export interface AppSettings {
   readonly folderSettingsFile: string | undefined;
   /** Whether a git address may be staged here: the server is this machine's own. `false` until the first read lands. */
   readonly canStageGit: boolean;
+  /** Whether the app offers plugins of its own, which {@link useDiscoveredPlugins} lists. `false` until the first read lands. */
+  readonly canDiscover: boolean;
   /** Whether the folder is trusted, so a plugin installs into it. `false` until the first read lands. */
   readonly folderTrusted: boolean;
   /** Why the last read failed (the caller isn't the operator, say). */
@@ -63,9 +69,19 @@ export function useAppSettings(): AppSettings {
     lastFailure: value?.lastFailure ?? null,
     folderSettingsFile: value?.folderSettingsFile,
     canStageGit: value?.canStageGit ?? false,
+    canDiscover: value?.canDiscover ?? false,
     folderTrusted: value?.folderTrusted ?? false,
     failure: read.stale ? (read.failure?.message ?? "The settings didn't load.") : undefined,
     refresh: read.refresh,
+  };
+}
+
+/** The plugins the app's own checkout offers, read while this is mounted: `plugins` is `undefined` until the first read lands, `failure` why the last one failed. */
+export function useDiscoveredPlugins(): { readonly plugins: readonly DiscoveredPlugin[] | undefined; readonly failure: string | undefined } {
+  const read = useView(DISCOVER, {} as never);
+  return {
+    plugins: (read.value as z.infer<typeof discoverAnswer> | undefined)?.plugins,
+    failure: read.stale ? (read.failure?.message ?? "The plugins didn't load.") : undefined,
   };
 }
 
