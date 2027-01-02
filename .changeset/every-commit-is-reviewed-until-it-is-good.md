@@ -1,11 +1,11 @@
 ---
 "@flow-state-dev/github": minor
 "@flow-state-dev/work-items": minor
-"@flow-state-dev/workforce": minor
-"@flow-state-dev/harness-manager": minor
+"@flow-state-dev/workforce": patch
+"@flow-state-dev/harness-manager": patch
 "@flow-state-dev/workspace": minor
-"@flow-state-dev/core": minor
-"@flow-state-dev/workstation": minor
+"@flow-state-dev/core": patch
+"@flow-state-dev/workstation": patch
 ---
 
 Each commit of a pull request that a coding task opens can be reviewed, mended and reviewed again without anyone asking, until only small things are left (FIX-3538). Then its checks have to pass, and only GitHub says it's merged.
@@ -21,13 +21,13 @@ export default defineKit({
 });
 ```
 
-A pull request gets up to three reviews, and up to five while something serious (`P0` or `P1`) is left. Then the user is asked. When a review finds something and its coding task is gone, or the code comes from somebody's fork, the user chooses: a coding task, themselves, or no more reviews. No coding task is told what a review of a fork found until they do. The `github` kit takes `coding: { flow }`, the worker flow the app's coders run on, for the first of those. An item's orchestrator can review the latest commit once more when the user asks for it.
+A pull request gets up to three reviews, and up to five while something serious (`P0` or `P1`) is left. Then the user is asked. When a review finds something and its coding task is gone, or the code comes from somebody's fork, the user chooses: a coding task, themselves, or no more reviews. No coding task is told what a review of a fork found until they do, commit by commit. The `github` kit takes `coding: { flow }`, the worker flow the app's coders run on, for the first of those. An item's orchestrator can review the latest commit once more when the user asks for it.
 
 **A repository that a user's tasks work in, or that their items wait on, is watched.** A pull request opened there from a branch one of their tasks cut starts by itself. Anybody else's gets an item that's for nobody and calls no model until somebody starts it. Work that's blocked by one waits until it's merged, and its user is asked when it closes instead.
 
 **A provider you write yourself for `github({ provider })` also needs `post`**, which sends one JSON body to GitHub for the running user, as `githubSubscriptionProvider` and `operatorGitHub` do.
 
-`defineWorkItemType` takes three more settings: `endsShort`, the outcomes that leave whatever waited without what it waited for; `onWaited`, which runs when somebody's item has to wait on one; and `userOnly`, the fields that only the user an item is for can change. `noticeWorkItem` makes or refreshes an item for work nobody here has, and `isWaitedOn` says whether the running user has an item waiting on one. An item that's blocked starts nothing until what blocks it is done. A judge may answer `back`, an earlier milestone to go back to, and `question`, with the choices and the field the answer fills, and is told whether it's the `lastRound`. An act may answer `{ failed }`, which asks the user and uses up no round. `openWorkItem` takes `start`, which starts the item it opens.
+`defineWorkItemType` takes three more settings: `endsShort`, the outcomes that leave whatever waited without what it waited for; `onWaited`, which runs when somebody's item has to wait on one; and `userOnly`, the fields that only the user an item is for can change. `noticeWorkItem` makes or refreshes an item for work nobody here has, and `isWaitedOn` says whether the running user has an item waiting on one. An item that's blocked starts nothing until what blocks it is done. A judge may answer `back`, an earlier milestone to go back to, and `question`, with the choices, the field the answer fills and, in `also`, fields to set as it's asked, and is told whether it's the `lastRound`. An act may answer `{ failed }`, which asks the user and uses up no round. `openWorkItem` takes `start`, which starts the item it opens.
 
 **Reviewers who aren't on the trusted list are heard by the user, not the coding task.** `githubTrustedReviewers(…).follow(provider, { unlisted })` names the worker who hears them: its conversation with the user gets each review and comment on the pull request, checked and marked as outside text, so its turn can read, recommend and ask and no more. Nothing waits on them, and no coding task hears them unless the user says so. In Workstation it's the lead's main conversation. A bot's plain comments, such as a preview link, and a review with no words are left out. The provider needs the screen `github-unlisted-reviewers`, which `operatorGitHub({ reviewers })` declares.
 

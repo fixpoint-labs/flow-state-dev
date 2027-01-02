@@ -251,7 +251,8 @@ export function githubTrustedReviewers(options: GitHubTrustedReviewersOptions): 
 
 /**
  * Have `worker`'s conversation with the running user follow `thread` for the reviewers the list doesn't
- * name. Once for each pull request: one the user stopped stays stopped. It never throws, so the coding
+ * name. Once for each pull request: one the user stopped stays stopped, and one that ended as the pull
+ * request closed starts again. It never throws, so the coding
  * task's own follow stands whatever comes of it.
  */
 async function followUnlisted(ctx: BlockContext, github: SubscriptionProvider, installation: WorkerInstallation, worker: string, thread: string): Promise<void> {
@@ -260,7 +261,8 @@ async function followUnlisted(ctx: BlockContext, github: SubscriptionProvider, i
     const hears = await installation.rosterWorker(ctx, worker);
     if (hears === undefined || userId === undefined || orgId === undefined) throw new Error(`"${worker}" isn't on the roster`);
     const id = `unlisted_${await sha256Hex(JSON.stringify([worker, thread.toLowerCase(), tenantId ?? ""]), 12)}`;
-    if ((await subscriptionsOf(ctx).getOptional(id)) !== undefined) return;
+    const before = (await subscriptionsOf(ctx).getOptional(id))?.state;
+    if (before !== undefined && before.endedReason !== "thread_closed") return;
     const polling = pollingOn(installation);
     const outcome = await subscribe(
       ctx,

@@ -38,11 +38,14 @@ const USER = "Leave it to me";
 const STOP = "Stop reviews";
 /** The field that says who gets that coding task. */
 const CODER = "coder";
+/** The field that holds the commit the user was last asked about. Giving a finding to a coding task holds for that one alone. */
+const ASKED = "askedAbout";
 
 /** What the type's `fields` are. */
 export const pullRequestFields = {
   [FIXES]: z.enum([TASK, USER, STOP]).optional().describe(`what happens to a review's finding when no coding task is left to fix it, or the code is somebody else's. "${STOP}" ends the reviews of this pull request`),
   [CODER]: z.string().min(1).optional().describe("the id of the hired worker who gets a coding task on this pull request"),
+  [ASKED]: z.string().optional().describe(`the commit "${TASK}" was said about. Set with the question, never by hand`),
 };
 
 /** How an app's coders are found. */
@@ -58,16 +61,22 @@ const atOf = ({ item }: MilestoneInput): PullRequestAt => {
   if (at === undefined) throw new Error(`"${item.key}" isn't a pull request on GitHub`);
   return at;
 };
+/** Whether the user gave what the review of this very commit found to a coding task. A later commit may be anybody's. */
+const isGiven = ({ item }: MilestoneInput, { head }: AppReview): boolean => item.fields[FIXES] === TASK && item.fields[ASKED] === head;
 /**
  * Whether what a review says has to go past the user first: the code is somebody else's, so what it got a
  * reviewer to say may be theirs too, and the user hasn't given it to a coding task.
  */
-const asksFirst = (given: MilestoneInput): boolean => factsOf(given)?.fork === true && given.item.fields[FIXES] !== TASK;
+const asksFirst = (given: MilestoneInput, review: AppReview): boolean => factsOf(given)?.fork === true && !isGiven(given, review);
 const isSerious = (review: AppReview | undefined): boolean => review?.worst === "P0" || review?.worst === "P1";
 const foundBy = ({ head, findings, worst }: AppReview): string => `The review of ${shortSha(head)} found ${findings} thing${findings === 1 ? "" : "s"} to fix, the worst a ${worst}.`;
 
-/** The last review, when it's of the latest commit. */
-async function reviewOfLatest(ctx: BlockContext, given: MilestoneInput): Promise<{ last: AppReview | undefined; current: boolean }> {
+/** The last review, and whether it's of the latest commit. */
+interface Latest {
+  readonly last: AppReview | undefined;
+  readonly current: boolean;
+}
+async function reviewOfLatest(ctx: BlockContext, given: MilestoneInput): Promise<Latest> {
   const last = await lastAppReview(ctx, atOf(given));
   // A review that's newer than what GitHub last said is of a commit it hasn't said yet.
   const current = last !== undefined && (last.head === factsOf(given)?.head || last.at > Date.parse(given.item.lookedAt ?? ""));
@@ -75,10 +84,9 @@ async function reviewOfLatest(ctx: BlockContext, given: MilestoneInput): Promise
 }
 
 /** What sends a later milestone back to the review, or nothing: a commit without one, or findings, while there may be another round. */
-async function needsReview(ctx: BlockContext, given: MilestoneInput): Promise<string | undefined> {
+function needsReview(given: MilestoneInput, { last, current }: Latest): string | undefined {
   const { item } = given;
   if (factsOf(given)?.state !== "open" || item.fields[FIXES] === STOP || item.movedOn[REVIEWED] !== undefined) return undefined;
-  const { last, current } = await reviewOfLatest(ctx, given);
   if ((item.rounds[REVIEWED] ?? 0) >= (isSerious(last) ? SERIOUS_ROUNDS : ROUNDS)) return undefined;
   return !current ? "Its latest commit hasn't been reviewed." : last!.findings > 0 ? foundBy(last!) : undefined;
 }
@@ -161,7 +169,7 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
     const coders = coding === undefined || task !== undefined || !(await worksIn(ctx, at.repository)) ? [] : (await installation.roster(ctx)).filter((worker) => worker.problem === undefined && worker.flow === coding.flow).map(({ id }) => id);
     const named = item.fields[CODER];
     const coder = typeof named === "string" && coders.includes(named) ? named : coders.length === 1 ? coders[0] : undefined;
-    if (said === TASK && coders.length > 0) {
+    if (isGiven(given, last) && coders.length > 0) {
       if (coder === undefined) return notYet(foundBy(last), { question: { text: "Who should fix it?", options: coders, field: CODER } });
       const url = `https://github.com/${at.repository}/pull/${at.number}`;
       await fileItemTask(ctx, installation, item, {
@@ -174,10 +182,10 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
       });
       return notYet(`${foundBy(last)} A coding task is on it.`);
     }
-    const waits = asksFirst(given);
+    const waits = asksFirst(given, last);
     const canFix = coders.length > 0 || (waits && (await tasksOn(ctx, at)).length > 0);
     const ended = waits ? "It's somebody else's code, so no coding task was told." : task === undefined ? "No coding task is working on it any more." : `The coding task for it ${task.status === "refused" ? "was refused" : `is ${task.status}`}${task.why === undefined ? "." : `: ${task.why}`}`;
-    return notYet(foundBy(last), { question: { text: `${foundBy(last)} ${ended} What now?`, options: [...(canFix ? [TASK] : []), USER, STOP], field: FIXES } });
+    return notYet(foundBy(last), { question: { text: `${foundBy(last)} ${ended} What now?`, options: [...(canFix ? [TASK] : []), USER, STOP], field: FIXES, also: { [ASKED]: last.head } } });
   }
 
   const isReviewed = (installation: WorkerInstallation) =>
@@ -193,11 +201,10 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
         const { last, current } = await reviewOfLatest(ctx, given);
         if (last === undefined || !current) return notYet("Its latest commit hasn't been reviewed.", {});
         if (last.findings === 0) return { verdict: "met", reason: `The review of ${shortSha(last.head)} found nothing to fix.` };
-        const told = !asksFirst(given) && (await tellTasks(ctx, installation, atOf(given), last));
-        // Small things after the last round are left, whoever could have fixed them.
-        if (lastRound && !isSerious(last)) return notYet(foundBy(last), {});
-        if (!told) return nobodyHears(ctx, installation, given, last);
-        return notYet(foundBy(last), { waits: !lastRound });
+        // No round is left, so `afterReviews` says what's next before any task is told. A round more, its own or the user's, comes back here.
+        if (lastRound && (item.rounds[REVIEWED] ?? 0) >= given.round) return notYet(foundBy(last), {});
+        const told = !asksFirst(given, last) && (await tellTasks(ctx, installation, atOf(given), last));
+        return told ? notYet(foundBy(last)) : nobodyHears(ctx, installation, given, last);
       },
     });
 
@@ -215,14 +222,15 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
 
   // ---- what GitHub decides ----------------------------------------------------------
 
-  const back = async (ctx: BlockContext, installation: WorkerInstallation, given: MilestoneInput): Promise<Judgement | undefined> => {
-    if (!reviewed) return undefined;
-    // One the user asked for may have found something after the rounds were used up.
-    const { last, current } = await reviewOfLatest(ctx, given);
-    if (current && last!.findings > 0 && given.item.fields[FIXES] !== STOP && !asksFirst(given)) await tellTasks(ctx, installation, atOf(given), last!);
-    const why = await needsReview(ctx, given);
+  const back = async (ctx: BlockContext, installation: WorkerInstallation, given: MilestoneInput, latest: Latest | undefined): Promise<Judgement | undefined> => {
+    if (latest === undefined) return undefined;
+    const { last, current } = latest;
+    // One the user asked for counts whatever rounds are left. What any other found was settled when the item went on.
+    if (current && last!.again && last!.findings > 0 && given.item.fields[FIXES] !== STOP && !asksFirst(given, last!)) await tellTasks(ctx, installation, atOf(given), last!);
+    const why = needsReview(given, latest);
     return why === undefined ? undefined : notYet(why, { back: REVIEWED });
   };
+  const latestOf = async (ctx: BlockContext, given: MilestoneInput): Promise<Latest | undefined> => (reviewed ? reviewOfLatest(ctx, given) : undefined);
   /** What its checks say, or why that isn't a pass. */
   const checksSay = (facts: PullRequestFacts | null): { passed: string } | { missing: string } => {
     if (facts === null) return { missing: "GitHub hasn't been read yet." };
@@ -237,7 +245,7 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
       outputSchema: judgementSchema,
       resources: tellResources(installation) as never,
       execute: async (given, ctx): Promise<Judgement> => {
-        const again = await back(ctx, installation, given);
+        const again = await back(ctx, installation, given, await latestOf(ctx, given));
         if (again !== undefined) return again;
         const say = checksSay(factsOf(given));
         return "passed" in say ? { verdict: "met", reason: say.passed } : notYet(say.missing);
@@ -251,12 +259,12 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
       resources: tellResources(installation) as never,
       // Merged and closed never get here: only the source closes an item.
       execute: async (given, ctx): Promise<Judgement> => {
-        const again = await back(ctx, installation, given);
+        const latest = await latestOf(ctx, given);
+        const again = await back(ctx, installation, given, latest);
         if (again !== undefined) return again;
         const facts = factsOf(given);
         const say = checksSay(facts);
         if ("missing" in say) return notYet(say.missing, { back: CHECKS });
-        const latest = reviewed ? await reviewOfLatest(ctx, given) : undefined;
         const unreviewed = latest === undefined ? " Nobody reviewed it: no reviewer is installed." : !latest.current ? " Its latest commit wasn't reviewed." : latest.last!.unread > 0 ? ` Its review couldn't read ${latest.last!.unread} of the changed files.` : "";
         return notYet(`${facts?.conflicts === true ? "It conflicts with its base branch." : "GitHub hasn't said it's merged."}${unreviewed}`);
       },

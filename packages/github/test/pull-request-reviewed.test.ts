@@ -201,7 +201,7 @@ async function boot(reviewers: Record<string, (diff: PullRequestDiff) => PullReq
     await Promise.all(routed.ownerRuns.map((ran) => ran.finished));
   };
   const push = async (n: number) => {
-    source.pr = { ...source.pr, head: { sha: sha(n) } };
+    source.pr = { ...source.pr, head: { ...(source.pr.head as Json), sha: sha(n) } };
     await hear();
   };
   const answer = async (said: string) => {
@@ -211,7 +211,9 @@ async function boot(reviewers: Record<string, (diff: PullRequestDiff) => PullReq
   /** Every message on record to a coding task, and whether it was marked as a stranger's words. */
   const sent = async () =>
     Object.values(await (await state.getRuntime()).stores.resourceState.getByPrefix("user", "alice:~org:acme", "workforce/messages/")).map((entry) => entry.state as { text: string; outside?: boolean });
-  return { act, item, until, hear, push, answer, given, talk, heard, sent };
+  /** The commits whose review a coding task was told of, in turn. */
+  const told = async () => (await sent()).flatMap(({ text }) => (text.startsWith("This app reviewed") ? [/Review of (\w+)/.exec(text)![1]!] : [])).sort();
+  return { act, item, until, hear, push, answer, given, talk, heard, sent, told };
 }
 const heads = () => source.reviews.map((review) => String(review.commit_id).slice(0, 7));
 const green = () => void (source.runs = [{ id: 2, name: "ci", status: "completed", conclusion: "success", app: { id: 1 } }]);
@@ -263,6 +265,11 @@ describe("a pull request a coding task opened", () => {
     await app.until(({ facts }) => facts?.head === sha(4));
     expect(heads()).toEqual(["0000001", "0000002", "0000003"]);
     expect((await app.item()).question).toBeNull();
+    // The last review's small things are left. A task told of them would push a commit nobody reviews.
+    green();
+    await app.hear({ kind: "check" });
+    await app.until(({ milestone }) => milestone === "merged");
+    expect(await app.told()).toEqual(["0000001", "0000002"]);
   });
 
   it("gets two reviews more while a serious one is left, and then its user is asked", async () => {
@@ -273,11 +280,39 @@ describe("a pull request a coding task opened", () => {
       await app.until(({ rounds, judged, question }) => rounds.reviewed === n && judged?.milestone === "reviewed" && judged.reason.includes(sha(n).slice(0, 7)) && (n < 5 || question !== null), `round ${n}`);
     }
     expect((await app.item()).question?.text).toContain("A P1 is still there after 5 reviews.");
+    // The user decides about the fifth, so no task starts on it meanwhile, nor after they move on.
+    expect(await app.told()).toHaveLength(4);
     await app.answer("Move on");
     await app.until(({ milestone }) => milestone === "checks");
     await app.push(6);
     await app.until(({ facts }) => facts?.head === sha(6));
     expect(heads()).toHaveLength(5);
+    expect(await app.told()).toHaveLength(4);
+  });
+
+  it("is mended and reviewed once more when its user says to try again after the last review", async () => {
+    const says = [1, 2, 3, 4, 5].map(() => found("P1"));
+    const app = await boot({ r: () => says.shift() ?? found() });
+    await app.act("desk", "record");
+    for (const n of [1, 2, 3, 4, 5]) {
+      if (n > 1) await app.push(n);
+      await app.until(({ rounds, judged, question }) => rounds.reviewed === n && judged?.reason.includes(sha(n).slice(0, 7)) === true && (n < 5 || question !== null), `round ${n}`);
+    }
+    await app.answer("Try again");
+    await vi.waitFor(() => expect(app.heard.join()).toContain("0000005"), { timeout: 5_000 });
+    await app.push(6);
+    await app.until(({ milestone }) => milestone === "checks");
+    expect(heads()).toHaveLength(6);
+  });
+
+  it("is reviewed again when its branch goes back to an earlier commit", async () => {
+    const app = await boot({ r: () => found("P1") });
+    await app.act("desk", "record");
+    for (const [round, n] of [[1, 1], [2, 2], [3, 1]] as const) {
+      if (round > 1) await app.push(n);
+      await app.until(({ rounds, judged }) => rounds.reviewed === round && judged?.waits === true, `round ${round}`);
+    }
+    expect(heads()).toEqual(["0000001", "0000002", "0000001"]);
   });
 
   it("isn't reviewed as a draft, and is once it's ready", async () => {
@@ -307,6 +342,22 @@ describe("a pull request a coding task opened", () => {
     await app.push(2);
     await app.until(({ milestone }) => milestone === "checks");
     expect(heads()).toEqual(["0000001", "0000001", "0000002"]);
+  });
+
+  it("tells the coding task what a review the user asked for found, though the rounds are used up", async () => {
+    const says = [found("P2"), found("P2"), found("P2"), found("P2", "P3")];
+    const app = await boot({ r: () => says.shift()! });
+    await app.act("desk", "record");
+    for (const n of [1, 2, 3]) {
+      if (n > 1) await app.push(n);
+      await app.until(({ rounds, judged, milestone }) => rounds.reviewed === n && (milestone !== "reviewed" || judged?.waits === true), `round ${n}`);
+    }
+    await app.until(({ milestone }) => milestone === "checks");
+    expect(await app.told()).toHaveLength(2);
+    app.talk.calls.push("reviewAgain");
+    await app.act("work-item", "message", { type: "pull-request", key: KEY, text: "Review it once more, please." });
+    await vi.waitFor(async () => expect(await app.told()).toContain("0000003"), { timeout: 5_000 });
+    expect((await app.item()).milestone).toBe("checks");
   });
 
   it("with files its review couldn't read isn't held up, and says so while it waits to be merged", async () => {
@@ -465,6 +516,13 @@ describe("a finding with no coding task left to fix it", () => {
     expect(app.heard).toEqual([]);
     await app.answer("Have a coding task fix it");
     await vi.waitFor(() => expect(app.heard.join()).toContain("Problem 1."), { timeout: 5_000 });
+    // That was about this commit. The next may be the stranger's, so the user is asked again.
+    await app.push(2);
+    const next = await app.until(({ question }) => question !== null, "the next question");
+    expect(next.question?.text).toContain("The review of 0000002");
+    expect(await app.told()).toEqual(["0000001"]);
+    await app.answer("Have a coding task fix it");
+    await vi.waitFor(async () => expect(await app.told()).toEqual(["0000001", "0000002"]), { timeout: 5_000 });
   });
 
   it("stops the reviews when the user says so, for later pushes too", async () => {

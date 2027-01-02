@@ -72,7 +72,8 @@ new try.
   would have broken.*
 - **Adding a reviewer is trusting it** to steer your coding tasks. The plugin's own page says so.
 - **On code from a fork, you decide first.** A reviewer reads what a stranger wrote, and can be talked into saying
-  what they want. So no coding task is told what it found until you choose a coding task for it.
+  what they want. So no coding task is told what it found until you choose a coding task for it. That holds for the
+  commit you were asked about. The next one is asked about again.
   *Added while building, from Jake's rule below.*
 
 <a name="unlisted"></a>

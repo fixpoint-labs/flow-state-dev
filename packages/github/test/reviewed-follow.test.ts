@@ -202,6 +202,24 @@ describe("reviewers the list doesn't name", () => {
     }
   });
 
+  it("are heard again once a closed pull request is reopened and worked on", async () => {
+    const host = workstationHost(reviewersOf(SETTING), undefined, WATCHER);
+    try {
+      const open = async () => host.act("alice", await host.follower("alice"), "respond", { message: "opened it [follow-pr:412]" }, "follower");
+      await open();
+      const theirs = async () => (await host.subscriptionRows("alice")).find(({ worker }) => worker === WATCHER)!;
+      await host.route(event({ kind: "pull_request", threads: ["github:acme/api", "github:acme/api#412"], object: { id: "pr:412", version: 1 }, text: "", closes: true, outcome: "closed", sender: { id: "alice", name: "alice", role: "member" } }));
+      expect(await theirs()).toMatchObject({ enabled: false, endedReason: "thread_closed" });
+      // Another task, since a session that heard the close doesn't follow again.
+      await open();
+      await host.route(review("mallory", "outsider", "Use a map here"));
+      const main = await deriveWorkerSessionId({ userId: "alice", orgId: ORG, flow: "follower", criteria: { worker: WATCHER } });
+      expect((await host.heard(main)).join("\n")).toContain("Use a map here");
+    } finally {
+      await host.dispose();
+    }
+  });
+
   it("wake nobody with a preview bot's comment or an empty review, and stop for good once the user stops them", async () => {
     const host = workstationHost(reviewersOf(SETTING), undefined, WATCHER);
     try {

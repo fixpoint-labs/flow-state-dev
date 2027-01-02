@@ -141,17 +141,17 @@ const appReviewSchema = z.object({
   /** How many changed files it didn't read. */
   unread: z.number().int().nonnegative(),
   at: z.number(),
+  /** Whether the user asked for it. */
+  again: z.boolean(),
   /** Whether it's known to be on GitHub. False while it's posted, and after when GitHub's answer was lost. */
   posted: z.boolean(),
 });
 /** {@link appReviewSchema}'s type. */
 export type AppReview = z.infer<typeof appReviewSchema>;
 
-/** How many reviews a pull request's record keeps, the oldest forgotten first. */
-const MAX_APP_REVIEWS = 20;
-
 /** The accessor the record is declared under. */
 const APP_REVIEWS = "githubAppReviews";
+/** The last review known to be on GitHub, and after it one that's being posted or whose answer was lost. */
 const appReviewsSchema = z.object({ reviews: z.array(appReviewSchema).default([]) });
 /** The reviews the app posted for a user, one record for each pull request. The pattern is **pinned**: it's persisted. */
 export const appReviewResources = {
@@ -162,7 +162,7 @@ const recordsOf = (ctx: BlockContext) =>
   collectionAt<z.infer<typeof appReviewsSchema>>(ctx, APP_REVIEWS, (accessor) => `The running block doesn't declare "${accessor}". Spread \`appReviewResources\` into its resources.`);
 const recordKey = (pr: PullRequestAt) => encodeURIComponent(threadOf(pr).toLowerCase());
 
-/** The reviews on record of a pull request, oldest first. */
+/** The reviews on record of a pull request, the older first. */
 async function appReviewsOf(ctx: BlockContext, pr: PullRequestAt): Promise<readonly AppReview[]> {
   const ref = await recordsOf(ctx).getOptional(recordKey(pr));
   return (ref && (await readCommitted(ref, (s) => s.reviews))) ?? [];
@@ -170,7 +170,12 @@ async function appReviewsOf(ctx: BlockContext, pr: PullRequestAt): Promise<reado
 
 async function changeAppReviews(ctx: BlockContext, pr: PullRequestAt, change: (reviews: readonly AppReview[]) => AppReview[]): Promise<void> {
   const ref = await recordsOf(ctx).getOrCreate(recordKey(pr));
-  await retryOnConflict(() => ref.updateState((s) => ({ ...s, reviews: change(s.reviews).slice(-MAX_APP_REVIEWS) })));
+  await retryOnConflict(() =>
+    ref.updateState((s) => {
+      const reviews = change(s.reviews);
+      return { ...s, reviews: reviews.slice(Math.max(0, reviews.map(({ posted }) => posted).lastIndexOf(true))) };
+    }),
+  );
 }
 const markPosted = (ctx: BlockContext, pr: PullRequestAt, at: number) => changeAppReviews(ctx, pr, (reviews) => reviews.map((r) => (r.at === at ? { ...r, posted: true } : r)));
 
@@ -397,7 +402,7 @@ export function reviewing(name: string, reviewers: Reviewers, github: ReviewGitH
       if ((await appReviewed(github, ctx, pr, head)) && (!again || ((await lastAppReview(ctx, pr))?.at ?? 0) >= began)) return { nothing: `commit ${shortSha(head)} was already reviewed` };
       // On record first, so one whose answer is lost is found again. It replaces what was never posted.
       const at = Date.now();
-      await changeAppReviews(ctx, pr, (reviews) => [...reviews.filter(({ posted }) => posted), { head, text, findings: found.length, worst, unread: unread.length + unlisted, at, posted: false }]);
+      await changeAppReviews(ctx, pr, (reviews) => [...reviews.filter(({ posted }) => posted), { head, text, findings: found.length, worst, unread: unread.length + unlisted, at, again, posted: false }]);
       const res = await github.post(ctx, `${pathOf(pr)}/reviews`, { commit_id: head, event: "COMMENT", body: text });
       if (res === undefined) throw new Error("no GitHub account is connected");
       if (!res.ok) throw new Error(`GitHub answered ${res.status} to the review`);
@@ -413,7 +418,7 @@ export function reviewing(name: string, reviewers: Reviewers, github: ReviewGitH
     sequencerStateSchema: reviewStateSchema,
     execute: (error, ctx): Reviewed => {
       const { head } = stateOf(ctx);
-      return { failed: `The review of ${head === "" ? "the pull request" : `commit ${shortSha(head)}`} didn't work, and nothing was posted: ${errorText(error).replace(/\s+/g, " ").slice(0, 2 * MAX_REASON_CHARS).replace(/[.\s]+$/, "")}.` };
+      return { failed: `The review of ${head === "" ? "the pull request" : `commit ${shortSha(head)}`} didn't work: ${errorText(error).replace(/\s+/g, " ").slice(0, 2 * MAX_REASON_CHARS).replace(/[.\s]+$/, "")}.` };
     },
   });
 
