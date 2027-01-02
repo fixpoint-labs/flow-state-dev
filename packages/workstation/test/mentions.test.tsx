@@ -5,8 +5,8 @@
  * ones are the goal check's (`goals/app-kit/a-plugin-item-goes-to-a-teammate`).
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { UseInConversation } from "../plugin-ui";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Chat, type ChatProps, UseInConversation } from "../plugin-ui";
 import { App } from "../src/components/App";
 import type { WorkstationPageProps } from "../src/components/fill-props";
 import { ScriptedProvider, scriptedServer } from "./scripted-server";
@@ -39,8 +39,8 @@ async function open(views: Record<string, unknown> = {}) {
   const lab = await started(views);
   return { lab, box: (await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement };
 }
-async function started(views: Record<string, unknown> = {}) {
-  setUiFills([PAGE], [], {
+async function started(views: Record<string, unknown> = {}, page = PAGE) {
+  setUiFills([page], [], {
     "workstation-mentions/offered": {
       notes: { title: "Notes", page: "notebook", find: "note-finder/find", read: "note-finder/read" },
       drawings: { title: "Drawings", page: "sketchbook", find: "sketches/search", read: "sketches/open" },
@@ -158,6 +158,35 @@ describe("Use in a conversation, on a plugin's own screen", () => {
     expect(new URLSearchParams(window.location.search).get("session")).not.toBe(lab.conversationOf("teammates.writer"));
     expect(new URLSearchParams(window.location.search).get("session")).toBeTruthy();
     expect(lab.sends).toEqual([]);
+  });
+});
+
+describe("a plugin's own chat", () => {
+  const chat = async (props: Partial<ChatProps>) => {
+    window.history.replaceState(null, "", "/?page=notebook");
+    await started({}, { ...PAGE, component: () => <Chat worker="teammates.writer" {...props} /> });
+    return (await screen.findByLabelText("Message to Writer")) as HTMLTextAreaElement;
+  };
+
+  it("takes an item too, and is handed its file as it is handed one the user picked", async () => {
+    const onSend = vi.fn<NonNullable<ChatProps["onSend"]>>().mockResolvedValue(undefined);
+    const box = await chat({ onSend });
+    type(box, "Use @pricing");
+    await waitFor(() => expect(offered()).toEqual({ Notes: ["Pricing"] }));
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect((form(box).getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(form(box).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(onSend).toHaveBeenCalledOnce());
+    const [, files, originals] = onSend.mock.calls[0]!;
+    expect(files).toMatchObject([{ filename: "Pricing.md", source: { item: "n1" } }]);
+    expect(await originals[0]!.text()).toBe(NOTES.n1!.text);
+  });
+
+  it("offers no items where it takes no files", async () => {
+    const box = await chat({ onSend: async () => {}, files: false });
+    type(box, "Use @pricing");
+    await act(async () => void (await new Promise((done) => setTimeout(done, 50))));
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 });
 

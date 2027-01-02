@@ -20,9 +20,9 @@ interface Offer extends Mentioned {
 /** The word after the `@` the cursor is at the end of. */
 const typedAfterAt = (before: string): string | undefined => /(?:^|[\s(])@((?:[^@\s][^@\n]{0,39})?)$/.exec(before)?.[1];
 
-/** The list for `box`, and what the box hands it. Offers `people` alone when they are given, else `teammates` and plugins' items; `attach` takes an item picked, and `attached` are the titles of those the box has. */
+/** The list for `box`, and what the box hands it. Offers `people` alone when they are given, else `teammates` and plugins' items; `attach` takes an item picked (no items without it), and `attached` are the titles of those the box has. */
 export function useMentions(
-  { people, teammates = [], attached, attach }: { people?: readonly Mentioned[]; teammates?: readonly Mentioned[]; attached: readonly string[]; attach: (item: MentionedItem) => void },
+  { people, teammates = [], attached, attach }: { people?: readonly Mentioned[]; teammates?: readonly Mentioned[]; attached: readonly string[]; attach?: (item: MentionedItem) => void },
   box: RefObject<HTMLTextAreaElement | null>,
   text: string,
   setText: (text: string) => void,
@@ -35,7 +35,7 @@ export function useMentions(
   const done = typedWord !== undefined && [...named.map(({ name }) => name), ...attached].some((name) => typedWord.toLowerCase().startsWith(`${name.toLowerCase()} `));
   const word = done ? undefined : typedWord;
   const typed = word?.toLowerCase();
-  const found = useFoundItems(people === undefined ? word : undefined);
+  const found = useFoundItems(people === undefined && attach !== undefined ? word : undefined);
   const who: Offer[] = typed === undefined ? [] : named.filter(({ name }) => name.toLowerCase().startsWith(typed) && name.toLowerCase() !== typed);
   const groups = [
     { key: "people", title: people === undefined ? "Teammates" : undefined, offers: who },
@@ -58,7 +58,7 @@ export function useMentions(
     const start = end - (word?.length ?? 0);
     setText(`${text.slice(0, start)}${name} ${text.slice(end).replace(/^ /, "")}`);
     setWord(undefined);
-    if (item !== undefined) attach(item);
+    if (item !== undefined) attach?.(item);
     requestAnimationFrame(() => {
       field.focus();
       field.setSelectionRange(start + name.length + 1, start + name.length + 1);

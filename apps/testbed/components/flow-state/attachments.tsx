@@ -307,7 +307,7 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
           next = known;
           const { filename, source } = { ...entry, ...known };
           const attachment = await uploader.upload({ data, mediaType: entry.mediaType, filename });
-          next = { ...known, status: "ready", attachment: source === undefined ? attachment : { ...attachment, source } };
+          next = { ...known, status: "ready", attachment: source === undefined ? attachment : Object.assign(attachment, { source }) };
         } catch (error) {
           const { filename, source } = { ...entry, ...next };
           const refusal = error instanceof ItemRefused ? error.refusal : uploadRefusal(source?.title ?? filename, error, maxFileBytes);

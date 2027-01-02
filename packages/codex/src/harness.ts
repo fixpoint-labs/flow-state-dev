@@ -33,9 +33,11 @@
  */
 import { appendGitConfigEnv, harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess, type HarnessFeeds, type HarnessModel } from "@flow-state-dev/core/harness";
 import { ALL_OWN_READS } from "@flow-state-dev/core/internal";
+import { newerInstalledProgram } from "@flow-state-dev/workspace/internal";
 import { checkCodexReadiness } from "./account-probe";
 import { codexRunProfile } from "./access";
 import { codexAgent, type CodexAgentOptions } from "./agent";
+import { createDefaultResolveCodexClient, readInstalledCodexSdkVersion } from "./codex-client";
 import { CODEX_PASS } from "./env-pass";
 import { listCodexModels } from "./model-list";
 import { CODEX_UNCHECKED_READS } from "./outside-text";
@@ -59,6 +61,14 @@ export type CodexHarnessOptions = Omit<
    * account it acts as (`gitHubAccountEnv` from `@flow-state-dev/core/harness`).
    */
   extraEnv?: Readonly<Record<string, string>>;
+  /**
+   * When true, runs, the model list, the limits and the sign-in check use the
+   * user's own `codex` when it is newer than the one the Codex SDK carries, so
+   * new models show once it is updated. This package wasn't tested against that
+   * version. A program the options name (`client.codexPathOverride`) or a
+   * `resolveCodexClient` of the host's stands. Default false: always the SDK's.
+   */
+  preferInstalled?: boolean;
 };
 
 /** How long the readiness check waits for Codex's account to answer. */
@@ -109,8 +119,18 @@ function effortOf(model: HarnessModel | null | undefined): CodexEffort | undefin
  * @param options The Codex block's options. Its client's environment is always Codex's own.
  */
 export function codexHarness(options: CodexHarnessOptions = {}): Harness {
-  const { access: own, extraEnv, ...agentOptions } = options;
+  const { access: own, extraEnv, preferInstalled = false, ...agentOptions } = options;
   const env = () => ({ ...harnessEnv({ pass: CODEX_PASS }), ...extraEnv });
+  // The user's own newer Codex, looked for each time, so an update is used from the next run on.
+  const installed = async () => {
+    if (!preferInstalled || agentOptions.client?.codexPathOverride !== undefined || agentOptions.resolveCodexClient !== undefined) return null;
+    const carried = readInstalledCodexSdkVersion();
+    return newerInstalledProgram("codex", carried.kind === "version" ? carried.version : null, env());
+  };
+  const program = async () => {
+    const path = await installed();
+    return path === null ? {} : { program: { path, pathDirs: [] } };
+  };
   // FIX-2878: the model a run fed none runs, when the options name one outright.
   const ownModel = agentOptions.model;
   const ownEffort = agentOptions.effort;
@@ -127,11 +147,20 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
       // resolver as its last fallback: the fed model, then `model`, then `thread.model`.
       const fed = feeds.model;
       const { model: threadModel, ...threadRest } = agentOptions.thread ?? {};
+      const client = { ...agentOptions.client, env: appendGitConfigEnv(env(), LOOSE_OBJECTS) };
       return codexAgent({
         name: "codex",
+        ...(preferInstalled
+          ? {
+              resolveCodexClient: async (ctx, asked) => {
+                const path = await installed();
+                return createDefaultResolveCodexClient(path === null ? client : { ...client, codexPathOverride: path })(ctx, asked);
+              },
+            }
+          : {}),
         ...agentOptions,
         ...sandboxOf(fed === undefined ? agentOptions.thread : threadRest, feeds),
-        client: { ...agentOptions.client, env: appendGitConfigEnv(env(), LOOSE_OBJECTS) },
+        client,
         ...(fed === undefined
           ? {}
           : {
@@ -148,9 +177,9 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
         ...ownLevelAccess(feeds.access, own),
       });
     },
-    readiness: (check) => checkCodexReadiness({ env: env(), timeoutMs: READINESS_TIMEOUT_MS, ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
+    readiness: async (check) => checkCodexReadiness({ env: env(), ...(await program()), timeoutMs: READINESS_TIMEOUT_MS, ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CODEX_PASS,
-    usage: (read) => readCodexUsage({ env: env(), ...(read?.signal === undefined ? {} : { signal: read.signal }) }),
-    models: () => listCodexModels({ env: env() }),
+    usage: async (read) => readCodexUsage({ env: env(), ...(await program()), ...(read?.signal === undefined ? {} : { signal: read.signal }) }),
+    models: async () => listCodexModels({ env: env(), ...(await program()) }),
   };
 }

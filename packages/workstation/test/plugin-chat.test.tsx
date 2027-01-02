@@ -7,11 +7,13 @@ import { createWorkforceClient, ROSTER_FLOW } from "@flow-state-dev/workforce/br
 import { FlowProvider, useClient, useFlowContext, type ItemLine } from "@flow-state-dev/react";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { Chat, ChatSpeaker, type ChatProps, Screen, Split, SplitToggle, useSplit } from "../plugin-ui";
-import { parkedOn, stepsFirst, timedLines } from "../src/components/ConversationBody";
+import { parkedOn, stepsFirst, timedLines, writesAnswer } from "../src/components/ConversationBody";
 import { callTool, closePlugins, onPage, openPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const WRITER = "teammates.writer";
 const SLOW = { timeout: 10_000 };
+/** A picture of one pixel. */
+const PNG = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
 beforeEach(() => {
   for (const name of Object.keys(process.env)) if (/^(FSDEV|WORKSTATION)_|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
 });
@@ -20,6 +22,8 @@ afterEach(async () => {
   localStorage.clear();
   await closePlugins();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 /** A screen whose first message starts a conversation with Writer, as a plugin's does. */
@@ -109,6 +113,35 @@ describe("a plugin's chat", () => {
     expect(box().value).toBe("Shorter, please");
   }, 60_000);
 
+  it("hands over the picture as the user picked it, beside the smaller copy the message carries", async () => {
+    // A browser that makes each picture smaller, as it does a long screenshot.
+    vi.stubGlobal("createImageBitmap", async () => ({ width: 1440, height: 5000, close() {} }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const shrink = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(new Blob([PNG.slice(0, 8)], { type: "image/png" })));
+    const onSend = vi.fn<NonNullable<ChatProps["onSend"]>>().mockRejectedValueOnce(new Error("Not now.")).mockResolvedValue(undefined);
+    await draw({ onSend });
+    const picked = [new File([PNG], "long.png", { type: "image/png" }), new File([PNG], "second.png", { type: "image/png" })];
+    fireEvent.change(screen.getByLabelText("Upload files"), { target: { files: picked } });
+    await send("Improve these");
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }, SLOW));
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2), SLOW);
+    expect(shrink).toHaveBeenCalledTimes(2);
+    for (const [, files, originals] of onSend.mock.calls) {
+      expect(files.map(({ filename }) => filename)).toEqual(["long.png", "second.png"]);
+      expect(originals).toHaveLength(2);
+      originals.forEach((file, n) => expect(file).toBe(picked[n]));
+    }
+  }, 60_000);
+
+  it("takes no files where the plugin says so: no button, and a pasted one is refused", async () => {
+    await draw({ files: false });
+    expect(screen.queryByRole("button", { name: "Attach files" })).toBeNull();
+    const file = new File([PNG], "one.png", { type: "image/png" });
+    fireEvent.paste(box(), { clipboardData: { items: [{ kind: "file", getAsFile: () => file }], types: ["Files"] } });
+    expect(await screen.findByText("Attachments aren't available here")).toBeTruthy();
+    expect(screen.queryByRole("img", { name: "one.png" })).toBeNull();
+  }, 60_000);
+
   it("puts the plugin's words in the box once for each time it asks", async () => {
     const { rerender } = await draw({ prefill: { text: "Change the second line: ", n: 1 } });
     await waitFor(() => expect(box().value).toBe("Change the second line: "));
@@ -160,6 +193,16 @@ describe("a chat's lines", () => {
     // Each 50 seconds after the last: counted from the line before, not from the last time in view.
     const lines = [at("first", 30, 9, 0), at("50s", 30, 9, 0, 50), at("100s", 30, 9, 1, 40), at("minute later", 30, 9, 2, 40), at("late", 30, 23, 59, 50), at("new day", 31, 0, 0, 5)];
     expect([...timedLines(lines)]).toEqual(["first", "minute later", "late", "new day"]);
+  });
+  it("say the answer is being written only once it has words and no tool runs", () => {
+    const answer = (text: string) => line("assistant", "a", "a1", { item: { content: [{ type: "text", text }] } });
+    const steps = (status: string) => line("steps", "a", "s1", { items: [{ type: "tool_output", status }] });
+    const user = line("user", "a", "u1");
+    // The answer's message is opened, empty, before the tool runs: it is still to come while the teammate thinks after it.
+    expect(writesAnswer([user, answer(""), steps("completed")])).toBe(false);
+    expect(writesAnswer([user, answer("I'll look."), steps("in_progress")])).toBe(false);
+    expect(writesAnswer([user, answer("Two are"), steps("completed")])).toBe(true);
+    expect(writesAnswer([user, steps("completed")])).toBe(false);
   });
   it("name every turn that waits for a teammate, not one that waits for the user or ended", () => {
     const waits = (requestId: string, reason: string, more = {}) => line("suspension", requestId, `w-${requestId}`, { item: { reason }, ...more });
