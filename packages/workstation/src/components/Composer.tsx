@@ -4,7 +4,22 @@ import { AtSignIcon } from "lucide-react";
 import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import { useMentions, type Mentioned } from "./Mentions";
-import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
+import { AttachButton, AttachmentStrip, downscaleImage, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
+
+/** The file the user picked, by what was made of it: the smaller copy that is uploaded, then the uploaded file's reference. */
+const pickedAs = new WeakMap<object, File>();
+async function prepare(file: File): Promise<Blob> {
+  const blob = await downscaleImage(file);
+  pickedAs.set(blob, file);
+  return blob;
+}
+const keepingPicked = (uploader: AttachmentUploader): AttachmentUploader => ({
+  async upload(request) {
+    const uploaded = await uploader.upload(request);
+    pickedAs.set(uploaded, pickedAs.get(request.data)!);
+    return uploaded;
+  },
+});
 
 /**
  * Where you type to the open worker. Enter or Cmd+Enter (Ctrl+Enter) sends,
@@ -65,6 +80,7 @@ export function Composer({
   about,
   tools,
   notes,
+  files = true,
 }: {
   /** What its draft is kept under: the session's id, where there is one from the start. */
   draft?: string;
@@ -79,6 +95,8 @@ export function Composer({
   about?: ReactNode;
   /** More buttons beside the one that attaches files, which can attach some themselves. */
   tools?: (add: (files: File[]) => void) => ReactNode;
+  /** Whether it takes files. Without them there is no button for it, and a pasted or dropped one is refused. */
+  files?: boolean;
   /** Said beside Stop and Send. */
   notes?: ReactNode;
   sessionMenu?: ReactNode;
@@ -100,14 +118,14 @@ export function Composer({
   onStop: () => void;
   /** Where an attached file is stored. With none, a file is refused with a line that says so. */
   uploader?: AttachmentUploader;
-  /** Resolves once the line has landed; rejects with why it didn't. */
-  onSend: (text: string, attachments: FileContent[]) => Promise<void>;
+  /** Resolves once the line has landed; rejects with why it didn't. `originals` are the files as picked, one for each attachment. */
+  onSend: (text: string, attachments: FileContent[], originals: File[]) => Promise<void>;
   /** Words to add to the box, once per `n`. */
   prefill?: { text: string; n: number };
   /** Called once `prefill`'s words are in the box, for the parent to drop them. */
   onPrefilled?: () => void;
 }) {
-  const attachments = useAttachments({ client: uploader, sessionId: draft });
+  const attachments = useAttachments({ client: files && uploader ? keepingPicked(uploader) : undefined, prepare, sessionId: draft });
   const labelId = useId();
   const { text, setText, sending: busy, failure: error, submit, canSend } = useDraftSend("workstation:draft", draft, attachments);
   const current = useRef(text);
@@ -140,7 +158,7 @@ export function Composer({
   const send = () => {
     if (!canSend || busy) return;
     mentions.close();
-    void submit(onSend);
+    void submit((line, files) => onSend(line, files, files.map((file) => pickedAs.get(file)!)));
   };
   // *Mention* starts a teammate's name where the cursor is: the teammate reads "@writer" as words, like the rest of the line.
   const mention = () => {
@@ -173,7 +191,8 @@ export function Composer({
     }
   };
   return (
-    <form onSubmit={onSubmit} className={compact ? "px-3 pb-3" : "px-7 pb-4"}>
+    // A plugin's page sets `--accent` to its own color, too loud for what is only pointed at here.
+    <form onSubmit={onSubmit} className={cn("[--accent:var(--wash2)]", compact ? "px-3 pb-3" : "px-7 pb-4")}>
       <div data-column className="mx-auto max-w-(--thread-width)">
         <div
           {...attachments.dropTarget}
@@ -204,10 +223,12 @@ export function Composer({
             className="block field-sizing-content max-h-48 min-h-14 w-full resize-none overflow-y-auto bg-transparent px-4 pt-3 pb-1 text-base leading-[1.6] outline-none placeholder:text-text-3"
           />
           <div className="flex items-center gap-1 px-2 pb-2">
-            <AttachButton
-              attachments={attachments}
-              className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-            />
+            {files ? (
+              <AttachButton
+                attachments={attachments}
+                className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              />
+            ) : null}
             {/* Beside a plugin's own content one teammate answers, so there is nobody to name. */}
             {compact && people === undefined ? null : (
             <button

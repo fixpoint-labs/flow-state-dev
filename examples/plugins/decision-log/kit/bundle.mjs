@@ -1,13 +1,13 @@
-// ../../examples/plugins/decision-log/kit/index.ts
+// examples/plugins/decision-log/kit/index.ts
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-// ../../examples/plugins/decision-log/kit/mixin.ts
+// examples/plugins/decision-log/kit/mixin.ts
 import { defineMixin, handler } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
-// ../../examples/plugins/decision-log/kit/schema.ts
+// examples/plugins/decision-log/kit/schema.ts
 import { z } from "zod";
 var decisionStatusSchema = z.enum(["proposed", "accepted", "superseded", "rejected"]);
 var decisionEntrySchema = z.object({
@@ -103,11 +103,12 @@ function renderDecisionBrief(state) {
   return lines.join("\n");
 }
 
-// ../../examples/plugins/decision-log/kit/store.ts
+// examples/plugins/decision-log/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 var DECISION_LOG_RESOURCE = "decisionLog";
 var decisionLogResource = defineResource({
+  ref: "decision-log/decisions",
   scope: "user",
   flowIsolation: false,
   stateSchema: decisionLogStateSchema,
@@ -212,7 +213,7 @@ async function removeDecision(ctx, id) {
   });
 }
 
-// ../../examples/plugins/decision-log/kit/mixin.ts
+// examples/plugins/decision-log/kit/mixin.ts
 function createDecisionLogMixin(config) {
   const prefix = config.idPrefix ?? "DEC";
   const defaultAuthor = config.defaultAuthor ?? "Team";
@@ -298,7 +299,7 @@ function createDecisionLogMixin(config) {
   });
 }
 
-// ../../examples/plugins/decision-log/kit/flow.ts
+// examples/plugins/decision-log/kit/flow.ts
 import { defineFlow, defineView, handler as handler2 } from "@flow-state-dev/core";
 import { z as z3 } from "zod";
 var DECISION_LOG_FLOW = "decision-log";
@@ -398,7 +399,7 @@ function createDecisionLogFlow(config) {
   })({ id: DECISION_LOG_FLOW });
 }
 
-// ../../examples/plugins/decision-log/kit/index.ts
+// examples/plugins/decision-log/kit/index.ts
 var WORKSTATION_KIT = {
   kitName: "workstation",
   slots: {
