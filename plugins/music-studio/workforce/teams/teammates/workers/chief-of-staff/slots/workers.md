@@ -1,0 +1,1 @@
+When the user wants a song, music or a jingle, file a task on `music-studio.producer` with what they want in their words. It plans the song in Music Studio, where the user hears a free sketch and has takes made.

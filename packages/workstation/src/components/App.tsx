@@ -10,11 +10,13 @@ import { KeysSheet } from "@flow-state-dev/ui/components/keys-sheet.tsx";
 import { PopupView, type FollowUp, type Popup } from "./Popups";
 import { TaskAnchorsProvider } from "./task-anchors";
 import { SessionMenu } from "./SessionMenu";
+import { QuickMessageNotice, type QuickMessageNote } from "./QuickMessage";
 import { Switcher } from "./Switcher";
 import { TeammatePanel } from "./TeammatePanel";
 import { CONVERSATION, TeammateScreen, useContentTabs } from "./TeammateScreen";
 import { WorkersList } from "./WorkersList";
 import { PageScreen } from "./PageScreen";
+import { PluginChatProvider } from "./PluginChat";
 import { useRailTabs, type RailTab } from "./rail-tabs";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
 import { DEFAULT_SIDEBAR, railPins, SESSIONS_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins, type RailPin } from "../lib/rail";
@@ -32,6 +34,7 @@ import { unreadIn, useSeen } from "../lib/unread";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
 import { PluginsScreen } from "./PluginsScreen";
+import { PuzzleIcon, SettingsIcon } from "lucide-react";
 import { UiFillArea } from "@flow-state-dev/app/react";
 import { useLineRenderers } from "./lines";
 
@@ -77,7 +80,7 @@ import { useLineRenderers } from "./lines";
  * starts folded, and it opens over the conversation from the rail. A task
  * picked there folds it again for the task's sheet.
  *
- * Keys (`useAppKeys`): ⌘K switches to any teammate or hires one, Alt+↑/↓
+ * Keys (`useAppKeys`): ⌘K finds any teammate, session or page, hires a teammate, and after `>` sends the lead a line, Alt+↑/↓
  * steps through the open list's teammates, ⌥0 opens the first pin and ⌥1–⌥9 the rail's tabs, `/` puts the cursor in the composer, `?` lists
  * the keys. Opening a teammate, however it is opened, puts the cursor in its
  * composer.
@@ -89,7 +92,8 @@ const READINESS_VIEW = harnessReadinessViewRef("harnesses");
 
 /** What `?` lists: every key the lab has. */
 const KEYS = [
-  ["⌘K / Ctrl+K", "Switch to any teammate or session, or hire a teammate"],
+  ["⌘K / Ctrl+K", "Find a teammate, a session or a page, or hire a teammate"],
+  ["⌘K, then >", "Send the lead a message from wherever you are"],
   ["Alt+↑ / Alt+↓", "The previous or next teammate in the open list"],
   ["Alt+0", "The first pin on the rail"],
   ["Alt+1 … Alt+9", "The tabs on the rail, in order"],
@@ -145,6 +149,9 @@ export function App() {
   // A task or a message, open in a popup over the conversation.
   const [popup, setPopup] = useState<Popup>();
   const [switching, setSwitching] = useState(false);
+  // What became of the last line sent from ⌘K.
+  const [quickNote, setQuickNote] = useState<QuickMessageNote>();
+  const dismissQuickNote = useCallback(() => setQuickNote(undefined), []);
   const [keysOpen, setKeysOpen] = useState(false);
   const [hiring, setHiring] = useState(false);
   // What the address named when the page loaded, until the roster is read.
@@ -540,11 +547,20 @@ export function App() {
     },
   });
 
-  // Every session ⌘K finds, closed ones too. A teammate's name opens it as it was left, so its main one is listed only beside others.
+  // Every session ⌘K finds, the latest first and closed ones last. A teammate's name opens it as it was left, so its main one is listed only beside others.
   const found = teammates.flatMap((w) => {
     const all = listed[w.id] ?? [];
-    return all.every((s) => s.isDefault) ? [] : all.map((s) => ({ id: s.id, name: sessionName(s), worker: w, closed: s.closed }));
-  });
+    return all.every((s) => s.isDefault) ? [] : all.map((s) => ({ id: s.id, name: sessionName(s), worker: w, closed: s.closed, updatedAt: s.updatedAt }));
+  }).sort((a, b) => Number(a.closed) - Number(b.closed) || b.updatedAt - a.updatedAt);
+  // Who ⌘K's `>` writes to: the lead, in its main conversation.
+  const lead = teammates.find((w) => w.id === LEAD_WORKER);
+  const leadSession = mains[LEAD_WORKER];
+  const openLead = () => {
+    setQuickNote(undefined);
+    setKeysOpen(false);
+    setPopup(undefined);
+    if (leadSession !== undefined) pickSession(LEAD_WORKER, leadSession);
+  };
 
   if (unreachable !== undefined) {
     return (
@@ -559,6 +575,7 @@ export function App() {
       {/* What the panel shows, for the task popup to dock beside. */}
       <TaskAnchorsProvider>
         <FillLinksProvider value={links}>
+        <PluginChatProvider workers={workers} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding}>
         {/* Clipped, not hidden: a hidden box still scrolls when something in it is brought into view, and takes the whole app with it. Relative, so what a plugin takes out of the flow is clipped here too. */}
         <div
           className="relative grid h-full grid-rows-[minmax(0,1fr)] overflow-clip"
@@ -691,6 +708,15 @@ export function App() {
             open={switching}
             onOpenChange={setSwitching}
             teammates={teammates}
+            lookOf={lookOf}
+            message={lead === undefined || leadSession === undefined ? undefined : {
+              name: displayName(lead),
+              sessionId: leadSession,
+              send: (text) => calls.send(leadSession, text),
+              // With that conversation on screen the line shows there, and needs no note.
+              onSent: (opens) => (opens ? openLead() : panelShown && sessionId === leadSession ? setQuickNote(undefined) : setQuickNote({ text: `Sent to ${displayName(lead)}` })),
+              onLost: (why) => setQuickNote({ text: `Not sent to ${displayName(lead)}: ${why}. Your words are kept: press ⌘K, then >.`, failed: true }),
+            }}
             sessions={found}
             onPickSession={(picked) => {
               setSwitching(false);
@@ -705,6 +731,13 @@ export function App() {
               setPopup(undefined);
               pickTab(tab);
               if (tab.kind === "sidebar") sidebar.open();
+            }}
+            screens={SCREENS}
+            onPickScreen={(key) => {
+              setSwitching(false);
+              setKeysOpen(false);
+              openScreen(key as (typeof SCREENS)[number]["key"]);
+              focusWhenDrawn("[data-screen]");
             }}
             onPick={(id) => {
               // A pick goes somewhere: the key list or a popup, if one was open under the switcher, closes too.
@@ -721,9 +754,11 @@ export function App() {
               focusWhenDrawn('input[aria-label="Teammate name"]');
             }}
           />
+          <QuickMessageNotice note={quickNote} onOpen={openLead} onDismiss={dismissQuickNote} />
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
           <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} filer={workers.find((w) => w.id === filer)} workers={workers} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
         </div>
+        </PluginChatProvider>
         </FillLinksProvider>
       </TaskAnchorsProvider>
     </SessionOverlayProvider>
@@ -794,6 +829,12 @@ const PANEL_WIDTH = { rail: "3rem", open: "25rem" } as const;
 
 /** What is open in the conversation's place: Settings, Plugins, or a plugin's page. */
 type Screen = "settings" | "plugins" | OpenPage;
+
+/** Workstation's own screens, as ⌘K lists them: marked as on the left rail. */
+const SCREENS = [
+  { key: "plugins", title: "Plugins", icon: <PuzzleIcon aria-hidden /> },
+  { key: "settings", title: "Settings", icon: <SettingsIcon aria-hidden /> },
+] as const;
 
 /** The screen an address names, when it is one the page has; a plugin's page is looked for when it is drawn. */
 const screenOf = (address: Address): Screen | undefined => {

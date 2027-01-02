@@ -77,8 +77,8 @@ const filesSchema = z.object({ files: z.record(z.object({ hash: z.string(), at: 
 type Files = z.infer<typeof filesSchema>;
 
 export const resources = {
-  securityReview: defineResource({ scope: "user", flowIsolation: false, stateSchema: registerSchema, default: NO_REGISTER as z.infer<typeof registerSchema> }),
-  securityReviewFiles: defineResource({ scope: "user", flowIsolation: false, stateSchema: filesSchema, default: { files: {} } as Files }),
+  securityReview: defineResource({ ref: "security-review/reviews", scope: "user", flowIsolation: false, stateSchema: registerSchema, default: NO_REGISTER as z.infer<typeof registerSchema> }),
+  securityReviewFiles: defineResource({ ref: "security-review/files", scope: "user", flowIsolation: false, stateSchema: filesSchema, default: { files: {} } as Files }),
 } as const;
 
 const refs = (ctx: BlockContext) => ctx.resources as unknown as { securityReview: { readonly state: Register }; securityReviewFiles: { readonly state: Files } };
