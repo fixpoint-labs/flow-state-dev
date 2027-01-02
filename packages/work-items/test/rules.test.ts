@@ -98,6 +98,18 @@ describe("an item someone adds", () => {
   });
 });
 
+describe("a field that holds its user's choice", () => {
+  it("is changed by that user only, while anybody in the org changes the others", async () => {
+    const { app, alice, bob, add, see, at } = await people();
+    const item = await add();
+    await alice.act("edit", { ...at(item), fields: { sendsIt: "me" } });
+    for (const act of ["edit", "change"]) expect((await bob.act(act, { ...at(item), fields: { sendsIt: "bob" } })).refused, act).toBe("Only alice can change `sendsIt`.");
+    expect((await app.as("carol", "elsewhere").act("edit", { ...at(item), fields: { sendsIt: "carol" } })).refused).toBeDefined();
+    await bob.act("edit", { ...at(item), fields: { audience: "customer" } });
+    expect((await see(item)).fields).toEqual({ audience: "customer", sendsIt: "me" });
+  });
+});
+
 describe("the goal and the criteria", () => {
   it("are written only by the person the item is for; a goal from anyone else waits beside it", async () => {
     const { alice, bob, add, see, at } = await people();

@@ -171,6 +171,8 @@ export function pullRequestType({ provider, reviewers = {}, coding }: PullReques
     description: "A GitHub pull request. It closes when GitHub says it's merged or closed.",
     goal: PULL_REQUEST_GOAL,
     fields: pullRequestFields,
+    // Anybody else's `Stop reviews` would let a pull request past unreviewed.
+    userOnly: Object.keys(pullRequestFields),
     instructions: INSTRUCTIONS,
     milestones,
     work,

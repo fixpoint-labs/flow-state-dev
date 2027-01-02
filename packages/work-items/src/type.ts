@@ -97,6 +97,8 @@ export interface WorkItemTypeConfig<TFacts extends z.ZodTypeAny = z.ZodTypeAny, 
   readonly plan?: StepConfig;
   /** The way from started to finished, in this order. The item is read again at each step, so its milestone is never the run's to keep. */
   readonly milestones?: Readonly<Record<string, MilestoneConfig>>;
+  /** The fields that hold a choice of the user the item is for, such as an answer to its question. Nobody else can change them. Any other field is anybody's in the org. */
+  readonly userOnly?: readonly string[];
   /** What its orchestrator can do for a user who talks to it, beside the tools every orchestrator has. A plain list, never a function. */
   readonly tools?: readonly BlockDefinition<any, any>[];
 }

@@ -204,6 +204,8 @@ export async function editItem(ctx: BlockContext, types: WorkItemTypes, writer: 
     if (edit.priority !== undefined) return { next: { ...record, priority: edit.priority }, what: `priority: ${edit.priority ?? "none"}` };
     if (edit.fields !== undefined) {
       if (type === undefined) return refuse(`This app has no work item type "${item.type}".`);
+      const kept = theirs ? undefined : type.userOnly?.find((name) => Object.hasOwn(edit.fields!, name));
+      if (kept !== undefined) return refuse(`Only ${record.forUser ?? "the user it's for"} can change \`${kept}\`.`);
       const checked = checkedFields(type, { ...record.fields, ...edit.fields });
       if ("refused" in checked) return checked;
       return { next: { ...record, fields: checked.fields }, what: `changed ${Object.keys(edit.fields).join(", ")}` };
