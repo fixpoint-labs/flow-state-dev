@@ -28,6 +28,7 @@ import { codersMixin, codingPlaceOf, type CodingPlaceOptions } from "./server/co
 import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { LOOK, openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
+import { offeredMentions } from "./server/mentions.ts";
 import { mainSessionResolver, sessionMixins } from "./server/main-session.ts";
 import { canReply, namesGateway } from "./server/model-list.ts";
 import { JUDGE_MODEL, MODEL_NAME, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
@@ -82,7 +83,7 @@ export interface WorkstationOptions extends CodingPlaceOptions {
   githubApiUrl?: string;
   agentGitHub?: GitHubAccount; /** Names of the server's keys every coding run gets (`workstation.pass` / `WORKSTATION_PASS`). */ pass?: readonly string[];
   /** Claude Code runs also load the operator's own `~/.claude` settings (`workstation.claudeUserSettings`). Default off. */
-  claudeUserSettings?: boolean;
+  claudeUserSettings?: boolean; /** Claude Code's read-only runs can read GitHub, GET only, on the operator's token (`workstation.githubReads`). Default off. */ githubReads?: boolean;
   /** Codex runs write only their checkout, its git directories and temp folders (`workstation.codexSandbox`). Default off. */
   codexSandbox?: boolean; /** The app's own web address (`workstation.address`), where a connector's sign-in comes back to. */ address?: string;
   /** Opens the engine's debug reads, which show a caller everything the server holds: only for a server nobody but this machine reaches. Otherwise they are as the `FSDEV_DEBUG_*` variables of whoever started it say. */
@@ -130,7 +131,7 @@ export async function openWorkstation(options: WorkstationOptions) {
   // Coding off withholds: no agent's package loaded, no worktree cut (`server/coding-off.ts`).
   // One check for every way text from outside reaches a worker; the team's model answers when the check's own can't (no key, an outage).
   const outsideText = utility.outsideTextCheck({ model: [...new Set([options.judgeModel ?? JUDGE_MODEL, options.model])] });
-  const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true, outsideText }) : undefined;
+  const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true, ...(options.githubReads === true ? { githubReads: { token: options.github?.token, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) } } : {}), outsideText }) : undefined;
   const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, live: { userId: options.userId }, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const destination = codingPlaceOf(options);
@@ -195,7 +196,7 @@ export async function openWorkstation(options: WorkstationOptions) {
   const ui = serveUiFills(await buildUiFills(kits, options.uiFillsDir ?? join(dirname(options.runsRoot), "ui-fills"), { fill }));
   team.listSlots(kits, fill, options.kits ?? []); // what Plugin Manager's slot tools list
   const state = createFlowState({
-    kits: [...kits, ui.kit],
+    kits: [offeredMentions(kits, fill), ...kits, ui.kit], // first: see there
     folders,
     fill,
     flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], pass: passedKeys(options.pass), model: options.model, models: models(), routeOrder, routeFirst: options.routeFirst, delegates: team.delegates, plugins: team.plugins, pluginsTurnedOff: [...(options.pluginsTurnedOff ?? [])], pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],

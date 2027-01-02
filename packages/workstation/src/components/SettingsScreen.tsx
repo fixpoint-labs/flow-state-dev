@@ -50,13 +50,13 @@ const CHOICES = {
   codingLandOn: [["pull-request", "Open a pull request"], ["local-branch", "Keep it on my computer"]],
 } as const;
 const isChoice = (name: FieldName): name is keyof typeof CHOICES => name in CHOICES;
-const SWITCHES = ["claudeUserSettings", "codexSandbox", "devtool"] as const;
+const SWITCHES = ["claudeUserSettings", "codexSandbox", "githubReads", "devtool"] as const;
 const isSwitch = (name: FieldName): name is (typeof SWITCHES)[number] => (SWITCHES as readonly FieldName[]).includes(name);
 /** The settings drawn as one row each; the rest are part of another's row or card. */
 type Row = Exclude<FieldName, "models" | "modelsAdded" | "routeFirst" | "routeOrder" | "codingModels">;
 
 const WORK = Object.keys(WORK_MODELS) as WorkModelSetting[];
-const CODING: readonly Row[] = ["codingWorkIn", "codingLandOn", "setup", "checks", "pass", "claudeUserSettings", "codexSandbox", "runTimeoutMs"];
+const CODING: readonly Row[] = ["codingWorkIn", "codingLandOn", "setup", "checks", "pass", "claudeUserSettings", "codexSandbox", "githubReads", "runTimeoutMs"];
 
 /** A part of the screen, picked from its list: the rows it holds, for its count of unsaved changes. */
 type SectionKey = "team" | "models" | "accounts" | "coding" | "conversations" | "sidebar" | "developer";
@@ -93,13 +93,13 @@ export function SettingsScreen({ onOpenPlugins }: {
   const context = useView(appContextView, {}, { client, pollIntervalMs }).value;
   const app = settings.app;
   const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
-  const frame = (children: ReactNode, footer?: ReactNode) => (
-    <ScreenFrame wide title="Settings" status={status} footer={footer} description={settings.folderSettingsFile === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{settings.folderSettingsFile}</code></span>}>
+  const frame = (children: ReactNode, footer?: ReactNode, loading = false) => (
+    <ScreenFrame wide loading={loading} title="Settings" status={status} footer={footer} description={settings.folderSettingsFile === undefined ? undefined : <span>Saved in <code className="font-mono text-xs">{settings.folderSettingsFile}</code></span>}>
       {children}
     </ScreenFrame>
   );
   if (app === undefined || context === undefined) {
-    return frame(<p className="text-sm text-text-3">{settings.failure !== undefined ? `The settings didn't load: ${settings.failure}` : "Loading…"}</p>);
+    return frame(<p className="text-sm text-text-3">{settings.failure !== undefined ? `The settings didn't load: ${settings.failure}` : "Loading…"}</p>, undefined, settings.failure === undefined);
   }
   const plugins = onOpenPlugins === undefined ? undefined : { count: settings.plugins?.length, onOpen: onOpenPlugins };
   return <SettingsSections folder={isRecord(app?.folder) ? app.folder : {}} inherited={isRecord(app?.user) ? app.user : {}} context={context} onSaved={settings.refresh} plugins={plugins} frame={frame} />;

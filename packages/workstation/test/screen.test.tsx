@@ -248,7 +248,7 @@ describe("the workstation screen", () => {
     fireEvent.click(line);
     screen.getByRole("dialog", { name: "Messaged Researcher" });
     act(() => void fireEvent.keyDown(document.activeElement!, { key: "k", metaKey: true }));
-    const input = await screen.findByRole("combobox");
+    const input = await screen.findByRole("combobox", { name: "Switch to a teammate" });
     fireEvent.change(input, { target: { value: "drafts and tightens" } });
     act(() => void fireEvent.keyDown(input, { key: "Enter" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -263,9 +263,9 @@ describe("the workstation screen", () => {
     fireEvent.click(line);
     screen.getByRole("dialog", { name: "Messaged Researcher" });
     act(() => void fireEvent.keyDown(document.activeElement!, { key: "k", metaKey: true }));
-    const input = await screen.findByRole("combobox");
+    const input = await screen.findByRole("combobox", { name: "Switch to a teammate" });
     act(() => void fireEvent.keyDown(input, { key: "Escape" }));
-    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("combobox", { name: "Switch to a teammate" })).toBeNull());
     expect(screen.getByRole("dialog", { name: "Messaged Researcher" })).toBeTruthy();
   });
 
@@ -314,10 +314,10 @@ describe("the workstation screen", () => {
     expect(screen.queryByText(/waits for/)).toBeNull();
   });
 
-  it("counts what researcher did while you watched Lead as unread, and clears it when you open researcher", async () => {
+  it("counts what researcher said while you watched Lead as unread, and clears it when you open researcher", async () => {
     render(<TestProvider server={fast()}><App /></TestProvider>);
     await tell("Lead", "Ask researcher for our launch date, and help me outline the post.");
-    await waitFor(() => expect(within(workerRow("Researcher")).getByLabelText(/unread/).textContent).toBe("3"), { timeout: 2000 });
+    await waitFor(() => expect(within(workerRow("Researcher")).getByLabelText(/unread/).textContent).toBe("1"), { timeout: 2000 });
     fireEvent.click(workerRow("Researcher"));
     await waitFor(() => expect(within(workerRow("Researcher")).queryByLabelText(/unread/)).toBeNull());
   });
@@ -395,7 +395,7 @@ describe("the workstation screen", () => {
     const row = await within(side).findByRole("button", { name: "Coding task: Fix the typo in the README's first line, on Cursor" }, POPUP_READ);
     expect(row.getAttribute("data-task")).toBe("running");
     // The lab has no projects: no select, no prompt, no card, and no word for one anywhere.
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.queryAllByRole("combobox").map((box) => box.getAttribute("placeholder"))).toEqual(["Message Lead…"]);
     // No group on screen is a project choice: the harness list (FIX-2403) waits behind its control.
     expect(screen.queryAllByRole("group")).toEqual([]);
     expect(document.body.textContent).not.toMatch(/project/i);

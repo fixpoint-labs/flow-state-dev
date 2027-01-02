@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/components/App";
-import { NOTCH_GAP_ABOVE_LINE } from "../src/components/Conversation";
+import { NOTCH_GAP_ABOVE_LINE } from "../src/components/ConversationBody";
 import { scriptedServer, ScriptedProvider } from "./scripted-server";
 
 afterEach(() => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { withDeadline, withTimeout } from "../src/helpers/with-timeout";
+import { untilAborted, withDeadline, withTimeout } from "../src/helpers/with-timeout";
 import { isAbortLike } from "../src/errors/abort";
 
 afterEach(() => {
@@ -233,5 +233,37 @@ describe("withDeadline", () => {
     expect(error).toBeInstanceOf(NotRetried);
     expect((error as Error).message).toBe('tool "x" timed out after 1s');
     expect(seen?.reason).toBe(error);
+  });
+});
+
+describe("untilAborted", () => {
+  it("stops waiting with the signal's reason, though the work never settles", async () => {
+    const stop = new AbortController();
+    const waited = untilAborted(new Promise(() => undefined), stop.signal);
+    stop.abort(new Error("stopped"));
+    await expect(waited).rejects.toThrow("stopped");
+  });
+
+  it("gives the work's own answer when the signal stays quiet, and lets go of the signal", async () => {
+    const { signal } = new AbortController();
+    const removed = vi.spyOn(signal, "removeEventListener");
+    await expect(untilAborted(Promise.resolve("done"), signal)).resolves.toBe("done");
+    await expect(untilAborted(Promise.reject(new Error("failed")), signal)).rejects.toThrow("failed");
+    expect(removed).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves no unhandled rejection when the signal had aborted before the work failed", async () => {
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      let fail!: (error: Error) => void;
+      const work = new Promise<never>((_, reject) => (fail = reject));
+      await expect(untilAborted(work, AbortSignal.abort(new Error("stopped")))).rejects.toThrow("stopped");
+      fail(new Error("failed later"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
   });
 });

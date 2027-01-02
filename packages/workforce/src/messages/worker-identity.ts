@@ -14,7 +14,8 @@ import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { ALL_DELEGATES } from "../delegates/delegate-keys";
 import { flowTakes } from "../delegates/delegate-check";
 import { currentDelegates } from "../delegates/delegate-list";
-import { TELL_TOOL } from "./keys";
+import { SESSION_QUESTION_TOOL, TELL_TOOL } from "./keys";
+import { offersQuestions } from "./message-log";
 import { MAX_LISTED_RECIPIENTS, rosterDisplayName, rosterTeamName, workerRecipients } from "./recipients";
 
 /** The longest description the layer quotes for one worker. */
@@ -39,6 +40,12 @@ export const DELEGATE_MARK = "(your delegate: takes your tasks too)";
 /** How a worker splits a delegate's work between a message and a task. */
 export const DELEGATE_RULE =
   "A message to a delegate is for a quick question. A piece of work for one, or anything to run in the background, goes as a task: createTask, its id as the assignee.";
+
+// FIX-3589.
+/** How a worker gets what a teammate that isn't its delegate holds: that one takes no task from it. */
+export const COLLEAGUE_RULE =
+  "A teammate not marked as your delegate takes no task from you, but it answers questions. For what it holds or can look up " +
+  `and you can't, such as an issue, a page or a stored note, call ${SESSION_QUESTION_TOOL} with its id and use the answer. Never tell the user that a teammate on this list isn't available.`;
 
 const oneLine = (text: string | null): string => {
   const flat = (text ?? "").replace(/\s+/g, " ").trim();
@@ -97,6 +104,7 @@ export async function workerIdentityPrompt(ctx: BlockContext, installation: Work
       : `Your teammates, read from your roster this turn ${listNote}, whom you can tell news with ${TELL_TOOL} by id:\n${messageable.map(teammate).join("\n")}`
   );
   if (messageable.some(takesYourTasks)) lines.push("", DELEGATE_RULE);
+  if (messageable.some((worker) => !takesYourTasks(worker)) && (await offersQuestions(ctx))) lines.push("", COLLEAGUE_RULE);
   const fileable = taskOnly.filter(isDelegate);
   const others = taskOnly.filter((worker) => !isDelegate(worker));
   if (fileable.length > 0) {
