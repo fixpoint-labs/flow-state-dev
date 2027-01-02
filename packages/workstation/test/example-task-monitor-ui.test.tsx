@@ -215,7 +215,7 @@ describe("task-monitor screens", () => {
       play.push(say("Because nothing told it not to."));
       fireEvent.click(screen.getByRole("button", { name: "Ask about it" }));
       expect(await talk.findByText(/About “It filed research for an opinion\.”/, {}, slow)).toBeTruthy();
-      const box = talk.getByRole("textbox");
+      const box = talk.getByRole("combobox");
       fireEvent.change(box, { target: { value: "Does this happen often?" } });
       fireEvent.keyDown(box, { key: "Enter" });
       expect(await talk.findByText("Because nothing told it not to.", {}, slow)).toBeTruthy();
