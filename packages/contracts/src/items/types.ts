@@ -46,9 +46,9 @@ export type OutputItemBase = {
    */
   ownedBy?: string;
   /**
-   * The task this item was emitted under: the nearest enclosing scope marked via
-   * `ctx._markTaskScope` at emit time, so concurrent workers attribute correctly. Undefined
-   * outside any task scope.
+   * The task this item was emitted under, so concurrent workers attribute correctly. Set when
+   * the emitting scope is constructed: from the nearest enclosing scope marked via
+   * `ctx._markTaskScope`, or else the action's `taskOf`. Undefined when neither names a task.
    */
   taskId?: string;
   /**

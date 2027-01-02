@@ -474,8 +474,8 @@ export interface GeneratorConfig<
 > {
   /**
    * The config this block requires of whatever flow installs it. Types `ctx.flow.config`, and
-   * the flow refuses when its config does not satisfy it. See {@link
-   * BlockConfig.flowConfigSchema}.
+   * the flow refuses when its config does not satisfy it. See
+   * {@link BlockConfig.flowConfigSchema}.
    */
   flowConfigSchema?: TFlowConfigSchema;
 

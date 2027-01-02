@@ -175,8 +175,8 @@ export const harnessRunHandleSchema = harnessRunEnvelopeSchema.extend({
 /**
  * A block that conforms to the harness contract. Typed over the input and output types, not
  * their schemas, because a real harness returns the neutral handle plus its own extension.
- * Conformance is proved at run time, by the returned handle parsing against {@link
- * harnessRunHandleSchema}.
+ * Conformance is proved at run time, by the returned handle parsing against
+ * {@link harnessRunHandleSchema}.
  */
 export type HarnessBlock = BlockDefinition<any, any, HarnessRunInput, HarnessRunHandle> & {
   /**
@@ -219,8 +219,8 @@ export type HarnessCallbackContext = BlockContext<
 
 /**
  * How a host feeds a harness one piece of per-run configuration, such as the working directory
- * or the session to resume. Its answer is trusted, so it comes this way and not on {@link
- * HarnessRunInput}, whose fields a model could set.
+ * or the session to resume. Its answer is trusted, so it comes this way and not on
+ * {@link HarnessRunInput}, whose fields a model could set.
  *
  * It is handed the context and never the run's input: a resolver that could see the prompt
  * could pick a directory or a conversation from what the caller sent. A manager's own state is
@@ -232,13 +232,13 @@ export type HarnessResolver<T> = (ctx: HarnessCallbackContext) => T | Promise<T>
  * How far one run reaches:
  *
  * - `"read-only"`: read the working folder. No writes, no changing commands, no network.
- * - `"contained"`: read and write inside the working folder, by file tool and shell alike. Not
- *   a secrets boundary: what the run can read is the vendor's to say.
+ * - `"contained"`: read and write inside the working folder, by file tool and shell alike, and
+ *   write nothing outside it. Not a secrets boundary: what the run can read is the vendor's to say.
  * - `"full"`: wherever the harness's process can reach.
  *
  * Fed through {@link HarnessFeeds}'s `access`, never on {@link HarnessRunInput}, where a model
- * could set it. Fed nothing, a harness runs its own options. Compose a run's level with {@link
- * narrowestAccess}.
+ * could set it. Fed nothing, a harness runs its own options. Compose a run's level with
+ * {@link narrowestAccess}.
  */
 export type HarnessAccess = z.infer<typeof harnessAccessSchema>;
 /** Runtime validator for {@link HarnessAccess}. */

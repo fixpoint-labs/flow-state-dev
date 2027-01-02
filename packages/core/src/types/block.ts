@@ -646,8 +646,8 @@ export interface BlockContext<
 
   /**
    * @internal Mark the nearest enclosing sequencer scope as belonging to a task, so every item
-   *   it emits afterwards carries the task id, as do its descendants' if they were constructed
-   *   after the mark. Mark before building the scopes that do the work. The task-board worker calls
+   *   emitted by descendant scopes constructed after the mark carries the task id. The scope's own
+   *   items don't, so mark before building the scopes that do the work. The task-board worker calls
    *   this once per claimed task; marking the scope stays correct under concurrent fan-out and
    *   `loopBack`, where execution paths collide. `null` clears it. Absent in mock contexts.
    */
