@@ -34,6 +34,8 @@ const USER = "u_goal";
 const LEAD = "teammates.chief-of-staff";
 /** The pack-and-add driver another plugin goal already proves. */
 const DRIVER = here(import.meta.url, "..", "a-folder-worker-joins-the-team", "fixture", "driver.mts");
+/** Ends the first message, so the thread's title is wider than its tab. */
+const LONG = "Please go through the reasons one by one, and say which of them still holds.";
 const SEED = randomInt(10_000, 100_000).toString();
 
 /** What each control changes in the plugin's copy. */
@@ -186,7 +188,7 @@ await goal("workstation-lab › a thread from a reply", { model: "openai/gpt-6-l
     await until(() => labels(other), (all) => all.length === 2, { ms: 30_000 });
     await press(page, 0, "Start thread");
     await press(other, 0, "Start thread");
-    await Promise.all([say(page, "Why a week? (31)"), say(other, "Who signs it off? (32)")]);
+    await Promise.all([say(page, `Why a week? (31) ${LONG}`), say(other, `Who signs it off? (32) ${LONG}`)]);
     await Promise.all([page, other].map((each) => until(() => sheetOf(each).innerText(), (text) => text.includes(`Answer 31-${SEED}`) && text.includes(`Answer 32-${SEED}`), { ms: 30_000 })));
     const threads = await asides();
     const inThread = threads.length === 1 ? await wordsOf(threads[0]!) : [];
@@ -224,9 +226,16 @@ await goal("workstation-lab › a thread from a reply", { model: "openai/gpt-6-l
     const button = page.getByRole("tab", { name: "Threads" });
     if (equal("icon", [await button.locator("svg").count(), await button.innerText()], [1, ""], "the pictures and the letters on the Threads tab's button")) evidence("icon: a picture, no letter");
     includes("list", await tab.innerText(), "(3", "the Threads tab");
+    /** How far past the tab's right edge the row goes, and whether its title is cut short inside it. */
+    const row = (folded: boolean) => tab.locator(folded ? "details .threads-title" : ".threads-list .threads-title").first().evaluate((title) => ({ past: Math.max(0, Math.round(title.closest("li")!.scrollWidth - title.closest(".threads-tab")!.clientWidth)), cut: title.scrollWidth > title.clientWidth }));
+    const open = await row(false);
     await tab.getByRole("button", { name: /\(3[12]\)/ }).click();
     await page.getByRole("button", { name: "Close thread" }).click();
     await tab.getByText("Closed · 1").waitFor();
+    await tab.getByText("Closed · 1").click();
+    const fits = equal("width", [open, await row(true)], [{ past: 0, cut: true }, { past: 0, cut: true }], "a long title's row, open and closed");
+    await tab.getByText("Closed · 1").click();
+    if (fits) evidence("width: a long title is cut short inside the tab");
     const hidden = !(await tab.getByRole("button", { name: /\(3[12]\)/ }).isVisible());
     await closeSheet(page);
     equal("list", await labels(page), [OPEN, START], "the buttons once the thread is closed");

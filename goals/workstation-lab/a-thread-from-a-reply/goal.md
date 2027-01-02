@@ -9,6 +9,7 @@
 - `a:one`: a sheet closed unsent leaves no conversation. *Start thread* in two windows and a message from each give one conversation holding both.
 - `a:label`: only the reply with a thread reads *Open thread*.
 - `a:untasked`: the thread's turns are offered `tell` and not `createTask`; the main conversation's are offered both.
+- `b:width`: a thread whose title is wider than the tab has it cut short inside the tab, open and closed.
 - `b:list`: *Close thread* folds it under *Closed*; its reply still reads *Open thread* and shows every message; reading leaves it closed, and a new message brings it back.
 - `b:icon`: the Threads tab's button in the right panel shows a picture and no letter.
 - `b:keys`: with both conversations answering, Ctrl+. in the sheet stops the thread's answer and not the main one, also when pressed again.
@@ -59,3 +60,4 @@
 | 2027-01-01 | 22089ab50 + main at f72a98f00 + the list stored as `threads/list` | scripted | PASS (legs a to e) | read from the running store: the user record holds `threads/list` and no longer `threadsPlugin` |
 | 2027-01-02 | 0ad85b448 (main at 0306b02a7) + Workstation's own chat in the sheet | scripted | PASS (legs a to e) | with the sheet's own stop keys taken out, `b:keys` failed alone: Ctrl+. also stopped the main answer |
 | 2027-01-02 | same | scripted | FAIL (expected) | `no-quote`: a:quoted · `tasks-on`: a:untasked · `own-words`: d:theirs, each alone |
+| 2027-01-02 | f8bcb32a9 + a long title cut short in the tab | scripted | PASS (legs a to e) | `b:width` is new, and failed before the change: the row ran 327px past the tab |

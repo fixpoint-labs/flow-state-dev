@@ -1,6 +1,6 @@
 /* The Threads plugin's parts, in Workstation's own colours. */
-.threads-tab { display: grid; gap: 8px; font-size: 13px; }
-.threads-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.threads-tab { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.threads-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
 .threads-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 500; }
 .threads-meta { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; color: var(--ink3); }
 .threads-meta time { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 11px; }
