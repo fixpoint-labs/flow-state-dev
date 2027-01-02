@@ -18,7 +18,8 @@ import { createElement, useEffect, useSyncExternalStore, type ReactNode } from "
 import { createClient, type Client, type ClientFetch, type SessionConnectionStatus, type WireTopic } from "@flow-state-dev/client";
 import { runReport, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { suspensionHoldId, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
-import type { InboxViewValue } from "@flow-state-dev/workforce/browser";
+import type { WorkItemList, WorkItemTask } from "@flow-state-dev/work-items/browser";
+import type { InboxViewValue, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { AppProvider, useAppClient } from "../src/app";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { ConversationView, WindowMark } from "../src/lib/conversation";
@@ -60,6 +61,8 @@ export interface StubData {
   records?: Record<string, unknown>;
   /** The work items' own views: the list, what waits on you, and your tasks for items. Read on every view call. Absent: nothing. */
   work?: { list?: Partial<WorkItemList>; needs?: unknown[]; tasks?: WorkItemTask[]; talk?: { session: string } };
+  /** The team, as the roster view answers it. Absent: nobody. */
+  roster?: RosterEntry[];
   /** Answers a POST the screen made: a throw fails it as the board's refusal does. Absent: done. */
   answer?: (posted: Posted) => unknown;
   /** Holds the open task's read (the one naming a `taskId`) until it resolves, as a slow host does. */
@@ -203,6 +206,8 @@ export function stubServer(data: StubData = {}) {
       if (/\/views\/(sessionTurns|workerMessages|workerSessions)$/.test(path)) return json({ output: [], topics: [] });
       if (path.endsWith("/views/routines")) return json({ output: { routines: data.routines ?? [] }, topics: [] });
       if (path.endsWith("/flows/work-item/views/item")) return json({ output: data.records?.[(body.input as { key: string }).key] ?? null, topics: [] });
+      if (path.endsWith("/app-ui/views/fills")) return json({ output: [], topics: [] });
+      if (path.endsWith("/views/roster")) return json({ output: data.roster ?? [], topics: [] });
       if (path.endsWith("/flows/work-item/views/named")) return json({ output: (body.input as { items: { key: string }[] }).items.flatMap(({ key }) => data.records?.[key] ?? []), topics: [] });
       if (path.endsWith("/flows/work-item/views/items")) return json({ output: { types: [], open: [], closed: { items: [], more: false }, observed: { items: [], more: false }, ...data.work?.list }, topics: [] });
       if (path.endsWith("/flows/work-item/views/needsYou")) return json({ output: data.work?.needs ?? [], topics: [] });

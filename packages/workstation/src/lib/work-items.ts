@@ -36,8 +36,8 @@ export const milestoneLabel = (name: string): string => capital(name.replaceAll(
 
 /** What an item is called: its title, behind its number when its source gives it one. */
 export function titleOfItem({ key, title }: Pick<WorkItem, "key" | "title">): string {
-  const number = /#(\d+)$/.exec(key)?.[1];
-  return [number === undefined ? undefined : `#${number}`, title ?? (number === undefined ? key : key.slice(0, key.lastIndexOf("#")))].filter(Boolean).join(" ");
+  const number = /[#/](\d+)$/.exec(key)?.[1];
+  return [number === undefined ? undefined : `#${number}`, title ?? (number === undefined ? key : key.slice(0, -number.length - 1))].filter(Boolean).join(" ");
 }
 
 /** An item's own name, for a screen that reads it whole: a pull request's is on its facts. */
@@ -115,11 +115,9 @@ export function useItemActions() {
   return useMemo(() => ({ act, busy, problem }), [act, busy, problem]);
 }
 
-/** The work item a task is under: its id, and what it's called. */
-export interface TaskItem {
-  readonly id: string;
-  readonly name: string;
-}
+/** An item as a task under it names it. */
+const named = (item: Pick<WorkItem, "type" | "key" | "title">) => ({ id: itemIdOf(item), name: titleOfItem(item) });
+export type TaskItem = Readonly<ReturnType<typeof named>>;
 
 /** The item each task of conversation `sessionId` is under, by the task's id: the one it's for, before one it opened or worked on. */
 export function useTaskItems(sessionId: string): ReadonlyMap<string, TaskItem> {
@@ -129,7 +127,7 @@ export function useTaskItems(sessionId: string): ReadonlyMap<string, TaskItem> {
       new Map(
         (tasks ?? []).flatMap(({ task, session, items }) => {
           const item = (["for", "workedOn", "opened"] as const).flatMap((link) => items.filter((each) => each.link === link))[0];
-          return session !== sessionId || item === undefined ? [] : [[task, { id: itemIdOf(item), name: titleOfItem(item) }] as const];
+          return session !== sessionId || item === undefined ? [] : [[task, named(item)] as const];
         }),
       ),
     [tasks, sessionId],

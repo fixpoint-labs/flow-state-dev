@@ -28,7 +28,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-/** Workstation on a new folder: its pages' keys, and what a debug read answers a page's own GET, which carries no Origin. */
+/** Workstation on a new folder: its pages beside *Work*, which is always there, and what a debug read answers a page's own GET, which carries no Origin. */
 async function started(settings: Record<string, unknown>, local: boolean) {
   const root = mkdtempSync(join(tmpdir(), "workstation-devtool-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
@@ -37,7 +37,8 @@ async function started(settings: Record<string, unknown>, local: boolean) {
   const state = await workstationApp(await openAppFolder({ app: "workstation", kit: workstation, workingRoot: root, principals: "single", write: () => {}, local }));
   cleanups.push(() => state.dispose().catch(() => {}));
   const fetcher = createInProcessFetch(state as never) as unknown as typeof fetch;
-  const pages = (await createClient({ userId: "you", baseUrl: "", fetcher }).view(viewRef("app-ui", "fills"), { slot: "workstation.pages" } as never)).value as { key: string; url?: string }[];
+  const listed = (await createClient({ userId: "you", baseUrl: "", fetcher }).view(viewRef("app-ui", "fills"), { slot: "workstation.pages" } as never)).value as { key: string; url?: string }[];
+  const pages = listed.filter(({ key }) => key !== "work");
   const read = (headers?: Record<string, string>) => fetcher("http://localhost/api/flows/debug/storage", { headers }).then((answer) => answer.status);
   return { pages, read };
 }

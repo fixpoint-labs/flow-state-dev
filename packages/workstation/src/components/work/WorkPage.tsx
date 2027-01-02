@@ -529,8 +529,8 @@ function Talk({ item, me }: { item: WorkItem; me: string }) {
       ) : (
         <div className="flex flex-col items-start gap-2">
           <p className="text-sm text-text-2">{!isOpenItem(item) ? "It's closed, so nobody is there to read a message." : item.holder === null ? "Nobody runs it, so nobody is there to read a message." : `${item.holder} runs it. Ask them, or take it over.`}</p>
-          {isOpenItem(item) && item.holder === null ? (
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("start", { type: item.type, key: item.key })}>
+          {isOpenItem(item) && item.holder === null && !item.blocked && (item.forUser ?? me) === me ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("press", { type: item.type, key: item.key, press: "start" })}>
               Start it
             </Button>
           ) : null}
