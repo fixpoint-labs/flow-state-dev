@@ -487,6 +487,7 @@ describe("budget-keeper plugin", () => {
     expect(built).toEqual(committed);
     expect(files).toContain("icon.svg");
     expect(files).not.toContain("screenshot.png");
+    expect(files).toContain("workforce/teams/budget-keeper/workers/books/WORKER.md");
   });
 
   it("adds one page that builds, with a tab that counts", async () => {

@@ -361,14 +361,14 @@ function spendOf(usage, prices2) {
   const bare = usage.map((one) => {
     const sources = one.bySource.map((source) => {
       const tokens3 = { input: source.inputTokens, output: source.outputTokens };
-      const priced = source.kind === "model" ? prices2(source.source) : null;
+      const priced2 = source.kind === "model" ? prices2(source.source) : null;
       return {
         ...tokens3,
         id: source.source,
         kind: source.kind,
         billing: source.billing,
         provider: source.provider ?? null,
-        usd: source.costUsd ?? (priced === null ? null : costAt(priced.price, tokens3)),
+        usd: source.costUsd ?? (priced2 === null ? null : costAt(priced2.price, tokens3)),
         runs: source.runs,
         unreported: source.unreported,
         silent: source.runs > 0 && source.unreported === source.runs
@@ -395,6 +395,48 @@ function spendOf(usage, prices2) {
     inPlan: without(true)
   };
 }
+var TOOL_OF = { "claude-code": "anthropic", codex: "openai" };
+var providerOf = ({ id: id2, kind, provider }) => {
+  if (kind === "harness") return TOOL_OF[id2] ?? id2;
+  const [maker, name] = plainId(id2).split("/");
+  return name === void 0 || maker === "intent" ? gatewayOf({ kind, provider }) === "own" ? provider : null : maker;
+};
+var GATEWAYS = ["openrouter", "vercel"];
+var gatewayOf = ({ kind, provider }) => kind === "harness" ? "tools" : provider === null ? null : GATEWAYS.find((one) => one === provider) ?? "own";
+var gatewayName = (id2) => id2 === "own" ? "Your own keys" : id2 === "tools" ? "Coding tools" : providerName(id2);
+var PROVIDERS = {
+  openai: "OpenAI",
+  vercel: "Vercel AI Gateway",
+  openrouter: "OpenRouter",
+  deepseek: "DeepSeek",
+  zai: "Z.ai",
+  "z-ai": "Z.ai",
+  minimax: "MiniMax",
+  moonshotai: "Moonshot AI",
+  xai: "xAI",
+  "x-ai": "xAI",
+  spacexai: "SpaceXAI",
+  nvidia: "NVIDIA",
+  stepfun: "StepFun"
+};
+var providerName = (id2) => id2 === null ? "Not recorded" : PROVIDERS[id2] ?? id2.split(/[-_]/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+var toolName = (id2) => id2.split(/[-_]/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+var sourceName = (source) => source.kind === "harness" ? toolName(source.id) : modelName(source.id);
+function partsOf(spend, of) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const source of spend.costs.flatMap((cost) => cost.sources)) groups.set(of(source), [...groups.get(of(source)) ?? [], source]);
+  const bare = [...groups].map(([of2, sources]) => ({
+    of: of2,
+    sources,
+    input: sources.reduce((sum, one) => sum + one.input, 0),
+    output: sources.reduce((sum, one) => sum + one.output, 0),
+    usd: sumOf(sources.map((one) => one.usd)),
+    partial: sources.some(isPartial)
+  }));
+  return withShares(bare, spend);
+}
+var byProvider = (spend) => partsOf(spend, providerOf);
+var byGateway = (spend) => partsOf(spend, gatewayOf);
 var isPartial = (source) => source.billing !== "subscription" && (source.usd === null || source.unreported > 0);
 function withShares(bare, { usd, tokens: tokens2 }) {
   const shareOf = (one) => usd !== null && usd > 0 ? one.usd === null ? null : one.usd / usd : tokens2 === 0 ? null : tokensOf(one) / tokens2;
@@ -433,8 +475,8 @@ function withTries(records, spent, known) {
   }
   return out;
 }
-function usageOver(days2, period, at, here, served = false) {
-  const { from, to } = spanOf(period, at);
+var usageOver = (days2, period, at, here, served = false) => usageIn(days2, spanOf(period, at), here, served);
+function usageIn(days2, { from, to }, here, served = false) {
   const all = /* @__PURE__ */ new Map();
   for (const { day, worker, bySource } of days2) {
     if (Date.parse(day) < from || Date.parse(day) >= to) continue;
@@ -456,10 +498,39 @@ function usageOver(days2, period, at, here, served = false) {
   }
   return [...all].map(([worker, sources]) => ({ worker, gone: worker !== TRIES && worker !== ELSEWHERE && !here(worker), bySource: [...sources.values()] }));
 }
+var percent = (share) => said(Math.round(share * 100), share);
 function said(whole, share) {
   if (whole === 0 && share > 0) return "under 1%";
   if (whole === 100 && share < 1) return "over 99%";
   return `${whole}%`;
+}
+function money(usd) {
+  if (usd === 0) return "$0";
+  if (usd < 1e-4) return "under 0.01\xA2";
+  if (usd < 0.01) return `${Number((usd * 100).toPrecision(usd < 1e-3 ? 1 : 2))}\xA2`;
+  return usd >= 1e3 ? `$${Math.round(usd).toLocaleString("en-US")}` : `$${usd.toFixed(Number.isInteger(usd) ? 0 : 2)}`;
+}
+function tokenCount(tokens2) {
+  const short = (n) => n.toFixed(1).replace(/\.0$/, "");
+  if (tokens2 >= 999950) return `${short(tokens2 / 1e6)}M`;
+  if (tokens2 >= 1e3) return `${short(tokens2 / 1e3)}K`;
+  return String(tokens2);
+}
+function headline(spend, nameOf) {
+  const [top, second, third] = spend.costs;
+  if (top === void 0 || top.share === null) return "Nothing spent yet";
+  const what = spend.usd === null || spend.usd === 0 ? "tokens" : spend.unpriced.length + spend.inPlan.length > 0 ? "priced spend" : "spend";
+  if (second === void 0 || top.share === 1) return `${nameOf(top.worker)} is all of your ${what}`;
+  if (second.share === top.share) {
+    if (third !== void 0 && third.share === top.share) return `Your teammates share your ${what} evenly`;
+    return `${nameOf(top.worker)} and ${nameOf(second.worker)} are ${percent(top.share)} each of your ${what}`;
+  }
+  return `${nameOf(top.worker)} ${what === "tokens" ? "uses" : "costs"} ${top.part} of your ${what}`;
+}
+function monthEnd(usd, at) {
+  const now = new Date(at);
+  const [first, next] = [0, 1].map((ahead) => Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + ahead, 1));
+  return at - first < 3 * 864e5 ? null : usd * (next - first) / (at - first);
 }
 function overUnseen(now, usd, at) {
   return now.budget !== null && usd !== null && usd > now.budget && now.told !== monthOf(at);
@@ -665,8 +736,9 @@ async function fetchPrices(at) {
 }
 
 // ../../plugins/budget-keeper/kit/store.ts
-import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
+import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
+import { WORKER_USAGE_RESOURCE, workerUsageCollection } from "@flow-state-dev/workforce";
 import { z as z3 } from "zod";
 var id = z3.string().min(1).max(200);
 var price = z3.tuple([z3.number(), z3.number()]);
@@ -723,12 +795,10 @@ var catalogResources = {
   budgetKeeperCatalog: defineResource({ ref: "budget-keeper/catalog", ...scope, stateSchema: z3.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } })
 };
 var usageRecord = z3.object({ worker: z3.string().default(""), day: z3.string().default(""), sources: z3.array(z3.unknown()).default([]) });
-var usageResources = {
-  "worker-usage": defineResourceCollection({ pattern: "worker-usage/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: usageRecord, llmWritable: false })
-};
+var usageResources = { [WORKER_USAGE_RESOURCE]: workerUsageCollection };
 var DAY2 = 864e5;
 async function readDays(ctx, days2, at) {
-  const records = ctx.resources["worker-usage"];
+  const records = ctx.resources[WORKER_USAGE_RESOURCE];
   const found = await Promise.all(Array.from({ length: days2 }, (_, back) => records.list(`${dayOf(at - back * DAY2)}/`)));
   const all = found.flat().map(({ state }) => {
     const { worker, day, sources } = usageRecord.parse(state ?? {});
@@ -912,14 +982,138 @@ var createFlow = () => defineFlow({
   views: { show, prices, catalog, days, waiting }
 })({ id: "budget-keeper" });
 
+// ../../plugins/budget-keeper/kit/teammate.ts
+import { handler as handler2 } from "@flow-state-dev/core";
+import { taskInputSchema, workerConfigSchema, workerFlow, workerMessagesResources, workerTaskEntry } from "@flow-state-dev/workforce";
+import { z as z5 } from "zod";
+
+// ../../plugins/budget-keeper/kit/told.ts
+var DAY3 = 864e5;
+var MOST_DAYS = 92;
+var MOST = { list: 5500, name: 80 };
+var MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+var MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+function spanMeant(question, now) {
+  const text = question.toLowerCase();
+  const today = Date.parse(dayOf(now));
+  const [year, month] = [new Date(now).getUTCFullYear(), new Date(now).getUTCMonth()];
+  const monthOf2 = (name, of, at) => ({ name, from: Date.UTC(of, at, 1), to: Date.UTC(of, at + 1, 1) });
+  const dates = [...text.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)].map(([day]) => Date.parse(day)).filter((at) => !Number.isNaN(at));
+  if (dates.length > 0) {
+    const [first, last] = [Math.min(...dates), Math.max(...dates)];
+    return { name: first === last ? "That day" : "Those days", from: Math.max(first, last - (MOST_DAYS - 1) * DAY3), to: last + DAY3 };
+  }
+  const named = new RegExp(`\\b(?:in|for|during|of) ${MONTH}\\b(?! \\d{1,2}\\b)(?:,? (\\d{4})\\b)?|\\b${MONTH},? (\\d{4})\\b`).exec(text);
+  if (named !== null) {
+    const at = MONTHS.findIndex((one) => one.startsWith((named[1] ?? named[3]).slice(0, 3)));
+    const said2 = named[2] ?? named[4];
+    return monthOf2("That month", said2 === void 0 ? at > month ? year - 1 : year : Number(said2), at);
+  }
+  if (/\byesterday\b/.test(text)) return { name: "Yesterday", from: today - DAY3, to: today };
+  if (/\btoday\b|\b24 hours\b/.test(text)) return { name: "Today so far", from: today, to: today + DAY3 };
+  if (/\bweek\b|\b(?:7|seven) days\b/.test(text)) return { name: "The last 7 days", from: today - 6 * DAY3, to: today + DAY3 };
+  if (/\b(?:last|previous) month\b/.test(text)) return monthOf2("Last month", year, month - 1);
+  return { name: "This month so far", from: today - (daysThisMonth(now) - 1) * DAY3, to: today + DAY3 };
+}
+var dateOf = (at) => new Date(at).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+var flat = (name) => name.replace(/[\p{C}\s]+/gu, " ").trim().slice(0, MOST.name);
+var ONLY_READS = "Costs are Workstation's recorded tokens at list prices, so the bill can differ. This only reads the record. The user sets a budget, types a price, compares models and switches a teammate on the Budget Keeper page, which also has what each task cost.";
+function spendInWords({ days: days2, span, now, prices: prices2, pricesOn, budget, nameOf }) {
+  const here = (worker) => nameOf(worker) !== void 0;
+  const spend = spendOf(usageIn(days2, span, here), prices2);
+  const served = spendOf(usageIn(days2, span, here, true), prices2);
+  const current = span.from === Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1) && span.to > now;
+  const last = Math.min(span.to, Math.max(now, span.from + 1)) - 1;
+  const dates = dayOf(span.from) === dayOf(last) ? dateOf(span.from) : `${dateOf(span.from)} to ${dateOf(last)}`;
+  const title = `${span.name} (${dates}, in UTC days)`;
+  if (spend.costs.length === 0) return `${title}: Workstation has no usage on record. ${ONLY_READS}`;
+  const called = (worker) => worker === TRIES ? "Comparing models" : worker === ELSEWHERE ? "Everything else (other plugins and the app's own small jobs)" : flat(nameOf(worker) ?? worker);
+  const lines = spend.costs.map((cost) => `- ${called(cost.worker)}${cost.gone ? " (no longer on the team)" : ""}: ${amount2(cost)}. ${cost.sources.map((source) => `${flat(sourceName(source))} ${priced(source)}`).join(", ")}.`);
+  let size = 0;
+  const fit = lines.filter((line2) => (size += line2.length + 1) <= MOST.list);
+  const partial = spend.costs.some((cost) => cost.partial);
+  return [
+    `${title}: ${spend.usd === null ? `${tokenCount(spend.tokens)} tokens, with no known price` : `${partial ? "at least" : "about"} ${money(spend.usd)} on models, ${tokenCount(spend.tokens)} tokens`}. ${headline(spend, called)}.${current ? budgetLine(spend, budget, now) : ""}`,
+    [...fit, ...fit.length === lines.length ? [] : [`${lines.length - fit.length} more didn't fit. They are on the Budget Keeper page.`]].join("\n"),
+    `${partsLine("By who makes the model", byProvider(served), providerName)}
+${partsLine("By what the calls went through", byGateway(served), gatewayName)}`,
+    `${uncounted(spend)}List prices are from ${pricesOn}. ${ONLY_READS}`
+  ].join("\n\n");
+}
+var amount2 = (one) => `${one.usd === null ? "" : `${money(one.usd)}${one.partial ? " or more" : ""}, `}${one.part === "" ? "" : `${one.part}, `}${tokenCount(tokensOf(one))} tokens${one.usd === null ? " with no known price" : ""}`;
+var priced = (source) => source.usd === null ? source.billing === "subscription" ? "on the user's subscription" : `${tokenCount(tokensOf(source))} tokens, no known price` : money(source.usd);
+var partsLine = (what, parts, nameOf) => `${what}: ${parts.map((one) => `${nameOf(one.of)} ${one.usd === null ? `${tokenCount(tokensOf(one))} tokens` : money(one.usd)}`).join(", ")}.`;
+function budgetLine({ usd }, budget, now) {
+  if (budget === null) return " The user has set no monthly budget.";
+  const spent = usd ?? 0;
+  const stands = spent > budget ? `is passed by ${money(spent - budget)}` : `has ${money(budget - spent)} left`;
+  const end = monthEnd(spent, now);
+  return ` The monthly budget of ${money(budget)} ${stands}. It only warns, and stops nobody.${end === null ? "" : ` At this pace the month comes to about ${money(end < 10 ? end : Math.round(end))}.`}`;
+}
+function uncounted({ unpriced, inPlan }) {
+  const said2 = (ids) => ids.map((id2) => flat(id2.includes("/") ? modelName(id2) : toolName(id2))).join(", ");
+  return `${unpriced.length === 0 ? "" : `Not in the total, since no price is known: ${said2(unpriced)}. `}${inPlan.length === 0 ? "" : `Not in the total, since it runs on a subscription: ${said2(inPlan)}. `}`;
+}
+
+// ../../plugins/budget-keeper/kit/teammate.ts
+var DAY4 = 864e5;
+var line = z5.object({ message: z5.string() });
+var BOOKS = "budget-keeper-books";
+var teammate = workerFlow((installation) => {
+  const resources2 = { ...installation.resources, ...resources, ...priceResources };
+  const answer = async (ctx, question) => {
+    const now = Date.now();
+    const span = spanMeant(question, now);
+    const team = new Map((await installation.roster(ctx)).map((one) => [one.id, one.name ?? one.id]));
+    const { own, budget } = readShown(ctx);
+    const list = readList(ctx) ?? LISTED;
+    const days2 = await readDays(ctx, (span.to - span.from) / DAY4, span.to - DAY4);
+    const said2 = spendInWords({ days: days2, span, now, prices: pricesOf(own, list), pricesOn: list.on, budget, nameOf: (worker) => team.get(worker) });
+    ctx.emit.message(said2);
+    return said2;
+  };
+  return {
+    kind: BOOKS,
+    configSchema: workerConfigSchema().extend({ icon: z5.string().optional(), color: z5.string().optional() }),
+    session: installation.session(),
+    resources: resources2,
+    actions: {
+      respond: {
+        inputSchema: line.passthrough(),
+        block: handler2({ name: "answerAboutSpend", inputSchema: line, outputSchema: z5.string(), resources: resources2, execute: ({ message }, ctx) => answer(ctx, message) }),
+        userMessage: (sent) => sent.message
+      }
+    },
+    onTaskReceived: workerTaskEntry({
+      name: BOOKS,
+      block: handler2({ name: "takeQuestion", inputSchema: z5.object({ goal: z5.string() }), outputSchema: z5.string(), resources: resources2, execute: ({ goal }, ctx) => answer(ctx, goal) }),
+      inputSchema: taskInputSchema(z5.object({}))
+    }),
+    /** The question is read from the message log, because what a turn is handed has words for a model around it, which could name a day. */
+    onMessageReceived: handler2({
+      name: "hearQuestion",
+      inputSchema: line,
+      outputSchema: z5.string(),
+      resources: { ...resources2, ...workerMessagesResources },
+      execute: async (_input, ctx) => {
+        const id2 = ctx.request.state.workforceReceivedMessageId;
+        const row = await ctx.resources.workforceMessages.getOptional(id2);
+        return answer(ctx, row?.state.text ?? "");
+      }
+    })
+  };
+});
+
 // ../../plugins/budget-keeper/kit/index.ts
 var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
+var WORKFORCE = { kitName: "workforce", slots: { workerFlows: "workforce.workerFlows" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "budget-keeper",
-  requires: [WORKSTATION],
+  requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
-    [WORKSTATION.slots.pages]: { "budget-keeper": { title: "Budget Keeper", icon: "wallet", waiting: "budget-keeper/waiting", entry: ui("main-page.tsx") } }
+    [WORKSTATION.slots.pages]: { "budget-keeper": { title: "Budget Keeper", icon: "wallet", waiting: "budget-keeper/waiting", entry: ui("main-page.tsx") } },
+    [WORKFORCE.slots.workerFlows]: { [BOOKS]: teammate }
   }),
   install: () => ({ flows: [createFlow()] })
 });

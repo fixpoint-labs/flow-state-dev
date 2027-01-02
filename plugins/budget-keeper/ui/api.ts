@@ -185,7 +185,8 @@ export function useBooks(): { readonly books: Books | undefined; readonly answer
   const today = dayOf(Date.now());
   const books = useMemo((): Books | undefined => {
     if (shown === undefined || roster.value === undefined || context.value === undefined || daily.value === undefined || inbox.value === undefined) return undefined;
-    const team = roster.value.map(({ id, name, settings }): Teammate => ({
+    // Budget Keeper's own teammate runs on no model, so there is nothing to give it.
+    const team = roster.value.filter(({ id }) => id !== "budget-keeper.books").map(({ id, name, settings }): Teammate => ({
       id,
       name: name ?? formerly(id).name,
       model: text(settings.model),

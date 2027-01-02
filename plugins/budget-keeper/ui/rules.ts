@@ -312,6 +312,13 @@ const PROVIDERS: Readonly<Record<string, string>> = {
 export const providerName = (id: string | null): string =>
   id === null ? "Not recorded" : (PROVIDERS[id] ?? id.split(/[-_]/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" "));
 
+export const toolName = (id: string) =>
+  id
+    .split(/[-_]/)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+export const sourceName = (source: Pick<SourceCost, "id" | "kind">) => (source.kind === "harness" ? toolName(source.id) : modelName(source.id));
+
 /** A part of a spend: what one provider's models took, or what went through one gateway. */
 export interface Part<K> extends Tokens {
   readonly of: K;
@@ -401,8 +408,9 @@ export function withTries(records: readonly DayUsage[], spent: Kept["spent"], kn
   return out;
 }
 /** What each used over `period`, its days added up: by model and tool, and with `served` also by who served them. */
-export function usageOver(days: readonly DayUsage[], period: Period, at: number, here: (worker: string) => boolean, served = false): readonly Usage[] {
-  const { from, to } = spanOf(period, at);
+export const usageOver = (days: readonly DayUsage[], period: Period, at: number, here: (worker: string) => boolean, served = false): readonly Usage[] => usageIn(days, spanOf(period, at), here, served);
+/** The same over any whole UTC days. */
+export function usageIn(days: readonly DayUsage[], { from, to }: { readonly from: number; readonly to: number }, here: (worker: string) => boolean, served = false): readonly Usage[] {
   const all = new Map<string, Map<string, Source>>();
   for (const { day, worker, bySource } of days) {
     if (Date.parse(day) < from || Date.parse(day) >= to) continue;

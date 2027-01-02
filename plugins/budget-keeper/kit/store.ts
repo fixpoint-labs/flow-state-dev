@@ -1,7 +1,8 @@
 /** What Budget Keeper keeps: one record per user, and the lists last fetched (prices, and what models can do), apart because they are long and rarely change. */
-import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
+import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
+import { WORKER_USAGE_RESOURCE, workerUsageCollection } from "@flow-state-dev/workforce";
 import { z } from "zod";
 import type { Catalog } from "../ui/fit";
 import { cutOff, type DayUsage, dayOf, EMPTY, type Kept, type PriceList, Refused, type Shown, shown, type Source, withTries } from "../ui/rules";
@@ -71,19 +72,12 @@ export const catalogResources = {
 } as const;
 
 const usageRecord = z.object({ worker: z.string().default(""), day: z.string().default(""), sources: z.array(z.unknown()).default([]) });
-/**
- * Workforce's own usage records, one for each teammate and UTC day and one a day for what none of them did, only ever read here. Its `workerUsage`
- * view answers one sum for a period and a view can't read another view, while a task's cost needs the days
- * apart and the count on the tab needs the month's total. This is `workerUsageCollection` of
- * `@flow-state-dev/workforce`, spelled out because a plugin's server code can't import that package.
- */
-export const usageResources = {
-  "worker-usage": defineResourceCollection({ pattern: "worker-usage/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: usageRecord, llmWritable: false }),
-} as const;
+/** Workforce's own usage records, one for each teammate and UTC day and one a day for what none of them did, only ever read here: a task's cost needs the days apart, and its `workerUsage` view answers one sum. */
+export const usageResources = { [WORKER_USAGE_RESOURCE]: workerUsageCollection } as const;
 const DAY = 86_400_000;
 /** What each teammate used on each of the last `days` UTC days, today included, and what the tries and everything else did. */
 export async function readDays(ctx: BlockContext, days: number, at: number): Promise<readonly DayUsage[]> {
-  const records = (ctx.resources as unknown as Record<string, { list(prefix: string): Promise<{ readonly state: unknown }[]> }>)["worker-usage"]!;
+  const records = (ctx.resources as unknown as Record<string, { list(prefix: string): Promise<{ readonly state: unknown }[]> }>)[WORKER_USAGE_RESOURCE]!;
   const found = await Promise.all(Array.from({ length: days }, (_, back) => records.list(`${dayOf(at - back * DAY)}/`)));
   const all = found.flat().map(({ state }): DayUsage => {
     const { worker, day, sources } = usageRecord.parse(state ?? {});

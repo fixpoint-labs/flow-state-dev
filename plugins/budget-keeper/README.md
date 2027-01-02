@@ -28,6 +28,10 @@ The scores are others' tests, not Budget Keeper's. They come through [OpenRouter
 
 Workstation's server reads the list when you open **Models** and the last read is over a day old. The request carries nothing about you, your team or its work, and the screen shows the day it was read.
 
+## Ask from any conversation
+
+Ask Chief of Staff "What did we spend this month?" and it asks Budget Keeper, which isn't in your team list. It says what was spent, by whom, on which models and through which gateway, and how your budget stands. You can also ask about today, yesterday, the last 7 days, last month, a month by name, or days written as YYYY-MM-DD, up to 92 at a time. It only answers, from the same records as the page, and uses no model of its own. Setting a budget, comparing models and switching one stay on the page. What it says becomes part of the conversation, so the model that teammate runs on gets those numbers.
+
 ## Where the numbers come from
 
 - **Today** and **Yesterday** are UTC days, since that is how Workstation records usage. In California a day here begins at 4:00 PM, or 5:00 PM in summer. The screen says which hours of your own time each one covers.

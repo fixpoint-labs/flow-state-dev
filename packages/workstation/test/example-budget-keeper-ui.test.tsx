@@ -506,6 +506,9 @@ describe("budget-keeper models", () => {
     expect(await screen.findByText(/^Nobody would plainly gain from a swap at coding/, {}, later)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^GPT 6 Sol/ }));
     expect(screen.getByText(/^About openai\/gpt-6-sol\./).textContent).toContain("OpenRouter's description.");
+    // Budget Keeper's own teammate runs on no model, so it is offered none.
+    expect(screen.getByRole("option", { name: "Writer" })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "Budget Keeper" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Compare GPT 6 Sol for/ }));
     expect(((await screen.findByLabelText("Instead")) as HTMLSelectElement).selectedOptions[0]!.textContent).toBe("GPT 6 Sol");
   });

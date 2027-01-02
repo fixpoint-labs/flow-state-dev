@@ -2,7 +2,7 @@
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Button, Problem, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import type { Books, Task, Trying } from "./api";
-import { amountOf, byGateway, byProvider, cheaperFor, type Cheaper, comparable, type Cost, csvOf, ELSEWHERE, gatewayName, gatewayOf, headline, heldBack, heldUp, inForce, longNote, modelName, money, monthEnd, monthOf, namedCosts, overUnseen, type Part, percent, type Period, pickedSide, providerName, providerOf, sameModel, type ShownTry, type SourceCost, spanOf, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, unusedGateways, whyNot } from "./rules";
+import { amountOf, byGateway, byProvider, cheaperFor, type Cheaper, comparable, type Cost, csvOf, ELSEWHERE, gatewayName, gatewayOf, headline, heldBack, heldUp, inForce, longNote, modelName, money, monthEnd, monthOf, namedCosts, overUnseen, type Part, percent, type Period, pickedSide, providerName, providerOf, sameModel, type ShownTry, type SourceCost, sourceName, spanOf, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, toolName, TRIES, unusedGateways, whyNot } from "./rules";
 
 /** Each period: its tab, how a total for it reads, how a saving does, and nothing in it. */
 const PERIODS: Readonly<Record<Period, { readonly label: string; readonly total: string; readonly saved: string; readonly none: string }>> = {
@@ -23,13 +23,6 @@ function hoursOf(period: Period, at: number): string | null {
   return `${period === "today" ? `Since ${clock(from)}` : `From ${clock(from)} to ${clock(to)}`}, your time. Workstation counts days in UTC.`;
 }
 const SHOWN_TASKS = 5;
-
-export const toolName = (id: string) =>
-  id
-    .split(/[-_]/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
-const sourceName = (source: Pick<SourceCost, "id" | "kind">) => (source.kind === "harness" ? toolName(source.id) : modelName(source.id));
 
 export function Overview({ books, openTask, onTry, onSample, back }: { books: Books; openTask?: WorkstationLinks["openTask"]; onTry: (trying: Trying) => void; onSample?: () => void; back: boolean }) {
   const { shown, prices, usage } = books;
