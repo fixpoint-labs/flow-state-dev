@@ -4,7 +4,7 @@ import { mcpSignInStandIn } from "./mcp-stand-in";
 type Json = Record<string, any>;
 const ORIGIN = "https://mcp.vercel.com";
 export const TEAM = { id: "team_acme", slug: "acme", name: "Acme" };
-export const ME = "vercel:user:u_ada";
+const ME = "vercel:user:u_ada";
 export const MINE = `${ME}+workstation`;
 /** Another agent of the same Vercel account, and somebody else's. */
 export const CODEX = `${ME}+codex`;
