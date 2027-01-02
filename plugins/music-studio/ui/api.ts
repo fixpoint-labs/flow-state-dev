@@ -165,7 +165,8 @@ export function useSong(id: string): { readonly held: Held | undefined; readonly
       if (chat === null) return;
       const stop = async () => {
         await workforce.stopTurns(chat);
-        for (const turn of await client.sessions.requests(chat, { status: "suspended" })) await workforce.stopRun(chat, turn.id);
+        const open = await client.sessions.requests(chat, { status: "suspended" });
+        await Promise.allSettled(open.map((turn) => workforce.stopRun(chat, turn.id)));
       };
       await stop().catch(() => undefined);
     },
