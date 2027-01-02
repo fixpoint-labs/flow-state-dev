@@ -59,8 +59,10 @@ export const SESSION_QUESTION_DESCRIPTION =
   "Put a quick question to another worker on your team and wait for its answer in this turn. The question goes on the " +
   "message board you share with that worker, and its answer comes back as this tool's result " +
   '({ status: "answered", answer }). The worker answers in one turn that can\'t file tasks, delegate or put questions to ' +
-  "anyone. Anything that takes a teammate's work (finding a fact, a lookup, research, a draft) is a task: file it with " +
-  'createTask, and its result reaches you when it ends. If no answer comes by the deadline you get { status: "no_answer" }, ' +
+  "anyone, and changes nothing in a connected service. Anything that takes a delegate's work (finding a fact, a lookup, " +
+  "research, a draft) is a task: file it with createTask, and its result reaches you when it ends. A worker that isn't your " +
+  "delegate takes no task from you: ask it here for what it holds or can look up and you can't, such as an issue, a page or a " +
+  'stored note. If no answer comes by the deadline you get { status: "no_answer" }, ' +
   "and a later answer waits on your board with that worker. One question at a time per turn. A question only the user " +
   "can answer goes to askUser.";
 
