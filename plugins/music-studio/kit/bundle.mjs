@@ -51,6 +51,10 @@ var lineOf = (song) => ({
   shape: song.plan === null ? [] : song.plan.sections.map((section) => [secondsOf(song.plan, section), section.energy]),
   play: song.best ?? song.takes.filter((take) => take.state === "ready").at(-1)?.id ?? null
 });
+var whole = async (line2, read) => {
+  const song = line2.shape === void 0 ? await read(line2.id) : void 0;
+  return song === void 0 ? line2 : lineOf(song);
+};
 var line = (text2, most) => text2.replace(/\s+/g, " ").trim().slice(0, most).trim();
 var secondsOf = (plan, section) => section.bars * plan.beats * 60 / plan.tempo;
 var lengthOf = (plan, part = null) => plan.sections.reduce((sum, section) => part === null || section.id === part ? sum + secondsOf(plan, section) : sum, 0);
@@ -819,14 +823,10 @@ var sample = handler({
     return { one: await makeSketch(ctx, song.id) };
   })
 });
-var whole = async (ctx, line2) => {
-  const song = line2.shape === void 0 ? await readOne(ctx, line2.id) : void 0;
-  return song === void 0 ? line2 : lineOf(song);
-};
 var list2 = defineView({
   scope: "user",
   description: "Every song, in a line each.",
-  block: handler({ name: "list", inputSchema: z3.object({}), outputSchema: listSchema, resources, execute: async (_input, ctx) => ({ songs: await Promise.all(readList(ctx).map((line2) => whole(ctx, line2))) }) })
+  block: handler({ name: "list", inputSchema: z3.object({}), outputSchema: listSchema, resources, execute: async (_input, ctx) => ({ songs: await Promise.all(readList(ctx).map((line2) => whole(line2, (id2) => readOne(ctx, id2)))) }) })
 });
 var one = defineView({
   scope: "user",

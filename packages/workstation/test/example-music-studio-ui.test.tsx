@@ -3,6 +3,7 @@ import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ComponentType, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
 import { FlowProvider } from "@flow-state-dev/react";
 import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say, scriptedModel } from "./example-plugin-host";
 
@@ -97,6 +98,26 @@ describe("music-studio screens", () => {
     // Nothing to play yet.
     expect(screen.queryByRole("button", { name: /^Play / })).toBeNull();
   }, 20_000);
+
+  it("says which song Producer asks about, and leaves no question behind when the song goes", async () => {
+    const { resolver } = scriptedModel([callTool("askUser", { questions: [{ kind: "question", prompt: "Who is it for?" }] })]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    await open(app);
+    fireEvent.change(await screen.findByLabelText("What do you want to hear?"), { target: { value: "A birthday song" } });
+    fireEvent.click(await button("Plan it with Producer"));
+    expect(await screen.findByText("Who is it for?", {}, { timeout: 10_000 })).toBeTruthy();
+    fireEvent.click(await button("‹ All songs"));
+    expect(await screen.findByText("Producer asks you", {}, { timeout: 5_000 })).toBeTruthy();
+
+    const waits = async () => ((await app.client().view(viewRef("workforce-roster", "inbox"))).value as { items: unknown[] }).items.length;
+    expect(await waits()).toBe(1);
+    fireEvent.click(await button(/^A birthday song.*No plan yet/));
+    fireEvent.click(await button("Delete song"));
+    fireEvent.click(await button("Delete it and its takes?"));
+    expect(await button("Show me a sample")).toBeTruthy();
+    // The tab would count it for good otherwise: Producer is on no list, so nothing else opens that conversation.
+    await waitFor(async () => expect(await waits()).toBe(0), { timeout: 5_000 });
+  }, 30_000);
 
   it("offers only what can be made, and says why not", async () => {
     await open(await openPlugin(SLUG));

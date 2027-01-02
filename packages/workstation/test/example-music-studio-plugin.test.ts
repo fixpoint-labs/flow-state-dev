@@ -6,7 +6,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { compositionPlan, lastsOf, lyriaPrompt } from "../../../plugins/music-studio/kit/makers";
 import { SAMPLE } from "../../../plugins/music-studio/kit/sample";
 import { sketch } from "../../../plugins/music-studio/kit/sketch";
-import { apply, BLANK, checked, lengthOf, type Plan, lineOf, priceOf, readChord, readKey, sameMoment, type Song, soundsIn, soundsSame } from "../../../plugins/music-studio/ui/rules";
+import { apply, BLANK, checked, lengthOf, type Plan, lineOf, priceOf, readChord, readKey, sameMoment, type Song, soundsIn, soundsSame, whole } from "../../../plugins/music-studio/ui/rules";
 import { sungIn } from "../../../plugins/music-studio/ui/sung";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -97,6 +97,20 @@ describe("music-studio plugin", () => {
     expect(lineOf(song).play).toBe("t2");
     expect(lineOf({ ...song, best: "t1" }).play).toBe("t1");
     expect(lineOf({ ...song, plan: null, takes: [] })).toMatchObject({ shape: [], play: null });
+  });
+
+  it("draws and plays a song stored by 1.0.0, whose line says neither, and reads no other song for it", async () => {
+    const me = userOf(await openPlugin(SLUG));
+    const made = await planned(me);
+    const song = (await me.run("make", { id: made.id, model: "sketch", price: 0 })).one!;
+    const { shape, play, ...old } = lineOf(song);
+    const read: string[] = [];
+    const from = async (id: string) => (read.push(id), id === song.id ? song : undefined);
+    expect(await whole(old, from)).toMatchObject({ shape, play: song.takes[0]!.id });
+    expect(await whole({ ...old, shape, play }, from)).toMatchObject({ shape, play });
+    // Its song went meanwhile.
+    expect(await whole({ ...old, id: "gone" }, from)).toEqual({ ...old, id: "gone" });
+    expect(read).toEqual([song.id, "gone"]);
   });
 
   it("has whole songs and single sections made, keeps what came and what it cost, per user and over a restart", async () => {
