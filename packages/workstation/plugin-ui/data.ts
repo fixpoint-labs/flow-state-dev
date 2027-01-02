@@ -1,7 +1,6 @@
 /** How a plugin's screen reads and writes: its flow's views and actions, the team, and a message to a teammate, all through the page's one client. */
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
-import { viewRef, type Client } from "@flow-state-dev/client";
-import { saysNothing } from "@flow-state-dev/client/internal";
+import { saysNothing, viewRef, type Client } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useClient, useView } from "@flow-state-dev/react";
 import { createWorkforceClient, rosterView } from "@flow-state-dev/workforce/browser";

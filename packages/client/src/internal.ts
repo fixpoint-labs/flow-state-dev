@@ -8,7 +8,6 @@
  * @internal
  */
 export { backoffDelay } from "./internal/backoff";
-export { saysNothing } from "./internal/kept";
 export { followSession, type FollowSessionOptions, type SessionFollow } from "./session-client/follow-session";
 export { mayReplaceItem, readSessionHistory, type ReadSessionHistoryOptions } from "./session-client/session-history";
 export { liveRead } from "./live/live-read";

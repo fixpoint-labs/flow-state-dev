@@ -50,6 +50,7 @@ export {
   type ViewResult,
   type ViewValueOf
 } from "./view/view";
+export { saysNothing } from "./internal/kept";
 // The wire topics `subscribe` takes, and the notice `onChange` gets.
 export { topic } from "@flow-state-dev/contracts";
 export type { ChangeKind, PushCapability, TopicOptions, WireNotice, WireTopic } from "@flow-state-dev/contracts";
