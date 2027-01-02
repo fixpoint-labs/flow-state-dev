@@ -160,6 +160,12 @@ export const ENTRIES = [
     retires: [],
   },
   {
+    term: "Mention",
+    means: "What a user names after an `@` in a message: a teammate, by words alone, or one of a plugin's items, whose text goes with the message as a file. A plugin offers its items with a fill of Workstation's `mentions` slot.",
+    decision: "FIX-3580",
+    retires: [],
+  },
+  {
     term: "Status",
     means: "A lifecycle enum (`WorktreeStatus`), with no `…Type` suffix.",
     decision: "Owner, 2026-11-06",

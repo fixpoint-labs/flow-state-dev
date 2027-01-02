@@ -55,7 +55,9 @@ type ResourceConfig = {
 
 Marks a resource or a collection as one that users may be offered, such as notes or documents. Default `false`: it is internal, such as memory, an index or a log, so a forgotten mark hides something and never shows it. It grants nothing. `client` decides what a screen can read, `llmReadable` and the flow's `resourceVisibility` what a model can, and `secret` what never leaves the server.
 
-`GET /debug/resources` reports it for each stored resource. Where flows share one stored resource, it is `true` only when every one that the caller may use marks it. A flow that refuses the caller isn't counted, here or in `declaredBy`, because the list says nothing about such a flow.
+An app that offers items checks the mark itself. Workstation's `mentions` slot names the views that find and read a plugin's items, and a view can read every resource of its flow, so its start refuses a fill whose flow holds a resource without the mark.
+
+`GET /debug/resources` reports it for each stored resource, and a session's debug manifest for each of its own, which the DevTool marks *internal* without it. Where flows share one stored resource, it is `true` only when every one that the caller may use marks it. A flow that refuses the caller isn't counted, here or in `declaredBy`, because the list says nothing about such a flow.
 
 ### `flowIsolation`
 

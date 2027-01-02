@@ -161,6 +161,13 @@ const split = useSplit("notes");
   chat up from a button on the page. Put it straight into the `Screen`, which it fills.
   An element of yours around that `Screen` needs `height: 100%`.
 
+## Use an item in a conversation
+
+On the page of one item the plugin offers to `mentions` (plugin-kit), put
+`<UseInConversation mention="notes" item={note.id} title={note.title} />`, `mention` being the fill's key.
+The user picks a recent conversation or a teammate, and it opens with the item attached in the message box.
+Nothing is sent until they send it. Never build a picker of your own, or paste an item's text into a message.
+
 ## Lists in a panel tab
 
 A panel tab lists things the way *Tasks* lists tasks. Draw each one as Workstation's card:
