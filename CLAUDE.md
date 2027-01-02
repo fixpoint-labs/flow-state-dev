@@ -138,7 +138,7 @@ If you think a convention is harmful, surface it. Don't fork it silently.
 | `@flow-state-dev/mcp`               | MCP transport adapter                                                   |
 | `@flow-state-dev/scheduled`         | Schedule collections, resolver and schedule-index contract (the dispatch endpoint is the engine's) |
 | `@flow-state-dev/workstreams`       | The workstreams kit (private, not published): work that runs in milestones, as config of act and judge blocks (`defineWorkstream`), one flow that runs it to a judged done, `openWorkstream` by key, and the progress entry anyone in the org reads |
-| `@flow-state-dev/work-items`        | The work items kit: one shared record per piece of work, such as a pull request, that outlives the tasks working on it and closes only when its source says so (`defineWorkItemType`, `workItems`, `openWorkItem`) |
+| `@flow-state-dev/work-items`        | The work items kit: one shared record per piece of work, such as a pull request: its goal, how far it is, who has it and what it waits on, outliving the tasks that work on it (`defineWorkItemType`, `workItems`, `openWorkItem`, `workItemTools`) |
 | `@flow-state-dev/voice-openai`      | OpenAI voice transport                                                  |
 | `@flow-state-dev/claude-code`       | Claude Code integration — run a Claude Code agent in-process as a harness block (Agent SDK) |
 | `@flow-state-dev/codex`             | Codex integration — run OpenAI's Codex agent as a block through the Codex SDK, returning core's neutral harness handle |

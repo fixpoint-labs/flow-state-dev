@@ -425,6 +425,8 @@ export type PullRequestRecordedCallback = (pr: RecordedPullRequest) => void | Pr
 export interface FollowingRun {
   /** The task the run works, when it works one: its failure or cancel ends what the follower made. */
   readonly taskId?: string;
+  /** Add to that task's `metadata`, on its own board. Present with `taskId`. */
+  readonly patchMetadata?: (patch: Record<string, unknown>) => Promise<unknown>;
 }
 
 // FIX-2535 D2.

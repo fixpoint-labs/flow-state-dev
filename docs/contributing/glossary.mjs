@@ -841,21 +841,45 @@ export const ENTRIES = [
   {
     term: "Work item",
     means:
-      "The one shared record of a piece of work that lives somewhere else, such as a pull request. Anyone in the organization reads it, it outlives the tasks and sessions that work on it, and it closes only when its source says so. Not a task, which is work someone is asked to do, and not a stream item.",
-    decision: "FIX-3481 (epic FIX-3435)",
+      "The one shared record of a piece of work: what it's for, how far it is, who has it and what it waits on. Anyone in the organization reads it, and it outlives the tasks and sessions that work on it. One that follows a source outside, such as a pull request, closes only when its source says so; any other closes when a person or its type's check says it's done. Not a task, which is work someone is asked to do, and not a stream item.",
+    decision: "FIX-3481 (epic FIX-3435); it needn't live somewhere else, FIX-3535",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Goal",
+    means:
+      "What work is for. A task's goal is its whole brief, everything whoever takes it needs to know. A work item's goal is a sentence or two on what should be true at the end, written only by the person the item is for; anyone else, and any model, can only propose one. Not a goal check in `goals/`, which is an executable check of this repository's own.",
+    decision: "FIX-3535 (epic FIX-3435)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Holder",
+    means:
+      "The person whose run has a work item now. Starting an item, or taking it over, makes you its holder and raises its `starts` number, and only a run with that number writes its progress. Not a task's hold, which is what a task waits on.",
+    decision: "FIX-3535 (epic FIX-3435)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Orchestrator",
+    means:
+      "The run that takes one work item to its end for its holder. It may change its own item and the ones directly under it, and asks about any other. Not a coordinator, which is a worker that keeps a board of tasks.",
+    decision: "Epic FIX-3435; its limit, FIX-3535",
     published: false,
     retires: [],
   },
   {
     term: "Milestone",
-    means: "One step of a workstream, named for what it achieves: an `act` block that does its work and a `judge` block that says what came of it. A workstream's milestones run in key order. Not Linear's or GitHub's milestone.",
+    means: "One step of a work item or of a workstream, named for what it achieves: an `act` block that does its work and a `judge` block that says what came of it. They run in key order. Not Linear's or GitHub's milestone.",
     decision: "FIX-3309 (epic FIX-3307 ER-9): milestone, not phase (the owner, 2026-12-16)",
     published: false,
     retires: [],
   },
   {
     term: "Verdict",
-    means: "What a judge returns: a name the milestone's `verdicts` maps to where the workstream goes next (`next`, `done`, `end`, or another milestone), or the built-in `wait` and `ask`. `end` ends it not done. The same word as `goalSeekLoop`'s judge returns.",
+    means: "What a judge returns: a name the milestone's `verdicts` maps to where the work goes next (`next`, `done`, `end`, or another milestone), or the built-in `wait` and `ask`. `end` ends it not done. The same word as `goalSeekLoop`'s judge returns.",
     decision: "FIX-3309 (epic FIX-3307 ER-9); `end`, FIX-3315",
     published: false,
     retires: [],

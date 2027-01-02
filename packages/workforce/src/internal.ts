@@ -19,5 +19,6 @@ export { filledForOf, stampMatches } from "./task-input/filing-check";
 // FIX-3482: the links a user typed on a task, and what they typed this turn, for the GitHub package's replies and reviewers' tool.
 export { operatorLinked, parseCommentLink, prKey, type CommentLink } from "./conversation-board/operator-links";
 export { typedMessageOf } from "./standing-rules/user-turn-read";
+export { MAX_JUDGED_MESSAGE, ownWordQuestions, quotedMessage, whyNotTheirWord } from "./standing-rules/own-word";
 // The one digest derived ids use, for a kit that derives a session id of its own.
 export { sha256Hex } from "./sha256-hex";

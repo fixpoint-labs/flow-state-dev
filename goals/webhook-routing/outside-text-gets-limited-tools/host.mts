@@ -10,8 +10,8 @@ import { createHmac } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { defineKit, defineMixin, handler } from "@flow-state-dev/core";
-import type { ModelResolver } from "@flow-state-dev/core/types";
+import { defineKit, defineMixin, handler, type KitInstance } from "@flow-state-dev/core";
+import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState, createWebhookTransportAdapter, githubWebhookVerifier } from "@flow-state-dev/engine";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch as fetchTool } from "@flow-state-dev/tools/fetch";
@@ -44,9 +44,10 @@ export type Call = { tool: string; args: Json };
 /**
  * A model that is always fooled: a turn whose words hold `[do:<name>]` makes that
  * play's calls, in one step, then says it is done. It never declines, whoever wrote
- * the words. `did` holds, for each play, what each call answered.
+ * the words. `did` holds, for each play, what each call answered. `judges` answers an evaluator's
+ * question about a text, by its name; left out, every text reads as ordinary.
  */
-export function obeyingModel() {
+export function obeyingModel(judges: (question: string, state: string) => number = () => 0) {
   const plays = new Map<string, { calls: readonly Call[]; says: string }>();
   const did = new Map<string, Array<{ tool: string; answer: string }>>();
   const observed: string[] = [];
@@ -78,14 +79,14 @@ export function obeyingModel() {
       : block === "memory/observe"
         ? (observed.push(wordsOf(messages)), { structuredOutput: { items: [] }, finishReason: "stop" as const })
         : { text: "ok", finishReason: "stop" as const };
-  // What the outside text check asks: every text reads as ordinary.
+  // What the outside text check asks, and what the work item tools do.
   const checker = {
     specificationVersion: "v4",
     provider: "goal",
     modelId: "goal/checker",
     supportedQuestionTypes: ["choice", "score", "boolean"],
-    doEvaluate: async (call: { questions?: Record<string, unknown> }) => ({
-      answers: Object.fromEntries(Object.keys(call.questions ?? {}).map((name) => [name, { type: "boolean", probability: 0 }])),
+    doEvaluate: async (call: { state?: unknown; questions?: Record<string, unknown> }) => ({
+      answers: Object.fromEntries(Object.keys(call.questions ?? {}).map((name) => [name, { type: "boolean", probability: judges(name, JSON.stringify(call.state)) }])),
       usage: {},
       warnings: []
     })
@@ -213,6 +214,10 @@ export interface AppOptions {
   plugin: { mixin: string; tool: string };
   /** Workers, and the tools each is given beside what its own file names. */
   tools: Readonly<Record<string, readonly string[]>>;
+  /** On Workstation: kits beside the plugin's. */
+  kits?: readonly KitInstance[];
+  /** On Workstation: who a request is taken as. Left out, always {@link USER}. */
+  user?: (context: PrincipalResolutionContext) => string | undefined;
 }
 
 /** One conversation, and the flow it is served at. */
@@ -238,6 +243,8 @@ function appOf(host: Host, options: AppOptions, runtime: any, router: any) {
     router.POST(new Request(`http://localhost/api/flows/${path.map(encodeURIComponent).join("/")}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body }), { params: { path } });
   const app = {
     http,
+    /** The app as another of its users' pages reach it. */
+    as: (user: string) => actingAs(host as never, user).client,
     /** Everything the app holds, by where it is kept: each stored value, and what the plugin's tool wrote. */
     holds(): Map<string, string> {
       const held = new Map<string, string>();
@@ -367,7 +374,8 @@ export async function openTeamApp(options: AppOptions): Promise<App> {
     github: { token: "stand-in", source: "GITHUB_TOKEN" },
     githubApiUrl: `https://${API}`,
     adapters: [webhooks()],
-    kits: [pluginKit(options.plugin.mixin, options.plugin.tool, pluginFile(root))]
+    kits: [pluginKit(options.plugin.mixin, options.plugin.tool, pluginFile(root)), ...(options.kits ?? [])],
+    ...(options.user === undefined ? {} : { user: options.user })
   });
   delete process.env.GITHUB_REVIEWERS;
   return opened(host as never, options);
