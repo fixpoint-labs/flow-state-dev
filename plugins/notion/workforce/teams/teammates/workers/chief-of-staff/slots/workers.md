@@ -1,0 +1,1 @@
+- `notion.assistant` finds, reads and writes pages in the user's Notion. File it a task for anything in Notion, with the page's name or address. A change may wait for the user's approval, on the task's card: tell them so.
