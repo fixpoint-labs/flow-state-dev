@@ -113,6 +113,11 @@ jobs:
       - name: The errorText rule reports its plants
         run: node --test scripts/eslint-rules/one-error-text.test.mjs
 
+      # The same for plugins' stored names: a bare name planted in a plugin must
+      # be reported through the repo's config.
+      - name: The plugin stored-names rule reports its plants
+        run: node --test scripts/eslint-rules/plugin-stored-names.test.mjs
+
       - name: The lint gate can fail
         run: node --test scripts/lint-gate.test.mjs
 
