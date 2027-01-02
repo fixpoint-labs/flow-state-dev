@@ -8,6 +8,7 @@
  * settle path here clears the timer, which is why this is one helper rather
  * than an inline race per call site.
  *
+ * `untilAborted` has no deadline: it stops waiting when a signal aborts.
  * `withTimeout` only stops waiting. `withDeadline` also tells the work to stop:
  * it joins the caller's signal with the deadline and aborts it when the time is up.
  */
@@ -168,5 +169,20 @@ export function withDeadline<TValue>(
       (value) => settle(() => resolve(value)),
       (error: unknown) => settle(() => reject(error)),
     );
+  });
+}
+
+/**
+ * `work`, or a rejection with the signal's reason once `signal` aborts, whichever
+ * comes first. For work that may ignore its signal; `work` itself is not stopped.
+ */
+export function untilAborted<TValue>(work: Promise<TValue>, signal: AbortSignal | undefined): Promise<TValue> {
+  if (signal === undefined) return work;
+  return new Promise<TValue>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    // `work` is observed even when the signal already aborted, so its later rejection is never unhandled.
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
   });
 }
