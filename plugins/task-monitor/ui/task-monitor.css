@@ -1,0 +1,447 @@
+/* The plugin's own styles. Every class starts with "tkm-"; colours are Workstation's variables. */
+.tkm-page {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+  gap: var(--s5);
+}
+.tkm-root h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.tkm-root h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.tkm-root blockquote {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tkm-quiet {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.tkm-stack,
+.tkm-section,
+.tkm-report {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.tkm-section > header,
+.tkm-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+}
+.tkm-top p {
+  flex: 1 1 280px;
+  font-size: 15px;
+}
+.tkm-report {
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.tkm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.tkm-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* An area or a look: one line that opens */
+.tkm-area,
+.tkm-case {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  scroll-margin-top: var(--s4);
+}
+.tkm-area > summary,
+.tkm-case > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s3) var(--s4);
+  padding: var(--s3) var(--s4);
+  border-radius: inherit;
+  cursor: pointer;
+  list-style: none;
+}
+.tkm-area > summary::-webkit-details-marker,
+.tkm-case > summary::-webkit-details-marker {
+  display: none;
+}
+.tkm-area > summary::before,
+.tkm-case > summary::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid var(--ink3);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform var(--quick);
+}
+.tkm-area[open] > summary::before,
+.tkm-case[open] > summary::before {
+  transform: rotate(45deg);
+}
+.tkm-area > summary:hover,
+.tkm-case > summary:hover {
+  background: var(--wash);
+}
+.tkm-area > :not(summary),
+.tkm-case > :not(summary) {
+  margin: 0 var(--s4) var(--s4);
+}
+.tkm-area-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.tkm-area-words strong {
+  font-weight: 600;
+}
+.tkm-area-words > span {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--ink3);
+  text-overflow: ellipsis;
+}
+.tkm-area[data-quiet] strong,
+.tkm-area[data-quiet] b {
+  color: var(--ink3);
+  font-weight: 500;
+}
+.tkm-bars {
+  flex: none;
+  width: 112px;
+  height: 28px;
+}
+.tkm-bars rect {
+  fill: color-mix(in srgb, var(--accent) 45%, var(--card));
+}
+.tkm-bars rect[data-week] {
+  fill: var(--accent);
+}
+.tkm-bars rect[data-empty] {
+  fill: var(--line2);
+}
+.tkm-count {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 148px;
+  text-align: right;
+}
+.tkm-count b {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.tkm-count span {
+  font-size: 12px;
+  color: var(--ink3);
+}
+.tkm-state {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--wash2);
+  font-size: 12px;
+  color: var(--ink2);
+}
+.tkm-state[data-state="found"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.tkm-state[data-state="failed"] {
+  background: var(--redbg);
+  color: var(--red);
+}
+
+/* One problem, or one task */
+.tkm-spotted {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--line);
+}
+.tkm-spotted > div:first-child {
+  display: flex;
+  flex: 1 1 340px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tkm-spotted strong {
+  font-weight: 500;
+}
+.tkm-spotted p {
+  color: var(--ink2);
+}
+.tkm-review[data-needed="no"] b {
+  color: var(--red);
+}
+
+/* A look: the story, with the wrong step marked */
+.tkm-finding {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.tkm-summary {
+  max-width: 64ch;
+  font-size: 15px;
+}
+.tkm-case .tkm-summary {
+  display: none;
+}
+.tkm-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tkm-steps li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 0 var(--s4) 24px;
+}
+.tkm-steps li::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 3px;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--line3);
+}
+.tkm-steps li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 12px;
+  bottom: -6px;
+  left: 7px;
+  width: 1px;
+  background: var(--line2);
+}
+.tkm-steps li[data-wrong] {
+  margin-bottom: var(--s4);
+  padding: var(--s3) var(--s3) var(--s3) 24px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+.tkm-steps li[data-wrong]::before {
+  top: 18px;
+  background: var(--accent);
+}
+.tkm-steps li[data-wrong]::after {
+  top: 24px;
+  bottom: calc(-1 * var(--s4) - 6px);
+}
+.tkm-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s2);
+  font-size: 13px;
+}
+.tkm-step-head time {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.tkm-step-head strong {
+  font-weight: 600;
+}
+.tkm-step-head em {
+  margin-left: auto;
+  font-style: normal;
+  font-weight: 600;
+}
+.tkm-steps blockquote,
+.tkm-fix blockquote,
+.tkm-about {
+  color: var(--ink2);
+}
+.tkm-about {
+  padding: var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+}
+.tkm-steps p {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.tkm-steps li[data-wrong] p {
+  color: var(--ink);
+}
+.tkm-cause,
+.tkm-fix {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  max-width: 72ch;
+}
+.tkm-cause h4 span {
+  margin-left: var(--s1);
+  font-weight: 400;
+  color: var(--ink3);
+}
+.tkm-root .wsp-field {
+  resize: vertical;
+}
+
+/* What wasn't right */
+.tkm-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.tkm-kinds legend {
+  margin-bottom: var(--s2);
+  padding: 0;
+  font-weight: 600;
+}
+.tkm-kinds label {
+  position: relative;
+  cursor: pointer;
+}
+.tkm-kinds input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.tkm-kinds span {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: 99px;
+  font-size: 13px;
+}
+.tkm-kinds input:checked + span {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 12%, var(--card));
+}
+.tkm-kinds input:focus-visible + span {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.tkm-looking {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink2);
+}
+.tkm-looking i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: tkm-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes tkm-pulse {
+  to {
+    opacity: 0.3;
+  }
+}
+@media (max-width: 640px) {
+  .tkm-page {
+    padding: 16px 14px 32px;
+  }
+  .tkm-kinds span {
+    min-height: 40px;
+  }
+}
+/* By the room beside the conversation, not by the window. */
+.tkm-section {
+  container: tkm-section / inline-size;
+}
+@container tkm-section (width < 600px) {
+  .tkm-area > summary {
+    flex-wrap: wrap;
+  }
+  .tkm-area-words {
+    flex-basis: calc(100% - 40px);
+  }
+  .tkm-count {
+    flex: 1;
+  }
+  .tkm-bars {
+    margin-left: 22px;
+  }
+}
+.tkm-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tkm-files code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.tkm-handed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.tkm-coder {
+  width: auto;
+}
+.tkm-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+.tkm-first {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+}
+.tkm-first .wsp-btn {
+  height: auto;
+  white-space: normal;
+}
+.tkm-clear {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
