@@ -44,9 +44,28 @@ describe("the docs production deploy", () => {
   };
   const production = { VERCEL_ENV: "production" };
 
-  it("always builds previews", async () => {
+  // Every branch push makes a preview, and agent branches push constantly. Only the
+  // release docs pass is a docs change a person reviews on a preview.
+  it("builds a preview for the release docs branch, even while a docs pass is staged", async () => {
     repo({ manifest: ["postgres-bus"], pending: ["postgres-bus"] });
-    expect((await decide({ env: { VERCEL_ENV: "preview" }, root, fetchImpl: notYet })).build).toBe(true);
+    const env = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "release-docs/2027-01-01" };
+    expect((await decide({ env, root, fetchImpl: notYet })).build).toBe(true);
+  });
+
+  it.each(["claude/project-thread-5yhybc", "workstation/fix-a-test-4ee4e2", "changeset-release/main", "main-release-docs/x"])(
+    "skips the preview for %s",
+    async (branch) => {
+      repo({});
+      const env = { VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: branch };
+      const decision = await decide({ env, root, fetchImpl: published });
+      expect(decision.build).toBe(false);
+      expect(decision.reason).toContain("release-docs/");
+    },
+  );
+
+  it("skips a preview when the branch isn't known", async () => {
+    repo({});
+    expect((await decide({ env: { VERCEL_ENV: "preview" }, root, fetchImpl: published })).build).toBe(false);
   });
 
   it("skips while a docs pass waits for Version Packages", async () => {

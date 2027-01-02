@@ -3,7 +3,7 @@
  * or focusing one shows a card beside it with its name, a line on what it
  * holds, and a note such as the key that opens it. Both rails use it, the left
  * one previewing to the right and the right one to the left; so does a reply's
- * toolbar, previewing above.
+ * toolbar, previewing above, and a compact task card, to the left.
  */
 import type { ReactElement, ReactNode } from "react";
 import { Tooltip } from "radix-ui";
@@ -45,7 +45,7 @@ export function RailTip({ label, hint, note, side, children }: {
           className="z-50 w-max max-w-64 rounded-md border border-border-strong bg-popover px-3 py-2 text-popover-foreground shadow-lg"
         >
           <p className="text-sm font-medium">{label}</p>
-          {hint ? <p className="text-xs text-text-2">{hint}</p> : null}
+          {hint ? <p className="line-clamp-4 text-xs wrap-anywhere text-text-2">{hint}</p> : null}
           {note ? <p className="mt-1 text-xs text-text-3">{note}</p> : null}
           <Tooltip.Arrow className="fill-popover" />
         </Tooltip.Content>

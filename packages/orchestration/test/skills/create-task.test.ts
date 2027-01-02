@@ -125,6 +125,18 @@ describe("createTask only files: it refuses a wait field by name (BR-21, FIX-208
     }
   }
 
+  // A dropped setting files different work: a task told to go on with a pull request opened a second one. FIX-3564
+  it("refuses a field it doesn't take, says settings go in input, and files nothing", async () => {
+    const collection = await board();
+    const createTask = tool(toolsOf(collection, true), "createTask");
+    const misplaced = await run(createTask, { goal: "Draft", assignee: "writer", pullRequest: 12, landOn: "pull-request" });
+    expect(misplaced).toEqual({ ok: false, error: expect.stringMatching(/^unknown_field: createTask takes no pullRequest or landOn\..*inside input.*Nothing was filed\.$/) });
+    expect(collection.list()).toEqual([]);
+
+    expect(await run(createTask, { goal: "Draft", assignee: "writer", input: { pullRequest: 12 } })).toMatchObject({ ok: true });
+    expect(collection.list()).toHaveLength(1);
+  });
+
   it("points a filing that would wait at getTask, where a wait can be held", async () => {
     const collection = await board();
     const tools = taskToolsForTurn(async () => collection, roster, { dispatches: true, resumesWaits: true })(canWait);

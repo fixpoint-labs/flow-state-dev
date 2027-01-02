@@ -3,8 +3,8 @@
  * one choice for the whole app, this viewer's own, kept in the browser as the
  * theme is. It applies at once, in every open conversation and tab.
  */
-import { createContext, useContext, useSyncExternalStore } from "react";
-import { readRecord, writeStored } from "./stored";
+import { createContext, useContext } from "react";
+import { oneOf, storedChoice } from "./stored-choice";
 
 /** How much space an entry takes: a line of text, the line in a box, or the full-width card with everything on it. */
 export type EntrySize = "line" | "small" | "large";
@@ -24,47 +24,11 @@ export interface ConversationLook {
 /** The size of each kind under `kind`: the longer the work, the more there is to show. */
 const SIZE_OF: Readonly<Record<EntryKind, EntrySize>> = { coding: "large", task: "small", message: "line" };
 
-const KEY = "workstation.conversationLook";
-
-/** `value` when it is one of `all`, else the first of them. */
-const oneOf = <T extends string>(all: readonly T[], value: unknown): T => all.find((each) => each === value) ?? all[0]!;
-
-/** What is kept, with the default for whatever isn't, or isn't a choice any more. */
-function read(): ConversationLook {
-  const kept = readRecord<unknown>(KEY);
-  return { size: oneOf(SIZES, kept.size), line: oneOf(LINE_STYLES, kept.line) };
-}
-
-let look: ConversationLook | undefined;
-const readers = new Set<() => void>();
-const current = (): ConversationLook => (look ??= read());
-const tell = () => readers.forEach((changed) => changed());
-
-/** Another tab chose: read it again. A cleared store (`key` null) counts. */
-function onStorage(event: StorageEvent) {
-  if (event.key !== KEY && event.key !== null) return;
-  look = read();
-  tell();
-}
-
-function subscribe(changed: () => void): () => void {
-  if (readers.size === 0) window.addEventListener("storage", onStorage);
-  readers.add(changed);
-  return () => {
-    readers.delete(changed);
-    if (readers.size === 0) window.removeEventListener("storage", onStorage);
-  };
-}
-
-/** Choose `next`, for every conversation, and keep it. */
-export function setConversationLook(next: Partial<ConversationLook>): void {
-  look = { ...current(), ...next };
-  writeStored(KEY, JSON.stringify(look));
-  tell();
-}
-
-/** This viewer's choice, live. */
-export const useConversationLook = (): ConversationLook => useSyncExternalStore(subscribe, current);
+/** This viewer's choice, live, and how it is changed. */
+export const { use: useConversationLook, set: setConversationLook } = storedChoice<ConversationLook>("workstation.conversationLook", (kept) => ({
+  size: oneOf(SIZES, kept.size),
+  line: oneOf(LINE_STYLES, kept.line),
+}));
 
 /**
  * Lines drawn in a popup: a run's or a worker's own work, whose Markdown is drawn compact

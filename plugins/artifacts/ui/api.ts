@@ -5,6 +5,7 @@ import { errorText, useLive, useRun, useTeam, type WorkstationLinks } from "@flo
 import { useClient, useView } from "@flow-state-dev/react";
 import { createWorkforceClient, sessionTurnsViewRef, workerSessionsViewRef, type WorkforceClient } from "@flow-state-dev/workforce/browser";
 import { NO_TALK, type Talk as Commented } from "./comments";
+import type { FileContent } from "@flow-state-dev/core/items";
 import { isCoder, LIMITS, oneLine, type Artifact, type Listed, type Making, type Version } from "./rules";
 import type { UserVoice } from "./user-voice";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
@@ -196,27 +197,29 @@ export function useWorkforce(): WorkforceClient {
 /** Answers on their way, by conversation. The server sends the words as they come only to who asked, and that isn't always the conversation on screen. */
 const arriving = new Map<string, Response>();
 const heard = new Set<() => void>();
-/** Hands `feed` each answer that began in its conversation. */
-export function useArriving(feed: { readonly sessionId: string; readonly followResponse: (response: Response) => unknown } | undefined) {
+/** The newest answer that began in `session`, for its conversation to show as it is written. */
+export function useArriving(session: string | undefined): Response | undefined {
+  const [response, setResponse] = useState<Response>();
   useEffect(() => {
-    if (feed === undefined) return;
+    if (session === undefined) return;
     const take = () => {
-      const response = arriving.get(feed.sessionId);
-      if (response === undefined) return;
-      arriving.delete(feed.sessionId);
-      if (response.headers.get("content-type")?.includes("text/event-stream")) feed.followResponse(response);
+      const next = arriving.get(session);
+      if (next === undefined) return;
+      arriving.delete(session);
+      setResponse(next);
     };
     take();
     heard.add(take);
     return () => void heard.delete(take);
-  }, [feed]);
+  }, [session]);
+  return response;
 }
 /** Sends `text` in a conversation with Maker. */
 export function useSay() {
   const workforce = useWorkforce();
   return useCallback(
-    async (session: string, text: string) => {
-      arriving.set(session, await workforce.send(session, text, { stream: true }));
+    async (session: string, text: string, files: readonly FileContent[] = []) => {
+      arriving.set(session, await workforce.send(session, text, { stream: true, attachments: files }));
       for (const take of heard) take();
     },
     [workforce],
@@ -237,7 +240,7 @@ export function useStart() {
   const run = useRun(FLOW);
   const act = useAct();
   return useCallback(
-    async (text: string, about?: { readonly id: string; readonly title: string }, chosen: Chosen = {}): Promise<string> => {
+    async (text: string, about?: { readonly id: string; readonly title: string }, chosen: Chosen = {}, files: readonly FileContent[] = []): Promise<string> => {
       const { id } = await workforce.startSession(MAKER);
       // Noted before anything is sent, so Maker's first turn knows what the conversation is about.
       const answer = await run<Answer & { session?: string }>("talk", { session: id, text: oneLine(text, LIMITS.title), ...(about === undefined ? chosen : { artifact: about.id }) });
@@ -246,7 +249,7 @@ export function useStart() {
       if (session === undefined) throw new Error(answer.said ?? "That didn’t work. Try again.");
       if (session === id) await client.sessions.updateMetadata(id, { title: about?.title ?? oneLine(text, LIMITS.title) }).catch(() => undefined);
       try {
-        await say(session, text);
+        await say(session, text, files);
       } catch (error) {
         // Only when the server refused it: with no answer at all, Maker may be at work there.
         if (about === undefined && error instanceof ClientHttpError && error.status < 500) await act("dropTalk", { session }).catch(() => undefined);

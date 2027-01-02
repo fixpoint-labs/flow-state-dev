@@ -3,12 +3,12 @@
  * teammates that have something for you, `(2) Workstation`, and, when you turn
  * *Notify me* on, a desktop notification says what is new while the tab is in
  * the background. Both read only what each teammate's row already holds:
- * whether it has unread lines, what it needs from you, and which coding
+ * whether it has unread replies, what it needs from you, and which coding
  * tasks just ended.
  *
  * Two rules, on purpose: what *needs* you is `needsOf`'s,
  * and drives the badge, the status line and the notifications; what the
- * title counts is wider, a teammate with an unread line or a need, once.
+ * title counts is wider, a teammate with an unread reply or a need, once.
  */
 // The two rules are FIX-2397 D1 and D3.
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -26,7 +26,7 @@ export interface Alert {
 
 /**
  * What one teammate's row reports up: it has something for you (an unread
- * line or a need), the alerts it holds now, and whether its watches have
+ * reply or a need), the alerts it holds now, and whether its watches have
  * loaded (until they have, its alerts are not yet known).
  */
 export interface TeammateAttention {
