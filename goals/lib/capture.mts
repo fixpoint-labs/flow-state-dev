@@ -20,7 +20,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { intentFreeEnv } from "./env.mts";
-import { stopProcessGroup } from "./server.mts";
+import { onClosed, stopProcessGroup } from "./server.mts";
 
 /** The `{ command, events, result }` document `fsdev run --capture` writes. */
 export interface CaptureFile {
@@ -169,9 +169,10 @@ export interface FsdevTurn {
 /**
  * Start one `fsdev run` and go on, for a goal that runs its turns at once: its
  * capture once it exits, or a SIGKILL to its process group at `deadlineMs`. The
- * child gets none of this process's `FSDEV_*` variables.
+ * child gets none of this process's `FSDEV_*` variables. Rejects when it can't be
+ * started or its capture can't be read.
  */
-export function startFsdev(
+export async function startFsdev(
   options: Required<Pick<RunFsdevOptions, "app" | "flow" | "action" | "input" | "capture" | "config" | "env">> & { deadlineMs: number },
 ): Promise<FsdevTurn> {
   const { app, flow, action, capture, config, deadlineMs } = options;
@@ -186,18 +187,25 @@ export function startFsdev(
   });
   let stderr = "";
   child.stderr.on("data", (chunk) => (stderr += chunk));
-  return new Promise((resolve) => {
-    let killed = false;
-    const timer = setTimeout(() => {
-      killed = true;
-      stopProcessGroup(child, "SIGKILL");
-    }, deadlineMs);
-    child.on("exit", (exit) => {
+  let killed = false;
+  let exitedAt = 0;
+  const timer = setTimeout(() => {
+    killed = true;
+    stopProcessGroup(child, "SIGKILL");
+  }, deadlineMs);
+  const exit = await new Promise<number | null>((resolve, reject) => {
+    child.once("error", (error) => {
       clearTimeout(timer);
-      const ended = { exit, killed, exitedAt: Date.now(), stderr };
-      resolve(killed || !existsSync(capture) ? ended : { ...ended, capture: readCapture(capture) });
+      reject(error);
     });
+    child.once("exit", () => {
+      clearTimeout(timer);
+      exitedAt = Date.now();
+    });
+    onClosed(child, resolve);
   });
+  const ended = { exit, killed, exitedAt, stderr };
+  return killed || !existsSync(capture) ? ended : { ...ended, capture: readCapture(capture) };
 }
 
 /**
