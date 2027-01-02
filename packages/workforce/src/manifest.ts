@@ -28,8 +28,8 @@ export interface WorkerManifest {
   /**
    * The skills this worker can see: org, then team (team workers only), then its
    * own folder. Filled by `readWorkforce`, and absent on a hand-built record, so
-   * "has no skills" and "nobody read any folders" stay distinct. A non-empty set
-   * reaches a hired flow as `config.workerSkills` ({@link WORKER_SKILLS_KEY}).
+   * "has no skills" and "nobody read any folders" stay distinct. Reaches a hired
+   * flow as `config.workerSkills` ({@link WORKER_SKILLS_KEY}), empty when absent.
    */
   skills?: InitialSkill[];
   /**

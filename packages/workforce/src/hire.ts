@@ -307,6 +307,10 @@ export interface HireOptions {
    * above its place in the tree and no others, whether or not it declares
    * `references:`, which can only narrow that further.
    *
+   * Call `referencesFromDocs` once and give the worker flow the same map: a second
+   * call makes new definitions, so a reference exposed under another key goes
+   * unnoticed and the check on the built worker is skipped.
+   *
    * Absent, no wall applies, and a worker flow that holds a reference is refused. A
    * ref in both this map and {@link HireOptions.documents} is refused.
    */
