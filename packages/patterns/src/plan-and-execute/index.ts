@@ -1,34 +1,8 @@
-// FIX-910.
 /**
- * Plan-and-Execute pattern.
- *
- * Two-phase agentic architecture: a planner LLM decomposes a goal into
- * structured tasks, an executor drains them through a `taskBoard` (one
- * worker by default), and an evaluator decides whether to replan and
- * re-enter the board for another drain.
- *
- * Expressed on the `goalSeekLoop` primitive. The pattern supplies the
- * loop's slots and `goalSeekLoop` assembles the judge-gated drain loop:
- *
- *   seed:      synthesizeGoal? → stampOuterGoal → captureAndPlan
- *   judge:     evaluator → (replanner on replan-without-tasks) → Verdict
- *   finalize:  synthesize
- *   onError:   "fail"   (an evaluator throw propagates, as before)
- *
- * The replan branch stays *inside* the judge adapter (not `goalSeekLoop`'s
- * generic `replanner` slot) because P&E's public `replanner` contract is fed the
- * evaluator's full output, which the normalized `Verdict` would drop.
- *
- * The board uses the default request backing (`{ collectionId: name }`)
- * so the same TaskCollection survives across `board.drain` re-entries
- * inside the replan loop. Per-worker concurrency defaults to
- * 1 to preserve the legacy single-stream-per-step semantic; bump
- * `maxConcurrency` to fan out independent steps within a single drain.
- *
- * Output shape is preserved as `{ goal, status, tasks: [{ id, goal,
- * status, result?, error? }], completedSteps, totalSteps }` for
- * pre-migration consumers — see `synthesize.ts` for the substrate →
- * legacy status translation.
+ * Plan-and-Execute pattern: a planner decomposes a goal into tasks, an executor
+ * drains them through a `taskBoard`, and an evaluator decides whether to replan
+ * and drain again. Built on `goalSeekLoop`, with the output shape
+ * `{ goal, status, tasks, completedSteps, totalSteps }`.
  */
 import { sequencer, handler, generator, utility } from "@flow-state-dev/core";
 import { flowPolicy } from "@flow-state-dev/orchestration/tasks";
@@ -62,10 +36,6 @@ import { pickTaskCapOverrides } from "../shared/task-caps";
 import { createEvaluateProgress } from "./blocks/evaluate-progress";
 import { createSynthesize, planOutputSchema } from "./blocks/synthesize";
 
-// ---------------------------------------------------------------------------
-// Re-exports (schemas + block factories)
-// ---------------------------------------------------------------------------
-
 export {
   planAndExecuteStateSchema,
   planAndExecuteInputSchema,
@@ -87,18 +57,13 @@ export {
 } from "./blocks/evaluate-progress";
 
 export { createCaptureAndPlan } from "./blocks/capture-and-plan";
-// Re-exported from the task-board substrate (true home after FIX-910 / FIX-631)
-// to preserve plan-and-execute's public subpath API (BP-034).
+// Kept on this subpath: part of plan-and-execute's public API.
 export { createApplyReplan } from "@flow-state-dev/orchestration/task-board";
 export {
   createSynthesize,
   createBuildPlanOutput,
   normalizeOutputStatus,
 } from "./blocks/synthesize";
-
-// ---------------------------------------------------------------------------
-// Config
-// ---------------------------------------------------------------------------
 
 export interface PlanAndExecuteConfig<
   TOutputSchema extends ZodTypeAny = ZodTypeAny,
@@ -109,12 +74,7 @@ export interface PlanAndExecuteConfig<
   /** Planner block. Default: `utility.decomposer()`. */
   planner?: BlockDefinition<any, any>;
 
-  /**
-   * Worker block. Receives `{ stepId, goal, dependencyResults? }` —
-   * the legacy P&E worker contract — by default; the pattern adapts
-   * the substrate `TaskWorkerInput` into that shape so existing
-   * consumers keep working.
-   */
+  /** Worker block. Receives `{ stepId, goal, context?, dependencyResults? }`. */
   stepExecutor?: BlockDefinition<any, any>;
 
   /** Evaluator block. Default: built-in (no-LLM unless `enableReplanning`). */
@@ -129,11 +89,7 @@ export interface PlanAndExecuteConfig<
   /** Whether the LLM evaluator path is active. Default: false. */
   enableReplanning?: boolean;
 
-  /**
-   * Final synthesizer. Receives the legacy plan shape and returns the
-   * pattern's final output. Pass `false` to disable synthesis (the
-   * legacy plan shape is returned directly).
-   */
+  /** Final synthesizer. Receives the plan output shape. `false` returns that shape directly. */
   synthesizer?: BlockDefinition<any, any> | false;
 
   /** Output schema for the final synthesized result (default synthesizer only). */
@@ -142,78 +98,39 @@ export interface PlanAndExecuteConfig<
   /** Model id for default planner / executor / replanner / synthesizer. */
   model?: string;
 
-  // -------------------------------------------------------------------------
-  // FIX-447 additions
-  // -------------------------------------------------------------------------
-
-  /**
-   * Per-task retry budget stamped onto every seeded `TaskInit`. Default
-   * `1` — single attempt, no retries (preserves pre-migration behavior).
-   */
+  /** Per-task retry budget stamped onto every seeded task. Default `1`: no retries. */
   maxAttemptsPerTask?: number;
 
-  /**
-   * Worker pool size for the underlying `taskBoard`. Default `1`
-   * (sequential drain, matching pre-migration semantics). Bump to
-   * fan out independent dep-free steps within a single drain.
-   */
+  /** Workers draining the board at once. Default `1`, one step at a time. */
   maxConcurrency?: number;
-  // FIX-931.
   /**
-   * Creation bounds for the internal board. Defaults 500/100 —
-   * unchanged behavior when unset. A planner that legitimately produces more
-   * than the enqueue bound would otherwise fail its whole seed with no way to
-   * raise the ceiling, so both are reachable here: a number, or `null` for
-   * explicitly unbounded on that axis.
+   * Creation bounds for the internal board. Defaults 500 total, 100 enqueued; `null` for
+   * unbounded on that axis.
    */
   maxTotalTasks?: number | null;
   maxEnqueuedTasks?: number | null;
-  // FIX-948.
   /**
    * Cumulative failure retries the internal board may authorize, across every
-   * task. Default 50 — a number, or `null` for explicitly unbounded.
-   *
-   * The two bounds above count only *new* tasks, so a task that keeps failing
-   * keeps spending while both sit still. This is the one number that bounds
-   * that. At the bound the failing task settles terminal `errored` instead of
-   * re-pending, and the board reports `terminationReason:
-   * "retry-budget-exhausted"`. `0` means "run every task once, never retry".
-   *
-   * Reachable here because `maxAttemptsPerTask` can be raised above its
-   * default of 1, at which point this board retries and the budget binds it.
+   * task. Default 50; `null` for unbounded, `0` for no retries. At the bound a
+   * failing task settles `failed` and the board reports `terminationReason:
+   * "retry-budget-exhausted"`. Binds only when `maxAttemptsPerTask` is above 1.
    */
   maxTotalRetries?: number | null;
 
-  // -------------------------------------------------------------------------
-  // FIX-827 additions
-  // -------------------------------------------------------------------------
-
-  // FIX-827.
   /**
-   * How each task's `context` is populated when the planner didn't supply
-   * one. `"goal"` (default): copy the (synthesized) goal into every
-   * gap-task — free, deterministic, the fix for workers being blind to the
-   * data their task needs, and in this mode a planner-emitted `context`
-   * always wins (only gaps are filled). `false`: leave context empty
-   * (older behavior). A `BlockDefinition`: run once over
-   * `{ goal, tasks }` to fill per-task context with a cheap model or a
-   * deterministic step; the block owns the returned contexts (it should
-   * preserve planner-emitted `context` itself if desired).
+   * How a task's `context` is filled when the planner supplied none. `"goal"`
+   * (default): copy the goal in. `false`: leave it empty. A `BlockDefinition`:
+   * run once over `{ goal, tasks }`; it owns the returned contexts, so it must
+   * preserve planner-emitted ones itself.
    */
   taskContext?: "goal" | false | BlockDefinition<any, any>;
 
   /**
-   * Synthesize a self-contained goal from conversation before planning.
-   * `false` (default): use the input goal verbatim. `true`: run a built-in
-   * history-aware synthesizer so history-dependent requests ("now do that
-   * for all of them") plan, replan, and synthesize against a coherent
-   * objective. A `BlockDefinition`: supply a custom synthesizer.
+   * Synthesize a self-contained goal from conversation before planning. `false`
+   * (default): use the input goal verbatim. `true`: a built-in history-aware
+   * synthesizer. A `BlockDefinition`: a custom one.
    */
   synthesizeGoal?: boolean | BlockDefinition<any, any>;
-
-  // -------------------------------------------------------------------------
-  // Shared defaults — applied to default blocks only.
-  // -------------------------------------------------------------------------
 
   /** Overall instructions for the pipeline. Composes with executionInstructions / synthesizeInstructions. */
   instructions?: InstructionsSlot<PlanAndExecuteInput>;
@@ -240,11 +157,7 @@ export interface PlanAndExecuteConfig<
   resources?: Record<string, any>;
 }
 
-// ---------------------------------------------------------------------------
-// Default replanner
-// ---------------------------------------------------------------------------
-
-/** Output schema for the default replanner generator — the new tasks to add. */
+/** Output schema for the default replanner generator: the new tasks to add. */
 export const replannerOutputSchema = z.object({
   tasks: z.array(
     z.object({
@@ -282,10 +195,6 @@ function createDefaultReplanner(config: {
       "Only output the NEW tasks that should be added; do not repeat completed work.",
     ].join("\n"),
     user: (_input: unknown, ctx) => {
-      // The replanner reads the goal from outer state and the per-task
-      // status snapshot from the request collection — same source the
-      // evaluator and synthesizer consult, so all three see one
-      // canonical view of progress.
       return JSON.stringify(
         { goal: ctx.sequencer!.state.goal },
         null,
@@ -295,11 +204,7 @@ function createDefaultReplanner(config: {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Default executor + legacy worker adapter
-// ---------------------------------------------------------------------------
-
-/** Output schema for the default executor generator — a task finding. */
+/** Output schema for the default executor generator. */
 export const executorOutputSchema = z.object({
   summary: z.string(),
   success: z.boolean(),
@@ -314,14 +219,7 @@ export const executorOutputSchema = z.object({
     .default([]),
 });
 
-/**
- * Build the default executor — a research generator returning
- * `{ summary, success, reason?, sources? }`.
- *
- * Input schema is the legacy `{ stepId, goal, dependencyResults? }`
- * shape. The substrate `TaskWorkerInput` is adapted by
- * `wrapWorkerForLegacyContract` below.
- */
+/** Build the default executor. Its input is what {@link wrapWorkerForLegacyContract} adapts to. */
 function createDefaultExecutor(config: PlanAndExecuteConfig<any>) {
   const basePrompt = [
     "You are a focused task executor completing one step of a larger plan.",
@@ -353,7 +251,6 @@ function createDefaultExecutor(config: PlanAndExecuteConfig<any>) {
     prompt: [config.instructions, basePrompt, config.executionInstructions],
     user: (input) => {
       const parts = [`Task: ${input.goal}`];
-      // FIX-827: per-task support text (the request slice this task needs).
       if (typeof input.context === "string" && input.context.length > 0) {
         parts.push(`Context: ${input.context}`);
       }
@@ -375,11 +272,8 @@ function createDefaultExecutor(config: PlanAndExecuteConfig<any>) {
 }
 
 /**
- * Format a single dep's output as a labeled context block — summary
- * first, then a "Sources used in this task" list when the dep recorded
- * any. Workers reuse the URLs by citing them in their own `sources`
- * array, so links propagate down the task chain without
- * re-discovering.
+ * Format a dep's output for the prompt: summary, then its sources, so workers can cite
+ * them again.
  */
 function formatDependencyContext(depId: string, value: unknown): string {
   if (value === null || value === undefined) {
@@ -411,26 +305,15 @@ function formatDependencyContext(depId: string, value: unknown): string {
   return `From ${depId}:\n${summary}${sourcesPart}`;
 }
 
-// BP-011.
 /**
- * Adapt a legacy P&E worker (input shape `{ stepId, goal,
- * dependencyResults? }`) to the substrate's `TaskWorkerInput` (shape
- * `{ taskId, goal, deps?, ... }`).
- *
- * Two responsibilities:
- *   - Pre-connect input: substrate `TaskWorkerInput` → legacy shape.
- *   - Throw on `success: false` so the substrate marks the task
- *     `errored`. Without this, soft-failures pass through as
- *     `completed` and downstream cascade-skip never fires.
- *
- * The wrapper is composed as a sequencer (no `block.run` inside
- * handler) so the user's worker remains a first-class step.
+ * Adapt a worker taking `{ stepId, goal, context?, dependencyResults? }` to the
+ * substrate's `TaskWorkerInput`, and throw on `success: false` so the substrate
+ * marks the task failed and cancels its dependents.
  */
 function wrapWorkerForLegacyContract(
   name: string,
   worker: BlockDefinition<any, any>,
 ): SequencerDefinition<any, any> {
-  // Pre-connect adapts the substrate's TaskWorkerInput to legacy.
   const adapted = worker.connectInput<unknown>((input: unknown) => {
     const obj = input as {
       taskId?: string;
@@ -441,7 +324,6 @@ function wrapWorkerForLegacyContract(
     return {
       stepId: obj.taskId ?? "",
       goal: obj.goal ?? "",
-      // FIX-827: thread per-task context through to the legacy worker contract.
       ...(obj.context !== undefined ? { context: obj.context } : {}),
       ...(obj.deps && Object.keys(obj.deps).length > 0
         ? { dependencyResults: obj.deps }
@@ -449,9 +331,6 @@ function wrapWorkerForLegacyContract(
     };
   });
 
-  // Throw-on-soft-failure. The wrapper sequencer keeps the worker as
-  // a first-class step (BP-011) and uses `.tap()` for the soft-fail
-  // check (BP-012, no return-input).
   const checkSoftFailure = handler({
     name: `${name}-check-soft-failure`,
     inputSchema: z.unknown(),
@@ -478,10 +357,6 @@ function wrapWorkerForLegacyContract(
     .tap(checkSoftFailure);
 }
 
-// ---------------------------------------------------------------------------
-// Synthesizer prompt builder (preserved for backward compat)
-// ---------------------------------------------------------------------------
-
 export interface SynthesizerPromptInput {
   goal: string;
   completedSteps: number;
@@ -489,9 +364,8 @@ export interface SynthesizerPromptInput {
 }
 
 /**
- * Builds the user prompt for a plan synthesizer from completed task
- * results. Exported so custom synthesizers can reuse the same
- * formatting.
+ * Build the default synthesizer's user prompt from completed task results, for reuse by a
+ * custom synthesizer.
  */
 export function buildSynthesizerUserPrompt(input: SynthesizerPromptInput): string {
   if (input.completedSteps === 0) {
@@ -575,14 +449,9 @@ function createDefaultSynthesizer(config: {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Factory
-// ---------------------------------------------------------------------------
-
 /**
- * Build a `planAndExecute` block. Composes a `taskBoard` with a
- * planner front and an evaluator/replanner replan-loop, returning a
- * sequencer that drains task work then synthesizes the result.
+ * Build a `planAndExecute` block: a sequencer that plans, drains the tasks,
+ * replans while the evaluator asks for it, then synthesizes the result.
  */
 export function planAndExecute<
   TOutputSchema extends ZodTypeAny = ZodTypeAny,
@@ -595,11 +464,7 @@ export function planAndExecute<
     maxConcurrency = 1,
   } = config;
 
-  // ------- Default block resolution -----------------------------------------
-
   const stepExecutor = config.stepExecutor ?? createDefaultExecutor(config);
-  // Always wrap user/default workers so soft-failures throw and the
-  // legacy `{ stepId, goal, dependencyResults? }` contract holds.
   const adaptedWorker = wrapWorkerForLegacyContract(name, stepExecutor);
 
   const plannerContext: GeneratorSlot<any, any> | undefined =
@@ -667,48 +532,25 @@ export function planAndExecute<
           itemVisibility: config.synthesizerVisibility,
         }));
 
-  // ------- Pattern-specific blocks ------------------------------------------
-
-  // NOTE: `captureAndPlan` is built AFTER the board (below), because its
-  // planner-seed step resolves the board's ledger into its own
-  // `TaskCollectionRef` and must be handed `board.caps` (FIX-931). Reading the
-  // caps off the board rather than restating them keeps one definition.
-
-  // FIX-827: optional goal synthesis. Composed at the pipeline top (before
-  // `stampOuterGoal`) so the synthesized goal reaches BOTH the outer state
-  // — which the replanner and synthesizer read — and the planner.
+  // Composed before `stampOuterGoal`, so the synthesized goal reaches both the
+  // outer state (replanner, synthesizer) and the planner.
   const synthesizeGoalStep = resolveGoalSynthesisStep(config.synthesizeGoal, {
     name,
     inputSchema: planAndExecuteInputSchema,
     model: config.model,
   });
 
-  // Single uniform worker — every task routes through `adaptedWorker`.
-  // The substrate's worker registry path requires `task.assignee` which
-  // the planner/replanner contracts don't carry, so we stay on the
-  // uniform path even when the spec illustration shows a registry.
-  //
-  // A pending task whose dep failed or was cancelled is cancelled by the
-  // board on that dep's ending (FIX-2080), labelled `skipped`, so no
-  // pending row waits on work that will never finish.
+  // One uniform worker: planner and replanner tasks carry no `assignee` to route by.
   const board = taskBoard({
     name: `${name}-board`,
     collection: { collectionId: name },
-    // Reachable creation bounds (FIX-931): the board enforces them, so a caller
-    // who legitimately needs a bigger board must be able to say so. Unset falls
-    // through to the 500/100 defaults, and `board.caps` is what the seed writer
-    // is handed, so the two can never disagree.
     ...pickTaskCapOverrides(config),
     workers: adaptedWorker,
     concurrency: maxConcurrency,
     claimOrder: "fifo",
     onError: "skip",
-    // FIX-610: plan-shaped patterns benefit most from seeing prior
-    // tool traffic from anywhere in the run, not just declared deps.
-    // A recent-trajectory window (8 by default) is what lets a later
-    // step skip re-doing a search an earlier step already ran while
-    // staying bounded — callers can override on the underlying
-    // taskBoard if they want a stricter policy.
+    // Lets a later step see a search an earlier one already ran, not just its
+    // declared deps.
     flowPolicy: flowPolicy.recentTrajectory({ n: 8 }),
   });
 
@@ -717,20 +559,14 @@ export function planAndExecute<
     planner,
     maxAttemptsPerTask,
     ...(config.taskContext !== undefined ? { taskContext: config.taskContext } : {}),
-    // The board's bounds, so the planner's seed writes through a capped ref
-    // rather than a second uncapped one over the same ledger (FIX-931).
+    // The seed writes through its own ref, which enforces only the caps it is given.
     caps: board.caps,
   });
 
   const synthesize = createSynthesize({ name, synthesizer });
 
-  // ------- Assemble on goalSeekLoop (FIX-910) ------------------------------
-
-  // captureAndPlan stamps `goal` on its OWN inner sequencer state — that
-  // doesn't reach the loop-owner state where the evaluator and synthesize
-  // read from. Mirror the goal here so downstream blocks see it. When goal
-  // synthesis ran first, the chain value carries the synthesized goal, so
-  // this stamps the synthesized goal into the loop state too (FIX-827).
+  // `captureAndPlan` stamps `goal` on its own inner state, which the evaluator
+  // and synthesizer can't read, so mirror it onto the loop's state.
   const stampOuterGoal = handler({
     name: `${name}-stamp-outer-goal`,
     inputSchema: planAndExecuteInputSchema,
@@ -740,9 +576,8 @@ export function planAndExecute<
     },
   });
 
-  // Seed (the loop's produce step): optional goal synthesis, then stamp the
-  // goal, then plan + seed the board. No `stateSchema` here so the inner blocks
-  // resolve `ctx.sequencer` up to the loop-owner container (where `goal` lives).
+  // No `stateSchema` here, so the inner blocks resolve `ctx.sequencer` up to the
+  // loop-owner container (where `goal` lives).
   let seed: any = sequencer({
     name: `${name}-plan`,
     inputSchema: planAndExecuteInputSchema,
@@ -750,13 +585,10 @@ export function planAndExecute<
   if (synthesizeGoalStep !== undefined) seed = seed.step(synthesizeGoalStep);
   seed = seed.tap(stampOuterGoal).step(captureAndPlan);
 
-  // Judge adapter (a block judge, so it receives the raw drain output directly —
-  // preserving a custom evaluator's legacy input): run P&E's evaluator, run
-  // P&E's own replanner on a replan-without-tasks (its legacy contract is the
-  // evaluator's full output, NOT goalSeekLoop's lossy Verdict), then map to a
-  // Verdict. The self-cap reason is keyed on the iteration count both evaluator
-  // variants patch: a `complete` at `iteration >= maxIterations` reports
-  // `max-iterations`, an earlier `complete` reports `converged`.
+  // The replanner runs here rather than in `goalSeekLoop`'s slot because its
+  // input is the evaluator's full output, which a `Verdict` would drop. Both
+  // evaluators patch `iteration`, so a `complete` at the cap reports
+  // `max-iterations` and an earlier one `converged`.
   const judgeAdapter = sequencer({ name: `${name}-judge`, inputSchema: z.unknown() })
     .step(evaluator)
     .stepIf(
@@ -798,9 +630,7 @@ export function planAndExecute<
     ...(config.taskContext !== undefined ? { taskContext: config.taskContext } : {}),
     maxIterations,
     finalize: synthesize,
-    // Parity: today's P&E has no rescue around `.step(evaluator)`, so an
-    // evaluator throw must propagate as a request error, not be swallowed as a
-    // judge-error termination.
+    // An evaluator throw propagates as a request error.
     onError: "fail",
   }) as SequencerDefinition<any, any>;
 }

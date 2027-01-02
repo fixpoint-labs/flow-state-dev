@@ -1,80 +1,31 @@
 /**
- * Worker contract types.
- *
- * Workers are plain `BlockDefinition<TaskWorkerInput<TIn>, TOut>` — there
- * is no parallel "worker" abstraction. This preserves mixin
- * composition: a worker is a generator/handler/sequencer like any
- * other, free to declare its own resources, mixins, and tools.
- *
- * Patterns accept either:
- *   - a single uniform worker (every task goes through it), or
- *   - a worker registry (`Record<assignee, BlockDefinition>` keyed by
- *     `task.assignee`).
- *
- * Worker output write-back is the pattern's responsibility, not the
- * worker's. Workers return their result; the task board (or any
- * pattern) calls `collection.complete(taskId, output)` afterward.
+ * Worker contract types. A worker is a plain `BlockDefinition` that returns its
+ * result; the board or pattern running it writes the task's completion.
  */
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { attachmentReferenceSchema } from "@flow-state-dev/core/attachments";
 
 /**
- * Input contract handed to every worker. The board's
- * `packWorkerInput` (or any pattern) packs the claimed
- * task's salient fields into this shape so workers don't depend on
- * the substrate's `Task` type directly.
- *
- * This Zod object is also the declared `inputSchema` workers reuse
- * (re-exported as `taskWorkerInputSchema` from
- * `@flow-state-dev/orchestration/task-board`) — a declared schema is a
- * FILTER, so a field the substrate packs but this object omits reaches
- * no worker that declares it. `TaskWorkerInput` below is inferred from
- * this object, so the two cannot drift apart the way they once did
- * (`priorWork` packed by the board, stripped before any schema-declaring
- * worker could read it).
+ * Input contract handed to every worker, and the `inputSchema` workers reuse. A
+ * declared schema filters, so a field the substrate packs but this omits never
+ * reaches a worker that declares it.
  */
 export const taskWorkerInputSchema = z.object({
   taskId: z.string(),
   goal: z.string(),
   /** Concise label for the task, distinct from `goal`. Mirrors `Task.title`. */
   title: z.string().optional(),
-  /**
-   * Readable per-task support text — the request/conversation slice the
-   * worker needs to act on this task. Mirrors `Task.context`. Distinct
-   * from the generic typed `input` payload below: `context` is prose data
-   * the worker renders into its prompt, not a typed directive.
-   */
+  /** Prose support text the worker renders into its prompt. Mirrors `Task.context`. */
   context: z.string().optional(),
-  /**
-   * The brief's files (`Task.attachments`), in reference form, for every
-   * run of the task. Absent on a task filed with none.
-   */
+  /** The brief's files (`Task.attachments`), in reference form. */
   attachments: z.array(attachmentReferenceSchema).optional(),
   input: z.unknown().optional(),
-  /**
-   * Dep outputs keyed by dep task id, materialized from the collection
-   * at claim time. Always populated when the task declares
-   * `task.deps[]` and those deps have produced output (`done`
-   * status). Workers read upstream results from `input.deps[depId]`
-   * without re-querying the collection.
-   *
-   * Substrate-supplied. The substrate's
-   * `packWorkerInput` reads each `task.deps[]` entry, fetches the
-   * dep's `output` from the live collection, and populates this map
-   * before invoking the worker. Patterns no longer need to plumb dep
-   * results through their own glue — this happens in the worker
-   * dispatch path itself.
-   */
+  /** Outputs of the task's `done` deps, keyed by dep task id, read from the collection at claim time. */
   deps: z.record(z.unknown()).optional(),
   attempts: z.number().int().nonnegative(),
   feedback: z.string().optional(),
-  /**
-   * Every steer on the task (`Task.steers`), oldest first: words sent
-   * into it while it was open, with who sent each. Part of the brief, taken or
-   * not, so a retry is never run as first filed. Absent on a task never
-   * steered.
-   */
+  /** Every steer on the task (`Task.steers`), oldest first, whether or not an earlier attempt took it. */
   steers: z
     .array(
       z.object({
@@ -87,60 +38,31 @@ export const taskWorkerInputSchema = z.object({
       })
     )
     .optional(),
-  /**
-   * The finished task this one follows up (`Task.followUpOf`), present only
-   * on a follow-up: a `per-task` dispatch runs it in that task's session.
-   */
+  /** The finished task this one follows up (`Task.followUpOf`), on a follow-up only. */
   followUpOf: z.string().optional(),
   metadata: z.record(z.unknown()).optional(),
   /**
-   * The row's server-written payload (`Task.sealed`), present only on a row
-   * filed with one. What the code that filed the row left for the entry that
-   * runs it; no model wrote it.
+   * The row's server-written payload (`Task.sealed`), left by the code that filed it; never
+   * model-written.
    */
   sealed: z.record(z.unknown()).optional(),
   /**
-   * Selected observations from prior tasks in this board run.
-   * Populated when the Task Board's `flowPolicy` returns a non-empty
-   * selection for this task. Workers may read either the raw
-   * `observations` list or the pre-rendered `narrative` when the
-   * policy supplied one. Absent when no policy is configured or when
-   * the policy selected nothing.
-   *
-   * `z.unknown().optional()`, not a narrower `TaskPriorWork` mirror: a
-   * worker that never reaches for prior work shouldn't pick up the
-   * transitive type, and a structural Zod mirror would re-validate a
-   * value the board itself authored. Optional matters twice over: this
-   * schema is the gate a worker's declared input passes through, and
-   * `packWorkerInput` spreads the key CONDITIONALLY so an unselected
-   * slot is an absent key rather than a present `undefined` — the
-   * distinction the detached path's JSON-safety gate rejects by name.
-   * Zod leaves an absent optional key absent on the way out, so a board
-   * with no selection stays wire-identical.
+   * Observations from prior tasks in this board run, when the board's `flowPolicy`
+   * selected any: the raw `observations`, and a `narrative` if the policy rendered
+   * one. Absent otherwise, never a present `undefined`, which the JSON-safety check
+   * on a dispatched payload rejects.
    */
   priorWork: z.unknown().optional(),
 });
 
-/**
- * Input contract handed to every worker, inferred from
- * {@link taskWorkerInputSchema}. `input` is re-genericized here (the
- * schema types it `unknown`) so a worker can name its typed payload
- * without a second field list to keep in sync.
- */
+/** {@link taskWorkerInputSchema}'s type, generic over the task's typed `input`. */
 export type TaskWorkerInput<TIn = unknown> = Omit<
   z.infer<typeof taskWorkerInputSchema>,
   "input"
 > & { input?: TIn };
 
-/**
- * Worker block alias. Any `BlockDefinition` whose input matches
- * `TaskWorkerInput<TIn>` is a valid worker. Forward-compat: agents and
- * skills register under the same alias once those systems land.
- */
+/** Any block whose input matches `TaskWorkerInput<TIn>`. */
 export type TaskWorker<TIn = unknown, TOut = unknown> = BlockDefinition<any, any, TaskWorkerInput<TIn>, TOut>;
 
-/**
- * Worker registry: a record of named worker blocks. The dispatching
- * pattern looks up `registry[task.assignee]` at execute time.
- */
+/** Named worker blocks, looked up by `task.assignee`. */
 export type TaskWorkerRegistry = Record<string, TaskWorker>;

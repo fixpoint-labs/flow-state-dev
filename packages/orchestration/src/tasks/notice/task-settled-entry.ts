@@ -1,40 +1,4 @@
-/**
- * The `onTaskSettled` internal entry: how the session that filed a
- * task hears it end, on any flow that hands rows out, with Workforce or
- * without.
- *
- * ```ts
- * const onEnding = handler({
- *   name: "on-ending",
- *   inputSchema: taskSettledInputSchema,
- *   execute: (ending) => decide(ending.taskId, ending.ending, ending.output, ending.error)
- * });
- * defineFlow({ ..., internal: { actions: { onTaskSettled: taskSettledEntry({ block: onEnding }) } } });
- * ```
- *
- * One request per ending. The entry admits a notice only while its row still
- * owes it, takes it (one conditional write, so a wait's drop and this
- * delivery never both go through), runs the flow's block with it, and then
- * acknowledges it (clears the row's marker), so a block that fails leaves the
- * notice owed and the filer's next pass sends it again, taken over from the
- * request that failed. Queued on the session by default, so a second copy of
- * one notice waits behind the first and finds it no longer owed.
- *
- * A failure's or a cancel's notice is completed here before the block runs:
- * a touch of the board cancels any dependent the ending's own
- * cascade never read, and the notice names it, as it names the ones that
- * cascade cancelled.
- *
- * While the request that filed the task is running (not while it is parked),
- * its notice is turned away as `defer` turns one away: a wait in
- * that request reads the ending first and drops it, and the request sends
- * what is still owed as it ends; at a park, the filer's pass sends it shortly
- * after, past its backoff.
- *
- * Woken with an empty input, by the wake a board's delivery owes when it
- * names this entry as its pass (the default): it pays what this session's
- * boards still owe ({@link payBoardDebts}) and settles the wake.
- */
+/** The `onTaskSettled` internal entry: how the session that filed a task hears it end. */
 import { handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext, BlockDefinition, ConcurrencyConfig } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -58,31 +22,24 @@ const admittedSchema = z.object({
   settled: taskSettledValueSchema.optional()
 });
 
-/** What {@link taskSettledEntry} is built from. */
+/** Options of {@link taskSettledEntry}. */
 export interface TaskSettledEntryOptions {
   /** The flow's own handling of one ending, given the notice. Runs once per ending. */
   readonly block: BlockDefinition<any, any>;
-  /**
-   * The entry's concurrency. Default `queue` on the session, so two copies of
-   * one notice run one after the other and the second finds it acknowledged.
-   */
+  /** Default `queue` on the session, so a second copy of one notice waits and finds it no longer owed. */
   readonly concurrency?: ConcurrencyConfig;
   /**
-   * Whether this notice must wait: `true` runs nothing and acknowledges
-   * nothing, so the notice stays owed and the filer's pass sends it again
-   * (with its backoff, at most every 5 minutes). For a session that is busy
-   * with something the notice must not run beside. Being turned away is no
-   * failed delivery: the notice's age, which ends it as undeliverable past
-   * the host's maximum debt age, counts from the last time it was turned
+   * Whether this notice must wait, such as while the session is busy with work it must not run
+   * beside. `true` runs nothing and leaves the notice owed, and the filer's pass sends it again with
+   * its backoff. Its age, which ends it as undeliverable, counts from the last time it was turned
    * away. Default: never.
    */
   readonly defer?: (ctx: BlockContext, notice: TaskSettledInput) => Promise<boolean>;
 }
 
 /**
- * Whether a request of this session is running its own work now, neither
- * parked nor ended, as the engine records it ({@link requestStates}).
- * A host that keeps no such record answers `false`: there no notice is held for it.
+ * Whether a request is running now, neither parked nor ended. `false` on a host that keeps no such
+ * record.
  */
 async function isRunning(ctx: BlockContext, requestId: string): Promise<boolean> {
   return (await requestStates(ctx, [requestId]))?.[requestId] === "running";
@@ -94,15 +51,10 @@ async function boardOf(ctx: BlockContext, boardId: string) {
 }
 
 /**
- * A failure's or a cancel's notice, naming every dependent its ending
- * cancelled. The request that wrote the ending cascades over the
- * rows it has read, so a dependent another request filed after that read is
- * missed there, and the notice it sent names none. This request read the
- * board after the ending: a touch here cancels such a dependent, and the
- * notice names it before the flow's block runs. A cascaded cancel owes no
- * notice of its own, so this notice is the filer's one hearing
- * of it. The names are read off this request's board even when the touch
- * fails part way, so a dependent it cancelled before failing is named too.
+ * A failure's or a cancel's notice, naming every dependent its ending cancelled. The ending's own
+ * cascade misses a dependent another request filed after the board was read, so this touches the
+ * board again first. A cascaded cancel owes no notice of its own, so this is the only way the filer
+ * hears of it.
  *
  * @internal Exported for its tests.
  */
@@ -115,7 +67,7 @@ export async function withCascadeNamed(
   try {
     await board.ref.payOwedCascades?.();
   } catch {
-    // What it cancelled before failing is named below; the rest waits for the next touch.
+    // What it cancelled before failing is still named below.
   }
   const { cancelled: _sent, ...rest } = notice;
   await board.ref.loadCancelledBy?.(row.id);
@@ -124,13 +76,9 @@ export async function withCascadeNamed(
 }
 
 /**
- * Take `notice` for the running request, in one conditional write,
- * so a wait's drop and this delivery can't both go through: the notice with
- * the dependents its ending cancelled named, ready to handle. `"busy"` when a
- * request that hasn't ended, running or parked, took it first: that request
- * is delivering it. `"gone"` when the write found it no longer owed, or held
- * by another request. A taker that ended without clearing it (its block
- * failed) is taken over.
+ * Take `notice` for the running request in one conditional write, with the cancelled dependents
+ * named. `"busy"` when a request that hasn't ended took it first; `"gone"` when it is no longer owed
+ * or another request holds it. A taker that ended without clearing it is taken over.
  */
 async function takeFor(
   ctx: BlockContext,
@@ -151,23 +99,16 @@ async function takeFor(
 }
 
 /**
- * Take an owed notice in the running request, in its name, the way
- * `onTaskSettled` takes one before its block runs: through the row's take
- * record, never the hold on a running filer, so the copy `onTaskSettled`
- * queued finds it taken and runs nothing while this request runs, takes it
- * over if this request ends without clearing it, and finds it gone once it
- * is cleared. The caller handles the notice and clears it
- * ({@link clearNotice}), as the entry's block and acknowledgement do.
+ * Take an owed notice in the running request, as `onTaskSettled` does before its block runs, but
+ * without turning it away for `defer` or while the filing request is running. The copy queued for
+ * `onTaskSettled` then runs nothing, unless this request ends without clearing the notice. The
+ * caller handles the notice and clears it ({@link clearNotice}).
  *
- * Reads the row committed (`readCommittedTask`): an ending another request
- * wrote after this one first read the board is not in its snapshot.
+ * On a custom board ref with no `takeNotice`, nothing records the take, so the queued copy can run
+ * beside this request.
  *
- * On a board whose ref has no `takeNotice` (a custom ref), nothing records
- * the take: the queued copy can run beside this request, and only the
- * acknowledgement (`noteSeen`) keeps the notice from being heard twice.
- *
- * @returns The notice taken, with the dependents its ending cancelled named,
- *   or `undefined` when the row doesn't owe it or another request holds it.
+ * @returns The notice taken, with the dependents its ending cancelled named, or `undefined` when
+ *   the row doesn't owe it or another request holds it.
  */
 export async function takeOwedNotice(ctx: BlockContext, notice: TaskNotice): Promise<TaskNotice | undefined> {
   const board = await boardOf(ctx, notice.boardId);
@@ -179,20 +120,25 @@ export async function takeOwedNotice(ctx: BlockContext, notice: TaskNotice): Pro
 }
 
 /**
- * Build the `onTaskSettled` internal entry: spread it as
- * `internal: { actions: { onTaskSettled: taskSettledEntry({ block }) } }`.
+ * Build the `onTaskSettled` internal entry, for any flow that hands rows out:
+ *
+ * ```ts
+ * internal: { actions: { onTaskSettled: taskSettledEntry({ block: onEnding }) } }
+ * ```
+ *
+ * It admits a notice only while its row owes it, takes it, runs `block` with it
+ * (`taskSettledInputSchema`), then acknowledges it. If `block` fails, the notice stays owed and is
+ * sent again. While the request that filed the task is running, the notice is turned away: a wait
+ * there may read the ending first. An empty input (a wake) pays what this session's boards owe.
  */
 export function taskSettledEntry(options: TaskSettledEntryOptions) {
-  /** A notice its row still owes, or a wake's empty input, paid here. */
   const admit = handler({
     name: "task-settled-admit",
     inputSchema: entryInputSchema,
     outputSchema: admittedSchema,
     execute: async (input, ctx) => {
       if (!("taskId" in input)) {
-        // A wake: pay every delegating ledger this flow declares, this
-        // session's own board of each. A scan of each, which is fine at a session's
-        // scale; Workforce's board runs its own pass entry instead.
+        // A wake: pay this session's own board of every delegating ledger the flow declares.
         const wake = await requestHostOf(ctx)?.wakes?.read(TASK_SETTLED_ENTRY);
         let nextDue: BoardDebts["nextDue"];
         for (const { ref, delivery } of await delegatingBoardsOf(ctx)) {
@@ -210,16 +156,12 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
       const row = board?.ref.get(notice.taskId);
       // A notice its row doesn't owe was delivered already, or never owed.
       if (row === undefined || !isNoticeOwed(row, notice)) return { owed: false };
-      // Not now: left owed, for the pass to send again, with the time it was
-      // turned away, so its age (which ends it as undeliverable) counts from
-      // then. Turned away while the request that filed the task is running
-      // too, not while it is parked: a wait in it reads the ending
-      // first, and that request sends what is still owed as it ends (at a park, the pass does).
+      // Not now: left owed, and the time recorded. Turned away while the filing request is running
+      // too: a wait in it reads the ending first, and it sends what is still owed as it ends.
       const own = ctx.request.identity.id;
       const filing = row.filer?.requestId;
       const busy = options.defer !== undefined && (await options.defer(ctx, notice));
-      // Turned away for the filing request is recorded as such: its
-      // pass sends the notice past its backoff once that request parks or ends.
+      // Recorded, so its pass sends the notice past its backoff once that request parks or ends.
       const heldFor = !busy && filing !== undefined && filing !== own && (await isRunning(ctx, filing)) ? filing : undefined;
       const notNow = async (whileRunning?: string) => {
         await board!.ref.patchMetadata(row.id, deferredNoticePatch(row, notice, board!.ref.now(), whileRunning));
@@ -227,8 +169,7 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
       };
       if (busy || heldFor !== undefined) return notNow(heldFor);
       const taken = await takeFor(ctx, board!, row, notice);
-      // Being delivered by a request that hasn't ended: recorded as turned
-      // away, so the notice doesn't age out while it is delivered.
+      // Recorded as turned away, so the notice doesn't age out while another request delivers it.
       if (taken === "busy") return notNow();
       if (taken === "gone") return { owed: false };
       return {
@@ -253,12 +194,9 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
   });
 
   /**
-   * The `taskSettled` point, after the notice is taken and before the flow's
-   * block: the block acknowledges inside itself on some flows, and a fill must
-   * run before that, so a failed fill leaves the notice owed. A `.handler()`,
-   * not `taskSettledHook.block`, so any failed fill fails the step however
-   * many fills the kits add (the default block logs and goes on when there
-   * are several). Named, so `.at("task-settled")` reaches this placement.
+   * The `taskSettled` point. Before the flow's block, which on some flows acknowledges inside
+   * itself: a failed fill must leave the notice owed. A `.handler()`, not `taskSettledHook.block`,
+   * which logs a failed fill and goes on when there are several.
    */
   const settledPoint = taskSettledHook.handler({
     name: "task-settled",

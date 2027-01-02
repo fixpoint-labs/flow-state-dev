@@ -1,7 +1,4 @@
-/**
- * Helpers shared by both task-collection backings, so they agree on defaults, claim eligibility,
- * and the task shape a `task-change` item carries.
- */
+/** Helpers shared by both task-collection backings. */
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { ticketNamesTask } from "../claim-ticket";
 import { generateId } from "../generate-id";
@@ -52,12 +49,10 @@ export function createTaskHandleWrapper<TInput, TOutput>(
 }
 
 /**
- * Build a fresh task from a `TaskInit`: defaults, timestamps, and its initial write provenance
- * (revision 1, truncation marker, incarnation), set once for every add path on both backings.
+ * Build a fresh task from a `TaskInit`: defaults, timestamps, and its initial write provenance.
  *
- * `incarnationId` uses `crypto.randomUUID()`, not `generateId`: it is compared across processes
- * (a durable board is multi-process), and `generateId`'s per-process counter and 24-bit tail can
- * collide across machines.
+ * `incarnationId` uses `crypto.randomUUID()`, not `generateId`: it is compared across processes,
+ * and `generateId`'s per-process counter and 24-bit tail can collide across machines.
  */
 export function buildInitialTask<TInput, TOutput>(
   init: TaskInit<TInput>,
@@ -66,9 +61,7 @@ export function buildInitialTask<TInput, TOutput>(
   filer?: Task["filer"],
   filing: FilingStamp = {}
 ): Task<TInput, TOutput> {
-  // The filer's questions and confirms, each an own hold that keeps the task
-  // from starting until it is answered, due when the host sets a deadline; and a
-  // filer's hold, until it releases the task. Either way the task is filed waiting.
+  // A question, a confirm or a filer's hold keeps the task from starting, so it is filed waiting.
   const questions =
     init.askUser !== undefined && init.askUser.length > 0
       ? newOwnHolds(init.askUser, now, filing.holdDueMs !== undefined ? { dueMs: filing.holdDueMs } : {})
@@ -86,15 +79,14 @@ export function buildInitialTask<TInput, TOutput>(
     ...(init.attachments !== undefined && init.attachments.length > 0 ? { attachments: [...init.attachments] } : {}),
     status,
     attempts: 0,
-    // A conversation-result task has one attempt: unset reads as 1. Any other
-    // value was refused at filing (`assertFilingSettings`).
+    // Unset reads as 1. Any other value was refused at filing (`assertFilingSettings`).
     maxAttempts: init.resultTo === "conversation" ? (init.maxAttempts ?? 1) : init.maxAttempts,
     assignee: init.assignee,
     deps: init.deps,
     priority: init.priority,
     input: init.input,
     labels: init.labels,
-    // A filing can't forge, clear or settle a notice.
+    // A filing can't write a notice.
     metadata: withoutNoticeMarkers(init.metadata),
     ...(init.followUpOf !== undefined ? { followUpOf: init.followUpOf } : {}),
     ...(init.parent !== undefined ? { parent: init.parent } : {}),
@@ -129,25 +121,19 @@ export function buildInitialTask<TInput, TOutput>(
 
 /**
  * What a backing stamps on every row it files beside the filer: the tenant and org from the
- * filing request's verified identity, and the host's `userDeadlineMs`. Server-set, never input.
+ * filing request's verified identity, and the host's `userDeadlineMs`. Never input.
  */
 export interface FilingStamp {
   readonly filedUnder?: { readonly tenantId?: string; readonly orgId?: string };
   readonly holdDueMs?: number;
 }
 
-/**
- * How many times this task's work was abandoned by a dead worker and handed
- * back out. **Absent reads as zero**: a task never abandoned.
- */
+/** How many times this task was abandoned by a dead worker and handed back out. */
 export function readAbandonments(task: Task): number {
   return task.abandonments ?? 0;
 }
 
-/**
- * Why an assignee change is refused beyond the terminal and attempt-held rules (`follow-up`: a
- * follow-up keeps its parent's worker), or `undefined`. Decided inside the atomic write.
- */
+/** Why an assignee change is refused beyond the terminal and attempt-held rules, or `undefined`. */
 export function assigneeChangeDecline(task: Task, assignee: string): TaskWriteDeclineReason | undefined {
   if (task.assignee === assignee) return undefined;
   if (task.followUpOf !== undefined) return "follow-up";
@@ -155,9 +141,8 @@ export function assigneeChangeDecline(task: Task, assignee: string): TaskWriteDe
 }
 
 /**
- * The one rule for taking a row's wait slot (`markWait`), decided on the committed row inside the
- * write so two requests that read it free can't both take it. A request takes a free slot, a
- * lapsed one, or one it already holds (same gate replayed, or a drain waiting again).
+ * The rule for taking a row's wait slot (`markWait`), decided on the committed row. A request takes
+ * a free slot, a lapsed one, or one it already holds.
  *
  * @returns The patch, `undefined` when the slot is already this gate's, or the refusal:
  *   `terminal` (the row ended), `disallowed` (another request's wait).
@@ -178,8 +163,7 @@ export function markWaitWrite(
 }
 
 /**
- * The one rule for lapsing a wait slot at its deadline (`lapseWait`); loses to an ending already
- * written (`terminal`). The slot names the request that lapsed it, which a later ending is held for.
+ * The rule for lapsing a wait slot at its deadline (`lapseWait`).
  *
  * @returns The patch, `undefined` when the slot is another gate's or already lapsed, or `terminal`.
  */
@@ -194,8 +178,8 @@ export function lapseWaitWrite(
 }
 
 /**
- * The one rule for releasing a lapsed wait slot (`releaseWait`): if its request read the row, a
- * held ending is delivered; otherwise it goes to the filer's notice, due `dueAt`. The slot clears.
+ * The rule for releasing a lapsed wait slot (`releaseWait`): if its request read the row, a held
+ * ending is delivered; otherwise it goes to the filer's notice, due `dueAt`.
  *
  * @returns The patch, or `undefined` when the slot is not a lapsed one that request holds.
  */
@@ -215,8 +199,8 @@ export function releaseWaitWrite(
 }
 
 /**
- * The one rule for a wait that found its row ended (`dropNoticeReadByWait`): the wait delivered
- * the ending, so its notice is dropped. A taken notice is left (it is the delivery).
+ * The rule for a wait that found its row ended (`dropNoticeReadByWait`): the wait delivered the
+ * ending, so its notice is dropped, unless already taken.
  *
  * @returns The patch, or `undefined` when the row owes no notice for its ending.
  */
@@ -227,8 +211,7 @@ export function noticeReadByWaitWrite(task: Task): { patch: Partial<Task> } | un
 }
 
 /**
- * The one rule for taking a notice to deliver it (`takeNotice`), decided on the stored row so a
- * wait's drop and a take can't both go through.
+ * The rule for taking a notice to deliver it (`takeNotice`).
  *
  * @returns The patch, or `undefined` when the row doesn't owe it or another request holds it.
  */
@@ -242,26 +225,17 @@ export function noticeTakeWrite(
   return { patch: { metadata: { ...(task.metadata ?? {}), ...taken } } };
 }
 
-/**
- * The fields a filing may change until the task first starts. Each field's rule is the field
- * table's (`./field-rules`), read inside the write.
- */
+/** The fields a filing may change until the task first starts; the rules are in `./field-rules`. */
 export interface TaskSettingsPatch {
   /** Hold the task (`true`) or release it (`false`). */
   held?: boolean;
-  /** Its dependencies, replaced whole. Checked as a filing's are. */
+  /** Its dependencies, replaced whole. */
   deps?: string[];
-  /** Its attempts. */
   maxAttempts?: number;
-  /** What it is for. */
   goal?: string;
-  /** Its short label. */
   title?: string;
-  /** What its worker is told beside the goal. */
   context?: string;
-  /** Its structured input. */
   input?: unknown;
-  /** Its priority. */
   priority?: number;
   /** Its labels, replaced whole. */
   labels?: string[];
@@ -271,22 +245,18 @@ export interface TaskSettingsPatch {
   assignee?: string;
   /**
    * Write only while the row is still at this `revision` (none reads as `0`); otherwise decline
-   * `revision-moved`. Omitted, the edit lands on whatever the row is now.
+   * `revision-moved`.
    */
   ifRevision?: number;
 }
 
-/**
- * The status check the field table leaves: a settings edit lands only on a row that holds no
- * attempt, queued or waiting; an unknown status declines `unknown-status`.
- */
+/** The check the field table leaves: a settings edit lands only on a row that holds no attempt. */
 function settingsDecline(task: Task): TaskWriteDeclineReason | undefined {
   if (!isTaskStatus(task.status)) return "unknown-status";
   if (task.status !== "queued" && task.status !== "waiting") return "started";
   return attemptOpen(task) ? "started" : undefined;
 }
 
-/** The fields a patch names, in the field table's words. */
 function patchFields(patch: TaskSettingsPatch): TaskEditField[] {
   return (Object.keys(patch) as Array<keyof TaskSettingsPatch>).filter(
     (field) => field !== "ifRevision" && patch[field] !== undefined,
@@ -294,13 +264,11 @@ function patchFields(patch: TaskSettingsPatch): TaskEditField[] {
 }
 
 /**
- * The one guard on editing a filing, decided on the committed row inside the write: each named
- * field changes only while `TASK_FIELD_RULES` allows (until the row first starts). Terminal rows
- * are refused by the caller's `declineOnTerminal` first. A conversation-result task's attempts
- * are refused in every state.
+ * The guard on editing a filing, decided on the committed row: a field changes only while
+ * `TASK_FIELD_RULES` allows. The caller's `declineOnTerminal` refuses terminal rows first.
  *
  * @param lookup The board's committed row by id, for the dependency check.
- * @param at The write's clock: when a filer's hold opens.
+ * @param at When a filer's hold opens, on the write's clock.
  * @returns The patch, `undefined` when nothing changes, or the decline reason.
  * @throws {TaskFilingRefusedError} for dependencies a filing couldn't name, or refused attempts.
  */
@@ -323,14 +291,13 @@ export function settingsWrite(
   const declined = settingsDecline(task);
   if (declined !== undefined) return { decline: declined };
   const update: Partial<Task> = {};
-  // A filer's hold is the board's `release` hold: the row waits until it is taken off.
   if (patch.held === true && boardHoldOf(task, "release") === undefined) {
     update.holds = withBoardHold(task.holds, "release", at);
     update.status = "waiting";
   }
   if (patch.held === false && boardHoldOf(task, "release") !== undefined) {
     update.holds = withoutBoardHolds(task.holds, ["release"]);
-    // Released, it is queued, unless a filing's question still holds it.
+    // A filing's question may still hold it.
     if (!hasOpenHold({ ...task, holds: update.holds })) update.status = "queued";
   }
   if (patch.deps !== undefined && !sameIds(patch.deps, task.deps)) {
@@ -360,7 +327,6 @@ export function settingsWrite(
   return Object.keys(update).length === 0 ? undefined : { patch: update };
 }
 
-/** The change kind a settings write publishes: a hold or a release, else a settings change. */
 export function settingsChangeKind(prev: Task, next: Task): TaskChangeKind {
   const before = boardHoldOf(prev, "release") !== undefined;
   const after = boardHoldOf(next, "release") !== undefined;
@@ -370,9 +336,8 @@ export function settingsChangeKind(prev: Task, next: Task): TaskChangeKind {
 }
 
 /**
- * Whether an open row is stuck: it reads as started, and nothing works on it or is waited for. A
- * `running` row whose lease lapsed or that holds none, or a `waiting` one with no open hold. Every
- * claim takes a lease and a healthy run renews it, so neither is a run at work.
+ * Whether nothing works on an open row and nothing is waited for: a `running` row whose lease
+ * lapsed or that holds none, or a `waiting` one with no open hold.
  */
 function isStuck(task: Task, now: number): boolean {
   if (hasOpenHold(task)) return false;
@@ -380,18 +345,14 @@ function isStuck(task: Task, now: number): boolean {
 }
 
 /**
- * The one retry write: a failed, cancelled or stuck ({@link isStuck}) row back to `queued`, keeping
- * its id, history and spend, decided on the committed row. Not an ending (no cascade, notice or recorder). The grant
- * goes into `retryLedger`; `attempts` and `maxAttempts` are left, so the next claim is a new
- * attempt and a row with no tries left gets exactly this one.
+ * The retry write: a failed, cancelled or stuck ({@link isStuck}) row back to `queued`. `attempts`
+ * and `maxAttempts` are left, so a row with no tries left gets exactly one more.
  *
- * Refused, writing nothing: queued, held, still worked on, or completed (`disallowed`); last ending still being
- * delivered (`settling`, or a late payment would hit the new attempt); a dependency ended
- * (`dependency-ended`); a spent enforced budget (`retry-budget`).
+ * Declines `disallowed` (not ended or stuck), `settling` (a late payment of the last ending would
+ * hit the new attempt), `dependency-ended`, and `retry-budget`.
  *
  * @param lookup The board's committed row by id, for the dependency check.
  * @param budgetSpent Whether `maxTotalRetries` is spent on the committed ledger.
- * @param now The board's clock, for whether the row's lease lapsed.
  */
 export function retryWrite(
   task: Task,
@@ -412,7 +373,7 @@ export function retryWrite(
   return {
     patch: {
       status: "queued",
-      // The failure's words are the next attempt's feedback, as a soft retry's are; a cancel's reason is not.
+      // A cancel's reason is not feedback.
       ...(task.status === "failed" ? { feedback: task.error } : {}),
       error: undefined,
       completedAt: undefined,
@@ -421,10 +382,10 @@ export function retryWrite(
       leaseUntil: undefined,
       claimedBy: undefined,
       ...(labels !== task.labels ? { labels } : {}),
-      // The last attempt's live wait was resumed with its ending, so the slot clears; a lapsed slot
-      // stays for the request it is lapsed for. A stuck row's was never resumed: its request still waits.
+      // An ended attempt's live wait was resumed with its ending, so the slot clears. A lapsed slot
+      // stays for the request it is held for, and a stuck row's request still waits.
       ...(ended && task.wait != null && task.wait.lapsed !== true ? { wait: undefined } : {}),
-      // The ended attempt's open questions closed with it; answered ones stay beside their steers.
+      // Answered questions stay beside their steers.
       ...(task.holds?.some((hold) => !isOwnHold(hold) || answerOf(task, hold.id) === undefined)
         ? { holds: task.holds.filter((hold) => isOwnHold(hold) && answerOf(task, hold.id) !== undefined) }
         : {}),
@@ -441,19 +402,14 @@ function sameIds(a: readonly string[], b: readonly string[] | undefined): boolea
 
 /**
  * How many times a dead worker's task is handed back out before the substrate settles it
- * `failed`. Three covers a bad deploy or cycling node while bounding duplicate side effects;
- * it is its own budget, so a task with no `maxAttempts` still gets recovery.
+ * `failed`. Separate from `maxAttempts`, so a task without one still gets recovery.
  */
 export const DEFAULT_MAX_ABANDONMENTS = 3;
 
 /**
- * Whether `fail` re-pends (soft fail, error on `feedback`) or settles `failed`: soft while
- * `maxAttempts` is set and not spent by the task's own failures. `attempts` increments at claim,
- * so `maxAttempts === 3` permits two retries.
- *
- * Abandonments are subtracted: recovery advances `attempts`, and a crashing machine must not
- * spend the retries configured for real failures. Answers and steers take a turn on the same
- * attempt and use none.
+ * Whether `fail` re-pends rather than settling `failed`. `attempts` increments at claim, so
+ * `maxAttempts === 3` permits two retries. Abandonments are subtracted: a crashing machine must
+ * not spend the retries configured for real failures.
  */
 function shouldRetryOnFail(task: Task): boolean {
   if (task.maxAttempts === undefined) return false;
@@ -461,9 +417,8 @@ function shouldRetryOnFail(task: Task): boolean {
 }
 
 /**
- * The change kinds that mean "this attempt is reporting its result", refused on a row with an open
- * hold. Not derivable from the target status: a retried failure and a reclaim both land on
- * `queued`.
+ * The change kinds that report an attempt's result, refused on a row with an open hold. Not
+ * derivable from the target status: a retried failure and a reclaim both land on `queued`.
  */
 const SETTLEMENT_CHANGE_KINDS = new Set<TaskChangeKind>([
   "completed",
@@ -471,7 +426,6 @@ const SETTLEMENT_CHANGE_KINDS = new Set<TaskChangeKind>([
   "retried",
 ]);
 
-/** Read a task's retry ledger; absent means no counted history (never `undefined` in the sum). */
 function readRetryLedger(task: Task): { granted: number; deniedByBudget: boolean } {
   const ledger = task.retryLedger;
   if (ledger == null) return { granted: 0, deniedByBudget: false };
@@ -481,10 +435,7 @@ function readRetryLedger(task: Task): { granted: number; deniedByBudget: boolean
   };
 }
 
-/**
- * The ledger with one more grant, written in the same patch that re-pends the task, so the count
- * changes when the retry is authorized, not when it is claimed.
- */
+/** The ledger with one more grant, written in the patch that re-pends the task. */
 export function grantRetry(task: Task): { granted: number; deniedByBudget: boolean } {
   const ledger = readRetryLedger(task);
   return { granted: ledger.granted + 1, deniedByBudget: ledger.deniedByBudget };
@@ -492,20 +443,19 @@ export function grantRetry(task: Task): { granted: number; deniedByBudget: boole
 
 /**
  * The ledger with the budget denial recorded, in the patch that settles the task. The board's
- * `terminationReason` reads this marker rather than inferring from `retries === limit`.
+ * `terminationReason` reads it.
  */
 export function denyRetry(task: Task): { granted: number; deniedByBudget: boolean } {
   return { granted: readRetryLedger(task).granted, deniedByBudget: true };
 }
 
-/** Sum the authorized-retry grants across a ledger — the board's retry total. */
+/** Sum the authorized-retry grants across a ledger. */
 export function sumGrantedRetries(tasks: Iterable<Task>): number {
   let total = 0;
   for (const task of tasks) total += readRetryLedger(task).granted;
   return total;
 }
 
-/** True once any task in the ledger had a retry refused by the budget. */
 export function anyRetryDeniedByBudget(tasks: Iterable<Task>): boolean {
   for (const task of tasks) {
     if (readRetryLedger(task).deniedByBudget) return true;
@@ -514,9 +464,8 @@ export function anyRetryDeniedByBudget(tasks: Iterable<Task>): boolean {
 }
 
 /**
- * How `fail` routes: `retry` (re-pend; `countsAgainstBudget` says whether the grant consumes the
- * board's allowance), or `terminal` (`deniedByBudget` separates the board's budget refusing from
- * the task having no retries of its own).
+ * How `fail` routes. `countsAgainstBudget`: the grant consumes the board's allowance.
+ * `deniedByBudget`: the board's budget refused, rather than the task having no retries of its own.
  */
 export type FailRouting =
   | { action: "retry"; countsAgainstBudget: boolean }
@@ -528,29 +477,23 @@ export type FailRouting =
  * Decide how a `fail()` routes. Must run inside the atomic write against the committed ledger,
  * so the total and the grant land together.
  *
- * 1. The task's own `maxAttempts` decides first: the budget only refuses a retry that would
- *    otherwise have happened.
- * 2. The budget applies only to a row whose attempt is open ({@link attemptOpen}). `failed` is
- *    unreachable from `queued` / `waiting`, so rerouting a queued task's `fail()` to `failed`
- *    would throw; and a task that held no attempt has nothing to settle.
+ * The task's own `maxAttempts` decides first. The budget applies only to a row whose attempt is
+ * open: `failed` is unreachable from `queued`, so denying a queued task's `fail()` would throw.
  *
- * @param grantedTotal Sum of granted retries across the committed ledger (a thunk, walked last).
- * @param maxTotalRetries The budget, or `undefined` for unbounded (the resource backing).
+ * @param grantedTotal Sum of granted retries across the committed ledger; called only when needed.
+ * @param maxTotalRetries The budget, or `undefined` for unbounded.
  */
 export function routeFailure(
   task: Task,
   grantedTotal: () => number,
   maxTotalRetries: number | undefined
 ): FailRouting {
-  // A waiting task moves only when its holds close: re-queuing it would be a release in disguise.
-  // Routed terminal, which the status table refuses from `waiting`.
+  // Re-queuing a waiting task would release it, so route it terminal, which the status table refuses.
   if (task.status === "waiting") return { action: "terminal", deniedByBudget: false };
   if (!shouldRetryOnFail(task)) return { action: "terminal", deniedByBudget: false };
   if (!attemptOpen(task)) {
     return { action: "retry", countsAgainstBudget: false };
   }
-  // `grantedTotal` is a thunk so the O(tasks) sum is only walked once the two
-  // cheap gates above have passed and a budget is actually in force.
   if (maxTotalRetries === undefined || grantedTotal() < maxTotalRetries) {
     return { action: "retry", countsAgainstBudget: true };
   }
@@ -558,8 +501,8 @@ export function routeFailure(
 }
 
 /**
- * The error on a task settled by the collection's retry budget rather than its own
- * `maxAttempts`, for a human. Consumers branch on `task.retryLedger.deniedByBudget`.
+ * The error text on a task settled by the collection's retry budget. Code branches on
+ * `retryLedger.deniedByBudget`.
  */
 export function retryBudgetExhaustedError(
   error: string,
@@ -573,19 +516,16 @@ export function retryBudgetExhaustedError(
 }
 
 /**
- * True when the ticket's attempt still owns `task`: the counter, and the attempt still open
- * ({@link attemptOpen}: running, waiting between turns, or queued for a turn it owes). `reclaim()`
- * returns a task to `queued` without touching `attempts`, so the counter alone matches a displaced
- * worker. Whether it is the right task is {@link ticketNamesTask}'s question.
+ * True when the ticket's attempt still owns `task`. `reclaim()` returns a task to `queued` without
+ * touching `attempts`, so the counter alone would match a displaced worker.
  */
 function attemptOwnsTask(task: Task, attempt: number): boolean {
   return task.attempts === attempt && attemptOpen(task);
 }
 
 /**
- * Whether the turn `ticket` was minted for still holds `task`: same row, its attempt still open,
- * its attempt and its turn generation (two turns can share an attempt). The read-side twin of
- * {@link transitionDeclineReason}'s fence, for a holder that checks before it writes.
+ * Whether the turn `ticket` was minted for still holds `task`, turn generation included (two turns
+ * can share an attempt). The read-side twin of {@link transitionDeclineReason}'s fence.
  */
 export function ticketStillRunsTask(ticket: TaskClaimTicket, collectionId: string, task: Task | undefined): task is Task {
   return (
@@ -599,22 +539,15 @@ export function ticketStillRunsTask(ticket: TaskClaimTicket, collectionId: strin
 
 /**
  * Decide whether an advisory write should decline, and why: the one ownership guard, called
- * inside each backing's transition wrapper on the committed row. A guard added at a call site
- * instead is one the next call site won't have. `undefined` says nothing about legality: the
- * wrapper still runs `assertTransitionAllowed`.
+ * inside each backing's transition wrapper on the committed row. `undefined` says nothing about
+ * legality: the wrapper still runs `assertTransitionAllowed`.
  *
- * The evaluation order is the documented precedence (see `TaskWriteDeclineReason`). A decline
- * aborts the write before it is attempted, so this never re-runs on a fresher basis; only
- * `not-my-task` and `terminal` are sound on a stale one, so they come before `disallowed`.
- * `terminal` stays separate from `disallowed` because same-status is legal, and a repeat cancel
- * would clobber the recorded settlement.
- *
- * The last arm is the lease fence, the holder's reading of {@link leaseLapsed}: a ticket-fenced
- * write on a lapsed `running` row declines `lost-claim`. Its one opt-out is
- * `adoptLapsedLease` on a renewal.
+ * The order is the precedence `TaskWriteDeclineReason` documents. A decline aborts the write, so
+ * it is never re-run on a fresher row: `terminal` and `not-my-task` hold on a stale one and come
+ * before `disallowed`, which may not.
  *
  * @param collectionId Compared against the ticket's: two boards may hold the same task id.
- * @param now The write's clock (injected in tests).
+ * @param now The write's clock.
  */
 export function transitionDeclineReason(
   task: Task,
@@ -625,8 +558,7 @@ export function transitionDeclineReason(
   changeKind?: TaskChangeKind
 ): TaskWriteDeclineReason | undefined {
   if (!isTaskStatus(task.status)) return "unknown-status";
-  // A held row settles only by cancel, whoever writes, guarded or
-  // not. Its holds close first: an answer, a deadline, or the cancel itself.
+  // A held row settles only by cancel, whoever writes, guarded or not.
   if (
     changeKind !== undefined &&
     SETTLEMENT_CHANGE_KINDS.has(changeKind) &&
@@ -646,8 +578,8 @@ export function transitionDeclineReason(
     if (answerOf(task, whileHoldOpen) !== undefined) return "answered";
   }
   if (claim !== undefined && !ticketNamesTask(claim, collectionId, task)) return "not-my-task";
-  // At the settle: a turn that asked midway settles nothing on its own claim, answered or not.
-  // The answer leaves the asking turn's ticket valid until the next claim; the owed turn settles.
+  // A turn that asked midway settles nothing on its own claim, answered or not: the answer leaves
+  // its ticket valid until the next claim, and the owed turn settles.
   if (
     claim !== undefined &&
     changeKind !== undefined &&
@@ -662,31 +594,24 @@ export function transitionDeclineReason(
     return "disallowed";
   }
   if (claim !== undefined && !attemptOwnsTask(task, claim.attempt)) return "lost-claim";
-  // Two turns can share an attempt, so the ticket's turn
-  // generation must be the row's too. A turn's late write after its
-  // successor's claim is refused as a lost claim, as a reclaimed attempt's is.
+  // Two turns can share an attempt, so a turn's late write after its successor's claim is refused.
   if (claim !== undefined && claim.turn !== (task.turn ?? 0)) return "lost-claim";
-  // A renewal may be the holder taking a lapsed row back rather than a late write; the evidence is
-  // the same and only the caller knows (`adoptLapsedLease`). Scoped to writes targeting
-  // `running`, so a lapsed worker's settlement is still refused.
+  // Only the caller knows whether this is the holder taking a lapsed row back or a late write.
+  // Scoped to writes targeting `running`, so a lapsed worker's settlement is still refused.
   const adopting = options.adoptLapsedLease === true && targetStatus === "running";
   if (claim !== undefined && !adopting && leaseLapsed(task, now)) return "lost-claim";
-  // A renewal (any open hold), or a mirror of a run's stop (an open
-  // own hold: one source at a time), refused on the committed row.
   if (options.refuseWithOpenHold === "any" && hasOpenHold(task)) return "open-question";
   if (options.refuseWithOpenHold === "task" && openOwnHolds(task).length > 0) return "open-question";
-  // A write only a running turn makes, on a row that is no longer running: that turn is over.
   // After the refusals above, so a row waiting on its own question still says so.
   if (claim !== undefined && options.whileRunning === true && !isTerminalStatus(task.status) && task.status !== "running") return "lost-claim";
-  // Last: a write from an attempt that lost the row is refused as that, never
-  // as owing a steer the row's next attempt holds.
+  // Last, so an attempt that lost the row isn't told it owes the next attempt's steer.
   if (options.refuseUntakenSteers === true && targetStatus === "done" && untakenSteers(task).length > 0) {
     return "untaken-steers";
   }
   return undefined;
 }
 
-/** True when every dep on `task` is `done`. `lookup` should read the freshest task by id. */
+/** True when every dep on `task` is `done`. */
 function depsSatisfied(
   task: Task,
   lookup: (id: string) => Task | undefined
@@ -700,10 +625,9 @@ function depsSatisfied(
 }
 
 /**
- * A `running` row whose lease deadline has passed. The queue reads it as "available"
- * ({@link isClaimable}) and the holder as "no longer mine" ({@link transitionDeclineReason}):
- * one comparison on one committed row, so the two cannot disagree. A row with no lease is not
- * lapsed.
+ * A `running` row whose lease deadline has passed. The queue ({@link isClaimable}) and the holder
+ * ({@link transitionDeclineReason}) both use it, so they cannot disagree. A row with no lease is
+ * not lapsed.
  */
 export function leaseLapsed(task: Task, now: number): boolean {
   if (task.status !== "running") return false;
@@ -711,20 +635,15 @@ export function leaseLapsed(task: Task, now: number): boolean {
 }
 
 /**
- * The lease duration the claim committed to (not what is left). The renewal driver's cadence
- * and a lapsed-row takeover both use it. Read from `leaseDurationMs` only: `leaseUntil -
- * updatedAt` drifts once any field write moves `updatedAt`. `undefined` when the row holds no
- * lease deadline or stored no duration; callers treat that as "cannot reason about this row".
+ * The lease duration the claim committed to (not what is left), or `undefined` when the row holds
+ * no lease or stored no duration. Not `leaseUntil - updatedAt`: any field write moves `updatedAt`.
  */
 export function committedLeaseSpan(task: Task): number | undefined {
   if (task.leaseUntil == null) return undefined;
   return task.leaseDurationMs ?? undefined;
 }
 
-/**
- * True when `task` is `queued` for a new attempt with deps satisfied: "never started". The
- * substrate's admission test is {@link isClaimable}.
- */
+/** True when `task` is `queued` for a new attempt with deps satisfied. Admission is {@link isClaimable}. */
 export function isReady(
   task: Task,
   lookup: (id: string) => Task | undefined
@@ -735,12 +654,8 @@ export function isReady(
 
 /**
  * The one admission predicate, shared by the claim path and the board's wake probe
- * (`task-board/shared.ts`); split them and a board recovers rows it never wakes for.
- *
- * Admission only: what to do with the row is {@link claimDisposition}'s call, inside the write.
- * No attempts arm: `maxAttempts` is optional, so one would make an ordinary task unrecoverable.
- * A waiting row, or one with an open hold, is never admitted; a queued row that owes a turn on
- * its attempt is (the claim starts that turn).
+ * (`task-board/shared.ts`); split them and a board recovers rows it never wakes for. It has no
+ * attempts check: `maxAttempts` is optional, so one would make an ordinary task unrecoverable.
  */
 export function isClaimable(
   task: Task,
@@ -754,9 +669,8 @@ export function isClaimable(
 }
 
 /**
- * What the claim write does with an admitted row, inside the write: `claim` it, or
- * `settle-abandoned` (`failed`) once its worker died more than the allowance. Settling here
- * keeps the board from waiting forever on an unattended `running` row.
+ * What the claim write does with an admitted row: `claim` it, or `settle-abandoned` (`failed`) once
+ * its worker died more than the allowance, so the board doesn't wait forever on it.
  */
 export function claimDisposition(
   task: Task,
@@ -767,7 +681,6 @@ export function claimDisposition(
   return readAbandonments(task) < maxAbandonments ? "claim" : "settle-abandoned";
 }
 
-/** The error recorded on a row the substrate stopped recovering. */
 function abandonmentExhaustedError(
   taskId: string,
   maxAbandonments: number
@@ -778,16 +691,15 @@ function abandonmentExhaustedError(
   );
 }
 
-/** Default ordering: ascending `createdAt`, stable on tied timestamps via id. */
+/** Default ordering: ascending `createdAt`, then id. */
 export function defaultOrder(a: Task, b: Task): number {
   if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
   return a.id.localeCompare(b.id);
 }
 
 /**
- * Default lease: two minutes. Duplicate side effects are the expensive failure, slow recovery
- * the cheap one: renewals 40 s apart survive a missed one, so a worker must be unresponsive for
- * ~80 s (beyond ordinary GC pauses) to lose its row.
+ * Default lease: two minutes. Renewals 40 s apart survive a missed one, so a worker must be
+ * unresponsive for ~80 s (beyond ordinary GC pauses) to lose its row.
  */
 export const DEFAULT_LEASE_DURATION_MS = 120_000;
 
@@ -795,15 +707,12 @@ export const DEFAULT_LEASE_DURATION_MS = 120_000;
 export const MIN_LEASE_DURATION_MS = 1_000;
 
 /**
- * Ceiling on a caller-supplied lease (~74.5 days): `setTimeout` coerces a delay past 2^31-1 to
- * 1 ms, which would turn renewal into a write storm.
+ * Ceiling on a caller-supplied lease (~74.5 days). Renewals run at a third of it, and `setTimeout`
+ * coerces a delay past 2^31-1 to 1 ms.
  */
 const MAX_LEASE_DURATION_MS = 2_147_483_647 * 3;
 
-/**
- * Throw on a lease duration outside its domain: a programming error, never a write verdict, and
- * never silently normalized into a guarantee the caller didn't ask for.
- */
+/** Throw on a lease duration outside its domain, rather than normalizing it silently. */
 export function assertValidLeaseDuration(leaseDurationMs: number): void {
   if (!Number.isFinite(leaseDurationMs)) {
     throw new Error(
@@ -827,7 +736,7 @@ export function assertValidLeaseDuration(leaseDurationMs: number): void {
   }
 }
 
-/** Throw on a renewal deadline outside its domain, as {@link assertValidLeaseDuration} does. */
+/** Throw on a non-finite renewal deadline. */
 export function assertValidLeaseDeadline(leaseUntil: number): void {
   if (!Number.isFinite(leaseUntil)) {
     throw new Error(
@@ -875,14 +784,8 @@ export function requireClaimTicket(
 }
 
 /**
- * The patch `parkTurn` writes. Parked: no lease unless given, the request's answer kept by
- * {@link completionPatch}'s output rule, and the row `waiting` on what holds it (a stop for a
- * person mirrored as a suspension hold, any other stop as the board's `suspended` hold, work it
- * filed as the board's `children` hold), or `queued` for a steer's turn, owed on its attempt.
- * Taken up (`null`): `running` on the admission's lease, the board holds a turn takes up come off,
- * with `resume` the mirror closes, and a turn the row owed advances the turn generation. With
- * `owesTurn` and no `leaseUntil`, a stopped request gives its owed turn back. `untakeSteersOf`
- * untakes a stopped request's steers.
+ * The patch `parkTurn` writes; `TaskCollectionRef.parkTurn` documents each case. A parked row
+ * keeps the request's answer by {@link completionPatch}'s output rule.
  *
  * @throws when taking a turn up without a finite `leaseUntil`, other than to give a turn back.
  */
@@ -928,8 +831,7 @@ export function parkTurnPatch(
     }
   }
   if (on === "steer") {
-    // A steer's turn is on its way: nothing outside the board has to happen, so the row is queued
-    // for the turn it owes, and the claim takes it if the steer's own start is lost.
+    // Queued, not waiting, so the claim takes it if the steer's own start is lost.
     return { status: "queued", holds: takenUp, leaseUntil: undefined, turnOwed: true, ...kept, ...untaken };
   }
   // A stop for a person, mirrored in the same write; any other stop is the board's own hold.
@@ -957,13 +859,11 @@ export function parkTurnPatch(
   };
 }
 
-/** The steers `requestId` took on `task`'s current attempt, untaken again; nothing when it took none. */
 function untakeSteersPatch(task: Task, requestId: string): Partial<Task> {
   const next = untakenBy(task, requestId);
   return next === task ? {} : { steers: next.steers };
 }
 
-/** Whether a progress report names anything to write. */
 export function reportsProgress(progress: { statusNote?: string; output?: unknown }): boolean {
   return progress.statusNote !== undefined || progress.output !== undefined;
 }
@@ -1019,11 +919,9 @@ export function runLinkPatch(run: TaskRunLink): { run: TaskRunLink } {
 
 /**
  * Apply a claim: flip status, stamp the lease, increment attempts, record where it runs.
- * `task.assignee` is the worker-registry key and is not touched.
  *
- * `claimedBy` is written unconditionally (cleared when there is no identity): it is per-attempt,
- * and a conditional spread would carry the previous attempt's coordinate onto this one.
- * `startedAt` and `incarnationId` deliberately inherit: they describe the row, not the attempt.
+ * `claimedBy` is written even when undefined, so the previous attempt's never carries over.
+ * `startedAt` and `incarnationId` inherit: they describe the row, not the attempt.
  */
 export function applyClaimToTask<TInput, TOutput>(
   task: Task<TInput, TOutput>,
@@ -1031,20 +929,17 @@ export function applyClaimToTask<TInput, TOutput>(
   leaseDurationMs: number,
   claimedBy?: TaskClaimIdentity
 ): Task<TInput, TOutput> {
-  // Taking back a lapsed row is a recovery, counted in this same write so it is atomic with the
-  // re-dispatch.
+  // Counted in this same write, so it is atomic with the re-dispatch.
   const recovering = leaseLapsed(task as Task, now);
-  // A running row that owes a turn is taken on its same attempt, uncharged, keeping its run link.
+  // A row that owes a turn is taken on its same attempt, uncharged, keeping its run link.
   const turnOnly = !recovering && owesTurn(task as Task);
   const attempt = turnOnly ? task.attempts : task.attempts + 1;
   return {
     ...task,
     status: "running",
     attempts: attempt,
-    // Every claim advances the turn generation the claim ticket carries.
     turn: (task.turn ?? 0) + 1,
     turnOwed: undefined,
-    // A retried row's reopening ends at its first claim.
     retryPending: undefined,
     ...(recovering ? { abandonments: readAbandonments(task as Task) + 1 } : {}),
     startedAt: task.startedAt ?? now,
@@ -1052,12 +947,9 @@ export function applyClaimToTask<TInput, TOutput>(
     // Stored beside the deadline: other writes move `updatedAt`, so it can't be derived later.
     leaseDurationMs,
     claimedBy,
-    // The run link belongs to its attempt: every claim clears it (unconditionally, as `claimedBy`),
-    // and the new run writes its own at the claim gate. Settlement keeps it. A turn's claim keeps
-    // its attempt's.
+    // The run link belongs to its attempt; the new run writes its own at the claim gate.
     ...(turnOnly ? {} : { run: undefined }),
-    // The brief carries every steer, so the claim marks them taken; a later one stays untaken until
-    // a request of this attempt reads it.
+    // The brief carries every steer, so the claim marks them taken.
     ...(task.steers !== undefined ? { steers: steersForAttempt(task.steers, attempt) } : {}),
     updatedAt: now,
   };
@@ -1086,20 +978,14 @@ export function applyAbandonmentSettlement<TInput, TOutput>(
   );
 }
 
-/**
- * What a write is told beyond its patch about recording an ending: the
- * ledger's own recorder, and the one fact about a park its row can't say.
- */
+/** What a write is told beyond its patch about recording an ending. */
 export interface EndingRecording {
   /**
-   * The ledger's declared recorder (`defineTaskCollection({ recordEnding })`).
-   * Runs after orchestration's own, and only its `metadata` is kept.
+   * The ledger's declared recorder (`defineTaskCollection({ recordEnding })`); only its `metadata`
+   * is kept.
    */
   readonly recordEnding?: TaskEndingRecorder;
-  /**
-   * Whether this ending owes a cascade, answered on the committed board inside the write (a failed
-   * or cancelled row with an open dependent, or a board with `cascadeFiled`).
-   */
+  /** Whether this ending owes a cascade, answered on the committed board inside the write. */
   readonly owesCascade?: (row: Task, ending: TaskEnding) => boolean;
   /** The board hands rows out: the ending's notice to its filer is recorded in the same write. */
   readonly delivers?: boolean;
@@ -1126,10 +1012,8 @@ function recordCascadeOwed<TInput, TOutput>(
 }
 
 /**
- * The one ending signal. Every row write goes through {@link applyTransition} or
- * {@link applyAbandonmentSettlement}, so an ending is detected once here and every recorder runs
- * in that write: orchestration's ({@link recordResumeOwed}, {@link recordCascadeOwed}), then the
- * ledger's `recordEnding` (metadata only).
+ * Run every ending recorder when a write ends a row: orchestration's, then the ledger's
+ * `recordEnding` (metadata only). Every row write reaches here in that same write.
  */
 function recordEnding<TInput, TOutput>(
   prev: Task<TInput, TOutput>,
@@ -1153,29 +1037,27 @@ function recordEnding<TInput, TOutput>(
 }
 
 /**
- * Stamp the resume-owed marker when this write ends a waited-on row; every ending path reaches
- * here in the ending's write. A retried failure is not an ending. A row owing its cancel has no
- * waiting turn and owes no resume.
+ * Stamp the resume-owed marker when this write ends a waited-on row. A row owing its cancel has no
+ * waiting turn.
  */
 function recordResumeOwed<TInput, TOutput>(
   prev: Task<TInput, TOutput>,
   next: Task<TInput, TOutput>
 ): Task<TInput, TOutput> {
   if (isTerminalStatus(prev.status) || !isTerminalStatus(next.status)) return next;
-  // The row's own run is parked on a stop for a person: its ending owes that run its `cancelled`
-  // resume, paid to the stop the mirror names, which stays until then.
+  // The row's own run is parked on a stop for a person: its `cancelled` resume is owed to the stop
+  // the mirror names, which stays until then.
   const kept = keptOnEnding(prev as Task, next as Task);
   const owed = kept === undefined ? next : ({ ...next, ...kept } as Task<TInput, TOutput>);
-  // A lapsed slot has nobody parked on it: its ending is held for
-  // the request that waited instead (`recordNoticeOwed`).
+  // Nobody is parked on a lapsed slot: its ending is held for the request that waited (`recordNoticeOwed`).
   if (prev.wait == null || prev.wait.lapsed === true) return owed;
   if (prev.cancelOwed === true) return { ...owed, cancelOwed: undefined };
   return { ...owed, resumeOwed: true };
 }
 
 /**
- * Apply a field patch and status transition, recording any ending ({@link recordEnding}). Does
- * not validate the transition: callers run `assertTransitionAllowed` inside the CAS mutator.
+ * Apply a field patch and status transition, recording any ending. Does not validate the
+ * transition: callers run `assertTransitionAllowed` inside the CAS mutator.
  */
 export function applyTransition<TInput, TOutput>(
   task: Task<TInput, TOutput>,
@@ -1184,25 +1066,20 @@ export function applyTransition<TInput, TOutput>(
   recording?: EndingRecording
 ): Task<TInput, TOutput> {
   const next = withoutRunNote({ ...task, ...patch, updatedAt: now });
-  // A turn owed on the same attempt is owed only by a queued row.
+  // Only a queued row owes a turn.
   if (next.turnOwed === true && next.status !== "queued") next.turnOwed = undefined;
-  // An ended row keeps none of the board's own holds: nothing is left for them to wait on.
+  // An ended row keeps none of the board's own holds.
   if (isTerminalStatus(next.status) && next.holds?.some(isBoardHold)) {
     next.holds = withoutBoardHolds(next.holds, ["release", "children", "suspended"]);
   }
   assertWaitingHasHold(next);
   const recorded = recordEnding(task, next, recording);
-  // A task run's mirror stays only while the row runs, or while the cancel's
-  // resume is owed: that debt is paid to the stop it names.
+  // The mirror stays while the row runs, or while the cancel's resume is owed to the stop it names.
   const dropped = droppedMirror(recorded as Task);
   return dropped === undefined ? recorded : ({ ...recorded, ...dropped } as Task<TInput, TOutput>);
 }
 
-/**
- * `task` with no `statusNote` unless it is `running`: the note says what a run is doing, so a row
- * no run is on (parked, requeued, ended) keeps none, and no screen shows a stopped run's last line.
- * The same object when there is nothing to drop.
- */
+/** `task` with no `statusNote` unless it is `running`. The same object when there is nothing to drop. */
 export function withoutRunNote<T extends Pick<Task, "status" | "statusNote">>(task: T): T {
   if (task.status === "running" || task.statusNote === undefined) return task;
   const { statusNote: _dropped, ...rest } = task;
@@ -1210,9 +1087,7 @@ export function withoutRunNote<T extends Pick<Task, "status" | "statusNote">>(ta
 }
 
 /**
- * The one rule every write keeps: a `waiting` row has at least one open hold, which names what
- * releases it. A write that would leave one waiting on nothing is a programming error, refused
- * before anything is written.
+ * Refuse a write that would leave a `waiting` row with no open hold to release it.
  *
  * @throws naming the task.
  */
@@ -1222,7 +1097,7 @@ function assertWaitingHasHold(task: Task): void {
   }
 }
 
-/** Filter and clone tasks for query results — keeps consumers from mutating internal state. */
+/** Filter tasks for query results. */
 export function listTasks<TInput, TOutput>(
   tasks: ReadonlyArray<Task<TInput, TOutput>>,
   filter?: TaskFilter

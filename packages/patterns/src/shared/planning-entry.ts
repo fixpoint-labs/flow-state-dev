@@ -1,22 +1,4 @@
-// FIX-827.
-/**
- * Shared planning-entry factories for the plan→seed idiom.
- *
- * Three patterns (plan-and-execute, supervisor, parallelTasks) previously
- * hand-rolled the same `setInitialState → emitPlanningMeta → planner →
- * seedTasksFromPlan` sub-sequencer. This file extracts the canonical
- * shape, parameterized only on what actually varies across callers:
- *
- * - `idPrefix`: P&E uses `"step"`, others use `"task"` (default).
- * - `inputDefault`: parallelTasks always maps `input: t.goal`.
- *
- * Planner `title`/`context` map to the first-class `TaskInit.title` /
- * `TaskInit.context` fields. `input` is reserved for the generic
- * typed worker payload — planner `context` is no longer folded into it.
- *
- * `createSeedTasksFromPlan` is also consumed standalone by parallelTasks
- * (which has no `setInitialState` / `emitPlanningMeta` steps).
- */
+/** Shared factories for patterns that plan, then seed a task board from the plan. */
 import { sequencer, handler, generator } from "@flow-state-dev/core";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -36,36 +18,28 @@ export interface PlanningEntryStateShape {
   iteration?: number;
 }
 
-// FIX-827; FIX-910; BP-034.
-// FIX-827.
 /**
  * Whether to synthesize a self-contained goal from conversation before
- * planning. `false` (default) uses the input goal verbatim.
- * `true` runs a built-in history-aware synthesizer. A `BlockDefinition`
- * supplies a custom synthesizer; it must honor the `{ ...input, goal }`
- * return contract and handle its own failures.
+ * planning. `false` (default) uses the input goal verbatim; `true` runs a
+ * built-in history-aware synthesizer. A `BlockDefinition` supplies a custom one,
+ * which must return `{ ...input, goal }` and handle its own failures.
  */
 export type GoalSynthesisConfig = boolean | BlockDefinition<any, any>;
 
 export interface SeedTasksFromPlanOptions<TState = unknown> {
   name: string;
   collectionId: string;
-  // FIX-931.
   /**
-   * The owning board's resolved creation caps — pass `board.caps`.
-   *
-   * This block resolves the board's ledger into its OWN `TaskCollectionRef`
-   * rather than going through the board's factory, and the caps are closed over
-   * per-ref: without them the planner's seed inserts past bounds the board
-   * advertises. Threading one value from the board keeps a single definition;
-   * restating the numbers here would be two sites that agree only today.
+   * The owning board's resolved creation caps: pass `board.caps`. This block
+   * resolves the ledger into its own ref, which enforces only the caps it is
+   * given, so without them the seed inserts past the board's bounds.
    */
   caps?: TaskCapOptions;
   /** Per-task retry budget. Omit to fall back to substrate default. */
   maxAttemptsPerTask?: number;
-  /** `"goal"` replicates parallelTasks behavior (always `input: t.goal`). */
+  /** `"goal"` maps each task's goal into its `input`. Default `"none"`. */
   inputDefault?: "goal" | "none";
-  /** Auto-id prefix. Default `"task"`; P&E passes `"step"`. */
+  /** Auto-id prefix. Default `"task"`. */
   idPrefix?: string;
   /** When present, `patchState({ status: "executing" })` after seeding. */
   stateSchema?: z.ZodType<TState>;
@@ -89,9 +63,8 @@ const seedTaskInputSchema = z.object({
 });
 
 /**
- * Build a `.tap()`-shaped handler that seeds tasks from planner output
- * into the request-backed TaskCollection. Resolves the three divergences
- * (id prefix, input mapping, maxAttempts) behind options.
+ * Build a `.tap()`-shaped handler that seeds tasks from planner output into the
+ * request-backed TaskCollection.
  */
 export function createSeedTasksFromPlan<TState>(
   options: SeedTasksFromPlanOptions<TState>,
@@ -115,15 +88,10 @@ export function createSeedTasksFromPlan<TState>(
         ctx,
         backing: "state",
         collectionId,
-        // The board's caps, or nothing when the board applied none. A second
-        // ref over the same ledger enforces only what it was built with.
         ...caps,
       });
 
       const tasks: TaskInit[] = planOutput.tasks.map((t, i) => {
-        // FIX-827 (D1): planner `context` is first-class now — it no longer
-        // collapses into `input`. `input` stays the generic typed payload
-        // (parallelTasks maps `t.goal` into it; everyone else leaves it unset).
         const resolvedInput = t.input ?? (inputDefault === "goal" ? t.goal : undefined);
 
         return {
@@ -165,28 +133,20 @@ export interface PlanningEntryOptions<
   planner: BlockDefinition<any, any>;
   maxAttemptsPerTask: number;
   activeStatusMessage?: string;
-  /** Auto-id prefix forwarded to `createSeedTasksFromPlan`. Default `"task"`; P&E passes `"step"`. */
+  /** Auto-id prefix. Default `"task"`. */
   idPrefix?: string;
-  // FIX-827.
   /**
-   * Per-task context supply. Default `"goal"` — copy the
-   * (synthesized) goal into every task the planner left without context.
-   *
-   * Note: goal synthesis is composed at the pattern *pipeline* level (see
-   * `resolveGoalSynthesisStep`), not here — the entry's inner state is
-   * isolated from the outer state the replanner/synthesizer read.
+   * Per-task context supply. Default `"goal"`: copy the goal into every task the planner
+   * left without context.
    */
   taskContext?: TaskContextSupply;
-  // FIX-931.
-  /** The owning board's resolved creation caps — pass `board.caps`. */
+  /** The owning board's resolved creation caps: pass `board.caps`. */
   caps?: TaskCapOptions;
 }
 
 /**
- * Build the default `"goal"` context enricher — a `.step()` that fills
- * `task.context` from the sequencer's stored goal for every task the
- * planner left without one. Planner-emitted context wins (we only fill
- * gaps). Returns the rewritten `{ tasks }` for `seedTasksFromPlan`.
+ * Build the default context enricher: a `.step()` that fills `task.context` from
+ * the sequencer's stored goal for every task the planner left without one.
  */
 function createGoalContextEnricher<TState extends PlanningEntryStateShape>(
   name: string,
@@ -202,8 +162,7 @@ function createGoalContextEnricher<TState extends PlanningEntryStateShape>(
       return {
         tasks: planOutput.tasks.map((t) => {
           const hasContext = typeof t.context === "string" && t.context.length > 0;
-          // Only fill from a non-empty goal — mirrors the applyReplan guard so
-          // a gap-task never gets a literal empty-string `context` key.
+          // Never write an empty-string `context`.
           if (hasContext || goal.length === 0) return t;
           return { ...t, context: goal };
         }),
@@ -212,32 +171,10 @@ function createGoalContextEnricher<TState extends PlanningEntryStateShape>(
   });
 }
 
-// BP-011; FIX-827.
 /**
- * Build the default goal synthesizer — a self-contained sub-sequencer that
- * rewrites a possibly context-dependent goal into a self-contained one
- * before planning.
- *
- * Composed at the *pattern pipeline* top (before `stampOuterGoal`), not
- * inside `createPlanningEntry`. The spec (D5) placed it inside the entry on
- * the assumption that `setInitialState`'s state write reaches the replanner
- * and synthesizer — but P&E and supervisor keep a separate *outer* pipeline
- * state (mirrored by `stampOuterGoal`), isolated from the entry's inner
- * state. Rewriting the chain value at the pipeline top makes the synthesized
- * goal flow to BOTH the outer state (replanner/synthesizer) and the planner,
- * which is what the issue intends ("plan, replan, and synthesize against a
- * coherent objective").
- *
- * Failure handling: synthesis is an enhancement, not a correctness gate, so
- * a model failure must never abort planning. The fallback lives inside this
- * block (its own `.rescue()`, scoped to synthesis only — it never broadens
- * to catch a planner failure) and returns the original goal stashed in the
- * sub-sequencer's state. The model call stays inside a real `generator()`
- * (history-aware, schema-validated) rather than being reimplemented in a
- * handler, so no handler calls a block.
- *
- * Output is `{ goal }` — equal to `{ ...input, goal }` for the `{ goal }`
- * pattern inputs in use today.
+ * Build the default goal synthesizer, a sub-sequencer that rewrites a possibly
+ * context-dependent goal into a self-contained one. On a model failure it
+ * returns the original goal, so synthesis never aborts planning.
  */
 function createDefaultGoalSynthesizer<TInput extends { goal: string }>(
   name: string,
@@ -261,9 +198,8 @@ function createDefaultGoalSynthesizer<TInput extends { goal: string }>(
     user: (input: { goal: string }) => `Original request: ${input.goal}`,
   });
 
-  // On model failure, recover the original goal via `ctx.parent.input` — the
-  // rescue runs as a sibling step of `goalGen` under this sub-sequencer, so
-  // `parent.input` is this block's `{ goal }` input (the recall-tool idiom).
+  // The rescue runs as a sibling step of `goalGen`, so `parent.input` is this
+  // sub-sequencer's `{ goal }` input.
   const fallback = handler({
     name: `${name}-synthesize-goal-fallback`,
     inputSchema: z.unknown(),
@@ -282,13 +218,11 @@ function createDefaultGoalSynthesizer<TInput extends { goal: string }>(
     .rescue([{ block: fallback }]);
 }
 
-// FIX-827.
 /**
- * Resolve the optional goal-synthesis step for a plan-shaped pattern
- * pipeline. Returns `undefined` when synthesis is disabled (the
- * default), the built-in synthesizer for `true`, or the caller's custom
- * `BlockDefinition`. The returned block is meant to be composed as the
- * first `.step()` of the pattern pipeline, before the outer goal is stamped.
+ * Resolve the optional goal-synthesis step, or `undefined` when it is disabled.
+ * Compose it as the first `.step()` of the pattern pipeline, not inside the
+ * planning entry: the entry's state is isolated from the outer state the
+ * replanner and synthesizer read.
  */
 export function resolveGoalSynthesisStep<TInput extends { goal: string }>(
   synthesizeGoal: GoalSynthesisConfig | undefined,
@@ -302,14 +236,8 @@ export function resolveGoalSynthesisStep<TInput extends { goal: string }>(
 }
 
 /**
- * Build the entry sequencer:
- * `setInitialState → emitPlanningMeta → planner →
- *  [taskContext enricher?] → seedTasksFromPlan`.
- *
- * Used by plan-and-execute and supervisor. The context enricher (default
- * on) runs after the planner so it can read the goal from state and fill
- * any task the planner left without context. Goal synthesis is composed
- * upstream at the pattern pipeline level (`resolveGoalSynthesisStep`).
+ * Build the entry sequencer: set the initial state, emit the planning meta, run
+ * the planner, fill missing task context (on by default), and seed the tasks.
  */
 export function createPlanningEntry<
   TInput extends { goal: string },
@@ -362,7 +290,6 @@ export function createPlanningEntry<
     ...(caps ? { caps } : {}),
   });
 
-  // The (default-on) per-task context enricher.
   const enricherBlock =
     taskContext === false
       ? undefined
