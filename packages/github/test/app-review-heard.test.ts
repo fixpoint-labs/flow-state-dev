@@ -87,8 +87,8 @@ describe("a coding task hears the review the app posted from the task's own acco
     expect(heard).toHaveLength(1);
     expect(heard[0]).toContain("`src/a.ts:1`");
     // What a stranger's words would be marked as, which limits what the turn they wake may do.
-    const rows = Object.values(await (await host.state.getRuntime()).stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, "workforce/messages/")).map((entry) => entry.state as { text?: string; outside?: boolean });
-    expect(rows.filter(({ text }) => text?.includes(SAYS)).map(({ outside }) => outside)).toEqual([false]);
+    const saved = Object.values(await (await host.state.getRuntime()).stores.resourceState.getByPrefix("user", `alice:~org:${ORG}`, "workforce/messages/")).map((entry) => entry.state as { text?: string; outside?: boolean });
+    expect(saved.filter(({ text }) => text?.includes(SAYS)).map(({ outside }) => outside)).toEqual([false]);
   });
 
   it("on a poll as on a push", async () => {
