@@ -247,7 +247,7 @@ export function Composer({
                 className="size-8 rounded-md text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
               />
             ) : null}
-            {/* Beside a plugin's own content one teammate answers, so there is nobody to name. A typed `@` still offers items. */}
+            {/* Beside a plugin's own content the row is narrow and one teammate answers, so there is no button. A typed `@` offers what it does anywhere. */}
             {compact && people === undefined ? null : (
               <button
                 type="button"

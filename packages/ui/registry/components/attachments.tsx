@@ -307,6 +307,7 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
           next = known;
           const { filename, source } = { ...entry, ...known };
           const attachment = await uploader.upload({ data, mediaType: entry.mediaType, filename });
+          // The uploader's own object, not a copy: the app may know the file by it.
           next = { ...known, status: "ready", attachment: source === undefined ? attachment : Object.assign(attachment, { source }) };
         } catch (error) {
           const { filename, source } = { ...entry, ...next };

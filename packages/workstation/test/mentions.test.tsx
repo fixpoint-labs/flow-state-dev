@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat, type ChatProps, UseInConversation } from "../plugin-ui";
 import { App } from "../src/components/App";
+import { Composer } from "../src/components/Composer";
 import type { WorkstationPageProps } from "../src/components/fill-props";
 import { ScriptedProvider, scriptedServer } from "./scripted-server";
 import { setUiFills, type TestFill } from "./ui-fills";
@@ -105,6 +106,39 @@ describe("an @ in a teammate's message box", () => {
     expect(lab.sends).toEqual([]);
   });
 
+  it("still finds an item whose title goes on from a teammate's name or one already attached, and nothing else after a whole name", async () => {
+    // These plugins find by more than the title.
+    const { box } = await open({ "note-finder/find": () => [{ id: "n1", title: "Pricing" }, { id: "n4", title: "Writer notes" }, { id: "n5", title: "Pricing Q2" }], "sketches/search": () => [] });
+    type(box, "Use @Writer no");
+    await waitFor(() => expect(offered()).toEqual({ Notes: ["Writer notes"] }));
+    type(box, "Use @Writer please");
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await act(async () => void (await new Promise((done) => setTimeout(done, 50))));
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    type(box, "Use @Pricing");
+    await waitFor(() => expect(offered().Notes).toContain("Pricing"));
+    fireEvent.click(screen.getByRole("option", { name: "Pricing" }));
+    expect(await form(box).findByRole("button", { name: "Remove Pricing" })).toBeTruthy();
+    type(box, "Use @Pricing ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    type(box, "Use @Pricing Q");
+    await waitFor(() => expect(offered()).toEqual({ Notes: ["Pricing Q2"] }));
+  });
+
+  it("starts from nothing each time the list opens, so an item deleted since isn't offered", async () => {
+    let answer: (words: string) => unknown = find(NOTES) as never;
+    const { box } = await open({ "note-finder/find": (input: never) => answer(input), "sketches/search": () => [] });
+    type(box, "Use @pricing");
+    await waitFor(() => expect(offered()).toEqual({ Notes: ["Pricing"] }));
+    fireEvent.keyDown(box, { key: "Escape" });
+    type(box, "Use");
+    answer = () => new Promise(() => {});
+    type(box, "Use @pricing");
+    await act(async () => void (await new Promise((done) => setTimeout(done, 50))));
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
   it("leaves an @ that is only part of the line alone", async () => {
     const { box } = await open({ "note-finder/find": () => [{ id: "n9", title: "Standup" }] });
     type(box, "Meet @ 5pm");
@@ -180,6 +214,17 @@ describe("a plugin's own chat", () => {
     const [, files, originals] = onSend.mock.calls[0]!;
     expect(files).toMatchObject([{ filename: "Pricing.md", source: { item: "n1" } }]);
     expect(await originals[0]!.text()).toBe(NOTES.n1!.text);
+  });
+
+  it("is a plain text box where an @ has nothing to offer", () => {
+    const box = (teammates: readonly { id: string; name: string }[]) => {
+      render(<ScriptedProvider server={scriptedServer()}><Composer workerName="Writer" running={false} files={false} teammates={teammates} onStop={() => {}} onSend={async () => {}} /></ScriptedProvider>);
+      const role = screen.getByLabelText("Message Writer").getAttribute("role");
+      cleanup();
+      return role;
+    };
+    expect(box([])).toBeNull();
+    expect(box([{ id: "a", name: "Ann" }])).toBe("combobox");
   });
 
   it("offers no items where it takes no files", async () => {

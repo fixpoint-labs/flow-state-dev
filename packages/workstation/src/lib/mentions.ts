@@ -22,6 +22,8 @@ export interface FoundItems {
   readonly items: readonly MentionedItem[];
 }
 
+const NONE: Readonly<Record<string, { words: string; items: readonly MentionedItem[] }>> = {};
+
 /** The slot's fills, by key; `undefined` until read. Set at the server's start, so read once. */
 export const useOffered = () => useView(mentionsView, {}, { pollIntervalMs: null }).value;
 type Offer = NonNullable<ReturnType<typeof useOffered>>[string];
@@ -46,9 +48,11 @@ export const mentionedItem = (client: Client, { page, read }: Offer, id: string,
 export function useFoundItems(words: string | undefined): readonly FoundItems[] {
   const client = useClient();
   const offered = useOffered();
-  const [found, setFound] = useState<Readonly<Record<string, { words: string; items: readonly MentionedItem[] }>>>({});
+  const [found, setFound] = useState(NONE);
+  // Asks each plugin over the network for what matches. Closed, it forgets what they found: an item may be gone by the next time.
   useEffect(() => {
-    if (words === undefined || offered === undefined) return;
+    if (words === undefined) return setFound(NONE);
+    if (offered === undefined) return;
     let current = true;
     const land = (key: string, items: readonly MentionedItem[]) => current && setFound((had) => ({ ...had, [key]: { words, items } }));
     for (const [key, offer] of Object.entries(offered)) {

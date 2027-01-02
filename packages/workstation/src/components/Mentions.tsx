@@ -31,15 +31,15 @@ export function useMentions(
   const [typedWord, setWord] = useState<string>();
   const [at, setAt] = useState<string>();
   const named = people ?? teammates;
-  // What follows a whole name is the rest of the line.
-  const done = typedWord !== undefined && [...named.map(({ name }) => name), ...attached].some((name) => typedWord.toLowerCase().startsWith(`${name.toLowerCase()} `));
-  const word = done ? undefined : typedWord;
+  // What follows a whole name is the rest of the line, unless a longer title goes on as it does.
+  const whole = typedWord === undefined ? [] : [...named.map(({ name }) => name), ...attached].filter((name) => typedWord.toLowerCase().startsWith(`${name.toLowerCase()} `));
+  const word = whole.some((name) => name.length === typedWord?.trimEnd().length) ? undefined : typedWord;
   const typed = word?.toLowerCase();
   const found = useFoundItems(people === undefined && attach !== undefined ? word : undefined);
   const who: Offer[] = typed === undefined ? [] : named.filter(({ name }) => name.toLowerCase().startsWith(typed) && name.toLowerCase() !== typed);
   const groups = [
     { key: "people", title: people === undefined ? "Teammates" : undefined, offers: who },
-    ...found.map(({ key, title, items }) => ({ key, title, offers: items.map((item): Offer => ({ id: `${key}/${item.source.item}`, name: item.source.title, item })) })),
+    ...found.map(({ key, title, items }) => ({ key, title, offers: items.filter(({ source }) => whole.length === 0 || source.title.toLowerCase().startsWith(typed!)).map((item): Offer => ({ id: `${key}/${item.source.item}`, name: item.source.title, item })) })),
   ].filter(({ offers }) => offers.length > 0);
   const offers = groups.flatMap((group) => group.offers);
   const open = offers.length > 0;
@@ -103,14 +103,19 @@ export function useMentions(
       return true;
     },
     box: {
-      role: "combobox",
-      "aria-autocomplete": "list",
-      "aria-expanded": open,
-      "aria-controls": open ? list : undefined,
-      "aria-activedescendant": open ? `${list}-${active}` : undefined,
+      // With nothing an `@` could offer, it is a plain text box.
+      ...(named.length === 0 && attach === undefined
+        ? {}
+        : ({
+            role: "combobox",
+            "aria-autocomplete": "list",
+            "aria-expanded": open,
+            "aria-controls": open ? list : undefined,
+            "aria-activedescendant": open ? `${list}-${active}` : undefined,
+          } as const)),
       onSelect: look,
       onBlur: () => setWord(undefined),
-    } as const,
+    },
     list: open ? (
       <ul id={list} role="listbox" aria-label={people === undefined ? "What to mention" : "Who to name"} className="absolute bottom-full left-2 z-10 mb-1 max-h-60 max-w-[calc(100%-1rem)] min-w-48 overflow-y-auto rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)">
         {groups.map(({ key, title, offers: some }) =>

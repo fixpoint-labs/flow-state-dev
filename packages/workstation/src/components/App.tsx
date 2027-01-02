@@ -300,7 +300,7 @@ export function App() {
     const logo = plugin === undefined ? undefined : pluginIcons?.[plugin];
     return lookOfRow(found === undefined ? { id, name: id, logo } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color"), avatar: settingOf(found, "avatar"), logo });
   }, [workers, context?.plugins, pluginIcons]);
-  const teammates = workers.filter(isTeammate);
+  const teammates = useMemo(() => workers.filter(isTeammate), [workers]);
   const hidden = useMemo(() => hiddenTeammates(workers, context?.plugins, pluginAdds), [workers, context?.plugins, pluginAdds]);
   const lists = useMemo(() => teammateLists(teammates, context?.plugins), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
@@ -562,7 +562,7 @@ export function App() {
     return all.every((s) => s.isDefault) ? [] : all.map((s) => ({ id: s.id, name: sessionName(s), worker: w, closed: s.closed, updatedAt: s.updatedAt }));
   }).sort((a, b) => Number(a.closed) - Number(b.closed) || b.updatedAt - a.updatedAt);
   // Where a plugin's item can go. A direct report has the one conversation to open.
-  const handOver: HandOver = {
+  const handOver = useMemo<HandOver>(() => ({
     teammates,
     recent: teammates
       .flatMap((w) => (listed[w.id] ?? []).filter((s) => !s.closed).map((s) => ({ id: s.id, name: sessionName(s), worker: w, closed: false, updatedAt: s.updatedAt })))
@@ -572,7 +572,7 @@ export function App() {
       const to = session ?? (await (listOf(teammates.find((w) => w.id === id)!) === "direct-reports" ? calls.open(id) : sessionCalls.start(id)));
       fromPanel(openWith)(id, to, "", item);
     },
-  };
+  }), [teammates, listed, calls, sessionCalls, fromPanel, openWith]);
   // What a teammate's model is picked from, wherever one is hired or edited, and the lab's own.
   const choices = { models: context?.models };
   const defaults = { model: context?.model };
