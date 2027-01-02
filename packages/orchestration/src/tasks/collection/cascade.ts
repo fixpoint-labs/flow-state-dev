@@ -1,26 +1,11 @@
 /**
- * The two cascades, and how a board pays one.
+ * The two cascades, and how a board pays one. A failure or a cancel cancels the ended row's open
+ * dependents on this board; a failure, a retry or a cancel cancels the open tasks the row filed,
+ * through the board's `cascadeFiled` payer.
  *
- * When a task fails for good or is cancelled, nothing may wait on it for
- * good, and when a task fails, retries or is cancelled, nothing it filed may
- * keep running. So a board owes, for such an ending:
- *
- * - **its dependents**: every open row on this board whose `deps` name the
- *   ended row is cancelled, labelled `skipped` (the label a pattern's output
- *   reads), with `causedBy` naming the row. Each such cancel is itself an
- *   ending, so a chain is cancelled to its end.
- * - **its filed tasks**: the open tasks the task filed, on whatever boards
- *   those are, cancelled by the board's `cascadeFiled` payer. A plain board
- *   has none.
- *
- * The debt is `Task.cascadeOwed`, written in the ending's own write
- * (`recordCascadeOwed`), so a crash between the ending and the cascade leaves
- * it owed. The ending's own pass pays it at once ({@link payCascade}); a
- * touch of the board pays every one past due ({@link payOwedCascades}). Every
- * write that ends a row passes through a backing's transition, whoever wrote
- * it (the claim gate, a cancel, a refused hand-over, an abandoned row's
- * settle), so every board cascades with no step to wire. A lapsed lease's
- * reclaim writes no ending and cascades nothing: the re-run adopts the work.
+ * The debt is `Task.cascadeOwed`, written in the ending's own write, so a crash before the cascade
+ * leaves it owed. The ending's own pass pays it at once, and a touch of the board pays any past
+ * due. Reclaiming a lapsed lease is no ending and cascades nothing: the re-run adopts the work.
  */
 import type { Task } from "../schema/task";
 import { isTerminalStatus } from "../schema/task-status";
@@ -29,25 +14,17 @@ import type { TaskEnding } from "./ending";
 /** The label a cascade's cancel carries, which pattern outputs read as `"skipped"`. */
 export const SKIPPED_LABEL = "skipped";
 
-/**
- * A board's payer for the tasks a task filed: which endings owe
- * it, and how it pays. Declared on the board (`defineTaskCollection({
- * cascadeFiled })`), and bound to the running context when the board is
- * resolved.
- */
+/** A board's payer for the tasks a task filed (`defineTaskCollection({ cascadeFiled })`). */
 export interface TaskFiledCascade {
   /**
-   * Whether this ending owes the filed half: a pure function of the row as
-   * the ending writes it, run inside that write. Only a failure, a cancel or
-   * a retry can owe it.
+   * Whether this ending owes the filed half. A pure function, run inside the ending's write. Only a
+   * failure, a cancel or a retry can owe it.
    */
   readonly owes: (row: Task, ending: TaskEnding) => boolean;
   /**
-   * Cancel the open tasks `row` filed by the time of the ending its debt is
-   * for (`row.cascadeOwed.endedAt`): a payment can come late, after
-   * the row's next attempt has filed tasks of its own. `true` once paid
-   * (nothing left to cancel included); `false` leaves the cascade owed for a
-   * later touch.
+   * Cancel the open tasks `row` filed by `row.cascadeOwed.endedAt`: a payment can come late, after
+   * the row's next attempt filed tasks of its own. `true` once paid (nothing left to cancel
+   * included); `false` leaves the cascade owed for a later touch.
    */
   readonly pay: (row: Task) => Promise<boolean>;
 }
@@ -62,7 +39,6 @@ export function endsFiledWork(ending: TaskEnding): boolean {
   return ending.kind === "errored" || ending.kind === "retried" || ending.kind === "cancelled";
 }
 
-/** The open rows on a board that depend on `id`. */
 export function openDependentsOf<T extends Pick<Task, "deps" | "status">>(rows: Iterable<T>, id: string): T[] {
   const found: T[] = [];
   for (const row of rows) {
@@ -71,10 +47,7 @@ export function openDependentsOf<T extends Pick<Task, "deps" | "status">>(rows: 
   return found;
 }
 
-/**
- * The fields a cascade's cancel writes besides the status: why, its cause,
- * and the `skipped` label.
- */
+/** The fields a cascade's cancel writes besides the status. */
 export function cascadeCancelPatch(dependent: Task, cause: Task, now: number): Partial<Task> {
   const labels = dependent.labels ?? [];
   return {
@@ -99,16 +72,13 @@ export interface CascadeWrites {
   cancelDependent(id: string, cause: Task): Promise<void>;
   /** Clear the debt, if it is still the one with this due time. */
   settle(id: string, due: number): Promise<void>;
-  /** The board's payer for filed tasks, bound to the running context; none on a plain board. */
+  /** The board's payer for filed tasks; none on a plain board. */
   readonly filed?: TaskFiledCascade;
 }
 
 /**
- * Pay the cascade `id`'s ending owes, if it owes one: cancel its open
- * dependents (for a failure or a cancel), then the tasks it filed, then clear
- * the debt. A half that throws, or a filed half not yet paid, leaves the debt
- * for a touch; the dependents' cancels are advisory, so paying twice cancels
- * nothing twice.
+ * Pay the cascade `id`'s ending owes, if any. A half that throws, or a filed half not yet paid,
+ * leaves the debt for a touch; the cancels are advisory, so paying twice cancels nothing twice.
  *
  * @returns `true` once the debt is cleared.
  */
@@ -127,9 +97,8 @@ async function payCascade(writes: CascadeWrites, id: string): Promise<boolean> {
 }
 
 /**
- * The ending's own pass: pay what the row just written owes, and never fail
- * the write that already committed. A cascade it couldn't pay stays owed, for
- * a touch.
+ * The ending's own pass: pay what the row just written owes, never failing the write that already
+ * committed.
  */
 export async function payCascadeAfterWrite(writes: CascadeWrites, row: Task | undefined): Promise<void> {
   if (row?.cascadeOwed == null) return;
@@ -141,15 +110,9 @@ export async function payCascadeAfterWrite(writes: CascadeWrites, row: Task | un
 }
 
 /**
- * A touch of the board, its second half: cancel every unstarted row (pending
- * or held) whose dependency has failed or been cancelled. An ending records
- * its debt from the rows its own process has seen, so a dependent filed by
- * another process can be missed; the touch reads the committed rows and
- * catches it. The filer's `onTaskSettled` touches before it acts on a
- * failure's or a cancel's notice, so that notice names such a dependent.
- * A dependency whose own debt isn't due yet is left to the
- * ending's pass that is paying it. Repeats until a pass cancels nothing, so
- * a chain goes in one touch.
+ * Cancel every unstarted row whose dependency has failed or been cancelled. An ending sees only the
+ * rows its own process read, so it can miss a dependent another process filed; this catches it.
+ * Repeats until a pass cancels nothing, so a chain goes in one touch.
  *
  * @returns How many rows were cancelled.
  */
@@ -172,14 +135,8 @@ async function cancelDeadDependents(writes: CascadeWrites, now: number): Promise
 }
 
 /**
- * The one rule for which unstarted row a touch cancels, and for what: a row
- * (pending or held) whose dependency has failed or been cancelled, unless that
- * dependency's own debt isn't due yet (the ending's own pass is paying it).
- * A due debt's dependents meet it too, so {@link cancelDeadDependents},
- * {@link payOwedCascades}'s dependents half and {@link owesATouch} all read
- * this one predicate.
- *
- * @returns The dependency the row is cancelled for, or `undefined`.
+ * The dependency an unstarted row is cancelled for: one that failed or was cancelled, unless its own
+ * debt isn't due yet (the ending's own pass is paying it).
  */
 function deadDependencyOf<T extends Pick<Task, "deps" | "status" | "cascadeOwed">>(
   row: Pick<Task, "deps" | "status">,
@@ -197,13 +154,9 @@ function deadDependencyOf<T extends Pick<Task, "deps" | "status" | "cascadeOwed"
 }
 
 /**
- * Whether a touch at `now` would cancel a row the caller already holds, by
- * {@link deadDependencyOf}. An in-memory read, so a hot path (a drain's idle
- * worker, before its exit check) calls {@link payOwedCascades} only when this
- * is `true`. A debt not yet due, or one with no dependent left to cancel (its
- * filed half only, which a touch after the workers pays), opens nothing. It
- * can't see a row another process filed that these rows don't include;
- * whoever needs those pays unconditionally.
+ * Whether a touch at `now` would cancel a row the caller already holds. An in-memory read, so a hot
+ * path can skip {@link payOwedCascades} when it is `false`. It can't see a row another process
+ * filed, nor a debt with only its filed half left.
  */
 export function owesATouch(rows: readonly Pick<Task, "id" | "deps" | "status" | "cascadeOwed">[], now: number): boolean {
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -211,10 +164,8 @@ export function owesATouch(rows: readonly Pick<Task, "id" | "deps" | "status" | 
 }
 
 /**
- * A touch of the board: pay every cascade past its due time, then cancel the
- * dependents an ending missed ({@link cancelDeadDependents}). Called by
- * whatever touches the board (a board's drain, an action on it), so a cascade
- * a crash left owed is paid on the next touch.
+ * A touch of the board: cancel the dependents an ending missed, then pay every cascade past its due
+ * time.
  *
  * @returns How many debts were cleared.
  */

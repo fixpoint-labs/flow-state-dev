@@ -31,7 +31,10 @@ import type {
   TaskWriteDeclineReason,
 } from "./types";
 
-/** Build a `TaskHandle` factory over the collection's id and item log. Data fields are a snapshot; `items()` is live. */
+/**
+ * Build a `TaskHandle` factory over the collection's id and item log. Data fields are a snapshot;
+ * `items()` is live.
+ */
 export function createTaskHandleWrapper<TInput, TOutput>(
   collectionId: string,
   getItems: (() => readonly OutputItem[]) | undefined,
@@ -497,7 +500,10 @@ export function routeFailure(
   return { action: "terminal", deniedByBudget: true, limit: maxTotalRetries };
 }
 
-/** The error text on a task settled by the collection's retry budget. Code branches on `retryLedger.deniedByBudget`. */
+/**
+ * The error text on a task settled by the collection's retry budget. Code branches on
+ * `retryLedger.deniedByBudget`.
+ */
 export function retryBudgetExhaustedError(
   error: string,
   limit: number,
@@ -974,7 +980,10 @@ export function applyAbandonmentSettlement<TInput, TOutput>(
 
 /** What a write is told beyond its patch about recording an ending. */
 export interface EndingRecording {
-  /** The ledger's declared recorder (`defineTaskCollection({ recordEnding })`); only its `metadata` is kept. */
+  /**
+   * The ledger's declared recorder (`defineTaskCollection({ recordEnding })`); only its `metadata`
+   * is kept.
+   */
   readonly recordEnding?: TaskEndingRecorder;
   /** Whether this ending owes a cascade, answered on the committed board inside the write. */
   readonly owesCascade?: (row: Task, ending: TaskEnding) => boolean;
@@ -1027,7 +1036,10 @@ function recordEnding<TInput, TOutput>(
   return applyEndingRecorder(recording?.recordEnding, noticed, ending);
 }
 
-/** Stamp the resume-owed marker when this write ends a waited-on row. A row owing its cancel has no waiting turn. */
+/**
+ * Stamp the resume-owed marker when this write ends a waited-on row. A row owing its cancel has no
+ * waiting turn.
+ */
 function recordResumeOwed<TInput, TOutput>(
   prev: Task<TInput, TOutput>,
   next: Task<TInput, TOutput>

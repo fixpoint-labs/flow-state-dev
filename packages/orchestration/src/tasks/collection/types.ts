@@ -17,7 +17,10 @@ export type TaskCancelSource = "tool" | "action";
 
 /** {@link TaskCollectionRef.cancel}'s options: the guards, and how the cancel was made. */
 export type CancelOptions = TaskTransitionOptions & {
-  /** Written on the row as `cancelledVia`. Set from how the `updateTask` block was built, never from input. */
+  /**
+   * Written on the row as `cancelledVia`. Set from how the `updateTask` block was built, never from
+   * input.
+   */
   readonly via?: TaskCancelSource;
   /**
    * The cancel is a confirm's No: it lands only while this hold is open. Declines `answered` once the
@@ -62,7 +65,10 @@ export type TaskWriteDeclineReason =
   | "lost-claim"
   /** An assignee change on a follow-up: it runs in its parent task's session with that worker. */
   | "follow-up"
-  /** An edit of a filing's settings on a task that has started. A retry's return to `queued` does not reopen them. */
+  /**
+   * An edit of a filing's settings on a task that has started. A retry's return to `queued` does
+   * not reopen them.
+   */
   | "started"
   /** The stored status is not one the board knows; the row is left as stored. */
   | "unknown-status"
@@ -72,7 +78,10 @@ export type TaskWriteDeclineReason =
   | "untaken-steers"
   /** A steer past `MAX_STEERS`. Each open question reserves its answer's place under the cap. */
   | "steer-limit"
-  /** The row is held (`Task.holds`), so a settlement, lease renewal or a turn's mirror of its stop is refused. */
+  /**
+   * The row is held (`Task.holds`), so a settlement, lease renewal or a turn's mirror of its stop
+   * is refused.
+   */
   | "open-question"
   /** An answer to a question already answered with other words, or by another sender. */
   | "answered"
@@ -100,7 +109,10 @@ export type TaskWriteDeclineReason =
 export type TaskWriteOutcome =
   | {
       outcome: "recorded";
-      /** What a wrapping ref adds about a follow-on that didn't happen (a steer kept, but no turn started for it). */
+      /**
+       * What a wrapping ref adds about a follow-on that didn't happen (a steer kept, but no turn
+       * started for it).
+       */
       note?: string;
     }
   | { outcome: "unchanged" }
@@ -333,7 +345,10 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
     id: string,
     options: { claim: TaskClaimTicket; takenIn: string; requestId: string }
   ): Promise<TaskWriteOutcome & { readonly taken?: readonly string[] }>;
-  /** Cancel the task (terminal). `options.ifAllowed` is forced on, so a settled task returns `declined` / `terminal`. */
+  /**
+   * Cancel the task (terminal). `options.ifAllowed` is forced on, so a settled task returns
+   * `declined` / `terminal`.
+   */
   cancel(id: string, reason?: string, options?: CancelOptions): Promise<TaskWriteOutcome>;
   /**
    * Remove a row stored under a status this board doesn't know, with its holds and wait slot; every
@@ -403,7 +418,10 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
       claim: TaskClaimTicket;
       leaseUntil?: number;
       answer?: { output: unknown };
-      /** With a wait: the run's stop for a person, mirrored as a suspension hold. Refused while an own hold is open. */
+      /**
+       * With a wait: the run's stop for a person, mirrored as a suspension hold. Refused while an
+       * own hold is open.
+       */
       hold?: SuspensionHold;
       /** With `null`: the run's own resume, which closes the mirror. */
       resume?: boolean;
@@ -445,7 +463,10 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * `terminal`, `no-such-question`. Doesn't check who may answer. Publishes `answered`. Optional.
    */
   answer?(id: string, answer: QuestionAnswer): Promise<TaskWriteOutcome>;
-  /** Close every question past its host-set due time with a "no answer came" steer. Returns the ids of rows written. */
+  /**
+   * Close every question past its host-set due time with a "no answer came" steer. Returns the ids
+   * of rows written.
+   */
   payHoldDeadlines?(): Promise<string[]>;
   /**
    * Reset stale leases back to `queued`; returns the count and emits `resumed` per reset. `claim`
@@ -464,9 +485,15 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
   addLabel(id: string, label: string): Promise<TaskWriteOutcome>;
   removeLabel(id: string, label: string): Promise<TaskWriteOutcome>;
   patchMetadata(id: string, patch: Record<string, unknown>): Promise<TaskWriteOutcome>;
-  /** Clear the row's resume-owed marker, and the stop mirror a cancelled row kept to pay it. Optional; a ref without it cannot host a wait. */
+  /**
+   * Clear the row's resume-owed marker, and the stop mirror a cancelled row kept to pay it.
+   * Optional; a ref without it cannot host a wait.
+   */
   clearResumeOwed?(id: string): Promise<TaskWriteOutcome>;
-  /** Mark an open waited-on row as owing its cancel, when the waiting call's cancel failed. The row's next ending clears it. Optional. */
+  /**
+   * Mark an open waited-on row as owing its cancel, when the waiting call's cancel failed. The
+   * row's next ending clears it. Optional.
+   */
   markCancelOwed?(id: string): Promise<TaskWriteOutcome>;
   /**
    * Take the row's wait slot in one conditional write. A lapsed slot, or a live one this request
@@ -479,14 +506,20 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * already written (`terminal`). A later ending is held for that request until {@link releaseWait}.
    */
   lapseWait?(id: string, gateId: string, requestId: string): Promise<TaskWriteOutcome>;
-  /** Release a lapsed slot. If the request read the row, a held ending counts as delivered; otherwise the filer's notice owes it. */
+  /**
+   * Release a lapsed slot. If the request read the row, a held ending counts as delivered;
+   * otherwise the filer's notice owes it.
+   */
   releaseWait?(id: string, release: { readonly requestId: string; readonly read: boolean }): Promise<TaskWriteOutcome>;
   /**
    * The filer's wait found the row ended: drop the notice that answer delivered. `unchanged` when
    * none is owed or it is taken ({@link takeNotice}). Optional.
    */
   dropNoticeReadByWait?(id: string): Promise<TaskWriteOutcome>;
-  /** Take a notice the row owes for the `onTaskSettled` request `take.by`, in one conditional write. Optional. */
+  /**
+   * Take a notice the row owes for the `onTaskSettled` request `take.by`, in one conditional write.
+   * Optional.
+   */
   takeNotice?(
     id: string,
     notice: { readonly attempt: number; readonly ending: TaskNoticeEnding },
@@ -495,7 +528,10 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
   /** Pay every cascade owed past its due time, such as one a crash left. */
   payOwedCascades?(): Promise<number>;
 
-  /** Bring one row up to its committed state (a durable board reads the request's first snapshot). Writes nothing. Optional. */
+  /**
+   * Bring one row up to its committed state (a durable board reads the request's first snapshot).
+   * Writes nothing. Optional.
+   */
   refresh?(id: string): Promise<void>;
 
   /**
@@ -503,13 +539,22 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * a board in memory, which holds every row.
    */
   load?(ids: readonly string[]): Promise<void>;
-  /** Read the tasks `id`'s ending cancelled, at every level (`Task.causedBy`), as {@link load} does. Absent in memory. */
+  /**
+   * Read the tasks `id`'s ending cancelled, at every level (`Task.causedBy`), as {@link load} does.
+   * Absent in memory.
+   */
   loadCancelledBy?(id: string): Promise<void>;
-  /** Read the rows that ran in session `sessionId`, finished ones included, as {@link load} does. Absent in memory. */
+  /**
+   * Read the rows that ran in session `sessionId`, finished ones included, as {@link load} does.
+   * Absent in memory.
+   */
   loadRanIn?(sessionId: string): Promise<void>;
   /** Read the follow-ups of task `id`, finished ones included, as {@link load} does. Absent in memory. */
   loadFollowUpsOf?(id: string): Promise<void>;
-  /** Read the rows whose ids start with `prefix`, finished ones included, as {@link load} does. Absent in memory. */
+  /**
+   * Read the rows whose ids start with `prefix`, finished ones included, as {@link load} does.
+   * Absent in memory.
+   */
   loadIdsStartingWith?(prefix: string): Promise<void>;
 
   // query
@@ -529,7 +574,10 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    * board in memory.
    */
   listPage?(filter: TaskFilter | undefined, page: TaskPageQuery): Promise<TaskPage<TInput, TOutput>>;
-  /** The tasks under `id`, at every level, including those filed on other boards. Without it a tree is read on this board alone. */
+  /**
+   * The tasks under `id`, at every level, including those filed on other boards. Without it a tree
+   * is read on this board alone.
+   */
   listUnder?(id: string): Promise<Task[]>;
   count(filter?: TaskFilter): number;
 }
