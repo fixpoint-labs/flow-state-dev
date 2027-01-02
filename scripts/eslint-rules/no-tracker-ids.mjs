@@ -1,12 +1,20 @@
 /**
- * `fsd/no-tracker-ids`: no tracker or process id in what an adopter reads.
+ * Two rules that keep tracker and process ids out of shipped source.
  *
- * An adopter reads a JSDoc block (tsc copies it, and only it, into the
- * published `.d.ts`, so it is the editor hover) and runtime text: string and
- * template literals and JSX text, which become errors, log lines, UI copy and
- * conformance test titles. A `//` or `/* *\/` pointer stays ours (BP-006).
+ * `fsd/no-tracker-ids`: no id in what an adopter reads. An adopter reads a
+ * JSDoc block (tsc copies it, and only it, into the published `.d.ts`, so it
+ * is the editor hover) and runtime text: string and template literals and JSX
+ * text, which become errors, log lines, UI copy and conformance test titles.
  * With `{ comments: "all" }`, for a file an adopter copies whole, every
- * comment counts. There is no allow-list: a real exception takes a reasoned
+ * comment counts.
+ *
+ * `fsd/no-tracker-id-comments`: no id in a `//` or `/* *\/` comment either.
+ * A pointer rots and tells a reader nothing; say what the code does. The one
+ * exception is the id inside `TODO(FIX-123)`, a follow-up still open. It is a
+ * rule of its own so the bulk suppressions holding today's pointers never
+ * cover a leak the first rule reports.
+ *
+ * There is no allow-list: a real exception takes a reasoned
  * `eslint-disable-next-line`.
  */
 
@@ -40,7 +48,13 @@ export const SHIPPED_SOURCE = {
 /** Files an adopter copies into their own repo whole, so every comment counts. */
 export const COPIED_WHOLE = { files: [`packages/ui/registry/**/${SOURCE}`, `examples/**/${SOURCE}`] };
 
-const rule = {
+/** `TODO(<id>)`: the id in it is a follow-up's address, the one comment id kept. */
+const TODO_ID = new RegExp(`\\bTODO\\((?:${TRACKER_ID.source})\\)`, "g");
+
+/** A `/**` or `/*!` block: tsc keeps both in a `.d.ts`, so both are hovers. */
+const isJsdoc = (comment) => comment.type === "Block" && /^[*!]/.test(comment.value);
+
+const leakRule = {
   meta: {
     type: "problem",
     docs: { description: "Keep tracker and process ids out of what an adopter reads" },
@@ -52,7 +66,7 @@ const rule = {
       },
     ],
     messages: {
-      id: "{{id}} in {{where}}. An adopter reads this: say what it does, and keep the pointer in a `//` comment.",
+      id: "{{id}} in {{where}}. An adopter reads this: say what it does instead.",
       copied: "{{id}} in {{where}}. An adopter copies this file whole, comments included: say what it does instead.",
     },
   },
@@ -65,9 +79,7 @@ const rule = {
     return {
       Program() {
         for (const comment of context.sourceCode.getAllComments()) {
-          // tsc keeps `/**` and `/*!` blocks in a `.d.ts`, so both are hovers.
-          const jsdoc = comment.type === "Block" && /^[*!]/.test(comment.value);
-          if (jsdoc) report(comment, comment.value, "a JSDoc block");
+          if (isJsdoc(comment)) report(comment, comment.value, "a JSDoc block");
           else if (copied) report(comment, comment.value, "a comment");
         }
       },
@@ -86,5 +98,27 @@ const rule = {
   },
 };
 
+const commentRule = {
+  meta: {
+    type: "problem",
+    docs: { description: "Keep tracker and process ids out of code comments, but for TODO(<id>)" },
+    schema: [],
+    messages: {
+      id: "{{id}} in a comment. A pointer tells a reader nothing: say what the code does, or mark an open follow-up `TODO(FIX-123)`.",
+    },
+  },
+  create(context) {
+    return {
+      Program() {
+        for (const comment of context.sourceCode.getAllComments()) {
+          if (isJsdoc(comment)) continue;
+          const match = TRACKER_ID.exec(comment.value.replace(TODO_ID, ""));
+          if (match) context.report({ loc: comment.loc, messageId: "id", data: { id: match[0] } });
+        }
+      },
+    };
+  },
+};
+
 /** The plugin, registered as `fsd` in `eslint.config.mjs`. */
-export default { rules: { "no-tracker-ids": rule } };
+export default { rules: { "no-tracker-ids": leakRule, "no-tracker-id-comments": commentRule } };
