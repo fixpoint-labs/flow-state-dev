@@ -12,6 +12,7 @@ import { LineContext, type LineContextValue } from "@flow-state-dev/ui/component
 import { TestProvider } from "./stub-server";
 import { FILED_TASK_DATA_TYPE, RECEIVED_MESSAGE_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, TASK_RESULT_DATA_TYPE } from "@flow-state-dev/workforce/browser";
 import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_DRAFT_DATA_TYPE } from "../src/lib/plugin-draft";
+import { WAITING_CARD_DATA_TYPE } from "../src/lib/waiting-card";
 
 const provenance = { blockName: "worker", blockInstanceId: "worker", phase: "main" };
 const base = (id: string, requestId: string, status = "completed") => ({ id, requestId, status, itemIndex: 0, ts: 0, provenance });
@@ -55,6 +56,9 @@ export const pluginDraft = (id: string, requestId: string, value: Record<string,
 
 /** Plugin Manager's change card, as `offerPluginChange` writes it. */
 export const pluginChange = (id: string, requestId: string, value: Record<string, unknown>) => data(id, requestId, PLUGIN_CHANGE_DATA_TYPE, value);
+
+/** Where a reply showed a waiting task's card, as `showWaitingTask` writes it. */
+export const waitingCard = (id: string, requestId: string, taskId: string) => data(id, requestId, WAITING_CARD_DATA_TYPE, { taskId });
 
 /** A board pass's task change: a record, drawn as nothing. */
 export const boardPass = (id: string, requestId: string) => data(id, requestId, "task-change", { task: { id: "t1", status: "pending" } });

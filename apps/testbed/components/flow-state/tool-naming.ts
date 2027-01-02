@@ -206,6 +206,7 @@ const WORK_TOOLS: Record<string, (args: Fields, output: Fields | undefined) => s
   },
   updateTask: () => "Update a task",
   listTasks: () => "Look over the tasks",
+  showWaitingTask: () => "Show what waits on you",
   askUser: (args) => {
     const questions = Array.isArray(args.questions) ? args.questions : [];
     const first = asFields(questions[0]);
