@@ -8,7 +8,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
-import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { callTool, closePlugins, loadScreen, openPlugin, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
 
 // Several wait for the screen's own two-second look at how Maker is doing.
@@ -556,9 +555,11 @@ describe("artifacts screens", () => {
   it("opens a question Maker asked where nothing was ever kept, since no list of Workstation's does", async () => {
     const { resolver } = scriptedModel([callTool("askUser", { questions: [{ kind: "question", prompt: "Which year?" }] }), say("Thanks.")]);
     const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
-    const workforce = createWorkforceClient(app.client());
-    const { id } = await workforce.startSession("artifacts.maker");
-    await workforce.send(id, "Write up the year");
+    const MAKER = "artifacts.maker";
+    const roster = (await app.client().view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
+    const flow = app.client().flow(roster.find((one) => one.id === MAKER)!.flow);
+    const { id } = await flow.createSession({ state: { workerId: MAKER } });
+    await flow.send("respond", { message: "Write up the year" }, { sessionId: id });
     render(over(app, <Page />));
     const work = await screen.findByRole("region", { name: "Maker’s work" });
     fireEvent.click(await within(work).findByRole("button", { name: /Needs your answer/ }, { timeout: 10_000 }));
