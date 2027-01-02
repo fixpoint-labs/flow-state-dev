@@ -580,8 +580,8 @@ function ResultLine({ item }: { item: DataItem }) {
  * Whether the lab's look draws `line`: a stretch of thinking with no tool call
  * draws nothing (the compact steps show calls only), nor does a wait that
  * isn't for you (a block's own `ctx.suspend`), nor where a worker showed a waiting task's card (the conversation
- * draws the card there itself), nor an item {@link workstationRenderers} turns off (a status, a source, a trace). What reads what is on screen reads this: the unread
- * count, the answering line, the empty conversation.
+ * draws the card there itself), nor an item {@link workstationRenderers} turns off (a status, a source, a trace).
+ * What reads what is on screen reads this: the answering line, the empty conversation.
  */
 export function drawsLine(line: ItemLine): boolean {
   if (line.kind === "steps") return line.items.some((item) => item.type === "tool_output");
