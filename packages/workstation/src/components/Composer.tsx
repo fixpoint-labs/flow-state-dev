@@ -4,7 +4,6 @@ import { AtSignIcon } from "lucide-react";
 import { useEffect, useId, useRef, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "../lib/utils";
 import type { MentionedItem } from "../lib/mentions";
-import { useFillLinks } from "./fill-links";
 import { useMentions, type Mentioned } from "./Mentions";
 import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
 
@@ -48,7 +47,7 @@ export interface Prefill {
  * `sessionMenu` stands in the box's button row: which of the teammate's sessions you write in.
  *
  * An `@` offers, as you type, the other `teammates` and the items plugins offer; where several answer
- * (`people`), only them. An item picked is attached as a file, whose chip opens the item.
+ * (`people`), only them. An item picked is attached as a file; once sent, its chip opens the item. One that couldn't be read holds Send until it is removed.
  *
  * With coding off, a line under the box says why.
  */
@@ -126,7 +125,6 @@ export function Composer({
   const current = useRef(text);
   current.current = text;
   const box = useRef<HTMLTextAreaElement>(null);
-  const { openPage } = useFillLinks();
   const attach = ({ source, read }: MentionedItem) => attachments.addItem(source, read);
   const attached = attachments.files.flatMap(({ source }) => source?.title ?? []);
   const mentions = useMentions({ people, teammates, attached, attach }, box, text, setText);
@@ -203,7 +201,7 @@ export function Composer({
           )}
         >
           {mentions.list}
-          <AttachmentStrip attachments={attachments} onOpenSource={({ page, item }) => openPage(page, item)} className="px-3 pt-3 empty:hidden" />
+          <AttachmentStrip attachments={attachments} className="px-3 pt-3 empty:hidden" />
           <label htmlFor={labelId} className="sr-only">
             {label}
           </label>

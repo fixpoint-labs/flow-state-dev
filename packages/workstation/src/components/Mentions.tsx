@@ -18,7 +18,7 @@ interface Offer extends Mentioned {
 }
 
 /** The word after the `@` the cursor is at the end of. */
-const typedAfterAt = (before: string): string | undefined => /(?:^|[\s(])@([^@\n]{0,40})$/.exec(before)?.[1];
+const typedAfterAt = (before: string): string | undefined => /(?:^|[\s(])@((?:[^@\s][^@\n]{0,39})?)$/.exec(before)?.[1];
 
 /** The list for `box`, and what the box hands it. Offers `people` alone when they are given, else `teammates` and plugins' items; `attach` takes an item picked, and `attached` are the titles of those the box has. */
 export function useMentions(

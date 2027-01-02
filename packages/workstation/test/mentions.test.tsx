@@ -80,7 +80,9 @@ describe("an @ in a teammate's message box", () => {
     fireEvent.keyDown(box, { key: "Enter" });
 
     // The item is a chip over the words, and its title takes the place of what was typed.
-    expect(await form(box).findByRole("button", { name: "Open Pricing" })).toBeTruthy();
+    expect(await form(box).findByRole("button", { name: "Remove Pricing" })).toBeTruthy();
+    // Opening it from here would leave the box, and lose it.
+    expect(form(box).queryByRole("button", { name: "Open Pricing" })).toBeNull();
     expect(box.value).toBe("Draft the mail from @Pricing ");
     expect(screen.queryByRole("listbox")).toBeNull();
     await waitFor(() => expect((form(box).getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
@@ -101,6 +103,15 @@ describe("an @ in a teammate's message box", () => {
     type(box, "Ask @Writer ");
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(lab.sends).toEqual([]);
+  });
+
+  it("leaves an @ that is only part of the line alone", async () => {
+    const { box } = await open({ "note-finder/find": () => [{ id: "n9", title: "Standup" }] });
+    type(box, "Meet @ 5pm");
+    await act(async () => void (await new Promise((done) => setTimeout(done, 50))));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    type(box, "Meet @5pm");
+    await waitFor(() => expect(offered()).toEqual({ Notes: ["Standup"] }));
   });
 
   it("shows what there is while a plugin is slow, and leaves out one that fails", async () => {
@@ -131,7 +142,7 @@ describe("Use in a conversation, on a plugin's own screen", () => {
     const session = lab.startSession("teammates.writer", "Launch mail");
     await use(/^Launch mail/);
     const box = (await screen.findByLabelText("Message Writer")) as HTMLTextAreaElement;
-    expect(await form(box).findByRole("button", { name: "Open Price objections" })).toBeTruthy();
+    expect(await form(box).findByRole("button", { name: "Remove Price objections" })).toBeTruthy();
     type(box, "Answer these");
     await waitFor(() => expect((form(box).getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(form(box).getByRole("button", { name: "Send" }));
@@ -143,7 +154,7 @@ describe("Use in a conversation, on a plugin's own screen", () => {
     const lab = await started();
     await use(/^Writer/);
     const box = (await screen.findByLabelText("Message Writer")) as HTMLTextAreaElement;
-    expect(await form(box).findByRole("button", { name: "Open Pricing" })).toBeTruthy();
+    expect(await form(box).findByRole("button", { name: "Remove Pricing" })).toBeTruthy();
     expect(new URLSearchParams(window.location.search).get("session")).not.toBe(lab.conversationOf("teammates.writer"));
     expect(new URLSearchParams(window.location.search).get("session")).toBeTruthy();
     expect(lab.sends).toEqual([]);
@@ -165,6 +176,15 @@ describe("⌘K", () => {
     fireEvent.click(palette.getByRole("option", { name: "Price objections" }));
     expect(await screen.findByText("Reading n2")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Open|Remove) / })).toBeNull();
+  });
+
+  it("leaves out a plugin that answers with something other than items, and draws the rest", async () => {
+    const { box } = await open({ "sketches/search": () => [{ id: "d1" }] });
+    fireEvent.keyDown(box, { key: "k", metaKey: true });
+    const palette = within(await screen.findByRole("dialog", { name: "Switch to a teammate" }));
+    fireEvent.change(palette.getByRole("combobox"), { target: { value: "pric" } });
+    await waitFor(() => expect(within(palette.getByRole("group", { name: "Notes" })).getAllByRole("option")).toHaveLength(2));
+    expect(palette.queryByRole("group", { name: "Drawings" })).toBeNull();
   });
 });

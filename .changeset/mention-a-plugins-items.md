@@ -1,5 +1,6 @@
 ---
 "@flow-state-dev/workstation": minor
+"@flow-state-dev/app": minor
 "@flow-state-dev/contracts": minor
 "@flow-state-dev/core": minor
 "@flow-state-dev/engine": minor

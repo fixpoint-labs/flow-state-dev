@@ -169,7 +169,7 @@ await goal("app-kit › a plugin's item goes to a teammate", { model: "n/a", iss
         await page.goto(`${served.origin}/?page=${key}&item=${picked.id}`);
         await page.getByRole("button", { name: "Use in a conversation" }).click({ timeout: 15_000 });
         await where.click({ timeout: 5_000 });
-        await page.getByRole("button", { name: `Open ${picked.title}`, exact: true }).waitFor({ timeout: 15_000 });
+        await page.getByRole("button", { name: `Remove ${picked.title}`, exact: true }).waitFor({ timeout: 15_000 });
         const had = main.asked().length;
         await page.waitForTimeout(1_000);
         check("from-the-item", main.asked().length === had, "a teammate was asked something before the user sent it");
@@ -196,7 +196,7 @@ await goal("app-kit › a plugin's item goes to a teammate", { model: "n/a", iss
       const had = main.asked().length;
       const shown = await text(page);
       await openTeammate(page, "Chief of Staff");
-      const attached = await page.locator("main form").getByRole("list", { name: "Attached files" }).count();
+      const attached = await page.locator("main form").getByRole("list", { name: "Attachments" }).count();
       if (equal("found-by-switcher", [shown, attached, main.asked().length], [books[2].text, 0, had], "the text on the page it opens, what is attached, and what was asked")) evidence("found-by-switcher: a book by its name, and its page");
     });
     await page.context().close();

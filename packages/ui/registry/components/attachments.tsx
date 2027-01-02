@@ -454,12 +454,14 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
 
   // The references of exactly `ids`, once their uploads finish: a file added meanwhile isn't in the batch.
   // Rejects when the draft was cleared meanwhile (a switch of conversation): a Send waiting on it must
-  // not go out without the files it was pressed with.
+  // not go out without the files it was pressed with. Rejects while an item is refused too: the words name it.
   const settleBatch = useCallback(async (ids: string[]) => {
     const at = cleared.current;
     await Promise.all(ids.map((id) => inFlight.current.get(id)).filter((p) => p !== undefined));
     if (cleared.current !== at) throw new Error("The draft's files were cleared while they uploaded");
     const batch = new Set(ids);
+    const item = filesRef.current.find((f) => batch.has(f.id) && f.source !== undefined && f.status === "refused");
+    if (item !== undefined) throw new Error(`${item.refusal}. Remove it to send without it`);
     return filesRef.current.flatMap((f) => (batch.has(f.id) && f.status === "ready" && f.attachment ? [f.attachment] : []));
   }, []);
 
@@ -648,13 +650,11 @@ export function AttachmentPreview({ filename, mediaType, size, src, status, refu
 }
 
 /** What a file made from one of the app's own items is drawn as: under the item's title, which opens it where `onOpenSource` does. */
-export const sourcePreview = (source: FileSource | undefined, onOpenSource: ((source: FileSource) => void) | undefined): Partial<AttachmentPreviewProps> =>
+export const sourcePreview = (source: FileSource | undefined, onOpenSource?: (source: FileSource) => void): Partial<AttachmentPreviewProps> =>
   source === undefined ? {} : { filename: source.title, mediaType: "", ...(onOpenSource === undefined ? {} : { onOpen: () => onOpenSource(source) }) };
 
 export interface AttachmentStripProps {
   attachments: Attachments;
-  /** Opens the app's own item a file was made from, by its chip. */
-  onOpenSource?: (source: FileSource) => void;
   className?: string;
 }
 
@@ -663,7 +663,7 @@ export interface AttachmentStripProps {
  * polite live region that is always present, so a screen reader announces each
  * one as it appears.
  */
-export function AttachmentStrip({ attachments, onOpenSource, className }: AttachmentStripProps) {
+export function AttachmentStrip({ attachments, className }: AttachmentStripProps) {
   const { files, refusals, remove } = attachments;
   return (
     <div className={cn("flex w-full flex-col gap-1.5", className)}>
@@ -679,7 +679,7 @@ export function AttachmentStrip({ attachments, onOpenSource, className }: Attach
                 size={f.source !== undefined && f.size === 0 ? undefined : f.size}
                 src={f.previewUrl}
                 status={f.status}
-                {...sourcePreview(f.source, onOpenSource)}
+                {...sourcePreview(f.source)}
               />
             </li>
           ))}

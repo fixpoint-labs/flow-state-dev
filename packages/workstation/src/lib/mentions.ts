@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
 import type { FileSource } from "@flow-state-dev/core/attachments";
 import { useClient, useView } from "@flow-state-dev/react";
+import { z } from "zod";
 import { mentionsView } from "../../server/mentions-ref.ts";
 import { namedViewRef } from "../../server/named-view-ref.ts";
 
@@ -27,10 +28,14 @@ type Offer = NonNullable<ReturnType<typeof useOffered>>[string];
 
 const ask = async (client: Client, view: string, input: unknown): Promise<unknown> => (await client.view(namedViewRef(view), input as never)).value;
 
+// A plugin's own code answers, so what it gives is checked before it is drawn or sent.
+const foundSchema = z.array(z.object({ id: z.string(), title: z.string() }));
+const readSchema = z.object({ title: z.string(), text: z.string() });
+
 /** Item `id` of a fill. */
 export const mentionedItem = (client: Client, { page, read }: Offer, id: string, title: string): MentionedItem => ({
   source: { page, item: id, title },
-  read: async () => (await ask(client, read, { id })) as { title: string; text: string },
+  read: async () => readSchema.parse(await ask(client, read, { id })),
 });
 
 /**
@@ -48,7 +53,7 @@ export function useFoundItems(words: string | undefined): readonly FoundItems[] 
     const land = (key: string, items: readonly MentionedItem[]) => current && setFound((had) => ({ ...had, [key]: { words, items } }));
     for (const [key, offer] of Object.entries(offered)) {
       ask(client, offer.find, { words })
-        .then((answer) => land(key, (answer as { id: string; title: string }[]).map(({ id, title }) => mentionedItem(client, offer, id, title))))
+        .then((answer) => land(key, foundSchema.parse(answer).map(({ id, title }) => mentionedItem(client, offer, id, title))))
         .catch((error: unknown) => {
           land(key, []);
           console.warn(`workstation: "${offer.title}" can't be searched with the view "${offer.find}":`, error);
