@@ -93,7 +93,7 @@ const READINESS_VIEW = harnessReadinessViewRef("harnesses");
 
 /** What `?` lists: every key the lab has. */
 const KEYS = [
-  ["⌘K / Ctrl+K", "Switch to any teammate or session, or hire a teammate"],
+  ["⌘K / Ctrl+K", "Switch to any teammate or session, find what a plugin keeps, or hire a teammate"],
   ["Alt+↑ / Alt+↓", "The previous or next teammate in the open list"],
   ["Alt+0", "The first pin on the rail"],
   ["Alt+1 … Alt+9", "The tabs on the rail, in order"],
@@ -722,6 +722,11 @@ export function App() {
               setPopup(undefined);
               pickTab(tab);
               if (tab.kind === "sidebar") sidebar.open();
+            }}
+            onPickItem={({ page, item }) => {
+              setSwitching(false);
+              setKeysOpen(false);
+              openPage(page, item);
             }}
             onPick={(id) => {
               // A pick goes somewhere: the key list or a popup, if one was open under the switcher, closes too.

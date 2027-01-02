@@ -1,6 +1,8 @@
 import { Fragment, type ReactNode } from "react";
 import { useCommandState } from "cmdk";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
+import type { FileSource } from "@flow-state-dev/core/items";
+import { useFoundItems } from "../lib/mentions";
 import { displayName } from "../lib/roster";
 import { tabId, type RailTab } from "./rail-tabs";
 import { TabIcon } from "./TabIcon";
@@ -22,6 +24,8 @@ const match = (value: string, search: string, keywords: string[] = []) => {
   return [value, ...keywords].some((word) => word.toLowerCase().includes(sought)) ? 0.5 : 0;
 };
 
+const best = (scores: readonly number[]) => Math.max(0, ...scores);
+
 /** A group of results, and the best any of them does for a search. */
 interface Results {
   readonly name: string;
@@ -29,15 +33,31 @@ interface Results {
   readonly list: ReactNode;
 }
 
-/** The groups with the best match first, as Enter takes the first result; ties keep their order. cmdk orders results only within a group. */
-function BestFirst({ groups }: { groups: readonly Results[] }) {
+/** The groups, with one for each plugin whose items match, the best match first, as Enter takes the first result; ties keep their order. cmdk orders results only within a group. */
+function BestFirst({ groups, onPickItem }: { groups: readonly Results[]; onPickItem: (item: FileSource) => void }) {
   const search = useCommandState((state) => state.search);
-  const ordered = search === "" ? groups : [...groups].sort((a, b) => b.best(search) - a.best(search));
+  const items = useFoundItems(search.trim() === "" ? undefined : search).map(({ key, title, items: some }): Results => {
+    // The plugin found them for what was typed, in their titles or not: the words are theirs too.
+    const keywords = ({ title: called }: FileSource) => [called, search];
+    return {
+      name: `mentions/${key}`,
+      best: () => best(some.map(({ source }) => match(source.item, search, keywords(source)))),
+      list: (
+        <CommandGroup heading={title}>
+          {some.map(({ source }) => (
+            <CommandItem key={source.item} value={`${key}/${source.item}`} keywords={keywords(source)} onSelect={() => onPickItem(source)}>
+              <span className="truncate">{source.title}</span>
+            </CommandItem>
+          ))}
+        </CommandGroup>
+      ),
+    };
+  });
+  const ordered = search === "" ? groups : [...groups, ...items].sort((a, b) => b.best(search) - a.best(search));
   return ordered.map(({ name, list }) => <Fragment key={name}>{list}</Fragment>);
 }
 const HIRE = "Hire a teammate";
 const wordsOf = (w: RosterEntry) => [displayName(w), w.description ?? ""];
-const best = (scores: readonly number[]) => Math.max(0, ...scores);
 
 /** One session in the switcher: a teammate's beside its main one, which its name opens. */
 export interface SwitcherSession {
@@ -49,7 +69,7 @@ export interface SwitcherSession {
 
 /**
  * ⌘K: every teammate, found by its name, its role or its id, each plugin's tab
- * on the rail by its title, *Hire a teammate*, and every session, closed ones too, by its name or its teammate's. Focus goes back where it was when it closes without a pick.
+ * on the rail by its title, *Hire a teammate*, and every session, closed ones too, by its name or its teammate's. Once something is typed, the items plugins offer to mention too. Focus goes back where it was when it closes without a pick.
  */
 export function Switcher({
   open,
@@ -59,6 +79,7 @@ export function Switcher({
   onPickSession,
   tabs = [],
   onPickTab,
+  onPickItem,
   onPick,
   onHire,
 }: {
@@ -70,6 +91,8 @@ export function Switcher({
   /** The rail's tabs; the built-in lists are left out, as their teammates are listed. */
   tabs?: readonly RailTab[];
   onPickTab?: (tab: RailTab) => void;
+  /** Open one of a plugin's items. */
+  onPickItem: (item: FileSource) => void;
   onPick: (worker: string) => void;
   onHire: () => void;
 }) {
@@ -90,6 +113,10 @@ export function Switcher({
           <CommandList>
             <CommandEmpty>{plugins.length === 0 ? "No teammate matches." : "Nothing matches."}</CommandEmpty>
             <BestFirst
+              onPickItem={(item) => {
+                focus.picked();
+                onPickItem(item);
+              }}
               groups={[
                 {
                   name: "Teammates",

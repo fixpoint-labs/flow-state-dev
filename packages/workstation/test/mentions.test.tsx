@@ -149,3 +149,22 @@ describe("Use in a conversation, on a plugin's own screen", () => {
     expect(lab.sends).toEqual([]);
   });
 });
+
+describe("⌘K", () => {
+  it("finds plugins' items beside teammates, and a pick opens the item's page and attaches nothing", async () => {
+    // One the plugin finds by more than its title.
+    const { box } = await open({ "sketches/search": ({ words }: { words: string }) => (words === "pric" ? [{ id: "d2", title: "Front door" }] : []) });
+    fireEvent.keyDown(box, { key: "k", metaKey: true });
+    const palette = within(await screen.findByRole("dialog", { name: "Switch to a teammate" }));
+    const group = (name: string) => palette.queryByRole("group", { name });
+    expect(group("Teammates")).toBeTruthy();
+    fireEvent.change(palette.getByRole("combobox"), { target: { value: "pric" } });
+    await waitFor(() => expect(within(group("Notes")!).getAllByRole("option").map((option) => option.textContent)).toEqual(["Pricing", "Price objections"]));
+    await waitFor(() => expect(within(group("Drawings")!).getByRole("option").textContent).toBe("Front door"));
+    expect(palette.queryByText("Nothing matches.")).toBeNull();
+    fireEvent.click(palette.getByRole("option", { name: "Price objections" }));
+    expect(await screen.findByText("Reading n2")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
+  });
+});
