@@ -11,7 +11,7 @@ import { FlowProvider } from "@flow-state-dev/react";
 import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
 import * as workforce from "@flow-state-dev/workforce/browser";
 import { callTool, closePlugins, loadScreen, type OpenedPlugin, openPlugin, say } from "./example-plugin-host";
-import { act, CODER, draw, ended, image, open, PIXEL, read, SLUG, WORKER } from "./example-ux-studio-run";
+import { act, CODER, draw, ended, image, open, PIXEL, read, SLUG } from "./example-ux-studio-run";
 
 beforeAll(() => provideHostLibraries({ "@flow-state-dev/workforce/browser": workforce }));
 afterEach(async () => {
