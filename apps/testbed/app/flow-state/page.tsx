@@ -344,13 +344,14 @@ function TestbedApp({ namedSessionId, pickedLive }: { namedSessionId: string | n
   // Mode, thinking style and features are the session's: seeded from what it
   // last ran with. The view answers nothing until the open session's own
   // answer lands, so another session's record is never passed.
-  const { value: modeStatus } = useView(MODE_STATUS, {}, {
+  const { value: modeStatus, kept: modeStatusKept } = useView(MODE_STATUS, {}, {
     enabled: flow.activeSessionId !== undefined,
     ...(flow.activeSessionId !== undefined ? { sessionId: flow.activeSessionId } : {}),
   });
   const { mode, setMode, thinkingStyle, setThinkingStyle, features, setFeatures } = useSessionControls(
     flow.activeSessionId,
-    modeStatus,
+    // Taken once per session, so an answer from before it was opened again is not it.
+    modeStatusKept ? undefined : modeStatus,
   );
   const { value: userPrefs } = useView(PREFERENCES);
 

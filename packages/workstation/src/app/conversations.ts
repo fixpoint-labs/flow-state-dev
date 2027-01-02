@@ -5,13 +5,13 @@
  * turns view (running, stopped, retryable, and `historyStart`, where the worker's window began),
  * and the history summary's mark through `useResource` by session id;
  * React's `conversationLines` turns the items and turns into lines. Every
- * screen on the conversation reads what it read (`useConversation`). Its
+ * screen on the conversation reads what it read (`useConversation`), before the paint. Its
  * writes go through workforce's client (`useConversationCalls`): open it,
  * send a line (streamed into the follower's feed), stop it (`stopTurns`) and
  * retry a failed turn (`retryTurn`); an approval is answered by react's
  * `useApproval`, where its line is drawn.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UploadRequest } from "@flow-state-dev/client";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { conversationItemTypes, conversationLines, useResource, useSessionFeed, useView, type ItemLine, type RendererRegistry } from "@flow-state-dev/react";
@@ -69,7 +69,7 @@ export function ConversationFollower({ sessionId, renderers = workstationRendere
   useEffect(() => {
     if (stopEnded) conversations.setStop(sessionId, undefined, stop);
   }, [stopEnded, stop, conversations, sessionId]);
-  useEffect(() => conversations.publish(sessionId, followed), [conversations, sessionId, followed]);
+  useLayoutEffect(() => conversations.publish(sessionId, followed), [conversations, sessionId, followed]);
   useEffect(() => () => conversations.publish(sessionId, undefined), [conversations, sessionId]);
   return null;
 }

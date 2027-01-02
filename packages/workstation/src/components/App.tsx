@@ -34,6 +34,7 @@ import { unreadIn, useSeen } from "../lib/unread";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
 import { PluginsScreen } from "./PluginsScreen";
+import { Loading } from "../../plugin-ui/parts";
 import { PuzzleIcon, SettingsIcon } from "lucide-react";
 import { UiFillArea } from "@flow-state-dev/app/react";
 import { useLineRenderers } from "./lines";
@@ -143,7 +144,9 @@ export function App() {
   seenNow.current = seen;
   const selected = open.worker;
   // A screen open in the conversation's place: Settings, or a plugin's page.
-  const [screen, setScreen] = useState<Screen>();
+  // What the address names opens before the team is read: a page, Settings and Plugins need none of it.
+  const [firstScreen] = useState(() => screenOf(readAddress()));
+  const [screen, setScreen] = useState(firstScreen);
   // Per teammate, the tab last open over its conversation, and what each of its tabs was opened on; without one, its first tab.
   const [places, setPlaces] = useState<Readonly<Record<string, Place>>>({});
   // A task or a message, open in a popup over the conversation.
@@ -240,7 +243,8 @@ export function App() {
         setOpen((had) => (had.worker === undefined ? at.open : had));
         setPlaces((had) => placesAt(had, at.open.worker, named));
         setPopup((had) => had ?? at.popup);
-        setScreen((had) => had ?? screenOf(named));
+        // One opened meanwhile stays; the address's own follows a Back pressed before this.
+        setScreen((had) => (had === firstScreen ? screenOf(named) : had));
         setReady(true);
       }, failed);
     }, { onError: failed });
@@ -468,8 +472,8 @@ export function App() {
   // On a narrow window an opened list panel lies over the conversation, so its column keeps the rail's width.
   const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : SIDEBAR_WIDTH.open;
   const { folded: panelFolded, narrow: panelNarrow, setFolded: setPanelFolded } = usePanelFolded();
-  // On a narrow window an open panel lies over the conversation, so its column keeps the rail's width.
-  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown ? [panelFolded || panelNarrow ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
+  // On a narrow window an open panel lies over the conversation, so its column keeps the rail's width. The first load holds it too, so the conversation doesn't move when it lands.
+  const columns = [sidebarColumn, "minmax(0,1fr)", ...(panelShown || (!ready && screen === undefined) ? [panelFolded || panelNarrow ? PANEL_WIDTH.rail : PANEL_WIDTH.open] : [])].join(" ");
   const panelOver = panelNarrow && !panelFolded;
   // Escape or the backdrop: the panel folds to its rail, and the cursor goes to the rail's open tab.
   const dismissPanel = useCallback(() => {
@@ -677,7 +681,7 @@ export function App() {
               />
               </TeammateScreen>
             ) : (
-              <main aria-label="Conversation" />
+              <FirstLook />
             )}
           </MainArea>
           {panelShown ? (
@@ -813,6 +817,17 @@ function holdTab(event: KeyboardEvent<HTMLElement>) {
     event.preventDefault();
     first.focus();
   }
+}
+
+/** The conversation's place until there is one to draw: its shape, where its first lines will be. */
+function FirstLook() {
+  return (
+    <main aria-label="Conversation" className="px-7 pt-16">
+      <div className="mx-auto max-w-(--thread-width)">
+        <Loading label="Loading the conversation" />
+      </div>
+    </main>
+  );
 }
 
 /** The area between the sidebar and the panel, which a sheet draws over. A plugin's screen in it that throws as it goes away has the area drawn afresh, not the window. */

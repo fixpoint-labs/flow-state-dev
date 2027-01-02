@@ -70,6 +70,22 @@ describe("UiSlot", () => {
     expect(screen.getByText("slow")).toBeTruthy();
   });
 
+  it("draws a fill it has already loaded at once when the slot is drawn again, with no placeholder first", async () => {
+    listed = { "my-app.panels": [fillAt("my-app.panels", "again")] };
+    const states: string[] = [];
+    const Reads = () => {
+      states.push(...useUiSlot("my-app", "panels").fills.map((fill) => fill.state));
+      return null;
+    };
+    const first = render(createElement(Reads));
+    await resolveFill("/f/again.js?v=1", () => null);
+    expect(states[0]).toBe("loading");
+    first.unmount();
+    states.length = 0;
+    render(createElement(Reads));
+    expect(states[0]).toBe("ready");
+  });
+
   it("draws a fill that throws as its error in its place, and the others carry on", async () => {
     listed = { "my-app.panels": [fillAt("my-app.panels", "good"), fillAt("my-app.panels", "bad", { title: "Bad panel" })] };
     render(createElement(UiSlot, { kit: "my-app", slot: "panels" }));

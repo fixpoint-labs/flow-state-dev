@@ -8,7 +8,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { createClient, viewRef, type SubscribeOptions, type ViewCallOptions, type ViewResult, type WireNotice, type WireTopic } from "../src";
-import { placePartial, watchView, type ViewWatchClient } from "../src/view/view";
+import { lastViewAnswer, placePartial, viewWatchIdentity, watchView, type ViewWatchClient } from "../src/view/view";
 import type { ViewHearing } from "@flow-state-dev/core/types";
 
 const flush = async () => {
@@ -506,5 +506,67 @@ describe("watchView", () => {
       expect(error.mock.calls.some((call) => String(call[0]).includes('"roster" view "list"'))).toBe(true);
       error.mockRestore();
     });
+  });
+});
+
+describe("lastViewAnswer", () => {
+  const identity = viewWatchIdentity(ROSTER, {}, undefined);
+
+  it("has a running watch's answer as current, and keeps it as an old one once the last watcher stops", async () => {
+    const fake = fakeViewClient(() => ({ value: ["a"], topics: [] }));
+    expect(lastViewAnswer(fake.client, identity)).toBeUndefined();
+    const stop = watchView(fake.client, ROSTER, {}, {}, { pollIntervalMs: null });
+    await flush();
+    expect(lastViewAnswer(fake.client, identity)).toEqual({ value: ["a"], kept: false });
+    stop();
+    expect(lastViewAnswer(fake.client, identity)).toEqual({ value: ["a"], kept: true });
+    // Another client may act for another user.
+    expect(lastViewAnswer(fakeViewClient(() => ({ value: [], topics: [] })).client, identity)).toBeUndefined();
+  });
+
+  it.each([
+    [[], true],
+    [null, true],
+    [{ task: null }, true],
+    [{ items: [], waiting: 0 }, true],
+    [{ wall: { ideas: [], rev: 3 }, main: "trunk", now: 5 }, true],
+    [{ items: [], making: ["a"] }, false],
+    [{ used: { tokens: 500 } }, false],
+    [{ task: { title: "a", comments: [] } }, false],
+    [{ on: false }, false],
+    [0, false],
+  ])("has a running watch's %j, and once it stopped holds it back only if it says there is nothing: that may be out of date", async (value, heldBack) => {
+    const fake = fakeViewClient(() => ({ value, topics: [] }));
+    const stop = watchView(fake.client, ROSTER, {}, {}, { pollIntervalMs: null });
+    await flush();
+    expect(lastViewAnswer(fake.client, identity)).toEqual({ value, kept: false });
+    stop();
+    expect(lastViewAnswer(fake.client, identity)).toEqual(heldBack ? undefined : { value, kept: true });
+  });
+
+  it("never hands a kept answer to a new watcher as if it were read, and keeps an unchanged row's identity over the gap", async () => {
+    const fake = fakeViewClient(() => ({ value: [{ id: "a" }], topics: [], keys: ["a"] }));
+    const first: Array<Array<{ id: string }>> = [];
+    watchView(fake.client, ROSTER, {}, {}, { pollIntervalMs: null })();
+    const stop = watchView(fake.client, ROSTER, {}, { onValue: (v) => first.push(v as never) }, { pollIntervalMs: null });
+    await flush();
+    stop();
+    const second: Array<Array<{ id: string }>> = [];
+    watchView(fake.client, ROSTER, {}, { onValue: (v) => second.push(v as never) }, { pollIntervalMs: null });
+    expect(second).toEqual([]);
+    await flush();
+    expect(second).toHaveLength(1);
+    expect(second[0]![0]).toBe(first[0]![0]);
+  });
+
+  it("lets the oldest answers go, so a long-open page doesn't grow with everything it ever showed", async () => {
+    const fake = fakeViewClient(() => ({ value: 1, topics: [] }));
+    for (let n = 0; n < 201; n++) {
+      const stop = watchView(fake.client, ROSTER, { n }, {}, { pollIntervalMs: null });
+      await flush();
+      stop();
+    }
+    expect(lastViewAnswer(fake.client, viewWatchIdentity(ROSTER, { n: 0 }, undefined))).toBeUndefined();
+    expect(lastViewAnswer(fake.client, viewWatchIdentity(ROSTER, { n: 200 }, undefined))).toEqual({ value: 1, kept: true });
   });
 });

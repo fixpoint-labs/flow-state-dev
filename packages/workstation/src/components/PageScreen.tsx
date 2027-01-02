@@ -12,6 +12,7 @@ import { useFillLinks } from "./fill-links";
 import type { OpenPage, WorkstationPageProps } from "./fill-props";
 import { TabIcon } from "./TabIcon";
 import { useItemScroll } from "./use-item-scroll";
+import { Loading } from "../../plugin-ui/parts";
 
 export function PageScreen({ page }: { page: OpenPage }) {
   const { settled, fills } = usePluginPages();
@@ -24,7 +25,7 @@ export function PageScreen({ page }: { page: OpenPage }) {
   return (
     <main aria-label={title} data-page={page.key} tabIndex={-1} className="flex h-full min-h-0 min-w-0 flex-col bg-background outline-none">
       {fill === undefined ? (
-        settled ? <p className="m-auto px-6 text-sm text-text-2">No page "{page.key}" is installed. Its plugin may have been removed.</p> : null
+        settled ? <p className="m-auto px-6 text-sm text-text-2">No page "{page.key}" is installed. Its plugin may have been removed.</p> : <div className="px-6 pt-17"><Loading /></div>
       ) : (
         <>
           <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border px-6 text-text-2">
@@ -32,7 +33,7 @@ export function PageScreen({ page }: { page: OpenPage }) {
             <h1 className="min-w-0 truncate text-sm font-semibold text-foreground">{title}</h1>
           </header>
           <div data-page-body {...scroll} className="min-h-0 flex-1 overflow-auto">
-            <UiFill key={page.key} fill={fill} where={`${WORKSTATION_KIT}.pages`} props={props} placeholder={<p className="px-6 py-5 text-sm text-text-3">Loading…</p>} />
+            <UiFill key={page.key} fill={fill} where={`${WORKSTATION_KIT}.pages`} props={props} placeholder={<div className="px-6 py-5"><Loading /></div>} />
           </div>
         </>
       )}

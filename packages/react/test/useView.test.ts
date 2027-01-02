@@ -260,4 +260,50 @@ describe("useView", () => {
     first.unmount();
     late.unmount();
   });
+
+  // A screen that is opened again shows what it last showed, and can tell that from what it has read since.
+  it("starts from its last answer when it is opened again, marked kept until its own read lands", async () => {
+    let answer: () => Promise<ViewResult> = async () => ({ value: "old", topics: [] });
+    const fake = fakeClient(() => answer());
+    const options = { client: fake.client, pollIntervalMs: null };
+    const seen: Array<[unknown, boolean]> = [];
+    const open = () =>
+      renderHook(() => {
+        const { value, kept } = useView(BOARD, undefined, options);
+        seen.push([value, kept]);
+        return value;
+      });
+    const first = open();
+    expect(seen).toEqual([[undefined, false]]);
+    await flush();
+    first.unmount();
+    seen.length = 0;
+
+    let land!: (result: ViewResult) => void;
+    answer = () => new Promise((resolve) => (land = resolve));
+    const again = open();
+    // From the first paint: no render in between without it.
+    expect(seen[0]).toEqual(["old", true]);
+    await act(async () => land({ value: "new", topics: [] }));
+    await flush();
+    expect(seen.at(-1)).toEqual(["new", false]);
+    again.unmount();
+  });
+
+  it("keeps showing the last answer when the read behind it fails, and says it is stale", async () => {
+    let fails = false;
+    const fake = fakeClient(() => {
+      if (fails) throw new Error("down");
+      return { value: "old", topics: [] };
+    });
+    const options = { client: fake.client, pollIntervalMs: null };
+    const first = renderHook(() => useView(BOARD, undefined, options));
+    await flush();
+    first.unmount();
+    fails = true;
+    const again = renderHook(() => useView(BOARD, undefined, options));
+    await flush();
+    expect(again.result.current).toMatchObject({ value: "old", kept: true, stale: true });
+    again.unmount();
+  });
 });

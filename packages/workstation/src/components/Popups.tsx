@@ -21,7 +21,7 @@ import { runPatchReader } from "../lib/run-patch";
 import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, isStuck, modelOf, startsOnYes, taskStanding, taskStatus, workerOf } from "../lib/task";
 import { useCopy } from "../lib/use-copy";
 import { useNow, useStale } from "../lib/use-watch";
-import { exchangeOf, useTalk } from "../lib/talk";
+import { exchangeOf, useTalkRead } from "../lib/talk";
 import { placeRefusal } from "../lib/task-button";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -41,6 +41,7 @@ import { RunningChanges } from "./RunningChanges";
 import { useSheetAnchored, useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
 import { appendRequest, CompactReport, Fold, openCheckRequests, type SuggestedRequest } from "./task-parts";
+import { historyRead } from "../lib/task-rounds";
 import { ReviewBody, ReviewSkeleton, RunMeta, shownResult } from "./TaskReview";
 import { useRunChanges } from "./use-run-changes";
 import { ResultSections } from "./ResultSections";
@@ -227,21 +228,23 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
   // The popup's own read of the board: every row, and this task's with its answer.
   const detail = useTaskDetail(popup.sessionId, popup.taskId);
   // Until that read holds the task, the conversation's board read: the panel's own watch (same view, same input), so it
-  // shares that read and, once the popup's own read lands, polls nothing more. Its task names the run session, so the run's
-  // history is read alongside the popup's read rather than after; while that read has failed, it draws the task, without its answer.
+  // shares that read and, once the popup's own read lands, polls nothing more. Its task draws the header and the foot at once and
+  // names the run session, so the run's history is read alongside the popup's read rather than after; while that read has
+  // failed, it draws the whole task, without its answer.
   const board = useTasks(detail.value === undefined ? popup.sessionId : undefined);
-  const listed = board.value?.find((t) => t.id === popup.taskId);
   const tasks = detail.value ?? (detail.stale ? board.value : undefined);
-  const task = tasks?.find((t) => t.id === popup.taskId);
+  const task = (tasks ?? board.value)?.find((t) => t.id === popup.taskId);
   const missing = tasks !== undefined && task === undefined;
   useEffect(() => {
     if (missing) onMissing?.();
   }, [missing, onMissing]);
-  const work = useTaskWork(task, listed?.run?.sessionId, useLineRenderers());
-  // A review waits on you, and its body isn't read yet (the task's own read, or its run's history): the review's shape
-  // holds its place, never the hold's prompt, which is for a run whose history holds no review.
-  const known = task ?? listed;
-  const reviewLoading = known !== undefined && waitsFor(known) === "review" && (task === undefined || !work.loaded);
+  const work = useTaskWork(task, useLineRenderers());
+  // The body is drawn whole or not at all: until the task's own read and its run's history are both in, its shape stands
+  // for it. A history that fails to read doesn't hold back the rest.
+  const opening = tasks === undefined ? !detail.stale : task !== undefined && !work.loaded && !work.failing;
+  // A review waits on you, and its body isn't read yet: the review's shape holds its place, never the hold's prompt, which
+  // is for a run whose history holds no review.
+  const reviewLoading = task !== undefined && waitsFor(task) === "review" && (tasks === undefined || !work.loaded);
   const { client, pollIntervalMs, connection } = useAppClient();
   // FIX-2901: the user's routines, the panel's same live read, for whether anything checks the pull request it waits on.
   const routines = useView(routinesView, {}, { client, pollIntervalMs, enabled: task !== undefined && waitsOnPullRequest(task) }).value;
@@ -271,11 +274,11 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
     tasks === undefined
       ? detail.stale
         ? `This task couldn't be loaded${detail.failure === undefined ? "." : `: ${detail.failure}`}`
-        : "Loading…"
+        : ""
       : missing
         ? "This task isn't here any more."
       : task?.run?.sessionId !== undefined && !work.loaded
-        ? "Loading…"
+        ? "Its steps couldn't be loaded. Trying again…"
         : harness !== undefined && coding
         ? `Starting on ${harness}…`
         : task?.run?.sessionId
@@ -446,8 +449,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
       onClose={onClose}
       footer={footer}
     >
-      {task === undefined ? (
-        reviewLoading ? <ReviewSkeleton /> : feed
+      {opening ? (
+        <ReviewSkeleton label={reviewLoading ? "Loading the review" : "Loading the task"} />
+      ) : task === undefined ? (
+        feed
       ) : (
         <>
           <Lead key={`${task.id}:${hold?.id ?? status}`} on={!working}>
@@ -741,9 +746,12 @@ function MessagePopup({ popup, nameOf, lookOf, onClose }: {
   onClose: () => void;
 }) {
   // The message's row says where it was delivered, a task's session included, and whether it was answered.
-  const talk = useTalk(popup.to, [popup.messageId]) ?? [];
+  const read = useTalkRead(popup.to, [popup.messageId]);
+  const talk = read.value ?? [];
   const { client } = useAppClient();
   const feed = useSessionFeed(talk.find((m) => m.id === popup.messageId)?.toSession, { client });
+  // Whether it was read isn't known until both reads are in.
+  const opening = read.value === undefined || read.kept || (feed !== undefined && !historyRead(feed));
   const renderers = useLineRenderers();
   const steps = useMemo(() => exchangeOf(conversationLines(feed?.items ?? [], [], { renderers }), popup.messageId), [feed?.items, popup.messageId, renderers]);
   const to = nameOf(popup.to);
@@ -753,7 +761,7 @@ function MessagePopup({ popup, nameOf, lookOf, onClose }: {
       <p className="font-mono text-xs text-muted-foreground">
         {nameOf(popup.from)} → {to}
       </p>
-      <Steps lines={steps} nameOf={nameOf} lookOf={lookOf} empty={`${popup.text}\n\n${to} hasn't read it yet.`} />
+      <Steps lines={steps} nameOf={nameOf} lookOf={lookOf} empty={opening ? popup.text : `${popup.text}\n\n${to} hasn't read it yet.`} />
     </SessionOverlay>
   );
 }

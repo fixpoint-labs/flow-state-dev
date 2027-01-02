@@ -37,6 +37,7 @@ import { BackupModels, EnabledModels, ModelSelect } from "./ModelFields";
 import { RouteOrder, useAccounts, type OrderDraft } from "./SettingsAccounts";
 import { field, plain, primary } from "./TeammateForms";
 import { Toggle } from "./Toggle";
+import { Loading } from "../../plugin-ui/parts";
 
 /** `settings.json` → `workstation` in this folder, as saved. */
 type Saved = Record<string, unknown>;
@@ -99,7 +100,7 @@ export function SettingsScreen({ onOpenPlugins }: {
     </ScreenFrame>
   );
   if (app === undefined || context === undefined) {
-    return frame(<p className="text-sm text-text-3">{settings.failure !== undefined ? `The settings didn't load: ${settings.failure}` : "Loading…"}</p>, undefined, settings.failure === undefined);
+    return frame(settings.failure !== undefined ? <p className="text-sm text-text-3">The settings didn't load: {settings.failure}</p> : <Loading label="Loading the settings" />, undefined, settings.failure === undefined);
   }
   const plugins = onOpenPlugins === undefined ? undefined : { count: settings.plugins?.length, onOpen: onOpenPlugins };
   return <SettingsSections folder={isRecord(app?.folder) ? app.folder : {}} inherited={isRecord(app?.user) ? app.user : {}} context={context} onSaved={settings.refresh} plugins={plugins} frame={frame} />;

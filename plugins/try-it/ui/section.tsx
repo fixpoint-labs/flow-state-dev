@@ -30,10 +30,10 @@ export default function Section({ sessionId, taskId }: WorkstationLinks & { read
   const branch = row?.result?.branch ?? null;
   // Work in the user's current branch is in their own folder already.
   if (row === undefined || branch === null || row.destination?.workIn === "current-branch") return nothing;
-  return <Branch key={taskId} taskId={taskId} branch={branch} busy={row.status === "running" || row.status === "pending"} pullRequest={row.destination?.pullRequest ?? null} />;
+  return <Branch key={taskId} taskId={taskId} branch={branch} known={board.answered} busy={row.status === "running" || row.status === "pending"} pullRequest={row.destination?.pullRequest ?? null} />;
 }
 
-function Branch({ taskId, branch, busy, pullRequest }: { taskId: string; branch: string; busy: boolean; pullRequest: number | null }) {
+function Branch({ taskId, branch, known, busy, pullRequest }: { taskId: string; branch: string; /** The task was read since this opened. */ known: boolean; busy: boolean; pullRequest: number | null }) {
   const now = useLive<Now>("try-it", "now", { branch });
   const act = useRun("try-it");
   const [pressed, setPressed] = useState(false);
@@ -61,6 +61,8 @@ function Branch({ taskId, branch, busy, pullRequest }: { taskId: string; branch:
   // A coder at work, a branch that is gone, a folder that isn't a project: there is nothing to press.
   if (mine === null && (busy || commit === null || refused !== undefined)) return nothing;
   const live = mine !== null && isLive(mine.step);
+  // What shows at first can be from the last time this was open: no press acts on it until it is read again.
+  const held = pressed || !known || !now.answered;
   const other = run !== null && mine === null && isLive(run.step) ? run : null;
 
   /** Do `work` once, and say in words what stood in its way. */
@@ -100,7 +102,7 @@ function Branch({ taskId, branch, busy, pullRequest }: { taskId: string; branch:
         {now.failed === undefined ? null : <Problem onRetry={refresh}>{now.failed}</Problem>}
         {problem === undefined ? null : <Problem onClose={() => setProblem(undefined)}>{problem}</Problem>}
         {live ? (
-          <Going run={mine} newer={commit !== null && commit.sha !== mine.sha ? commit.subject : undefined} pressed={pressed} onStop={() => void press(() => act("stop"))} onAgain={() => void press(tryIt)} />
+          <Going run={mine} newer={commit !== null && commit.sha !== mine.sha ? commit.subject : undefined} held={held} onStop={() => void press(() => act("stop"))} onAgain={() => void press(tryIt)} />
         ) : editing ? (
           <>
             <p className="ti-quiet">
@@ -113,7 +115,7 @@ function Branch({ taskId, branch, busy, pullRequest }: { taskId: string; branch:
           <>
             <p>Run the app from this branch and use the change before you accept it.</p>
             <div className="ti-row">
-              <Button look="primary" onClick={() => setEditing(true)}>
+              <Button look="primary" disabled={held} onClick={() => setEditing(true)}>
                 Set it up
               </Button>
             </div>
@@ -129,10 +131,10 @@ function Branch({ taskId, branch, busy, pullRequest }: { taskId: string; branch:
             {risk}
             {other === null ? null : <p className="ti-quiet">Another change is running: “{other.subject}”. Trying this one stops it.</p>}
             <div className="ti-row">
-              <Button look="primary" disabled={pressed || commit === null || busy} onClick={() => void press(tryIt)}>
+              <Button look="primary" disabled={held || commit === null || busy} onClick={() => void press(tryIt)}>
                 {pressed ? "Starting…" : mine === null ? "Run the app" : "Try again"}
               </Button>
-              <Button look="quiet" disabled={pressed} onClick={() => setEditing(true)}>
+              <Button look="quiet" disabled={held} onClick={() => setEditing(true)}>
                 Change setup
               </Button>
             </div>
@@ -146,7 +148,7 @@ function Branch({ taskId, branch, busy, pullRequest }: { taskId: string; branch:
   );
 }
 
-function Going({ run, newer, pressed, onStop, onAgain }: { run: Run; newer: string | undefined; pressed: boolean; onStop: () => void; onAgain: () => void }) {
+function Going({ run, newer, held, onStop, onAgain }: { run: Run; newer: string | undefined; held: boolean; onStop: () => void; onAgain: () => void }) {
   const [best, ...rest] = run.pages.map((page) => ({ port: page.port, href: addressFor(window.location.hostname, page.port, page.on) }));
   return (
     <>
@@ -170,7 +172,7 @@ function Going({ run, newer, pressed, onStop, onAgain }: { run: Run; newer: stri
             </a>
           ),
         )}
-        <Button disabled={pressed} onClick={onStop}>
+        <Button disabled={held} onClick={onStop}>
           Stop the app
         </Button>
       </div>
@@ -178,7 +180,7 @@ function Going({ run, newer, pressed, onStop, onAgain }: { run: Run; newer: stri
       {newer === undefined ? null : (
         <p className="ti-newer">
           The branch has a newer commit: “{newer}”.{" "}
-          <Button disabled={pressed} onClick={onAgain}>
+          <Button disabled={held} onClick={onAgain}>
             Run the newest
           </Button>
         </p>

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FlowProvider } from "@flow-state-dev/react";
 import type { Run } from "../../../plugins/try-it/ui/rules";
-import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
+import { closePlugins, loadFill, onPage, openPlugin } from "./example-plugin-host";
 
 const SLUG = "try-it";
 afterEach(async () => {
@@ -23,22 +23,22 @@ const NOW = { setup: SETUP as typeof SETUP | null, guess: SETUP, commit: { sha: 
 async function draw({ task = TASK, now = NOW }: { task?: object; now?: object } = {}) {
   for (const name of Object.keys(process.env)) if (/^(FSDEV_|WORKSTATION_)|_API_KEY$/.test(name)) vi.stubEnv(name, "");
   const { fetcher } = await openPlugin(SLUG);
+  const server = { now, held: undefined as Promise<void> | undefined };
   const sent: { action: string; input: unknown }[] = [];
   vi.stubGlobal("fetch", (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     const action = /\/try-it\/.*actions\/(\w+)/.exec(url)?.[1];
     if (action !== undefined) sent.push({ action, input: (JSON.parse(String(init?.body)) as { input: unknown }).input });
     const answer = await fetcher(input as string, init);
-    const value = url.includes("codingBoard") ? [task] : /try-it\/views\/now/.test(url) ? now : undefined;
+    if (action === undefined) await server.held;
+    const value = url.includes("codingBoard") ? [task] : /try-it\/views\/now/.test(url) ? server.now : undefined;
     return value === undefined || !answer.ok ? answer : Response.json({ ...((await answer.json()) as object), output: value });
   }) as typeof fetch);
-  const Section = await loadScreen<{ sessionId: string; taskId: string }>(SLUG, "section.tsx");
-  const view = render(
-    <FlowProvider userId="alice">
-      <Section sessionId="s1" taskId="t1" />
-    </FlowProvider>,
-  );
-  return { sent, view };
+  const Section = await loadFill<{ sessionId: string; taskId: string }>(SLUG, "section.tsx");
+  const Page = await onPage(({ open }: { open: boolean }) => (open ? <Section sessionId="s1" taskId="t1" /> : null));
+  const page = (open: boolean) => <FlowProvider userId="alice"><Page open={open} /></FlowProvider>;
+  const view = render(page(true));
+  return { sent, view, server, show: (open: boolean) => view.rerender(page(open)) };
 }
 
 describe("the try-it section", () => {
@@ -65,6 +65,22 @@ describe("the try-it section", () => {
     screen.getByText(/newer commit: “Make it blue”/);
     screen.getByRole("button", { name: "Run the newest" });
     screen.getByRole("button", { name: "Stop the app" });
+  });
+
+  // Stopping what it last showed could stop another app.
+  it("shows what it last showed when opened again, and takes no press until that is read anew", async () => {
+    const { server, show } = await draw({ now: { ...NOW, run: RUN } });
+    const stop = () => screen.getByRole<HTMLButtonElement>("button", { name: "Stop the app" });
+    await waitFor(() => expect(stop().disabled).toBe(false));
+    show(false);
+    let go = () => {};
+    server.held = new Promise((done) => (go = done));
+    server.now = { ...NOW, run: { ...RUN, taskId: "t2", subject: "The other one" } };
+    show(true);
+    expect(stop().disabled).toBe(true);
+    go();
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Run the app" }).disabled).toBe(false));
+    expect(screen.queryByRole("button", { name: "Stop the app" })).toBeNull();
   });
 
   it("warns that a pull request can be somebody else's code, and that another app will stop", async () => {

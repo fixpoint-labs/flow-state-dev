@@ -4,7 +4,8 @@
  * stylesheet, so a plugin's own rule of the same weight wins. Every plugin on the page draws these
  * classes: a plugin that restyles one does it under a class of its own (`.notes-page .wsp-btn`).
  */
-.wsp-root {
+.wsp-root,
+.wsp-loading {
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -16,6 +17,8 @@
   --settle: 420ms;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   --spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+.wsp-root {
   color: var(--ink);
   font-family: var(--font-sans);
   display: flex;
@@ -236,7 +239,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .wsp-root {
+  .wsp-root,
+  .wsp-loading {
     --quick: 0.01ms;
     --move: 0.01ms;
     --settle: 0.01ms;

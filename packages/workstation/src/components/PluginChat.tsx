@@ -143,7 +143,7 @@ function Followed({
         busy={busy}
         onStop={onStop}
         onSend={onSend === undefined ? undefined : send}
-        empty={loading || running ? (loading ? <p role="status" className="text-sm text-text-3">Loading the conversation</p> : null) : empty === undefined ? null : <div className="m-auto py-10 text-center text-sm text-text-3">{empty}</div>}
+        empty={loading || running || empty === undefined ? null : <div className="m-auto py-10 text-center text-sm text-text-3">{empty}</div>}
         composer={{ draft: draftId, label: `Message to ${called}`, placeholder: placeholder ?? `Message ${called}…`, about, tools, files, notes, prefill }}
       >
         {children}

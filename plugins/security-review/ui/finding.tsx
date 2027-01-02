@@ -412,7 +412,7 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
   const client = useClient();
   const coder = useCoder();
   const handed = finding.log.findLast((entry) => entry.do === "handed");
-  const tasks = useTasks(handed !== undefined);
+  const { tasks, read } = useTasks(handed !== undefined);
   const task = handed?.do === "handed" ? tasks.get(handed.task) : undefined;
   const [looking, setLooking] = useState(false);
   const [sending, setSending] = useState(false);
@@ -489,7 +489,8 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
         </div>
       ) : (
         <div className="sr-steps">
-          <Button look={main ? "primary" : undefined} onClick={() => setLooking(true)}>
+          {/* An old list can lack the task a coder is at work on. */}
+          <Button look={main ? "primary" : undefined} disabled={handed !== undefined && !read} onClick={() => setLooking(true)}>
             Give it to {coder.name}
           </Button>
           <Copy look="quiet" text={() => work.goal}>

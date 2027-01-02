@@ -10,8 +10,9 @@
  * one follow, and each keeps its own filtered history. `retry` starts the
  * follow over for every pane that shows it.
  *
- * `items` is `undefined` until the history read lands, so a screen tells
- * "nothing yet" from "nothing there". `followResponse` hands the feed a send's
+ * A session this client showed before starts from what it last showed, with
+ * `kept` `true` until the history read lands. Without that, `items` is
+ * `undefined` until then, so a screen tells "nothing yet" from "nothing there". `followResponse` hands the feed a send's
  * streamed `Response`, so an answer shows as it is written; the live follow
  * reads the finished copies from there. A new session id closes the old
  * feed and opens one for the new session; unmounting closes it.
@@ -25,6 +26,7 @@ import {
   type SessionFeedSnapshot
 } from "@flow-state-dev/client";
 import type { OutputItem, SessionRun } from "@flow-state-dev/core/items";
+import { lastSessionFeed } from "@flow-state-dev/client/internal";
 import { useClient } from "../internal/useClient";
 
 /** Options for {@link useSessionFeed}. */
@@ -46,8 +48,13 @@ export type UseSessionFeedOptions = {
 export type UseSessionFeedResult = {
   /** The session the feed follows. */
   sessionId: string;
-  /** The newest history items and every item kept since, in display order; `undefined` until the history read lands. */
+  /** The newest history items and every item kept since, in display order; `undefined` until the client's first history read of it lands. */
   items: readonly OutputItem[] | undefined;
+  /**
+   * `true` while `items` is what the session last showed on an earlier screen and this screen's own
+   * history read has not landed. Show it; wait for `false` before acting on something not being in it.
+   */
+  kept: boolean;
   /** The session holds items older than `items[0]`: call {@link loadEarlier}. */
   hasEarlier: boolean;
   /** The session's unfinished runs, as the follow last read them whole; `null` until it has. */
@@ -66,10 +73,12 @@ export type UseSessionFeedResult = {
 
 const NO_FEED = (): (() => void) => () => {};
 const NO_SNAPSHOT = (): undefined => undefined;
+/** The calls of a feed that is about to open. */
+const NOT_OPEN = { loadEarlier: async (): Promise<void> => {}, followResponse: (): void => {}, retry: (): void => {} };
 
 /**
  * Follow session `sessionId` live. `null` or `undefined` follows nothing and
- * returns `undefined`, as it does until the feed for this session is open.
+ * returns `undefined`, as it does until the feed for a session not shown before is open.
  */
 export function useSessionFeed(
   sessionId: string | null | undefined,
@@ -101,12 +110,18 @@ export function useSessionFeed(
     feed === undefined ? NO_SNAPSHOT : feed.getSnapshot,
     feed === undefined ? NO_SNAPSHOT : feed.getSnapshot
   );
-  if (feed === undefined || snapshot === undefined || sessionId == null) return undefined;
+  if (sessionId == null || sessionId === "") return undefined;
+  const last =
+    snapshot?.historyLoaded === true ? undefined : lastSessionFeed(client, sessionId, { itemTypes: options.itemTypes?.slice(), includeTransient: options.includeTransient });
+  if (feed === undefined || snapshot === undefined) {
+    return last === undefined ? undefined : { sessionId, ...last, kept: true, runs: null, state: "connecting", error: null, ...NOT_OPEN };
+  }
   return {
     sessionId,
     // No items until the history lands, so an empty session reads as empty only once it has been read.
-    items: snapshot.historyLoaded ? snapshot.items : undefined,
-    hasEarlier: snapshot.hasEarlier,
+    items: snapshot.historyLoaded ? snapshot.items : last?.items,
+    kept: last !== undefined,
+    hasEarlier: last?.hasEarlier ?? snapshot.hasEarlier,
     runs: snapshot.runs,
     state: snapshot.state,
     error: snapshot.error,

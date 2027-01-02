@@ -19,7 +19,12 @@ type Fake = {
   push(snapshot: Partial<SessionFeedSnapshot>): void;
 };
 
-const { feeds } = vi.hoisted(() => ({ feeds: [] as Fake[] }));
+const { feeds, last } = vi.hoisted(() => ({ feeds: [] as Fake[], last: { feed: undefined as unknown } }));
+
+vi.mock("@flow-state-dev/client/internal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@flow-state-dev/client/internal")>()),
+  lastSessionFeed: () => last.feed,
+}));
 
 vi.mock("@flow-state-dev/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@flow-state-dev/client")>();
@@ -69,6 +74,7 @@ const message = (id: string) => ({ id, type: "message", status: "completed" }) a
 afterEach(() => {
   cleanup();
   feeds.length = 0;
+  last.feed = undefined;
 });
 
 describe("useSessionFeed", () => {
@@ -119,5 +125,13 @@ describe("useSessionFeed", () => {
     expect(result.current?.sessionId).toBe("s2");
     unmount();
     expect(feeds[1]!.closed).toBe(true);
+  });
+
+  it("starts from what the session last showed, marked kept until the history lands", () => {
+    last.feed = { items: [message("m1")], hasEarlier: true };
+    const { result } = renderHook(() => useSessionFeed("s1", { client }));
+    expect(result.current).toMatchObject({ items: [{ id: "m1" }], hasEarlier: true, kept: true });
+    act(() => feeds[0]!.push({ items: [], historyLoaded: true, state: "live" }));
+    expect(result.current).toMatchObject({ items: [], hasEarlier: false, kept: false });
   });
 });

@@ -156,6 +156,11 @@ let evaluated = 0;
  * supplies plugins (`src/main.tsx`). Needs a DOM.
  */
 export async function loadScreen<P extends object>(slug: string, file: string): Promise<ComponentType<P>> {
+  return onPage(await loadFill<P>(slug, file));
+}
+
+/** {@link loadScreen} without the page around it, for a test that closes the screen while the page stays: put {@link onPage} round what does. */
+export async function loadFill<P extends object>(slug: string, file: string): Promise<ComponentType<P>> {
   // Loaded here, not at the top: the host's own tests use this file with no DOM.
   const [{ provideHostLibraries }, pluginUi, workforce] = await Promise.all([import("@flow-state-dev/app/react"), import("../plugin-ui"), import("@flow-state-dev/workforce/browser")]);
   provideHostLibraries({ "@flow-state-dev/workstation/plugin-ui": pluginUi, "@flow-state-dev/workforce/browser": workforce });
@@ -165,7 +170,7 @@ export async function loadScreen<P extends object>(slug: string, file: string): 
   if (!built.ok) throw new Error(`${file}: ${built.error}`);
   const source = readFileSync(built.files.find((name) => name.endsWith(".js"))!, "utf8");
   const module = (await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(`${source}\n// ${(evaluated += 1)}`).toString("base64")}`)) as { default: ComponentType<P> };
-  return onPage(module.default);
+  return module.default;
 }
 
 /** `Fill` with what Workstation's page has around every screen of a plugin: its client, its team and its chat. Reads through the `FlowProvider` the test draws it under. */

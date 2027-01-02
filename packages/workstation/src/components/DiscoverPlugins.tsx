@@ -6,6 +6,7 @@
 import { SearchIcon } from "lucide-react";
 import { useState } from "react";
 import { useDiscoveredPlugins } from "@flow-state-dev/app/react";
+import { Loading } from "../../plugin-ui/parts";
 import { groupsOf } from "../lib/plugin-groups";
 import { titleOf } from "../lib/roster";
 import { cn } from "../lib/utils";
@@ -25,7 +26,7 @@ export interface DiscoverPluginsProps {
 export function DiscoverPlugins({ waiting, canInstall, busy, onInstall, onDrop }: DiscoverPluginsProps) {
   const { plugins, failure } = useDiscoveredPlugins();
   const [query, setQuery] = useState("");
-  if (plugins === undefined) return <p className="mx-auto w-full max-w-4xl px-6 pt-4 text-sm text-text-3">{failure === undefined ? "Loading…" : `The plugins didn't load: ${failure}`}</p>;
+  if (plugins === undefined) return <div className="mx-auto w-full max-w-4xl px-6 pt-4 text-sm text-text-3">{failure === undefined ? <Loading label="Loading the plugins" /> : `The plugins didn't load: ${failure}`}</div>;
   const words = query.trim().toLowerCase();
   const groups = groupsOf(plugins.filter(({ name, description = "" }) => [name, titleOf(name), description].some((text) => text.toLowerCase().includes(words))));
   return (

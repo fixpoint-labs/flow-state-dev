@@ -1,6 +1,6 @@
 /** How a plugin's screen reads and writes: its flow's views and actions, the team, and a message to a teammate, all through the page's one client. */
-import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { viewRef, type Client } from "@flow-state-dev/client";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { saysNothing, viewRef, type Client } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useClient, useView } from "@flow-state-dev/react";
 import { createWorkforceClient, rosterView } from "@flow-state-dev/workforce/browser";
@@ -23,21 +23,15 @@ export function newId(prefix: string): string {
 
 /**
  * The view `name` of flow `flow`, kept current. `value` keeps the last answer, also while the screen
- * is closed: opened again, it starts from that one and reads anew behind it. `failed` says why the
+ * is closed: opened again, it starts from that one and reads anew behind it, unless that one says
+ * there is nothing (no rows, or `null`), which is `undefined` until the read lands. `failed` says why the
  * last read failed, while it is out of date. `answered` is false until a read since the screen opened
  * lands or fails, so until then `value` is from before: wait for it to start work on what was read.
  * `enabled: false` reads nothing, and `every` is the milliseconds between reads (2,000).
  */
 export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}, { enabled = true, every = 2_000 }: { enabled?: boolean; every?: number } = {}) {
-  const client = useClient();
-  const { value: read, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: every, enabled });
-  const answers = answersOf(client);
-  const key = JSON.stringify(["view", flow, name, input]);
-  useEffect(() => {
-    if (read !== undefined) answers.set(key, { value: read });
-  }, [answers, key, read]);
-  const value = (read !== undefined || !enabled ? read : answers.get(key).value) as T | undefined;
-  return { value, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: read !== undefined || failure !== undefined, refresh };
+  const { value, kept, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client: useClient(), pollIntervalMs: every, enabled });
+  return { value: value as T | undefined, failed: stale ? errorText(failure?.message ?? NOT_ANSWERING) : undefined, answered: (value !== undefined && !kept) || failure !== undefined, refresh };
 }
 
 /** Run an action of flow `flow`: resolves with its answer once it finished, and rejects with its reason. */
@@ -63,6 +57,7 @@ const GIVE_UP_MS = 120_000;
  * What action `action` of flow `flow` answers to `input`, for data that no view has, such as what
  * another service holds. The last answer shows at once, also when the screen is opened again, and is
  * read anew behind it once it is `staleAfter` milliseconds old (a minute), or when `when` changes.
+ * One that old which says there is nothing isn't shown to a screen that opens: it waits for the read.
  * Screens that ask the same share one read. `failed` says why the last
  * read failed, `at` is when `value` was read, and `again` reads it now. The action runs without a
  * press, so it must only read.
@@ -96,7 +91,10 @@ export function useAnswer<T>(flow: string, action: string, input: Record<string,
     const timer = setInterval(look, LOOK_MS);
     return () => clearInterval(timer);
   }, [answers, key, when, staleAfter, again]);
-  return { value: kept.value as T | undefined, failed: kept.failed, busy: kept.busy === true || kept.triedAt === undefined, at: kept.at, again };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- when this screen began to ask `key`
+  const openedAt = useMemo(() => Date.now(), [key]);
+  const waits = kept.failed === undefined && openedAt - (kept.at ?? openedAt) >= staleAfter && saysNothing(kept.value);
+  return { value: waits ? undefined : (kept.value as T | undefined), failed: kept.failed, busy: kept.busy === true || kept.triedAt === undefined, at: kept.at, again };
 }
 
 /** Everyone on the team, live; `undefined` until the first read. */

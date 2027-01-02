@@ -21,6 +21,7 @@
 import { wireTopicKey, type WireNotice, type WireTopic } from "@flow-state-dev/contracts";
 import type { ViewDefinition, ViewHearing, ViewInput, ViewOutput } from "@flow-state-dev/core/types";
 import type { SubscribeOptions, Subscription } from "../subscribe/push-hub";
+import { KeptByClient, saysNothing } from "../internal/kept";
 import { liveRead, type LiveRead } from "../live/live-read";
 
 /** A view by flow address and name, typed by the view. Holds no block: safe in a browser bundle. */
@@ -106,6 +107,23 @@ type Shared = {
 };
 
 const sharedByClient = new WeakMap<object, Map<string, Shared>>();
+
+/** A view's last answer, kept after its last watcher stopped, with its rows so an unchanged one keeps its identity. */
+type KeptAnswer = { value: unknown; byKey: Shared["byKey"] };
+const keptAnswers = new KeptByClient<KeptAnswer>();
+
+/**
+ * What a screen that starts watching `identity` can show before its first read lands: the answer a
+ * running watch holds (`kept` false, it is current), or the one the last watch ended with (`kept`
+ * true, it may be out of date). `undefined` when the client never read it, or let it go, and when
+ * the kept answer says that there is nothing (`saysNothing`): that waits for a fresh read.
+ */
+export function lastViewAnswer(client: object, identity: string): { value: unknown; kept: boolean } | undefined {
+  const running = sharedByClient.get(client)?.get(identity)?.current;
+  if (running !== undefined) return { value: running.value, kept: false };
+  const kept = keptAnswers.get(client, identity);
+  return kept === undefined || saysNothing(kept.value) ? undefined : { value: kept.value, kept: true };
+}
 
 /** The input a view call sends: an omitted input is `{}`; anything else, `null` included, as given. */
 export function viewInputOnWire(input: unknown): unknown {
@@ -273,7 +291,7 @@ export function watchView<TValue = unknown>(
   const key = viewWatchIdentity(ref, input, options.sessionId);
   let shared = byKey.get(key);
   if (shared === undefined) {
-    const entry: Omit<Shared, "live"> = { watchers: new Set(), stale: false, byKey: new Map() };
+    const entry: Omit<Shared, "live"> = { watchers: new Set(), stale: false, byKey: keptAnswers.get(client, key)?.byKey ?? new Map() };
     const callOptions = options.sessionId !== undefined ? { sessionId: options.sessionId } : {};
     const live = liveRead(
       (topics, subscribeOptions) => client.subscribe(topics, subscribeOptions),
@@ -350,6 +368,7 @@ export function watchView<TValue = unknown>(
     if (held.watchers.size === 0) {
       held.live.close();
       if (byKey!.get(key) === held) byKey!.delete(key);
+      if (held.current !== undefined) keptAnswers.set(client, key, { value: held.current.value, byKey: held.byKey });
     }
   };
   return Object.assign(stop, {

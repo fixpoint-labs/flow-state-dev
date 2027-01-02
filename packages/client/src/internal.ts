@@ -12,5 +12,6 @@ export { followSession, type FollowSessionOptions, type SessionFollow } from "./
 export { mayReplaceItem, readSessionHistory, type ReadSessionHistoryOptions } from "./session-client/session-history";
 export { liveRead } from "./live/live-read";
 export { followEveryPage } from "./resource-client/read-every-page";
-export { viewWatchIdentity, watchView, type ViewWatchClient, type ViewWatcher, type ViewWatchStop, type WatchViewOptions } from "./view/view";
+export { lastSessionFeed } from "./session-client/session-feed";
+export { lastViewAnswer, viewWatchIdentity, watchView, type ViewWatchClient, type ViewWatcher, type ViewWatchStop, type WatchViewOptions } from "./view/view";
 export { storageRootsOf } from "./live/paths";

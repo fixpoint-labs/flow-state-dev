@@ -21,6 +21,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutputItem, SessionChanges, SessionRun } from "@flow-state-dev/core/items";
 import { createClient, sessionFeed, type ClientFetch, type SessionFeed } from "../src";
+import { lastSessionFeed } from "../src/internal";
 
 /** A socket double that opens, acknowledges each ticket and says its bus crosses, as a one-process host does. */
 class FakeSocket {
@@ -769,5 +770,45 @@ describe("sessionFeed, shared", () => {
     const b = sessionFeed(two.client, "s1");
     feeds.push(a, b);
     await until(() => one.reads.length === 1 && two.reads.length === 1);
+  });
+});
+
+describe("lastSessionFeed", () => {
+  const shown = (client: object, options = {}) => lastSessionFeed(client, "s1", options)?.items.map((item) => item.id);
+
+  it("keeps what a closed feed showed, for a feed with the same filter and no other", async () => {
+    const h = host(() => json(snapshot([message("req_1", "m1", "earlier", 10)])));
+    h.answer({ items: [message("req_2", "m2", "since", 1_002)] });
+    const feed = sessionFeed(h.client, "s1");
+    feeds.push(feed);
+    expect(shown(h.client)).toBeUndefined();
+    await until(() => feed.getSnapshot().items.length === 2);
+    feed.close();
+    expect(shown(h.client)).toEqual(["m1", "m2"]);
+    expect(shown(h.client, { itemTypes: ["message"] })).toBeUndefined();
+  });
+
+  it("has nothing for a session that was empty: whether it still is waits for the read", async () => {
+    const h = host(() => json(snapshot([])));
+    const feed = sessionFeed(h.client, "s1");
+    feeds.push(feed);
+    await until(() => feed.getSnapshot().historyLoaded);
+    feed.close();
+    expect(shown(h.client)).toBeUndefined();
+  });
+
+  it("forgets a session that stopped being readable", async () => {
+    let gone = false;
+    const h = host(() => (gone ? json({ error: "gone" }, 404) : json(snapshot([message("req_1", "m1", "private", 10)]))));
+    const first = sessionFeed(h.client, "s1");
+    feeds.push(first);
+    await until(() => first.getSnapshot().historyLoaded);
+    first.close();
+    gone = true;
+    const second = sessionFeed(h.client, "s1", { retryMs: 10 });
+    feeds.push(second);
+    await until(() => second.getSnapshot().state === "stopped");
+    second.close();
+    expect(shown(h.client)).toBeUndefined();
   });
 });

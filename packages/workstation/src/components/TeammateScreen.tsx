@@ -15,6 +15,7 @@ import { cn } from "../lib/utils";
 import { useFillLinks } from "./fill-links";
 import type { WorkstationContentTabProps } from "./fill-props";
 import { useItemScroll } from "./use-item-scroll";
+import { Loading } from "../../plugin-ui/parts";
 
 /** The conversation's own tab. */
 export const CONVERSATION = "conversation";
@@ -128,7 +129,7 @@ export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, na
         ) : shown?.fill === undefined ? null : (
           <section aria-label={shown.title} data-content-tab={shown.key} {...scroll} tabIndex={-1} className="h-full overflow-auto bg-background outline-none">
             <ConversationOnScreen.Provider value={children}>
-              <UiFill key={`${sessionId} ${shown.key}`} fill={shown.fill} where={`${WORKSTATION_KIT}.contentTabs`} props={props} placeholder={<p className="px-6 py-5 text-sm text-text-3">Loading…</p>} />
+              <UiFill key={`${sessionId} ${shown.key}`} fill={shown.fill} where={`${WORKSTATION_KIT}.contentTabs`} props={props} placeholder={<div className="px-6 py-5"><Loading /></div>} />
             </ConversationOnScreen.Provider>
           </section>
         )}

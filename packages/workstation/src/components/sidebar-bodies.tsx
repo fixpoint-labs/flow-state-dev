@@ -7,6 +7,7 @@
  */
 import { createContext, useContext, type ReactNode } from "react";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
+import { Loading } from "../../plugin-ui/parts";
 import type { TeammateListKey, teammateLists } from "../lib/roster";
 
 /** What the built-in bodies draw from: one list of teammates, and how the sidebar draws rows. */
@@ -27,6 +28,7 @@ export const SidebarBodiesContext = createContext<SidebarBodies | undefined>(und
 export function WorkersSection(): ReactNode {
   const sidebar = useContext(SidebarBodiesContext);
   if (sidebar === undefined) return null;
+  if (sidebar.empty === "") return <div className="px-2 py-1"><Loading label="Loading the team" /></div>;
   if (sidebar.list.own.length === 0) return <p className="px-2 py-1 text-xs text-text-3">{sidebar.empty}</p>;
   return sidebar.drawWorkstation(sidebar.title, sidebar.list.own);
 }

@@ -24,6 +24,7 @@ import { taskStatus, workerOf } from "../lib/task";
 import { WAITING_CARD_DATA_TYPE } from "../lib/waiting-card";
 import { useNow } from "../lib/use-watch";
 import { cn } from "../lib/utils";
+import { Loading } from "../../plugin-ui/parts";
 import { Chapters, chaptersOf } from "./Chapters";
 import { Composer } from "./Composer";
 import { Divider } from "./Divider";
@@ -184,6 +185,8 @@ export function ConversationBody({
   const connection = followed?.connection ?? "connecting";
   const stale = isFeedStale(connection);
   const mark = followed?.mark;
+  // Until its history is read nothing is known of it, so nothing is drawn: no first words, and no card on its own.
+  const opening = sessionId !== undefined && view === undefined && connection !== "stopped";
   // The flow the conversation runs on: what an approval's answer goes through (react's `useApproval`).
   const { conversations } = useAppClient();
   // A session beside the main one is on the worker's own flow: the view lists no other.
@@ -269,7 +272,7 @@ export function ConversationBody({
   // The first drawn line of each day, and its day's label.
   const days = useMemo(() => dayBreaks(drawn), [drawn]);
   const timed = useMemo(() => (beside ? timedLines(drawn.filter((line) => saysWhen(line, renderers))) : NONE_TIMED), [beside, drawn, renderers]);
-  const waiting = useMemo(() => waitingCards(tasks ?? [], answers, lines, markAt), [tasks, answers, lines, markAt]);
+  const waiting = useMemo(() => waitingCards(opening ? [] : (tasks ?? []), answers, lines, markAt), [opening, tasks, answers, lines, markAt]);
   const { folded, later } = useMemo(() => toldOnce(lines, tasks, (line, i) => days.has(line.id) || i === markAt), [lines, tasks, days, markAt]);
   // One map while the exchanges stay as they are, so a message doesn't redraw with every word of a reply. What changes in one is how its wait stands.
   const laterKey = [...later].map(([id, items]) => `${id}:${items.map((item) => `${item.id} ${(item.value as Partial<SentMessageValue>).wait?.status}`).join("+")}`).join();
@@ -305,7 +308,7 @@ export function ConversationBody({
         <div ref={attach} data-scroller className={cn("relative flex-1 overflow-y-auto", beside ? "px-4 pt-4 pb-6" : "px-7 pt-16 pb-10")} {...(log === undefined ? {} : { role: "log", tabIndex: 0, "aria-label": log })}>
           <div data-column className="mx-auto flex max-w-(--thread-width) flex-col gap-3.5">
             <LoadEarlier load={view?.loadEarlier} />
-            {drawn.length === 0 ? empty : null}
+            {opening ? <Loading label="Loading the conversation" /> : drawn.length === 0 ? empty : null}
             {/* One keyed list, so a card stays mounted (and keeps your draft) when a new line moves it or it takes a line's place. */}
             {lines.flatMap((line, i) => {
               // A task line its review came straight after is that review, drawn in its place.
@@ -353,7 +356,7 @@ export function ConversationBody({
                 {step === undefined ? `${workerName} is answering…` : `${workerName} · ${answeringText({ ...step, text: wordsNow(said, words) ?? step.text }, turnStartedAt(drawn), now)}`}
               </div>
             ) : null}
-            {pending.map((m) => (
+            {(opening ? [] : pending).map((m) => (
               <div
                 key={m.id}
                 data-pending={m.id}
@@ -362,7 +365,7 @@ export function ConversationBody({
                 ← {nameOf(m.from)} {m.inReplyTo ? "replied" : "sent a message"} · {workerName} reads it {running ? "after this turn" : "next"}
               </div>
             ))}
-            {children}
+            {opening ? null : children}
           </div>
           <ConversationScrollButton feed={feed} className="size-8" />
         </div>

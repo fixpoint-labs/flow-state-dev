@@ -150,12 +150,13 @@ export function ReviewBody({
 const Bar = ({ className }: { className: string }) => <div className={cn("h-3 animate-pulse rounded bg-muted", className)} />;
 
 /**
- * The review's shape while its body is read: the verdict card, the report's sections and the folds under them,
- * each a placeholder, so the review lands where it was drawn without a jump.
+ * A task's shape while its body is read, a review's above all: the verdict card, the report's sections and the folds
+ * under them, each a placeholder, so the body lands where it was drawn without a jump. Held back a moment, so a quick
+ * read never flashes it.
  */
-export function ReviewSkeleton() {
+export function ReviewSkeleton({ label = "Loading the review" }: { label?: string }) {
   return (
-    <div data-testid="review-skeleton" role="status" aria-label="Loading the review" className="flex flex-col gap-6">
+    <div data-testid="review-skeleton" role="status" aria-label={label} className="flex flex-col gap-6 [animation:wsp-appear_240ms_200ms_both]">
       <div className="flex items-start gap-4 rounded-lg border border-border bg-card px-4 py-4 shadow-(--shadow-card)">
         <div className="size-12 shrink-0 animate-pulse rounded-full bg-muted" />
         <div className="flex flex-1 flex-col gap-2 pt-1">

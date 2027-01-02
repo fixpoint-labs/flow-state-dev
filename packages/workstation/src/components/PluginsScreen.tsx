@@ -40,6 +40,7 @@ import { inUpdateAll, UpdateButton, updateWords } from "./PluginUpdate";
 import { TabIcon } from "./TabIcon";
 import { Toggle } from "./Toggle";
 import { plain, primary } from "./TeammateForms";
+import { Loading } from "../../plugin-ui/parts";
 
 /** One plugin as the settings view lists it. */
 export type Listed = NonNullable<ReturnType<typeof useAppSettings>["plugins"]>[number];
@@ -259,7 +260,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
         )}
       </div>
       {settings.plugins === undefined ? (
-        <p className="mx-auto w-full max-w-4xl px-6 pt-4 text-sm text-text-3">{settings.failure !== undefined ? `The plugins didn't load: ${settings.failure}` : "Loading…"}</p>
+        <div className="mx-auto w-full max-w-4xl px-6 pt-4 text-sm text-text-3">{settings.failure !== undefined ? `The plugins didn't load: ${settings.failure}` : <Loading label="Loading the plugins" />}</div>
       ) : tab === "discover" && open === undefined ? (
         <DiscoverPlugins
           waiting={(name) => batch.some((change) => change.kind === "install" && change.scope === "folder" && change.name === name)}
@@ -788,7 +789,7 @@ function PluginKeys({ names, onSaved }: { names: readonly string[]; onSaved: () 
       <PartHeading note="kept in this folder's key file, never in settings.json">Keys</PartHeading>
       <div data-plugin-keys-panel="" className="rounded-lg border border-border bg-surface p-4">
         {keys === undefined ? (
-          <p className="text-sm text-text-3">{read.stale ? `The keys didn't load: ${read.failure?.message ?? "no answer"}` : "Loading…"}</p>
+          read.stale ? <p className="text-sm text-text-3">The keys didn't load: {read.failure?.message ?? "no answer"}</p> : <Loading label="Loading the keys" />
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {keys.map((key) => (

@@ -85,7 +85,7 @@ describe("a task's popup before its own read answers", () => {
   it("says it is loading, never \"Not started yet.\", while the read hasn't answered", async () => {
     const { popup } = openTask(started);
     expect(popup.textContent).not.toContain("Not started yet.");
-    expect(within(popup).getByText("Loading…")).toBeTruthy();
+    expect(within(popup).getByRole("status", { name: "Loading the task" })).toBeTruthy();
     // Once it answers, the task's own state shows: its run started.
     await within(popup).findByText("Starting…");
   });

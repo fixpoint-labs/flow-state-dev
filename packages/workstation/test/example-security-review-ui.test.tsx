@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
+import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, GeneratorModelResult } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
@@ -31,7 +33,7 @@ const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("butto
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
 type ListProps = { page?: { key: string; item?: string }; openPage: PageProps["openPage"] };
 /** The page and the list beside it as Workstation draws them, with what is open held outside it. `opened` is each address it asked for. */
-async function draw(model?: GeneratorModel) {
+async function draw(model?: GeneratorModel, through: (fetcher: typeof fetch) => typeof fetch = (fetcher) => fetcher) {
   const resolver = Object.assign(() => model!, { resolveId: () => "openai/gpt-6-sol" });
   const [app, Page, List] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<PageProps>(SLUG, "main-page.tsx"), loadScreen<ListProps>(SLUG, "main-list.tsx")]);
   const file = join(dirname(process.env.HOME!), "repo/src/go.ts");
@@ -51,7 +53,7 @@ async function draw(model?: GeneratorModel) {
     );
   }
   render(
-    <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+    <FlowProvider userId="alice" baseUrl="" fetcher={through(app.fetcher)}>
       <Address />
     </FlowProvider>,
   );
@@ -201,6 +203,48 @@ describe("security-review screens", () => {
     press("Use the last ones");
     expect((screen.getByLabelText(/Special instructions/) as HTMLTextAreaElement).value).toBe("Look hardest at redirects.");
   }, 60_000);
+
+  // The list of tasks it had before can lack the one that a coder is at work on.
+  it("offers a coder for a hole that was handed over only once the tasks are read anew", async () => {
+    const step: NonNullable<GeneratorModel["generateStep"]> = async (options) =>
+      ({ text: JSON.stringify(JSON.stringify(options.messages).includes("You review a project's own source") ? { findings: [{ check: "redirect", severity: "medium", title: "The hole", path: "src/go.ts", quote: "res.redirect(req.query.to)", line: 1, why: "It isn't checked.", steps: [], fix: "Check it.", route: "", param: "" }] } : { says: "holds", why: "Nothing checks it.", path: "", quote: "" }), finishReason: "stop" }) as GeneratorModelResult;
+    const taskOf = (id: string, status: string) => ({ id, status, ownerSessionId: "s1" });
+    const inbox = { tasks: [taskOf("another", "done")], items: [] };
+    let held: Promise<void> | undefined;
+    let asked = 0;
+    const views: [RegExp, () => unknown][] = [
+      [/lab-context\/views\/context/, () => ({ coding: { on: true }, models: [] })],
+      [/harnesses\/views\/readiness/, () => [{ harness: "cursor", ready: true }]],
+      [/workforce-roster\/views\/roster/, () => [{ id: "teammates.chief-of-staff", flow: "lead", settings: { delegates: "all" } }, { id: "teammates.cody", name: "Cody", flow: "coder", settings: { harness: "cursor" } }]],
+      [/workforce-roster\/views\/inbox/, () => inbox],
+    ];
+    const { app } = await draw({ modelId: "scripted/readers", generate: step, generateStep: step }, (fetcher) => async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      const view = views.find(([at]) => at.test(url));
+      if (view === undefined) return fetcher(input, init);
+      if (url.includes("inbox")) asked++, await held;
+      return Response.json({ output: view[1](), topics: [] });
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Review repo" }, { timeout: 9_000 }));
+    const hole = await screen.findByRole("button", { name: /The hole/ }, { timeout: 9_000 });
+    const client = app.client();
+    const { register } = (await client.view(viewRef(SLUG, "show"), {} as never)).value as { register: { findings: { id: string }[] } };
+    await (await client.flow(SLUG).send("edit", { do: "handed", id: register.findings[0]!.id, task: "mine" } as never, { sessionId: oneOffSessionId() })).result();
+    fireEvent.click(hole);
+    const give = () => screen.getByRole<HTMLButtonElement>("button", { name: "Give it to Cody" });
+    // The page knows that it was handed over once it reads the tasks.
+    await waitFor(() => expect(asked).toBeGreaterThan(0), { timeout: 9_000 });
+    await waitFor(() => expect(give().disabled).toBe(false));
+    press("All findings");
+    let go = () => {};
+    held = new Promise((done) => (go = done));
+    inbox.tasks.push(taskOf("mine", "running"));
+    press(/The hole/);
+    expect(give().disabled).toBe(true);
+    go();
+    expect(await screen.findByText(/A coder has this\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Give it to Cody" })).toBeNull();
+  }, 40_000);
 
   it("offers the models enabled in Settings, and compares two of them", async () => {
     const step: NonNullable<GeneratorModel["generateStep"]> = async (options) =>

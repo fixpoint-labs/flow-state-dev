@@ -20,6 +20,7 @@ import { ScreenSection } from "./AppScreen";
 import { KeyRow } from "./KeyRow";
 import { ROUTE_LABELS } from "./ModelFields";
 import { plain } from "./TeammateForms";
+import { Loading } from "../../plugin-ui/parts";
 
 /** The order the Direct API section holds, for the rows that draw it. */
 export interface OrderDraft {
@@ -95,8 +96,10 @@ export function useAccounts(coding: boolean, onSaved: () => void): { description
     onSaved();
   };
   const entries = (wanted: (name: string) => boolean, more?: (entry: ListedKey) => { signIn?: string; note?: string }) =>
-    answer === undefined ? (
-      <p className="text-sm text-text-3">{read.stale ? `The keys didn't load: ${read.failure?.message ?? "no answer"}` : "Loading…"}</p>
+    answer === undefined ? read.stale ? (
+      <p className="text-sm text-text-3">The keys didn't load: {read.failure?.message ?? "no answer"}</p>
+    ) : (
+      <Loading label="Loading the keys" />
     ) : (
       <ul className="flex flex-col divide-y divide-border">
         {answer.keys.filter((key) => wanted(key.name)).map((key) => (

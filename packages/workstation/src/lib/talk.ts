@@ -15,14 +15,17 @@ export const ANSWERED_LINES_MAX = 50;
 
 /**
  * `worker`'s open messages, and the row and answer of each of `ids` (lines on
- * screen, at most {@link ANSWERED_LINES_MAX}), oldest first, live. `undefined`
- * until the first read lands.
+ * screen, at most {@link ANSWERED_LINES_MAX}), oldest first, live. `value` is
+ * `undefined` until the first read lands; `kept` while it is from before this screen.
  */
-export function useTalk(worker: string, ids: readonly string[] = []): Message[] | undefined {
+export function useTalkRead(worker: string, ids: readonly string[] = []): { value: Message[] | undefined; kept: boolean } {
   const { client, pollIntervalMs } = useAppClient();
   const input = ids.length === 0 ? { worker } : { worker, ids: [...ids] };
-  return useView(workerMessagesViewRef(), input, { client, pollIntervalMs }).value;
+  return useView(workerMessagesViewRef(), input, { client, pollIntervalMs });
 }
+
+/** The messages {@link useTalkRead} holds, for a screen that only draws them. */
+export const useTalk = (worker: string, ids: readonly string[] = []): Message[] | undefined => useTalkRead(worker, ids).value;
 
 /**
  * Messages logged to `worker` that its conversation hasn't read yet: each
