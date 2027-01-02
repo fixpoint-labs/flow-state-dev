@@ -116,7 +116,7 @@ async function boot() {
     return settled.output as any;
   };
   const item = async (number: number) => (await client.view(workItemView<PullRequestFacts>(), { type: "pull-request", key: keyOf(number) })).value;
-  const until = async (number: number, match: (item: Awaited<ReturnType<typeof item>>) => boolean) => {
+  const until = async (number: number, match: (now: Awaited<ReturnType<typeof item>>) => boolean) => {
     await vi.waitFor(async () => expect(match(await item(number)), JSON.stringify(await item(number))).toBe(true), { timeout: 5_000, interval: 10 });
     return (await item(number))!;
   };
@@ -220,7 +220,7 @@ describe("a repository a coding task works in", () => {
     expect(await app.until(3, (i) => i?.status !== "done")).toMatchObject({ holder: null, starts: 2 });
   });
 
-  it("adds at most 30 items an hour for other people's, ours always, and the rest once there's room", async () => {
+  it("adds at most 30 items an hour for other people's, ours always, and the rest when the hour is over", async () => {
     const app = await boot();
     await app.start({ branch: "mine" });
     for (let n = 101; n <= 132; n += 1) pull(n);

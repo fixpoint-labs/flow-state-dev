@@ -10,7 +10,7 @@
 
 Each commit of a pull request that a coding task opens can be reviewed, mended and reviewed again without anyone asking, until only small things are left (FIX-3538). Then its checks have to pass, and only GitHub says it's merged.
 
-**A reviewer is one block.** The `github` kit has a slot, `reviewers`, keyed by the name a review calls each. The block is given the title, the description, the goal and the changed files with their diffs (`pullRequestDiffSchema`), and returns a summary and findings, each with a priority from `P0` to `P3`, a file and a line (`pullRequestReviewSchema`). It only judges. The kit reads the diff, posts one review of each commit for all of them, always a comment and never an approval, and the coding task hears it, even when one GitHub account does everything. A failed reviewer posts nothing, and the user is asked. With no reviewer, an item goes straight to its checks and says that nobody reviewed it.
+**A reviewer is one block.** The `github` kit has a slot, `reviewers`, keyed by the name a review calls each. The block is given the title, the description, the goal and the changed files with their diffs (`pullRequestDiffSchema`, `PullRequestDiff`), and returns a summary and findings, each with a priority from `P0` to `P3`, a file and a line (`pullRequestReviewSchema`, `PullRequestReview`). It only judges. The kit reads the diff, posts one review of each commit for all of them, always a comment and never an approval, and the coding task hears it, even when one GitHub account does everything. A failed reviewer posts nothing, and the user is asked. With no reviewer, an item goes straight to its checks and says that nobody reviewed it.
 
 ```ts
 export default defineKit({

@@ -7,12 +7,15 @@
  * number rather than count it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { KitInstance } from "@flow-state-dev/core";
 import { github, type PullRequestDiff } from "@flow-state-dev/github";
-import reviewer from "../../../plugins/pull-request-reviewer/kit/index";
 import { closePlugins, openPlugin, packExample, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "pull-request-reviewer";
 type Judge = { config: { user: (diff: PullRequestDiff) => string } };
+// By a name tsc doesn't follow: from the plugin's own folder it finds no packages, which the host gives it when it runs.
+const SOURCE = "../../../plugins/pull-request-reviewer/kit/index.ts";
+const { default: reviewer } = (await import(/* @vite-ignore */ SOURCE)) as { default: (config: object) => KitInstance };
 /** What the plugin's kit puts in each slot. */
 const fills = () => (reviewer({}).definition.contributes as unknown as (args: { config: object }) => Record<string, Record<string, Judge>>)({ config: {} });
 

@@ -12,6 +12,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import type { PullRequestFacts } from "@flow-state-dev/github/browser";
 import { workItemView, type WorkItem } from "@flow-state-dev/work-items/browser";
@@ -26,8 +27,16 @@ const fixture = loadFixture<PullRequestFixture & { faults: Fault[]; sound: Plant
 /** What Workstation starts on. */
 const MODEL = "openai/gpt-6-luna";
 const PULL_REQUEST = "pull-request";
-/** How many events of one repository a user hears in an hour. */
-const AN_HOUR = 30;
+/** A little longer than one poll. */
+const POLL_MS = 65_000;
+/** How many events of a whole repository a user hears in an hour here. */
+const AN_HOUR = 2;
+/** In every run: {@link AN_HOUR}, and not 30. Each poll passes on only the latest, so 30 take half an hour. */
+const FEW_AN_HOUR: ModulePatch = {
+  module: "packages/workforce/src/service-flows/service-flow.ts",
+  from: "window\\.sent >= cap",
+  to: `window.sent >= (row.flow === "github-watch" ? ${AN_HOUR} : cap)`,
+};
 const WATCH = "packages/github/src/watch-repository.ts";
 /** What each control changes in the host, beside the poll. */
 const CONTROLS: Record<string, ModulePatch[]> = {
@@ -35,7 +44,8 @@ const CONTROLS: Record<string, ModulePatch[]> = {
   "merged-on-our-word": [{ module: "packages/github/src/pull-request-item.ts", from: "execute: \\(\\{ state \\}\\) => \\(", to: 'execute: ({ state, checks }: any) => (checks === "green" ? "merged" : ' }],
   // What an item waits on is heard only with the rest of its repository.
   "no-thread-follow": [
-    { module: WATCH, from: "await follow\\(ctx, repository, waitsOn\\);", to: "void 0;" },
+    // Taken for followed already: unfollowed, each wake would ask for the follow again, and read the repository as it did.
+    { module: WATCH, from: "waitsOn === undefined \\|\\|", to: "true ||" },
     { module: WATCH, from: "await follow\\(ctx, repository, pr\\.number\\);", to: "void 0;" },
   ],
 };
@@ -46,7 +56,7 @@ async function setup(ctx: LegContext) {
   const faults = [...fixture.faults].sort(() => Math.random() - 0.5);
   const words = { mended: word(), left: word(), waiting: word() };
   const host = await pullRequestHost(ctx, fixture, {
-    patches: CONTROLS[ctx.control] ?? [],
+    patches: [FEW_AN_HOUR, ...(CONTROLS[ctx.control] ?? [])],
     reviewed: { model: ctx.control === "reviewer-off" ? undefined : MODEL, changes: { [words.mended]: faults[0]!, [words.left]: faults[1]!, [words.waiting]: fixture.sound } },
   });
   const { gh, alice } = host;
@@ -66,6 +76,16 @@ async function setup(ctx: LegContext) {
       const file = join(ctx.scratch, `${word()}.mjs`);
       writeFileSync(file, `${gh.fileOn(n, path)}\nexport const answer = ${call};\n`);
       return ((await import(file)) as { answer: unknown }).answer;
+    },
+    /** How many events of the repository were held back from Alice past an hour's. No route shows it, so it's read from the app's own file. */
+    heldBack: (): number => {
+      const db = new DatabaseSync(join(ctx.scratch, "data", "workstation.sqlite"), { readOnly: true });
+      try {
+        const cursors = db.prepare("SELECT state FROM resource_state WHERE resource_key LIKE 'workforce/subscription-cursors/%github-watch%'").all() as { state: string }[];
+        return Math.max(0, ...cursors.map(({ state }) => Number((JSON.parse(state) as { held?: number }).held ?? 0)));
+      } finally {
+        db.close();
+      }
     },
     /** How many reviews each reviewed commit of `n` has, and who posted them as what. */
     reviewsOf: (n: number) => gh.pull(n).reviews.map((review) => ({ head: String(review.commit_id), body: String(review.body), by: `${review.user.login} ${review.state}` })),
@@ -132,7 +152,7 @@ await goal("work-items › a pull request is reviewed to its merge", { model: MO
     evidence(`#${n}, ${fault.path}: asked "${what!.question!.text}", then ${reviewsOf(n).length} reviews`);
   })
   .leg("b", "work that waits on somebody else's pull request starts when that merges, after the hour's events are used up", async (ctx: Leg) => {
-    const { gh, words, file, pullOf, item, act, reviewsOf, keyOf, control, check, equal, until, evidence } = ctx;
+    const { gh, words, file, pullOf, item, act, reviewsOf, keyOf, heldBack, control, check, equal, until, evidence } = ctx;
     const ours = await pullOf(await file("draft", words.waiting));
     await until(() => item(ours), (now) => now?.facts?.state === "draft", { ms: STEP_MS, every: 1_000 });
     const theirs = gh.openOutside(`Change the region ${word()}`, { "docs/region.md": "Frankfurt\n" });
@@ -141,13 +161,18 @@ await goal("work-items › a pull request is reviewed to its merge", { model: MO
     const linked = await act("link", ours, { link: "blockedBy", to: { type: PULL_REQUEST, key: keyOf(theirs) } });
     if (!check("linked", linked.refused === undefined, `the link was refused: ${JSON.stringify(linked)}`)) return;
     gh.ready(ours);
-    for (let n = 0; n < AN_HOUR; n++) gh.openOutside(`Note ${word()}`, { [`docs/note-${n}.md`]: `${word()}\n` });
-    await sleep(2 * QUIET_MS);
+    let others = 0;
+    for (; others < 3 * AN_HOUR && heldBack() === 0; others++) {
+      gh.openOutside(`Note ${word()}`, { [`docs/note-${others}.md`]: `${word()}\n` });
+      await until(heldBack, (held) => held > 0, { ms: POLL_MS, every: 2_000 });
+    }
+    if (!check("hour-used-up", heldBack() > 0, `after ${others} other events none was held back`)) return;
+    await sleep(QUIET_MS);
     equal("starts-nothing", [(await item(ours))?.facts?.state, reviewsOf(ours).length], ["open", 0], "ours once it's ready, and its reviews, while the other is open");
     equal("theirs-costs-nothing", reviewsOf(theirs), [], "the reviews of somebody else's");
     gh.merge(theirs);
     const started = await until(() => reviewsOf(ours).length, (count) => count > 0, { ms: control === "" ? STEP_MS : 2 * QUIET_MS, every: 1_000 });
     check("heard-the-merge", started > 0, `with the other merged ours has no review. The other reads ${brief(await item(theirs))}, ours ${brief(await item(ours))}`);
-    evidence(`#${ours} waited on #${theirs} through ${AN_HOUR} other events, and was reviewed after its merge: ${reviewsOf(ours)[0]?.body.replace(/\s+/g, " ")}`);
+    evidence(`#${ours} waited on #${theirs} through ${others} other events, past the ${AN_HOUR} heard in an hour, and was reviewed after its merge: ${reviewsOf(ours)[0]?.body.replace(/\s+/g, " ")}`);
   })
   .run();

@@ -165,7 +165,7 @@ async function boot(reviewers: Record<string, (diff: PullRequestDiff) => PullReq
     return settled.output as any;
   };
   const item = async () => (await client.view(workItemView<PullRequestFacts>(), { type: "pull-request", key: KEY })).value!;
-  const until = async (match: (item: Awaited<ReturnType<typeof item>>) => boolean, what = "the item") => {
+  const until = async (match: (now: Awaited<ReturnType<typeof item>>) => boolean, what = "the item") => {
     try {
       await vi.waitFor(async () => expect(match(await item())).toBe(true), { timeout: 6_000, interval: 15 });
     } catch {
@@ -388,7 +388,7 @@ describe("a finding with no coding task left to fix it", () => {
     const who = await app.until(({ question }) => question?.text === "Who should fix it?");
     expect(who.question?.options).toContain("core.coder");
     await app.answer("core.coder");
-    const filed = await app.until((item) => Object.values(item.filed).some((filing) => "task" in filing), "the task");
+    const filed = await app.until((item) => Object.values(item.filed).some((filing) => "task" in (filing as object)), "the task");
     expect(Object.keys(filed.filed)).toEqual(["Fix what the review of 0000001 found"]);
   });
 });
