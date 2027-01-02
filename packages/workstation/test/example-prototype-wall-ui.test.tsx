@@ -1,7 +1,7 @@
 /** The Prototype Wall plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
@@ -419,5 +419,33 @@ describe("prototype-wall screens", () => {
     await card(/1, By Essential/);
     await card(/3, By Detailed/);
     await waitFor(() => expect(Object.keys(sessionStorage).filter((key) => key.startsWith("prototype-wall.job."))).toEqual([]), SLOW);
+  }, 40_000);
+
+  it("never calls a new screen deleted while it still shows the wall it had before", async () => {
+    const [app, Page, Card] = await Promise.all([openPlugin(SLUG), loadScreen<PageProps>(SLUG, "wall-page.tsx"), loadScreen<{ item: unknown; openPage: () => void }>(SLUG, "versions-card.tsx")]);
+    const add = async (name: string) => {
+      const versions = [{ id: `v-${name}`, by: "essential", ask: "", writer: "", error: "", from: [], conversation: `c-${name}` }];
+      const idea = { id: `i-${name}`, text: name, needs: [], details: "", size: "phone", writer: "" };
+      await (await app.client().flow(SLUG).send("edit", { edits: [{ do: "start", idea, versions }] }, { sessionId: `s-${name}` })).result();
+    };
+    const open = (child?: ReactNode) => <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>{child}</FlowProvider>;
+    const page = (item?: string) => open(<Page item={item} openPage={() => undefined} openTeammate={() => undefined} />);
+    await add("Old");
+    const { rerender } = render(page());
+    await screen.findByRole("button", { name: "Old" });
+    // Closed while something else adds a screen, then opened on that one.
+    rerender(open());
+    await add("New");
+    rerender(page("i-New"));
+    expect(screen.queryByText(/isn’t on the wall any more/)).toBeNull();
+    expect(await screen.findByRole("heading", { name: "New" })).toBeTruthy();
+    rerender(open());
+    await add("Newer");
+    rerender(open(<Card item={{ value: { versions: ["v-Newer"] } }} openPage={() => undefined} />));
+    expect(screen.queryByText(/were taken off/)).toBeNull();
+    expect(await screen.findByRole("heading", { name: "Newer" })).toBeTruthy();
+    // What really isn't there is still said to be gone.
+    rerender(page("i-Never"));
+    expect(await screen.findByText(/isn’t on the wall any more/)).toBeTruthy();
   }, 40_000);
 });

@@ -64,9 +64,9 @@ export function useSampleWall(first: Wall): Held {
 }
 
 /** The user's stored wall. Edits are sent one after the other, in the order they were made. */
-export function useStoredWall(): Held & { readonly loaded: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
+export function useStoredWall(): Held & { readonly loaded: boolean; /** False while the wall is the one from before this screen opened. */ readonly current: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
   const client = useClient();
-  const { value, failed, refresh } = useLive<{ wall: Wall; now: number }>("prototype-wall", "show");
+  const { value, failed, answered: current, refresh } = useLive<{ wall: Wall; now: number }>("prototype-wall", "show");
   const run = useRun("prototype-wall");
   const [answered, setAnswered] = useState<Wall>();
   const [waiting, setWaiting] = useState<readonly Entry[]>([]);
@@ -191,7 +191,7 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
     for (const job of leftOver()) if (read.versions.some((one) => one.state === "building" && one.conversation === job.conversation)) void send(remember(job));
   }, [read, send]);
   const takeBack = useCallback(() => undo !== undefined && void edit(undo.edits), [edit, undo]);
-  return { wall, clock, edit, build, retry, tried, undo, takeBack, problem, sample: false, loaded: base !== undefined, failed, refresh };
+  return { wall, clock, edit, build, retry, tried, undo, takeBack, problem, sample: false, loaded: base !== undefined, current, failed, refresh };
 }
 
 // Names the version only. What it is for may be a model's words, and the builder reads that with a tool, never as the user's message.

@@ -26,6 +26,8 @@ export default function VersionsCard({ item, openPage }: Props) {
     <Screen role="region" className="pw-root pw-chat" aria-label="Prototypes">
       {!held.loaded ? (
         held.failed === undefined ? <Loading label="Loading the prototypes" /> : <Problem onRetry={held.refresh}>The prototypes didn’t load.</Problem>
+      ) : versions.length === 0 && !held.current ? (
+        <Loading label="Loading the prototypes" />
       ) : versions.length === 0 ? (
         <Notice>These versions were taken off the Prototype Wall.</Notice>
       ) : (

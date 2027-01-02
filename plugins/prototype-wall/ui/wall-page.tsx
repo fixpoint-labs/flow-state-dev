@@ -67,6 +67,8 @@ export default function WallPage({ item, openPage, openTeammate }: Props) {
           ) : (
             <Home held={stored} onOpen={go} />
           )
+        ) : idea === undefined && !stored.current ? (
+          <Loading label="Loading the wall" />
         ) : idea === undefined ? (
           <Notice act={<Button onClick={() => go()}>All screens</Button>}>This isn’t on the wall any more.</Notice>
         ) : (
