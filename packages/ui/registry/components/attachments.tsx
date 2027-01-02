@@ -405,9 +405,9 @@ export function useAttachments(options: UseAttachmentsOptions = {}): Attachments
     (source, read) => {
       setRefusals(() => []);
       const message = overLimit("document", counted());
-      if (message !== undefined) return refuse([{ code: "count", message }]);
-      const entry: PendingAttachment = { id: nanoid(), filename: source.title, mediaType: "text/markdown", size: 0, source, status: "uploading" };
+      const entry: PendingAttachment = { id: nanoid(), filename: source.title, mediaType: "text/markdown", size: 0, source, status: message === undefined ? "uploading" : "refused", refusal: message };
       update((prev) => [...prev, entry]);
+      if (message !== undefined) return refuse([{ code: "count", message }]);
       upload(entry, async () => {
         const item = await read().catch(() => {
           throw new ItemRefused({ code: "unavailable", filename: source.title, message: `${source.title} couldn't be read` });

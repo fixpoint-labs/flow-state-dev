@@ -782,10 +782,16 @@ describe("an item of the app's own on a message", () => {
 
   it("counts as a document: over the message's limit it is refused without being read", async () => {
     const read = vi.fn(async () => ({ title: "Prices", text: "4" }));
-    const { press } = box(uploader(), read, { documentsPerMessage: 1 });
+    const { taken, held, press } = box(uploader(), read, { documentsPerMessage: 1 });
     press("Add");
     press("Add");
-    expect(await screen.findByText("Only 1 documents per message")).toBeTruthy();
+    expect(await within(screen.getByRole("status", { name: "Attachment notices" })).findByText("Only 1 documents per message")).toBeTruthy();
     expect(read).toHaveBeenCalledTimes(1);
+    // Its name is in the words by now, so it holds them as any refused item does.
+    press("Take");
+    await waitFor(() => expect(held).toHaveBeenCalledWith(new Error("Only 1 documents per message. Remove it to send without it")));
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove Prices" })[1]!);
+    press("Take");
+    await waitFor(() => expect(taken).toHaveBeenCalledWith([expect.objectContaining({ source })]));
   });
 });
