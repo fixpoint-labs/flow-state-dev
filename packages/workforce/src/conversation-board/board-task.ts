@@ -10,7 +10,7 @@
  * exports it.
  */
 import { parseBlobRef } from "@flow-state-dev/core/attachments";
-import type { FileContent } from "@flow-state-dev/core/items";
+import { fileContentFrom, type FileContent } from "@flow-state-dev/core/items";
 import { taskHoldSchema, taskView, type TaskHold, type TaskViewInput } from "@flow-state-dev/orchestration/inbox";
 import { taskSpendViewSchema, type TaskSpendView } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
@@ -93,10 +93,8 @@ function steersOf(value: unknown): Array<{ id: string; answers?: string }> {
 function filesOf(value: unknown): FileContent[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry): FileContent[] => {
-    const file = entry as Partial<FileContent> | null;
-    if (file?.type !== "file" || typeof file.mediaType !== "string" || typeof file.data !== "string") return [];
-    if (parseBlobRef(file.data) === undefined) return [];
-    return [{ type: "file", mediaType: file.mediaType, data: file.data, ...(typeof file.filename === "string" ? { filename: file.filename } : {}) }];
+    const file = fileContentFrom(entry);
+    return file === undefined || parseBlobRef(file.data) === undefined ? [] : [file];
   });
 }
 
