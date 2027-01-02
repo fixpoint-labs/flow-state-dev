@@ -1,11 +1,11 @@
 /** One artifact: drawn as what it is, with everything that can be done with it, and its conversation with Maker beside it. */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Announce, Button, FullWindow, Loading, Problem, errorText, useRun, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { Announce, Button, FullWindow, Loading, Problem, Split, SplitToggle, errorText, useRun, useSplit, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
 import { PluginIcon } from "./icon";
 import { useAct, useContent, useMadeWith, useNames, useOne, useOther } from "./api";
-import { Chat, type Asked } from "./chat";
+import { MakerChat, type Asked } from "./chat";
 import { Beside, useBeside } from "./beside";
 import { exactly, Menu, settleOn, Sign, useEscape, when, type Choice } from "./bits";
 import { CompareView, type Pair } from "./compare-view";
@@ -39,7 +39,6 @@ export interface ViewerProps extends Partial<WorkstationLinks> {
   readonly onClose?: () => void;
 }
 
-const SIDE = "artifacts.side";
 /** What is on screen and what stands beside it, which the artifact and its conversation both change. */
 interface Bench {
   readonly picked: number | undefined;
@@ -65,9 +64,7 @@ export function Viewer({ id, session, version: wanted, ...props }: ViewerProps) 
   const [pair, compare] = useState<Pair>();
   const [asked, setAsked] = useState<Asked>({ text: "", n: 0 });
   const [tab, setTab] = useState(CHAT);
-  const [side, setSide] = useState(() => localStorage.getItem(SIDE) !== "closed");
-  /** Where only one of the two fits, whether that is the conversation. */
-  const [over, setOver] = useState(id === undefined);
+  const split = useSplit("artifacts", { startOver: id === undefined });
   const [places, setPlaces] = useState<Places>({});
   const added = useBeside(artifact?.kind);
   // An artifact that just came is what the user waited for.
@@ -75,17 +72,13 @@ export function Viewer({ id, session, version: wanted, ...props }: ViewerProps) 
   useEffect(() => {
     if (artifact == null || !waited.current) return;
     waited.current = false;
-    setOver(false);
+    split.showMain();
+    // `split` is a new object each time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artifact]);
 
-  const show = (open: boolean) => {
-    setSide(open);
-    if (open) localStorage.removeItem(SIDE);
-    else localStorage.setItem(SIDE, "closed");
-  };
   const turn = (to: string) => {
-    show(true);
-    setOver(true);
+    split.showSide();
     setTab(to);
   };
   const ask = (text: string) => {
@@ -123,76 +116,63 @@ export function Viewer({ id, session, version: wanted, ...props }: ViewerProps) 
     ...(artifact === undefined || artifact.sample ? [] : added.map((fill) => ({ key: fill.key, title: fill.title ?? fill.key }))),
   ];
   const open = tabs.some((one) => one.key === tab) ? tab : CHAT;
-  const toggle = (
-    <>
-      <Button className="af-if-wide" aria-pressed={side} aria-label={side ? "Hide the conversation" : "Show the conversation"} title={side ? "Hide the conversation" : "Show the conversation"} onClick={() => show(!side)}>
-        <SideIcon />
-      </Button>
-      <Button className="af-if-narrow" onClick={() => setOver(true)}>
-        Maker
-      </Button>
-    </>
-  );
+  const toggle = <SplitToggle split={split}>Maker</SplitToggle>;
   const bench: Bench = { picked, pick, pair, compare, ask, turn, places, toggle };
   return around(
-    <div className="af-wide" data-side={side ? "open" : "closed"} data-over={over || undefined}>
-      <div className="af-work">
-        {artifact === undefined ? (
-          <>
-            {back}
-            <Making toggle={toggle} />
-          </>
-        ) : (
-          <Opened {...props} bench={bench} artifact={artifact} refresh={refresh} back={back} stale={failed !== undefined} />
-        )}
-      </div>
-      <aside className="af-beside" aria-label="Maker and versions">
-        <header>
-          <Button look="quiet" className="af-if-narrow" onClick={() => setOver(false)}>
-            ‹ Artifact
-          </Button>
-          <div role="tablist" aria-label="Beside the artifact" onKeyDown={walk}>
-            {tabs.map((one) => (
-              <button key={one.key} type="button" role="tab" aria-selected={one.key === open} tabIndex={one.key === open ? 0 : -1} onClick={() => setTab(one.key)}>
-                {one.title}
-              </button>
-            ))}
-          </div>
-        </header>
-        {/* Each stays where it is while another is on top: words half written, and marks a panel made in the document. */}
-        {tabs.map(({ key, title }) => (
-          <div key={key} role="tabpanel" aria-label={title} hidden={key !== open} className={key === CHAT ? "af-chat" : "af-panels"}>
-            {key !== CHAT || artifact?.sample ? (
-              <Place name={key} onPlace={setPlaces} />
-            ) : (
-              <Chat
-                session={session ?? artifact?.chat}
-                artifact={artifact}
-                older={older}
-                hint={artifact === undefined ? "Tell Maker more" : (HINTS[artifact.kind] ?? "Say what should be different")}
-                asked={asked}
-                onVersion={(n) => {
-                  compare(undefined);
-                  pick(n === newest?.n ? undefined : n);
-                  setOver(false);
-                }}
-                onChanges={(n) => {
-                  const at = artifact!.versions.findIndex((one) => one.n === n);
-                  compare({ from: artifact!.versions[at - 1]!.n, to: n });
-                  setOver(false);
-                }}
-                openTask={props.openTask}
-                onSaved={id === undefined ? (props.onMade ?? refresh) : refresh}
-                onSent={() => {
-                  pick(undefined);
-                  compare(undefined);
-                }}
-              />
-            )}
-          </div>
-        ))}
-      </aside>
-    </div>,
+    <Split
+      split={split}
+      label="Maker and versions"
+      back="Artifact"
+      title={
+        <div role="tablist" aria-label="Beside the artifact" className="af-tabs" onKeyDown={walk}>
+          {tabs.map((one) => (
+            <button key={one.key} type="button" role="tab" aria-selected={one.key === open} tabIndex={one.key === open ? 0 : -1} onClick={() => setTab(one.key)}>
+              {one.title}
+            </button>
+          ))}
+        </div>
+      }
+      // Each stays where it is while another is on top: words half written, and marks a panel made in the document.
+      side={tabs.map(({ key, title }) => (
+        <div key={key} role="tabpanel" aria-label={title} hidden={key !== open} className={key === CHAT ? "af-beside" : "af-beside af-panels"}>
+          {key !== CHAT || artifact?.sample ? (
+            <Place name={key} onPlace={setPlaces} />
+          ) : (
+            <MakerChat
+              session={session ?? artifact?.chat}
+              artifact={artifact}
+              older={older}
+              hint={artifact === undefined ? "Tell Maker more" : (HINTS[artifact.kind] ?? "Say what should be different")}
+              asked={asked}
+              onVersion={(n) => {
+                compare(undefined);
+                pick(n === newest?.n ? undefined : n);
+                split.showMain();
+              }}
+              onChanges={(n) => {
+                const at = artifact!.versions.findIndex((one) => one.n === n);
+                compare({ from: artifact!.versions[at - 1]!.n, to: n });
+                split.showMain();
+              }}
+              onSaved={id === undefined ? (props.onMade ?? refresh) : refresh}
+              onSent={() => {
+                pick(undefined);
+                compare(undefined);
+              }}
+            />
+          )}
+        </div>
+      ))}
+    >
+      {artifact === undefined ? (
+        <>
+          {back}
+          <Making toggle={toggle} />
+        </>
+      ) : (
+        <Opened {...props} bench={bench} artifact={artifact} refresh={refresh} back={back} stale={failed !== undefined} />
+      )}
+    </Split>,
   );
 }
 
@@ -202,13 +182,6 @@ function Place({ name, onPlace }: { name: string; onPlace: (change: (now: Places
   const at = useCallback((node: HTMLElement | null) => onPlace((now) => ({ ...now, [name]: node })), [name, onPlace]);
   return <div ref={at} />;
 }
-
-const SideIcon = () => (
-  <svg viewBox="0 0 16 16" width="16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-    <rect x="1.7" y="2.7" width="12.6" height="10.6" rx="2" />
-    <path d="M10 2.7v10.6" />
-  </svg>
-);
 
 /** Arrow keys go along the tabs. */
 function walk(event: KeyboardEvent<HTMLElement>) {

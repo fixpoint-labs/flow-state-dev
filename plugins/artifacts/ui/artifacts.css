@@ -850,7 +850,7 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
   animation: wsp-appear var(--quick) both;
 }
-.af-wide .af-body > .af-passage {
+.wsp-split .af-body > .af-passage {
   flex: none;
 }
 .af-edit {
@@ -869,13 +869,13 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
 .af-root .wsp-window-body {
   gap: var(--s3);
 }
-.af-wide .af-body {
+.wsp-split .af-body {
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
   min-height: 360px;
 }
-.af-wide .af-body > * {
+.wsp-split .af-body > * {
   flex: 1;
 }
 
@@ -950,36 +950,25 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   container: af-page / inline-size;
 }
 
-/* One artifact: the work, and beside it the conversation with Maker. Each fills the height and scrolls by itself. */
-.af-page:has(.af-wide),
-.af-root .wsp-window-body:has(.af-wide) {
+/* One artifact, or a template, with what stands beside it. Workstation lays the two out. */
+.af-page:has(.wsp-split) {
   height: 100%;
   min-height: 0;
   padding: 0;
 }
-.af-page > .af-root:has(> .af-wide) {
-  min-height: 0;
+.af-root .wsp-window-body:has(> .wsp-split) {
+  padding: 0;
 }
-.af-wide {
-  display: grid;
-  flex: 1;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  min-height: 0;
-}
-.af-wide > * {
-  grid-area: 1 / 1;
-  min-width: 0;
-  min-height: 0;
-}
-.af-work {
-  display: flex;
-  flex-direction: column;
+.af-root .wsp-split-main {
   gap: var(--s3);
-  padding: 16px 24px 20px;
-  overflow-y: auto;
 }
-.af-work > * {
-  flex-shrink: 0;
+/* An app or a design takes all the width there is. */
+.af-root .wsp-split-main > * {
+  max-width: none;
+}
+.af-root .wsp-split-main > .af-back {
+  width: auto;
+  margin-right: auto;
 }
 .af-making {
   display: grid;
@@ -989,28 +978,14 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   border-radius: var(--radius-lg);
   color: var(--ink3);
 }
-.af-beside {
-  display: flex;
-  flex-direction: column;
-  background: var(--card);
-}
-.af-beside > header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--s2);
-  height: 44px;
-  padding: 0 var(--s3);
-  border-bottom: 1px solid var(--line);
-}
-.af-beside [role="tablist"] {
+.af-tabs {
   display: flex;
   align-self: stretch;
   gap: var(--s1);
   min-width: 0;
   overflow-x: auto;
 }
-.af-beside [role="tab"] {
+.af-tabs button {
   flex: none;
   padding: 0 var(--s2);
   border: 0;
@@ -1022,58 +997,26 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   font-weight: 500;
   cursor: pointer;
 }
-.af-beside [role="tab"]:hover {
+.af-tabs button:hover {
   color: var(--ink);
 }
-.af-beside [role="tab"][aria-selected="true"] {
+.af-tabs button[aria-selected="true"] {
   border-bottom-color: var(--ink);
   color: var(--ink);
 }
-.af-beside [role="tab"]:focus-visible {
+.af-tabs button:focus-visible {
   outline-offset: -3px;
 }
-.af-beside > [role="tabpanel"] {
+.af-beside {
   flex: 1;
   min-height: 0;
 }
-.af-beside > [hidden] {
+.af-beside[hidden] {
   display: none;
 }
 .af-panels {
   padding: var(--s3) var(--s4);
   overflow-y: auto;
-}
-/* Only one of the two fits: the work, until the other is asked for. */
-.af-wide:not([data-over]) > .af-beside,
-.af-wide[data-over] > .af-work {
-  visibility: hidden;
-}
-.wsp-btn.af-if-wide {
-  display: none;
-  width: 32px;
-  padding: 0;
-}
-@container af-page (min-width: 900px) {
-  .af-wide[data-side="open"] {
-    grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 460px);
-  }
-  .af-wide[data-side="open"] > .af-beside {
-    grid-column: 2;
-    border-left: 1px solid var(--line);
-  }
-  .af-wide[data-side] > .af-work,
-  .af-wide[data-side="open"] > .af-beside {
-    visibility: visible;
-  }
-  .af-wide[data-side="closed"] > .af-beside {
-    display: none;
-  }
-  .wsp-btn.af-if-wide {
-    display: inline-flex;
-  }
-  .wsp-btn.af-if-narrow {
-    display: none;
-  }
 }
 .af-history ol {
   margin: 0 calc(-1 * var(--s2));
@@ -1104,74 +1047,6 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   background: var(--wash2);
 }
 
-/* The conversation */
-.af-chat {
-  display: flex;
-  flex-direction: column;
-}
-.af-lines {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--s3);
-  min-height: 0;
-  padding: var(--s4);
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}
-.af-lines > * {
-  flex: none;
-}
-.af-lines:focus-visible {
-  outline-offset: -3px;
-}
-.af-mine {
-  display: flex;
-  flex-direction: column;
-}
-/* The page takes the space off every paragraph; an answer's come back. */
-.af-lines [data-entry="assistant"] p + p {
-  margin-top: 0.8em;
-}
-/* An answer's words are otherwise as tall as the whole answer, which pushes its Copy button onto the next line. */
-.af-lines > [data-entry="assistant"] > :first-child {
-  height: auto;
-}
-/* A version sits right under the answer it came with, whose Copy button shows only when pointed at. */
-@media (hover: hover) {
-  .af-lines > [data-entry="assistant"] + .af-made {
-    margin-top: -8px;
-  }
-}
-.af-lines > .af-did {
-  color: var(--ink3);
-  font-size: 13px;
-}
-.af-now {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--ink3);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.af-dots {
-  display: inline-flex;
-  gap: 3px;
-}
-.af-dots i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--blue);
-  animation: af-breathe 0.6s ease-in-out infinite alternate;
-}
-.af-dots i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.af-dots i:nth-child(3) {
-  animation-delay: 0.4s;
-}
 /* A version, where it was made. */
 .af-made {
   display: flex;
@@ -1197,11 +1072,6 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   text-align: left;
   cursor: pointer;
 }
-.af-made > span:first-child {
-  flex: 1 1 0;
-  align-self: center;
-  color: var(--ink2);
-}
 .af-made strong {
   margin-right: var(--s2);
   color: var(--ink);
@@ -1209,35 +1079,6 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
 }
 .af-made > .af-link {
   color: var(--ink3);
-}
-/* What Maker asks: drawn by the framework, which leaves its look to the page. */
-.af-ask {
-  padding: var(--s3);
-  border: 1px solid var(--line3);
-  border-radius: var(--radius-md);
-  font-size: 14px;
-}
-.af-ask :is(textarea, input:not([type="checkbox"], [type="radio"]), select) {
-  padding: 8px 10px;
-  border: 1px solid var(--line2);
-  border-radius: var(--radius-md);
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
-}
-.af-ask button {
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--line2);
-  border-radius: var(--radius-md);
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-}
-.af-ask button:hover {
-  background: var(--wash);
 }
 .af-empty {
   display: flex;
@@ -1256,41 +1097,6 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   max-width: 34ch;
   color: var(--ink2);
 }
-.af-write {
-  position: relative;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--s2);
-  padding: 0 var(--s3) var(--s3);
-}
-/* Over the conversation, so its coming and going moves nothing. */
-.af-write > .af-latest {
-  position: absolute;
-  bottom: calc(100% + var(--s2));
-  align-self: center;
-}
-.af-write .af-box {
-  box-shadow: none;
-}
-.af-write .af-box textarea.wsp-field {
-  font-size: 14px;
-  line-height: 22px;
-}
-.af-write .af-box .wsp-btn {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  min-height: 0;
-  padding: 0;
-  border-radius: 9px;
-}
-.af-write .af-chip {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 13px;
-}
-
 /* A document */
 .af-paper {
   padding: var(--s5) clamp(var(--s4), 5%, var(--s6));
@@ -1676,7 +1482,7 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   color: var(--ink3);
   font-size: 13px;
 }
-.af-wide .af-side .af-stage {
+.wsp-split .af-side .af-stage {
   height: 62vh;
 }
 .af-changes {

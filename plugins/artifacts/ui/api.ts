@@ -4,6 +4,7 @@ import { ClientHttpError, viewRef } from "@flow-state-dev/client";
 import { errorText, useLive, useRun, useTeam, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient, useView } from "@flow-state-dev/react";
 import { createWorkforceClient, sessionTurnsViewRef, workerSessionsViewRef, type WorkforceClient } from "@flow-state-dev/workforce/browser";
+import type { FileContent } from "@flow-state-dev/core/items";
 import { isCoder, LIMITS, oneLine, type Artifact, type Listed, type Making, type Version } from "./rules";
 import { modelBehind, type Template, type TemplateWords } from "./templates";
 
@@ -192,6 +193,14 @@ export function takeEarly(session: string): Response | undefined {
   early.delete(session);
   return response;
 }
+/** The one of `session`, once. */
+export function useEarly(session: string | undefined): Response | undefined {
+  const [response, setResponse] = useState<Response>();
+  useEffect(() => {
+    if (session !== undefined) setResponse((now) => takeEarly(session) ?? now);
+  }, [session]);
+  return response;
+}
 
 /** What was chosen for something new, beside the words. */
 export interface Chosen {
@@ -206,7 +215,7 @@ export function useStart() {
   const run = useRun(FLOW);
   const act = useAct();
   return useCallback(
-    async (text: string, about?: { readonly id: string; readonly title: string }, chosen: Chosen = {}): Promise<string> => {
+    async (text: string, about?: { readonly id: string; readonly title: string }, chosen: Chosen = {}, files: readonly FileContent[] = []): Promise<string> => {
       const { id } = await workforce.startSession(MAKER);
       // Noted before anything is sent, so Maker's first turn knows what the conversation is about.
       const answer = await run<Answer & { session?: string }>("talk", { session: id, text: oneLine(text, LIMITS.title), ...(about === undefined ? chosen : { artifact: about.id }) });
@@ -215,7 +224,7 @@ export function useStart() {
       if (session === undefined) throw new Error(answer.said ?? "That didn’t work. Try again.");
       if (session === id) await client.sessions.updateMetadata(id, { title: about?.title ?? oneLine(text, LIMITS.title) }).catch(() => undefined);
       try {
-        early.set(session, await workforce.send(session, text, { stream: true }));
+        early.set(session, await workforce.send(session, text, { stream: true, attachments: files }));
       } catch (error) {
         // Only when the server refused it: with no answer at all, Maker may be at work there.
         if (about === undefined && error instanceof ClientHttpError && error.status < 500) await act("dropTalk", { session }).catch(() => undefined);
