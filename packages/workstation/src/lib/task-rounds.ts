@@ -102,12 +102,12 @@ export function topOf(task: CodingBoardTask | undefined, running: boolean): "res
 }
 
 /**
- * Whether a run session's history is read, as `useSessionFeed` holds it: its items landed, or the feed gave up
- * (`stopped`), so what was read is all there is. Until then "no review in it" isn't known: a screen draws the
+ * Whether a run session's history is read, as `useSessionFeed` holds it: its items landed (not the ones `kept` from
+ * before this screen), or the feed gave up (`stopped`), so what was read is all there is. Until then "no review in it" isn't known: a screen draws the
  * review's place, never the hold's prompt.
  */
-export function historyRead(feed: { items: readonly unknown[] | undefined; state: string } | undefined): boolean {
-  return feed?.items !== undefined || feed?.state === "stopped";
+export function historyRead(feed: { items: readonly unknown[] | undefined; state: string; kept: boolean } | undefined): boolean {
+  return (feed?.items !== undefined && !feed.kept) || feed?.state === "stopped";
 }
 
 /**
@@ -120,8 +120,8 @@ export function workRead(
   { lines, reviewStop }: { lines: readonly unknown[]; reviewStop: string | undefined },
   task: CodingBoardTask | undefined,
 ): { loaded: boolean; failing: boolean } {
-  const enough = feed?.kept !== true || (lines.length > 0 && (task === undefined || waitsFor(task) !== "review" || reviewStop === holdOf(task)?.id));
-  return { loaded: task?.run?.sessionId == null || (historyRead(feed) && enough), failing: feed?.error != null };
+  const enough = feed?.kept === true && lines.length > 0 && (task === undefined || waitsFor(task) !== "review" || reviewStop === holdOf(task)?.id);
+  return { loaded: task?.run?.sessionId == null || historyRead(feed) || enough, failing: feed?.error != null };
 }
 
 /** A board read's rows for the popup of `taskId`. Rows from before it opened (`kept`) can show the task, never say that it is gone. */

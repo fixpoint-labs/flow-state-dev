@@ -21,7 +21,7 @@ import { runPatchReader } from "../lib/run-patch";
 import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, isStuck, modelOf, startsOnYes, taskStanding, taskStatus, workerOf } from "../lib/task";
 import { useCopy } from "../lib/use-copy";
 import { useNow, useStale } from "../lib/use-watch";
-import { exchangeOf, useTalk } from "../lib/talk";
+import { exchangeOf, useTalkRead } from "../lib/talk";
 import { placeRefusal } from "../lib/task-button";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -746,12 +746,12 @@ function MessagePopup({ popup, nameOf, lookOf, onClose }: {
   onClose: () => void;
 }) {
   // The message's row says where it was delivered, a task's session included, and whether it was answered.
-  const read = useTalk(popup.to, [popup.messageId]);
-  const talk = read ?? [];
+  const read = useTalkRead(popup.to, [popup.messageId]);
+  const talk = read.value ?? [];
   const { client } = useAppClient();
   const feed = useSessionFeed(talk.find((m) => m.id === popup.messageId)?.toSession, { client });
   // Whether it was read isn't known until both reads are in.
-  const opening = read === undefined || (feed !== undefined && !historyRead(feed));
+  const opening = read.value === undefined || read.kept || (feed !== undefined && !historyRead(feed));
   const renderers = useLineRenderers();
   const steps = useMemo(() => exchangeOf(conversationLines(feed?.items ?? [], [], { renderers }), popup.messageId), [feed?.items, popup.messageId, renderers]);
   const to = nameOf(popup.to);

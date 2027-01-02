@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../src/components/App";
 import { PopupView } from "../src/components/Popups";
 import { workerMessagesViewRef } from "@flow-state-dev/workforce/browser";
+import { historyRead, workRead } from "../src/lib/task-rounds";
 import { lookOf } from "../src/lib/looks";
 import { setUiFills } from "./ui-fills";
 import { scriptedServer } from "./scripted-server";
@@ -187,15 +188,39 @@ describe("a message's popup", () => {
       return readView(ref, ...rest);
     }) as typeof scripted.client.view;
     messages.shut();
-    render(
+    const open = () => render(
       <TestProvider server={scripted}>
         <PopupView popup={{ kind: "message", from: LEAD, to: "writer", messageId: "m1", text: "Draft the intro." }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} onClose={() => undefined} />
       </TestProvider>,
     );
+    const shown = open();
     const popup = await screen.findByRole("dialog", {}, POPUP_READ);
     expect(popup.textContent).toContain("Draft the intro.");
     expect(popup.textContent).not.toContain("hasn't read it yet");
     messages.open();
     await waitFor(() => expect(popup.textContent).toContain("writer hasn't read it yet."), POPUP_READ);
+
+    // Opened again, what was read before can't say so either: it may have been read since.
+    shown.unmount();
+    messages.shut();
+    open();
+    const again = await screen.findByRole("dialog", {}, POPUP_READ);
+    expect(again.textContent).toContain("Draft the intro.");
+    expect(again.textContent).not.toContain("hasn't read it yet");
+    messages.open();
+    await waitFor(() => expect(again.textContent).toContain("writer hasn't read it yet."), POPUP_READ);
+  });
+});
+
+describe("a run's history", () => {
+  const feed = (fields: object) => ({ items: [{}], state: "live", kept: false, error: null, ...fields });
+
+  it("is read only by this screen's own read: what was kept can be drawn, and says nothing is missing from it", () => {
+    expect(historyRead(feed({ kept: true }))).toBe(false);
+    expect(historyRead(feed({}))).toBe(true);
+    expect(historyRead(feed({ kept: true, state: "stopped" }))).toBe(true);
+    const waits = codingTask({ id: "t1", assignee: "a", run: { sessionId: "run-1", requestId: "q1", attempt: 1 }, asks: [hold("review", "", { id: "stop-2" })] });
+    const kept = (reviewStop: string) => workRead(feed({ kept: true }), { lines: [{}], reviewStop }, waits).loaded;
+    expect([kept("of an earlier round"), kept(waits.asks[0]!.id)]).toEqual([false, true]);
   });
 });
