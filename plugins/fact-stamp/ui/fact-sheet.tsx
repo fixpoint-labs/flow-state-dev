@@ -14,7 +14,7 @@ interface SheetProps {
 
 export default function FactSheet({ item = "", openPage }: SheetProps) {
   const [id, fact] = [item.slice(0, item.lastIndexOf("/")), item.slice(item.lastIndexOf("/") + 1)];
-  const { document, content, failed, refresh } = useDocument(id);
+  const { document, content, failed, answered, refresh } = useDocument(id);
   return (
     <Screen accent="rose" className="fs-root fs-one">
       {document === null ? (
@@ -23,7 +23,7 @@ export default function FactSheet({ item = "", openPage }: SheetProps) {
         failed === undefined ? <Loading label="Loading the fact" /> : <Problem onRetry={refresh}>This didn’t load.</Problem>
       ) : (
         <>
-          <One key={item} document={document} content={content} id={fact} />
+          <One key={item} document={document} content={content} current={answered} id={fact} />
           <div className="fs-acts">
             <Button onClick={() => openPage("artifacts", id)}>Open the document</Button>
           </div>
@@ -33,7 +33,8 @@ export default function FactSheet({ item = "", openPage }: SheetProps) {
   );
 }
 
-function One({ document, content, id }: { document: Document; content: string; id: string }) {
+/** `current` is false while the document shown is from before the sheet opened. */
+function One({ document, content, current, id }: { document: Document; content: string; current: boolean; id: string }) {
   const { sheet, live, keep, correct } = useSheet(document, content);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -52,8 +53,10 @@ function One({ document, content, id }: { document: Document; content: string; i
     }
   };
   if (corrected !== undefined) return <p role="status">Corrected. The document now says “{corrected}”.</p>;
-  if (sheet === undefined) return live.failed === undefined ? <Loading label="Loading the fact" /> : <Problem onRetry={live.refresh}>This didn’t load.</Problem>;
-  const fact: Fact | undefined = placed(sheet.facts, content).find((one) => one.fact.id === id)?.fact;
+  const fact: Fact | undefined = sheet && placed(sheet.facts, content).find((one) => one.fact.id === id)?.fact;
+  // Only what was read since this opened can say that a fact is gone: a new one isn't in an older answer.
+  if (sheet === undefined || (fact === undefined && !(current && live.answered && live.failed === undefined)))
+    return live.failed === undefined ? <Loading label="Loading the fact" /> : <Problem onRetry={live.refresh}>This didn’t load.</Problem>;
   if (fact === undefined) return <p className="fs-quiet">The document doesn’t say this any more.</p>;
   return (
     <>

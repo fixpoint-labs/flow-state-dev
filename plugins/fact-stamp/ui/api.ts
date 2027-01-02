@@ -120,8 +120,8 @@ export function useEditions(document: Document, wanted: boolean): readonly Editi
 }
 /** A document by its id, kept current, with the text of its newest version. `document` is null once it is gone. */
 export function useDocument(id: string) {
-  const { value, failed, refresh } = useLive<{ artifact: Document | null }>("artifacts", "one", { id });
-  return { document: value?.artifact, content: useNewest(value?.artifact), failed, refresh };
+  const { value, failed, answered, refresh } = useLive<{ artifact: Document | null }>("artifacts", "one", { id });
+  return { document: value?.artifact, content: useNewest(value?.artifact), failed, answered, refresh };
 }
 /** The text of the newest version of `document`. */
 function useNewest(document: Document | null | undefined): string | undefined {

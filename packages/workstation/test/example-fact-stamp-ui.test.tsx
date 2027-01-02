@@ -179,6 +179,31 @@ describe("fact-stamp panel", () => {
     expect(await screen.findByText(/No document came out of this conversation yet/)).toBeTruthy();
   });
 
+  it("never says a new fact is gone because the sheet was last open before it came in", async () => {
+    const [{ client, id, over }, Sheet] = await Promise.all([opened(), loadScreen<{ item?: string; openPage: () => void }>("fact-stamp", "fact-sheet.tsx")]);
+    const check = async (n: number, content: string) => {
+      const materials = [{ how: "file", title: "notes.md", at: "notes.md", text: NOTES }];
+      await run(client, "fact-stamp", "check", { document: id, n, content, materials, writer: "intent/chat" });
+      return ((await client.view(viewRef("fact-stamp", "sheet"), { document: id } as never)).value as { facts: { id: string; says: string }[] }).facts;
+    };
+    const sheet = (fact?: { id: string }) => over(fact === undefined ? null : <Sheet item={`${id}/${fact.id}`} openPage={() => undefined} />);
+    const first = await check(1, DRAFT);
+    const { container, rerender } = render(sheet(first.find((one) => one.says === "40 desks")));
+    expect(await screen.findByText("Pilot: 40 desks", {}, WAIT)).toBeTruthy();
+    rerender(sheet());
+    const longer = `${DRAFT} Sam wants 90 days' notice.`;
+    await run(client, "artifacts", "save", { artifact: id, title: "", kind: "document", content: longer, note: "" });
+    const added = (await check(2, longer)).find((one) => one.says === "90 days' notice")!;
+    const drawn: string[] = [];
+    const watch = new MutationObserver(() => drawn.push(container.textContent ?? ""));
+    watch.observe(container, { childList: true, subtree: true, characterData: true });
+    rerender(sheet(added));
+    drawn.push(container.textContent ?? "");
+    expect(await screen.findByText("90 days' notice", {}, WAIT)).toBeTruthy();
+    watch.disconnect();
+    expect(drawn.filter((text) => text.includes("any more"))).toEqual([]);
+  });
+
   it("asks before it takes on a long document, and doesn't try again by itself after a failure", async () => {
     let down = true;
     const [{ client, asked, id, over }, Beside] = await Promise.all([opened({ ...SCRIPT, find: (question) => (down ? new Error("busy") : SCRIPT.find!(question)) }), loadScreen<BesideProps>("fact-stamp", "beside.tsx")]);
