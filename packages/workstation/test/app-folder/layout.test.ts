@@ -143,6 +143,19 @@ describe("the workstation kit's settings", () => {
     expect(resolveSettings({ codexSandbox: true }, { WORKSTATION_CODEX_SANDBOX: "false" }).codexSandbox).toBe(false);
   });
 
+  // It gives a run more, so it is never on by the folder's word alone: the operator confirms it, or pins it by variable.
+  it("reads whether read-only runs may read GitHub: off by default, WORKSTATION_GITHUB_READS over it, and a folder's own only once confirmed", async () => {
+    expect(resolveSettings({}, {}).githubReads).toBe(false);
+    expect(resolveSettings({ githubReads: true }, {}).githubReads).toBe(true);
+    expect(resolveSettings({ githubReads: true }, { WORKSTATION_GITHUB_READS: "false" }).githubReads).toBe(false);
+    expect(resolveSettings({}, { WORKSTATION_GITHUB_READS: "true" }).githubReads).toBe(true);
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ workstation: { githubReads: true } }) });
+    const read = async () => resolveSettings(await kitSettings(workstation).read({ workingRoot: root, trust: await resolveTrust(root, [workstation]) }), {});
+    expect((await read()).githubReads).toBe(false);
+    await grantTrust(root, [workstation]);
+    expect((await read()).githubReads).toBe(true);
+  });
+
   // Left out like the other unconfirmed values, a sandbox asked for would be off while Settings shows it on.
   it("keeps a folder's Codex sandbox when its values aren't confirmed, and never lets an unconfirmed folder turn one off", async () => {
     const started = async (root: string) => {
