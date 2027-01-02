@@ -22,3 +22,4 @@
 |------|--------|-------|---------|-------|
 | 2027-01-01 | FIX-3538 branch | openai/gpt-6-luna | PASS | Legs a, c and b, each on its own run, on a scripted GitHub. Not yet run on real repositories. |
 | 2027-01-01 | FIX-3538 branch | openai/gpt-6-luna | CONTROLS HELD | `reviewer-off`, `merged-on-our-word` and `no-thread-follow` each failed the check they name. |
+| 2027-01-02 | FIX-3538 branch | openai/gpt-6-luna | PASS | Legs a and c again, once findings went straight to the coding task. Leg b and the controls weren't run again. |
