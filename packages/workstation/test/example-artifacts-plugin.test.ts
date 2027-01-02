@@ -112,6 +112,23 @@ describe("artifacts plugin", () => {
     expect(await alice.view("comments", { id })).toEqual(said);
   });
 
+  it("offers the user's artifacts to mention, the newest version's words with them, and no one else's", async () => {
+    const app = await openPlugin(SLUG);
+    const { value: offered } = await app.client().view(viewRef("workstation-mentions", "offered"), {} as never);
+    expect(offered).toEqual({ artifacts: { title: "Artifacts", page: "artifacts", find: "artifacts-mentions/find", read: "artifacts-mentions/read" } });
+    const offer = async <T>(name: "find" | "read", input: object, user?: string) => (await app.client(user).view(viewRef("artifacts-mentions", name), input as never)).value as T;
+
+    const plan = (await using(app).save("# Draft", { title: "Launch plan" })).id!;
+    const page = (await using(app).save("<h1>Hi</h1>", { title: "Team page", kind: "app" })).id!;
+    await using(app).save("# Final", { title: "Launch plan", artifact: plan });
+    expect(await offer("find", { words: "" })).toEqual([{ id: plan, title: "Launch plan" }, { id: page, title: "Team page" }]);
+    expect(await offer("find", { words: "TEAM" })).toEqual([{ id: page, title: "Team page" }]);
+    expect(await offer("read", { id: plan })).toEqual({ title: "Launch plan", text: "# Final" });
+
+    expect(await offer("find", { words: "" }, "bob")).toEqual([]);
+    await expect(offer("read", { id: plan }, "bob")).rejects.toThrow();
+  });
+
   it("keeps the new version when the content of the one it pushes out won't go", async () => {
     const { save } = (await import(/* @vite-ignore */ STORE)) as { save: (ctx: unknown, kinds: string[], one: object) => Promise<{ id: string }> };
     const texts = new Map<string, { text: string }>();
