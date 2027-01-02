@@ -20,7 +20,7 @@ const SET = ["teamId", "boardName", "as", "asUser", "idempotencyKey", "sync"];
 
 function connected(ctx: BlockContext): Connection {
   const { connection } = read(ctx);
-  if (connection === null) throw new Error("No board is connected. Tell the user to open the Board tab beside this conversation and connect one. Nothing was sent.");
+  if (connection === null) throw new Error("No board is connected. Connect one with connectBoard, or have the user do it in the Board tab beside this conversation. Nothing was sent.");
   return connection;
 }
 

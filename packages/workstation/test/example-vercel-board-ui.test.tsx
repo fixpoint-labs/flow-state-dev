@@ -52,9 +52,9 @@ const soon = { timeout: 8_000 };
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 
 describe("vercel-board panel", () => {
-  it("says where to sign in, and asks Vercel for nothing before", async () => {
+  it("offers the sign-in, and asks Vercel for nothing before", async () => {
     await (await open({ signIn: false }))("panel-board.tsx");
-    expect((await screen.findByText(/^Open/, undefined, soon)).textContent).toContain("Open Plugins at the bottom of the left bar, then Vercel Board, and press Sign in to Vercel Board.");
+    expect(await screen.findByRole("button", { name: "Sign in to Vercel" }, soon)).toBeTruthy();
     expect(vercel.calls).toEqual([]);
   });
 
@@ -64,9 +64,21 @@ describe("vercel-board panel", () => {
     press("Connect");
     const text = (await screen.findByText(/Workstation is on this board now/, undefined, soon)).textContent!;
     expect(vercel.messages).toEqual([]);
-    press("Post it");
+    press("Create the board");
     await vi.waitFor(() => expect(vercel.messages).toMatchObject([{ actor: MINE, text, channel: "workstation" }]), soon);
     expect(await screen.findByText("ada/workstation", { exact: false }, soon)).toBeTruthy();
+  });
+
+  it("offers a new sign-in where Vercel lists no team or refuses the board", async () => {
+    const show = await open({ connect: false });
+    vercel.board.teams = [];
+    await show("panel-board.tsx");
+    expect(await screen.findByText(/Vercel lists no team for this sign-in/, undefined, soon)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
+    vercel.board.teams = [TEAM];
+    press("Look again");
+    await screen.findByLabelText("Team", undefined, soon);
+    await screen.findByText("General (main)", undefined, soon);
   });
 
   it("lists the channel's threads, the last active first, and opens one in the sheet as plain text", async () => {
@@ -89,6 +101,8 @@ describe("vercel-board panel", () => {
     const show = await open({ connect: false });
     await show("panel-tools.tsx");
     expect(await screen.findByText(/Connect your board first/, undefined, soon)).toBeTruthy();
+    expect(screen.getByText("Claude in the cloud")).toBeTruthy();
+    expect(screen.queryByLabelText("Instructions")).toBeNull();
     await closePlugins();
     await vercel.close();
     await (await open())("panel-tools.tsx");

@@ -40,12 +40,15 @@ const json = (text: unknown): Args | undefined => {
   }
 };
 
+/** Vercel puts what some tools answer, such as `list_teams`, under a lone `result`. */
+const unwrapped = (data: Args): Args => (Object.keys(data).length === 1 && typeof data.result === "object" && data.result !== null ? data.result : data);
+
 /** What a result holds: JSON, as data or as text. Workstation can put its own words about outside text ahead of it. */
 export function dataOf(result: Args): Args {
-  if (result.structuredContent !== undefined) return result.structuredContent;
+  if (result.structuredContent !== undefined) return unwrapped(result.structuredContent);
   for (const { text } of (result.content ?? []) as Args[]) {
     const data = json(text);
-    if (data !== undefined) return data;
+    if (data !== undefined) return unwrapped(data);
   }
   return {};
 }
@@ -60,14 +63,27 @@ export class Refused extends Error {
   }
 }
 
+/** Vercel answered, in a shape the plugin doesn't know. Never taken for "there is nothing": it names the fields that came, and no value. */
+export class Unread extends Error {
+  constructor(tool: string, found: Args) {
+    super(`Vercel's answer to ${tool} can't be read by this plugin. It holds: ${Object.keys(found).slice(0, 12).join(", ") || "nothing"}.`);
+  }
+}
+/** The list an answer holds under `name`. */
+export function listOf(found: Args, name: string, tool: string): Args[] {
+  const list = Array.isArray(found) ? found : found[name];
+  if (!Array.isArray(list)) throw new Unread(tool, found);
+  return list;
+}
+
 /** Call one of Vercel's tools for the plugin's own screens. */
 export async function ask(vercel: MCPManager, tool: string, args: Args, signal?: AbortSignal): Promise<Args> {
   const result = (await vercel.callTool(`mcp__vercel-board__${tool}`, args, { signal })) as Args;
   const data = dataOf(result);
   if (result.isError !== true) return data;
   const said = String(data.error?.message ?? data.message ?? (result.content as Args[] | undefined)?.at(-1)?.text ?? "").slice(0, 300);
-  const status = Number(data.error?.status ?? data.status ?? data.statusCode) || (/\b403\b|permission|forbidden/i.test(said) ? 403 : /\b404\b|no_board|not.found/i.test(said) ? 404 : undefined);
-  if (status === 403) throw new Refused("Vercel doesn't let this sign-in open the team's board. Under Plugins, sign out of Vercel Board and sign in again, and choose this team on Vercel's page.", 403);
+  const status = Number(data.error?.status ?? data.status ?? data.statusCode) || (/\b403\b|permission|forbidden/i.test(said) ? 403 : /\b404\b|no_board|not.found/i.test(`${data.error?.code ?? ""} ${said}`) ? 404 : undefined);
+  if (status === 403) throw new Refused("Vercel doesn't let this sign-in open the team's board. Sign in again, and choose this team on Vercel's page.", 403);
   throw new Refused(`Vercel refused this${said === "" ? "." : `: ${said}`}`, status);
 }
 
@@ -93,8 +109,11 @@ export const principalOf = (actor: string) => actor.split("+")[0]!;
 /** A channel's threads, the last active first. With `after`, only those active since. */
 export async function threadsOf(vercel: MCPManager, connection: Connection, { after, limit = 20 }: { after?: string | null; limit?: number } = {}, signal?: AbortSignal): Promise<Page> {
   const page = await ask(vercel, "list_board_threads", { ...scopeOf(connection), channel: connection.channel, limit, ...(after == null ? {} : { after }) }, signal);
-  const threads = ((page.threads ?? []) as Args[]).flatMap((one) => {
-    const root = messageOf(one.message ?? one.root);
+  const listed = listOf(page, "threads", "list_board_threads");
+  const threads = listed.flatMap((one) => {
+    const raw = one.message ?? one.root;
+    if (text(raw?.id) === "") throw new Unread("list_board_threads", one);
+    const root = messageOf(raw);
     return root === null ? [] : [{ root, replies: Number(one.replies ?? 0), last: messageOf(one.last) }];
   });
   return { threads: threads.reverse(), cursor: text(page.cursor) || null };
@@ -110,12 +129,13 @@ export async function threadOf(vercel: MCPManager, connection: Pick<Connection, 
 /** Who Workstation is on this board, or null when there is no board yet to know it. */
 export async function identityOf(vercel: MCPManager, connection: Pick<Connection, "team" | "board">, signal?: AbortSignal): Promise<Me | null> {
   const found = await ask(vercel, "get_board_identity", scopeOf(connection), signal).catch((error: unknown) => {
-    if (error instanceof Refused && error.status === 404) return {} as Args;
+    if (error instanceof Refused && error.status === 404) return null;
     throw error;
   });
+  if (found === null) return null;
   const me: Args = found.me ?? found.identity ?? found;
   const actor = text(me.actor) || text(me.actor?.id) || text(me.id);
-  if (actor === "") return null;
+  if (actor === "") throw new Unread("get_board_identity", me);
   return { actor, principal: text(me.principal) || principalOf(actor), handle: text(me.handle) || text(me.actor?.handle) };
 }
 
@@ -135,3 +155,11 @@ export function forUs(messages: readonly Message[], me: Me, ours: boolean): Mess
   const given = messages[0]?.taskFor?.toLowerCase() === me.actor.toLowerCase();
   return messages.filter((one, n) => !isOwn(one, me) && (given || (first < 0 ? ours : n > first) || mentions(one, me)));
 }
+
+/** A team with no board yet, or a channel nobody has posted in: nothing is there, and the first post makes it. */
+export const none404 = (error: unknown): Args => {
+  if (error instanceof Refused && error.status === 404) return {};
+  throw error;
+};
+/** When the newest of these threads was last written in. */
+export const newest = (threads: readonly Thread[]) => Math.max(0, ...threads.map(({ root, last }) => Math.max(root.at, last?.at ?? 0)));

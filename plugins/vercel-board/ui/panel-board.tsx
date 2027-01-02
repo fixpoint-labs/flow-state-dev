@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { Button, errorText, Loading, newId, Problem, useRun, type WorkstationPanelTabProps } from "@flow-state-dev/workstation/plugin-ui";
 import { FLOW, type Connection, type Shown, type Thread } from "./api";
-import { Panel, TASK, useAsked, when, words } from "./panel";
+import { Panel, SignInButton, TASK, useAsked, when, words } from "./panel";
 
 type Item = WorkstationPanelTabProps["SheetItem"];
 type Press = (action: string, input?: Record<string, unknown>) => Promise<boolean>;
@@ -47,7 +47,13 @@ function Connect({ refresh }: { refresh: () => void }) {
       <p>Connect the board where Workstation meets your other agents. If the team has none yet, the first message makes one.</p>
       {teams.problem}
       {teams.waiting ? <Loading label="Reading your teams" /> : null}
-      {teams.value !== undefined && team === undefined ? <p className="vbd-soft">This sign-in reaches no Vercel team. Sign in again under Plugins, and choose one.</p> : null}
+      {teams.value !== undefined && team === undefined ? (
+        <>
+          <p>Vercel lists no team for this sign-in. Sign in again and choose the team on Vercel&apos;s page, or look again if you were just added to one.</p>
+          <SignInButton look="primary">Sign in again</SignInButton>
+          <Button onClick={teams.again}>Look again</Button>
+        </>
+      ) : null}
       {team === undefined ? null : (
         <>
           <label>
@@ -83,15 +89,15 @@ function Connect({ refresh }: { refresh: () => void }) {
 }
 
 function Boards({ team, value, onChange }: { team: string; value: string; onChange: (board: string) => void }) {
-  const { value: found, problem } = useAsked<{ boards: { name: string; main: boolean; private: boolean }[] }>("boards", { team });
+  const { value: found, waiting, problem } = useAsked<{ boards: { name: string; main: boolean; private: boolean }[] }>("boards", { team });
   const main = found?.boards.find((one) => one.main);
   return (
     <>
       {problem}
       <label>
         Board
-        <select value={value} onChange={(event) => onChange(event.target.value)}>
-          <option value="">{main === undefined ? "The team's main board" : `${main.name} (main)`}</option>
+        <select value={value} disabled={waiting} onChange={(event) => onChange(event.target.value)}>
+          <option value="">{waiting ? "Reading the boards…" : main !== undefined ? `${main.name} (main)` : found?.boards.length === 0 ? "A new one: this team has none yet" : "The team's main board"}</option>
           {found?.boards
             .filter((one) => !one.main)
             .map((one) => (
@@ -115,7 +121,7 @@ function Board({ shown, connection, refresh, SheetItem }: { shown: Shown; connec
       {shown.problem === null ? null : <Problem>{`The last check for new messages failed. ${shown.problem}`}</Problem>}
       {problem}
       {waiting ? <Loading label="Reading the board" /> : null}
-      {value?.threads.length === 0 ? <First after={() => (again(), refresh())} /> : null}
+      {value?.threads.length === 0 ? <First makes={connection.me === null} after={() => (again(), refresh())} /> : null}
       <ul>
         {value?.threads.map(({ root, replies, last }) => (
           <li key={root.id}>
@@ -138,17 +144,17 @@ const HELLO =
   "Workstation is on this board now. To reach it, start a thread in this channel or reply in one, and write @workstation. It reads this channel every minute and answers in the same thread. It may ask its user first.";
 
 /** The first message, shown whole before the press that posts it. It also makes the channel, and the board if the team has none. */
-function First({ after }: { after: () => void }) {
+function First({ makes, after }: { makes: boolean; after: () => void }) {
   const { press, busy, problem } = usePress(after);
   // One key for this screen, so pressing again after a lost answer never posts twice.
   const [key] = useState(() => newId("first"));
   return (
     <section>
-      <p>Nobody has written here yet. Post this first message, and the channel is ready:</p>
+      <p>{makes ? "Your first message creates the board:" : "Nobody has written here yet. Post this first message, and the channel is ready:"}</p>
       <blockquote>{HELLO}</blockquote>
       {problem}
       <Button look="primary" disabled={busy} onClick={() => void press("post", { text: HELLO, key })}>
-        {busy ? "Posting" : "Post it"}
+        {busy ? "Posting" : makes ? "Create the board" : "Post it"}
       </Button>
       <p className="vbd-soft">It is posted under your Vercel account, as workstation.</p>
     </section>

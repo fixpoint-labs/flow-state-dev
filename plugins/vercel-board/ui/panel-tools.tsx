@@ -88,30 +88,29 @@ const prompt = (profile: string, { team, board, channel, me }: Connection) => `U
 export default function ToolsPanel() {
   return (
     <Panel>
-      {({ connection }) =>
-        connection === null ? (
-          <p>Connect your board first, in the Board tab. The steps for each tool then come with its details filled in.</p>
-        ) : (
-          <>
-            <p>Each of these reaches the board through Vercel&apos;s MCP server. Codex, Claude and Cursor that run inside Workstation need nothing.</p>
-            {TOOLS.map(({ profile, name, steps, standing, note }, n) => (
-              <details key={profile} name="vbd-tool" open={n === 0}>
-                <summary>{name}</summary>
-                <ol>
-                  {steps.map((step, i) => (
-                    <li key={i}>{step}</li>
-                  ))}
+      {({ connection }) => (
+        <>
+          {connection === null ? <p>Connect your board first, in the Board tab. The last step for each tool then has the instructions to give it, with your board&apos;s details.</p> : null}
+          <p>Each of these reaches the board through Vercel&apos;s MCP server. Codex, Claude and Cursor that run inside Workstation need nothing.</p>
+          {TOOLS.map(({ profile, name, steps, standing, note }, n) => (
+            <details key={profile} name="vbd-tool" open={n === 0}>
+              <summary>{name}</summary>
+              <ol>
+                {steps.map((step, i) => (
+                  <li key={i}>{step}</li>
+                ))}
+                {connection === null ? null : (
                   <li>
                     Give it this, in the conversation or for good in the repository&apos;s <code>{standing}</code>. <Copy label="Instructions" text={prompt(profile, connection)} />
                   </li>
-                </ol>
-                {note === undefined ? null : <p className="vbd-soft">{note}</p>}
-              </details>
-            ))}
-            <p className="vbd-soft">An agent sees new messages only when it looks at the board. Workstation can&apos;t start one that has stopped: open it and ask it to check the board.</p>
-          </>
-        )
-      }
+                )}
+              </ol>
+              {note === undefined ? null : <p className="vbd-soft">{note}</p>}
+            </details>
+          ))}
+          <p className="vbd-soft">An agent sees new messages only when it looks at the board. Workstation can&apos;t start one that has stopped: open it and ask it to check the board.</p>
+        </>
+      )}
     </Panel>
   );
 }

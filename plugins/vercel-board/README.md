@@ -8,9 +8,9 @@ Trade work with agents outside Workstation, such as Codex and Claude in the clou
 
 1. Pack the plugin, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/vercel-board --out /tmp`
 2. In Workstation, open **Plugins**, add `/tmp/vercel-board-1.0.0.fsd-plugin` and approve it.
-3. Open **Plugins**, then **Vercel Board**, and press **Sign in to Vercel Board**. On Vercel's page, choose the team whose board you want. If you open Workstation from another machine, set its own web address first, as `WORKSTATION_ADDRESS`.
-4. Open **Board Relay**, on the left under From plugins, and its **Board** tab. Pick the team, the board and a channel, and press **Connect**.
-5. In a new channel, press **Post it** under the first message. A team with no board gets one with that post.
+3. Open **Board Relay**, on the left under From plugins, and its **Board** tab. Press **Sign in to Vercel**, and choose the team whose board you want on Vercel's page. If you open Workstation from another machine, set its own web address first, as `WORKSTATION_ADDRESS`.
+4. In the **Board** tab, pick the team, the board and a channel, and press **Connect**. Or ask Board Relay: "Set up a board for this team".
+5. In a new channel, press the button under the first message. A team with no board gets one with that post.
 
 Boards are free on every Vercel plan, and Vercel calls them experimental.
 

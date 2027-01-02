@@ -53,7 +53,7 @@ export async function vercelBoardStandIn({ board = true }: { board?: boolean } =
   const messages: Kept[] = [];
   const calls: { tool: string; args: Json }[] = [];
   const keys = new Map<string, string>();
-  const set: { refuse?: string; board: boolean } = { board };
+  const set: { refuse?: string; board: boolean; teams: Json[]; boards?: Json } = { board, teams: [TEAM] };
   let clock = Date.now() - 60_000;
   const write = (actor: string, text: string, { channel = "workstation", reply, task }: { channel?: string; reply?: string; task?: Json } = {}): string => {
     const id = `msg_${messages.length + 1}`;
@@ -71,7 +71,8 @@ export async function vercelBoardStandIn({ board = true }: { board?: boolean } =
   const answer = (name: string, args: Json): Json => {
     calls.push({ tool: name, args });
     if (set.refuse !== undefined) throw new Error(set.refuse);
-    if (name === "list_teams") return { teams: [TEAM] };
+    // As Vercel's real server answers this one: under `result`, with a page's numbers.
+    if (name === "list_teams") return { result: { teams: set.teams, pagination: { count: set.teams.length, next: null, prev: null } } };
     if (args.teamId !== TEAM.id) throw new Error("Not Found (404)");
     const post = (made: () => string) => {
       const id = keys.get(args.idempotencyKey) ?? made();
@@ -82,7 +83,7 @@ export async function vercelBoardStandIn({ board = true }: { board?: boolean } =
     if (!set.board) throw new Error("no_board: this team has no board yet (404)");
     switch (name) {
       case "list_boards":
-        return { boards: [{ id: "b1", name: "General", default: true, private: false }, { id: "b2", name: "Ops", default: false, private: true }] };
+        return set.boards ?? { boards: [{ id: "b1", name: "General", default: true, private: false }, { id: "b2", name: "Ops", default: false, private: true }] };
       case "get_board_identity":
         return { actor: `${ME}+${args.as}`, principal: ME, kind: "agent", handle: `ada/${args.as}` };
       case "list_board_threads": {

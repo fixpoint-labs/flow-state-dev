@@ -50,11 +50,12 @@ var json = (text2) => {
     return void 0;
   }
 };
+var unwrapped = (data) => Object.keys(data).length === 1 && typeof data.result === "object" && data.result !== null ? data.result : data;
 function dataOf(result) {
-  if (result.structuredContent !== void 0) return result.structuredContent;
+  if (result.structuredContent !== void 0) return unwrapped(result.structuredContent);
   for (const { text: text2 } of result.content ?? []) {
     const data = json(text2);
-    if (data !== void 0) return data;
+    if (data !== void 0) return unwrapped(data);
   }
   return {};
 }
@@ -65,13 +66,23 @@ var Refused = class extends Error {
     this.status = status;
   }
 };
+var Unread = class extends Error {
+  constructor(tool, found) {
+    super(`Vercel's answer to ${tool} can't be read by this plugin. It holds: ${Object.keys(found).slice(0, 12).join(", ") || "nothing"}.`);
+  }
+};
+function listOf(found, name, tool) {
+  const list = Array.isArray(found) ? found : found[name];
+  if (!Array.isArray(list)) throw new Unread(tool, found);
+  return list;
+}
 async function ask(vercel, tool, args, signal) {
   const result = await vercel.callTool(`mcp__vercel-board__${tool}`, args, { signal });
   const data = dataOf(result);
   if (result.isError !== true) return data;
   const said = String(data.error?.message ?? data.message ?? result.content?.at(-1)?.text ?? "").slice(0, 300);
-  const status = Number(data.error?.status ?? data.status ?? data.statusCode) || (/\b403\b|permission|forbidden/i.test(said) ? 403 : /\b404\b|no_board|not.found/i.test(said) ? 404 : void 0);
-  if (status === 403) throw new Refused("Vercel doesn't let this sign-in open the team's board. Under Plugins, sign out of Vercel Board and sign in again, and choose this team on Vercel's page.", 403);
+  const status = Number(data.error?.status ?? data.status ?? data.statusCode) || (/\b403\b|permission|forbidden/i.test(said) ? 403 : /\b404\b|no_board|not.found/i.test(`${data.error?.code ?? ""} ${said}`) ? 404 : void 0);
+  if (status === 403) throw new Refused("Vercel doesn't let this sign-in open the team's board. Sign in again, and choose this team on Vercel's page.", 403);
   throw new Refused(`Vercel refused this${said === "" ? "." : `: ${said}`}`, status);
 }
 var text = (value) => typeof value === "string" ? value : "";
@@ -92,8 +103,11 @@ function messageOf(raw) {
 var principalOf = (actor) => actor.split("+")[0];
 async function threadsOf(vercel, connection, { after, limit = 20 } = {}, signal) {
   const page = await ask(vercel, "list_board_threads", { ...scopeOf(connection), channel: connection.channel, limit, ...after == null ? {} : { after } }, signal);
-  const threads = (page.threads ?? []).flatMap((one) => {
-    const root = messageOf(one.message ?? one.root);
+  const listed = listOf(page, "threads", "list_board_threads");
+  const threads = listed.flatMap((one) => {
+    const raw = one.message ?? one.root;
+    if (text(raw?.id) === "") throw new Unread("list_board_threads", one);
+    const root = messageOf(raw);
     return root === null ? [] : [{ root, replies: Number(one.replies ?? 0), last: messageOf(one.last) }];
   });
   return { threads: threads.reverse(), cursor: text(page.cursor) || null };
@@ -105,12 +119,13 @@ async function threadOf(vercel, connection, messageId, signal) {
 }
 async function identityOf(vercel, connection, signal) {
   const found = await ask(vercel, "get_board_identity", scopeOf(connection), signal).catch((error) => {
-    if (error instanceof Refused && error.status === 404) return {};
+    if (error instanceof Refused && error.status === 404) return null;
     throw error;
   });
+  if (found === null) return null;
   const me = found.me ?? found.identity ?? found;
   const actor = text(me.actor) || text(me.actor?.id) || text(me.id);
-  if (actor === "") return null;
+  if (actor === "") throw new Unread("get_board_identity", me);
   return { actor, principal: text(me.principal) || principalOf(actor), handle: text(me.handle) || text(me.actor?.handle) };
 }
 function mentions(message, me) {
@@ -125,6 +140,11 @@ function forUs(messages, me, ours) {
   const given = messages[0]?.taskFor?.toLowerCase() === me.actor.toLowerCase();
   return messages.filter((one, n) => !isOwn(one, me) && (given || (first < 0 ? ours : n > first) || mentions(one, me)));
 }
+var none404 = (error) => {
+  if (error instanceof Refused && error.status === 404) return {};
+  throw error;
+};
+var newest = (threads) => Math.max(0, ...threads.map(({ root, last }) => Math.max(root.at, last?.at ?? 0)));
 
 // ../../plugins/vercel-board/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
@@ -202,85 +222,122 @@ It began with this, by ${root.handle}: ${root.text.slice(0, 200)}` : "";
 }
 
 // ../../plugins/vercel-board/kit/flow.ts
-import { defineFlow, defineView, dispatcher, handler, sequencer } from "@flow-state-dev/core";
+import { defineFlow, defineView, dispatcher, handler as handler2, sequencer } from "@flow-state-dev/core";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { z as z3 } from "zod";
+
+// ../../plugins/vercel-board/kit/setup.ts
+import { defineMixin, handler } from "@flow-state-dev/core";
 import { subscriptionResources } from "@flow-state-dev/workforce";
 import { z as z2 } from "zod";
-var teamSchema = connectionSchema.shape.team;
-var OFFERED_MS = 15 * 6e4;
-var PAGE = 50;
-var MOST_PAGES = 5;
-var MOST_OURS = 500;
-var none = z2.object({});
-var none404 = (error) => {
-  if (error instanceof Refused && error.status === 404) return {};
-  throw error;
-};
-var deliverySchema = z2.object({ subscription: z2.string(), event: z2.unknown() });
-function createFlow({ serverOf, connect, look, resources: connectorResources }) {
+function setupOf({ serverOf, connect, resources: connectorResources }) {
   const resources2 = { ...connectorResources, ...subscriptionResources };
   const vercelOf = async (ctx) => {
     const problem = await connect(ctx);
     if (problem !== void 0) throw new Error(problem);
     return serverOf(ctx);
   };
+  const teamsOf = async (ctx) => listOf(await ask(await vercelOf(ctx), "list_teams", { limit: 100 }, ctx.signal), "teams", "list_teams").map((team) => ({ id: String(team.id), name: String(team.name || team.slug || team.id) }));
+  const boardsOf = async (ctx, team) => {
+    const found = await ask(await vercelOf(ctx), "list_boards", { teamId: team }, ctx.signal).catch((error) => ({ boards: [], ...none404(error) }));
+    return listOf(found, "boards", "list_boards").map((board) => ({ name: String(board.name), main: board.default === true || board.isDefault === true, private: board.private === true }));
+  };
+  const connectTo = async (ctx, choice) => {
+    const vercel = await vercelOf(ctx);
+    const unread = (error) => {
+      if (error instanceof Unread) return null;
+      throw error;
+    };
+    const connection = { ...choice, me: await identityOf(vercel, choice, ctx.signal).catch(unread) };
+    const page = await threadsOf(vercel, connection, { limit: 1 }, ctx.signal).catch(none404).catch(unread);
+    const threads = page?.threads ?? [];
+    const before = read(ctx).connection;
+    if (before !== null) await unfollow(ctx, before);
+    await change(ctx, () => ({ connection, marks: [{ cursor: page?.cursor ?? null, at: newest(threads) + 1, read: Date.now() }], ours: [], problem: null, checkedAt: Date.now() }));
+    return { empty: page !== null && threads.length === 0, connection };
+  };
+  return { resources: resources2, vercelOf, teamsOf, boardsOf, connectTo };
+}
+var same = (one, other) => one.toLowerCase() === other.trim().toLowerCase();
+function setupMixin(connector) {
+  const { resources: resources2, teamsOf, boardsOf, connectTo } = setupOf(connector);
+  const connectBoard = handler({
+    name: "connectBoard",
+    description: "Connects a Vercel Board and one channel of it to Workstation, when the user asks for a board to be set up, connected or changed. It posts nothing. A team with no board gets one, and a new channel is made, by the first thread started there: start that thread next.",
+    inputSchema: z2.object({
+      team: z2.string().describe('The Vercel team, by name. "" when the user named none.'),
+      board: z2.string().describe(`A board of that team, by name. "" for the team's main board.`),
+      channel: z2.string().describe("The channel, in lower-case letters, digits and dashes, such as workstation or dev/login.")
+    }),
+    resources: resources2,
+    execute: async (wanted, ctx) => {
+      const channel = channelSchema.safeParse(wanted.channel);
+      if (!channel.success) throw new Error(channel.error.issues[0].message);
+      const teams = await teamsOf(ctx);
+      const team = wanted.team.trim() === "" ? teams.length === 1 ? teams[0] : void 0 : teams.find((one) => same(one.name, wanted.team) || same(one.id, wanted.team));
+      if (team === void 0) return { connected: false, why: teams.length === 0 ? "This sign-in reaches no Vercel team." : "Ask the user which of these teams to use.", teams: teams.map(({ name }) => name) };
+      const boards = await boardsOf(ctx, team.id);
+      const named = wanted.board.trim() === "" ? void 0 : boards.find((one) => same(one.name, wanted.board));
+      if (named === void 0 && wanted.board.trim() !== "") return { connected: false, why: "The team has no board of that name, and only its main board can be made from here.", boards: boards.map(({ name }) => name) };
+      const choice = { team, board: named === void 0 || named.main ? null : named.name, channel: channel.data };
+      const now = read(ctx).connection;
+      const already = now !== null && now.team.id === team.id && now.board === choice.board && now.channel === choice.channel;
+      const { empty } = already ? { empty: false } : await connectTo(ctx, choice);
+      return { connected: true, team: team.name, channel: choice.channel, ...boards.length === 0 ? { next: "The team has no board yet. Start the first thread in this channel to make it." } : empty ? { next: "Nobody has written in this channel yet. Start the first thread to make it." } : {} };
+    }
+  });
+  return defineMixin({ name: "vercel-board-setup", resources: resources2, presets: { tools: { tools: [connectBoard] }, default: [] } });
+}
+
+// ../../plugins/vercel-board/kit/flow.ts
+var teamSchema = connectionSchema.shape.team;
+var OFFERED_MS = 15 * 6e4;
+var PAGE = 50;
+var MOST_PAGES = 5;
+var MOST_OURS = 500;
+var none = z3.object({});
+var deliverySchema = z3.object({ subscription: z3.string(), event: z3.unknown() });
+function createFlow(connector) {
+  const { look } = connector;
+  const { resources: resources2, vercelOf, teamsOf, boardsOf, connectTo } = setupOf(connector);
   const connectionOf = (ctx) => {
     const { connection } = read(ctx);
     if (connection === null) throw new Error("No board is connected.");
     return connection;
   };
-  const startAt = async (ctx, connection) => {
-    const { threads: threads2 = [], cursor = null } = await threadsOf(await vercelOf(ctx), connection, { limit: 1 }, ctx.signal).catch(none404);
-    return { marks: [{ cursor, at: newest(threads2) + 1, read: Date.now() }], empty: threads2.length === 0 };
-  };
-  const teams = handler({
+  const teams = handler2({
     name: "teams",
     inputSchema: none,
     resources: resources2,
-    execute: async (_input, ctx) => {
-      const found = await ask(await vercelOf(ctx), "list_teams", { limit: 100 }, ctx.signal);
-      const listed = Array.isArray(found) ? found : found.teams ?? [];
-      return { teams: listed.map((team) => ({ id: String(team.id), name: String(team.name || team.slug || team.id) })) };
-    }
+    execute: async (_input, ctx) => ({ teams: await teamsOf(ctx) })
   });
-  const boards = handler({
+  const boards = handler2({
     name: "boards",
-    inputSchema: z2.object({ team: z2.string() }),
+    inputSchema: z3.object({ team: z3.string() }),
     resources: resources2,
-    execute: async ({ team }, ctx) => {
-      const found = await ask(await vercelOf(ctx), "list_boards", { teamId: team }, ctx.signal).catch(none404);
-      return { boards: (found.boards ?? []).map((board) => ({ name: String(board.name), main: board.default === true || board.isDefault === true, private: board.private === true })) };
-    }
+    execute: async ({ team }, ctx) => ({ boards: await boardsOf(ctx, team) })
   });
-  const connectBoard = handler({
+  const connectBoard = handler2({
     name: "connectBoard",
-    inputSchema: z2.object({ team: teamSchema, board: z2.string().max(200).nullable(), channel: channelSchema }),
+    inputSchema: z3.object({ team: teamSchema, board: z3.string().max(200).nullable(), channel: channelSchema }),
     resources: resources2,
-    execute: async ({ team, board, channel }, ctx) => {
-      const before = read(ctx).connection;
-      const me = await identityOf(await vercelOf(ctx), { team, board }, ctx.signal);
-      const connection = { team, board, channel, me };
-      const { marks, empty } = await startAt(ctx, connection);
-      if (before !== null) await unfollow(ctx, before);
-      await change(ctx, () => ({ connection, marks, ours: [], problem: null, checkedAt: Date.now() }));
-      return { empty };
-    }
+    execute: async (choice, ctx) => ({ empty: (await connectTo(ctx, choice)).empty })
   });
-  const post = handler({
+  const post = handler2({
     name: "post",
     description: "Posts the channel's first message, whose whole text the user was shown and pressed a button for.",
-    inputSchema: z2.object({ text: z2.string().trim().min(1).max(2e3), key: z2.string().min(8).max(64) }),
+    inputSchema: z3.object({ text: z3.string().trim().min(1).max(2e3), key: z3.string().min(8).max(64) }),
     resources: resources2,
     execute: async ({ text: text2, key }, ctx) => {
       const connection = connectionOf(ctx);
       const vercel = await vercelOf(ctx);
       await ask(vercel, "start_board_thread", { ...scopeOf(connection), channel: connection.channel, text: text2, idempotencyKey: key }, ctx.signal);
-      const me = connection.me ?? await identityOf(vercel, connection, ctx.signal);
+      const me = connection.me ?? await identityOf(vercel, connection, ctx.signal).catch(() => null);
       await change(ctx, (now) => now.connection === null ? {} : { connection: { ...now.connection, me } });
       return { posted: true };
     }
   });
-  const leave = handler({
+  const leave = handler2({
     name: "leave",
     inputSchema: none,
     resources: resources2,
@@ -291,16 +348,16 @@ function createFlow({ serverOf, connect, look, resources: connectorResources }) 
       return {};
     }
   });
-  const trust = handler({
+  const trust = handler2({
     name: "trust",
-    inputSchema: z2.object({ on: z2.boolean() }),
+    inputSchema: z3.object({ on: z3.boolean() }),
     resources: resources2,
     execute: async ({ on }, ctx) => {
       await change(ctx, () => ({ trustOwn: on }));
       return {};
     }
   });
-  const threads = handler({
+  const threads = handler2({
     name: "threads",
     inputSchema: none,
     resources: resources2,
@@ -309,16 +366,16 @@ function createFlow({ serverOf, connect, look, resources: connectorResources }) 
       return { threads: found };
     }
   });
-  const thread = handler({
+  const thread = handler2({
     name: "thread",
-    inputSchema: z2.object({ id: z2.string().min(1).max(200) }),
+    inputSchema: z3.object({ id: z3.string().min(1).max(200) }),
     resources: resources2,
     execute: async ({ id }, ctx) => threadOf(await vercelOf(ctx), connectionOf(ctx), id, ctx.signal)
   });
-  const fetchNew = handler({
+  const fetchNew = handler2({
     name: "fetchNew",
     inputSchema: none,
-    outputSchema: z2.array(deliverySchema),
+    outputSchema: z3.array(deliverySchema),
     resources: resources2,
     execute: async (_input, ctx) => {
       const { connection, marks } = read(ctx);
@@ -366,10 +423,10 @@ function createFlow({ serverOf, connect, look, resources: connectorResources }) 
   const show = defineView({
     scope: "user",
     description: "Whether the user is signed in to Vercel, which board is connected, and when it was last checked.",
-    block: handler({
+    block: handler2({
       name: "show",
       inputSchema: none,
-      outputSchema: stateSchema.omit({ marks: true, ours: true }).extend({ signedIn: z2.boolean() }),
+      outputSchema: stateSchema.omit({ marks: true, ours: true }).extend({ signedIn: z3.boolean() }),
       resources: resources2,
       execute: (_input, ctx) => {
         const { marks: _marks, ours: _ours, ...shown } = read(ctx);
@@ -387,7 +444,6 @@ function createFlow({ serverOf, connect, look, resources: connectorResources }) 
     schedules: { static: { check: { cron: "* * * * *", input: {}, block: check, description: "Reads what is new in the connected channel. No model is asked." } } }
   })({ id: "vercel-board" });
 }
-var newest = (threads) => Math.max(0, ...threads.map(({ root, last }) => Math.max(root.at, last?.at ?? 0)));
 
 // ../../plugins/vercel-board/kit/tools.ts
 import { createHash } from "node:crypto";
@@ -404,7 +460,7 @@ var WRITES = {
 var SET = ["teamId", "boardName", "as", "asUser", "idempotencyKey", "sync"];
 function connected(ctx) {
   const { connection } = read(ctx);
-  if (connection === null) throw new Error("No board is connected. Tell the user to open the Board tab beside this conversation and connect one. Nothing was sent.");
+  if (connection === null) throw new Error("No board is connected. Connect one with connectBoard, or have the user do it in the Board tab beside this conversation. Nothing was sent.");
   return connection;
 }
 var withoutSet = (args) => Object.fromEntries(Object.entries(args).filter(([name]) => !SET.includes(name)));
@@ -468,12 +524,12 @@ var index_default = defineKit({
   contributes: () => {
     const board = boardConnector();
     return {
-      // Off until a worker's file picks it: `mixins: { vercel-board: [tools] }`.
-      [WORKFORCE.slots.uses]: [board.mixin],
+      // Off until a worker's file picks them: `mixins: { vercel-board: [tools] }`.
+      [WORKFORCE.slots.uses]: [board.mixin, setupMixin(board)],
       [WORKFORCE.slots.flows]: { "vercel-board": (installation) => [eventsFlow(installation)] },
       [CONNECTORS.slots.connectors]: { "vercel-board": board },
       [WORKSTATION.slots.panelTabs]: {
-        "vercel-board-threads": { title: "Board", icon: "message", worker: RELAY, entry: ui("panel-board.tsx") },
+        "vercel-board-threads": { title: "Board", icon: "kanban", worker: RELAY, entry: ui("panel-board.tsx") },
         "vercel-board-connect": { title: "Connect other tools", icon: "link", worker: RELAY, entry: ui("panel-tools.tsx") }
       },
       [WORKSTATION.slots.sheets]: { "vercel-board-thread": { title: "Thread", entry: ui("sheet-thread.tsx") } }

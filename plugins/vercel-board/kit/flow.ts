@@ -3,10 +3,10 @@ import { defineFlow, defineView, dispatcher, handler, sequencer } from "@flow-st
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { errorText } from "@flow-state-dev/core/helpers";
 import type { Connector } from "@flow-state-dev/tools/connectors";
-import { subscriptionResources } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { ask, forUs, identityOf, Refused, scopeOf, threadOf, threadsOf, wroteIn, type Args, type Message, type Page, type Thread } from "./board";
+import { ask, forUs, identityOf, newest, none404, scopeOf, threadOf, threadsOf, wroteIn, type Message, type Page, type Thread } from "./board";
 import { DELIVER, eventOf, EVENTS, follow, unfollow } from "./events";
+import { setupOf } from "./setup";
 import { channelSchema, connectionSchema, stateSchema, type Connection, type State } from "./schema";
 import { change, read } from "./store";
 
@@ -20,65 +20,34 @@ const MOST_PAGES = 5;
 const MOST_OURS = 500;
 
 const none = z.object({});
-/** A team with no board yet, or a channel nobody has posted in: nothing is there, and the first post makes it. */
-const none404 = (error: unknown): Args => {
-  if (error instanceof Refused && error.status === 404) return {};
-  throw error;
-};
 /** One event for one follower, as the events flow takes it. */
 const deliverySchema = z.object({ subscription: z.string(), event: z.unknown() });
 
-export function createFlow({ serverOf, connect, look, resources: connectorResources }: Connector) {
-  const resources = { ...connectorResources, ...subscriptionResources };
-  /** Vercel, as the user. */
-  const vercelOf = async (ctx: BlockContext) => {
-    const problem = await connect(ctx);
-    if (problem !== undefined) throw new Error(problem);
-    return serverOf(ctx)!;
-  };
+export function createFlow(connector: Connector) {
+  const { look } = connector;
+  const { resources, vercelOf, teamsOf, boardsOf, connectTo } = setupOf(connector);
   const connectionOf = (ctx: BlockContext): Connection => {
     const { connection } = read(ctx);
     if (connection === null) throw new Error("No board is connected.");
     return connection;
   };
-  /** Start to hear a channel from now on: what is there already is nobody's news. */
-  const startAt = async (ctx: BlockContext, connection: Connection): Promise<Pick<State, "marks"> & { empty: boolean }> => {
-    const { threads = [], cursor = null }: Partial<Page> = await threadsOf(await vercelOf(ctx), connection, { limit: 1 }, ctx.signal).catch(none404);
-    return { marks: [{ cursor, at: newest(threads) + 1, read: Date.now() }], empty: threads.length === 0 };
-  };
-
   const teams = handler({
     name: "teams",
     inputSchema: none,
     resources,
-    execute: async (_input, ctx) => {
-      const found = await ask(await vercelOf(ctx), "list_teams", { limit: 100 }, ctx.signal);
-      const listed = (Array.isArray(found) ? found : (found.teams ?? [])) as Args[];
-      return { teams: listed.map((team) => ({ id: String(team.id), name: String(team.name || team.slug || team.id) })) };
-    },
+    execute: async (_input, ctx) => ({ teams: await teamsOf(ctx) }),
   });
   const boards = handler({
     name: "boards",
     inputSchema: z.object({ team: z.string() }),
     resources,
-    execute: async ({ team }, ctx) => {
-      const found = await ask(await vercelOf(ctx), "list_boards", { teamId: team }, ctx.signal).catch(none404);
-      return { boards: ((found.boards ?? []) as Args[]).map((board) => ({ name: String(board.name), main: board.default === true || board.isDefault === true, private: board.private === true })) };
-    },
+    execute: async ({ team }, ctx) => ({ boards: await boardsOf(ctx, team) }),
   });
   const connectBoard = handler({
     name: "connectBoard",
     inputSchema: z.object({ team: teamSchema, board: z.string().max(200).nullable(), channel: channelSchema }),
     resources,
-    execute: async ({ team, board, channel }, ctx) => {
-      const before = read(ctx).connection;
-      const me = await identityOf(await vercelOf(ctx), { team, board }, ctx.signal);
-      const connection: Connection = { team, board, channel, me };
-      const { marks, empty } = await startAt(ctx, connection);
-      if (before !== null) await unfollow(ctx, before);
-      await change(ctx, () => ({ connection, marks, ours: [], problem: null, checkedAt: Date.now() }));
-      return { empty };
-    },
+    execute: async (choice, ctx) => ({ empty: (await connectTo(ctx, choice)).empty }),
   });
   const post = handler({
     name: "post",
@@ -89,7 +58,8 @@ export function createFlow({ serverOf, connect, look, resources: connectorResour
       const connection = connectionOf(ctx);
       const vercel = await vercelOf(ctx);
       await ask(vercel, "start_board_thread", { ...scopeOf(connection), channel: connection.channel, text, idempotencyKey: key }, ctx.signal);
-      const me = connection.me ?? (await identityOf(vercel, connection, ctx.signal));
+      // It is posted. An identity that can't be read shows at the next check, not as a post that failed.
+      const me = connection.me ?? (await identityOf(vercel, connection, ctx.signal).catch(() => null));
       await change(ctx, (now) => (now.connection === null ? {} : { connection: { ...now.connection, me } }));
       return { posted: true };
     },
@@ -202,6 +172,3 @@ export function createFlow({ serverOf, connect, look, resources: connectorResour
     schedules: { static: { check: { cron: "* * * * *", input: {}, block: check, description: "Reads what is new in the connected channel. No model is asked." } } },
   })({ id: "vercel-board" });
 }
-
-/** When the newest of these threads was last written in. */
-const newest = (threads: readonly Thread[]) => Math.max(0, ...threads.map(({ root, last }) => Math.max(root.at, last?.at ?? 0)));

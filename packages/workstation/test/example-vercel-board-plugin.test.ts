@@ -113,8 +113,41 @@ describe("vercel-board plugin", () => {
   it("says how to sign in again when Vercel won't open the team's board", async () => {
     await serve();
     const host = await open([], { connect: false });
-    vercel.board.refuse = "You don't have permission to list the messageboard. (403)";
-    await expect(host.did("boards", { team: TEAM.id })).rejects.toThrow("sign out of Vercel Board and sign in again");
+    vercel.board.refuse = JSON.stringify({ error: { message: "Vercel API request failed (403: forbidden).", status: 403, code: "forbidden" } });
+    await expect(host.did("boards", { team: TEAM.id })).rejects.toThrow("Sign in again, and choose this team");
+  });
+
+  it("sets a board up when the relay is asked to, and posts nothing by it", async () => {
+    await serve({ board: false });
+    const host = await open([callTool("connectBoard", { team: "", board: "", channel: "workstation" }), say("Connected.")], { connect: false });
+    await (await host.turn("Create a board for us")).done();
+    expect(host.calls[1]!.prompt).toContain("Start the first thread in this channel to make it");
+    expect((await host.shown()).connection).toMatchObject({ team: { id: TEAM.id }, board: null, channel: "workstation" });
+    expect(vercel.writes()).toEqual([]);
+  });
+
+  it("asks which team when the sign-in reaches several, and connects none", async () => {
+    await serve();
+    vercel.board.teams = [TEAM, { id: "team_b", slug: "b", name: "Beta" }];
+    const host = await open([callTool("connectBoard", { team: "", board: "", channel: "workstation" }), say("Which one?")], { connect: false });
+    await (await host.turn("Create a board for us")).done();
+    expect(host.calls[1]!.prompt).toMatch(/Ask the user which of these teams to use[^]*Acme[^]*Beta/);
+    expect((await host.shown()).connection).toBeNull();
+  });
+
+  it("says an answer can't be read, naming its fields only, and never takes it for none", async () => {
+    await serve();
+    const host = await open([], { connect: false });
+    vercel.board.boards = { items: ["private words"], total: 1 };
+    await expect(host.did("boards", { team: TEAM.id })).rejects.toThrow("Vercel's answer to list_boards can't be read by this plugin. It holds: items, total.");
+  });
+
+  it("can hand a task to a teammate", async () => {
+    await serve();
+    const host = await open([callTool("createTask", { goal: "Say hello.", assignee: "teammates.chief-of-staff" }), say("Filed."), say("Hello.")]);
+    await (await host.turn("File it")).done();
+    await host.woken(3);
+    expect(host.calls.some(({ prompt }) => prompt.includes("Say hello.") && !prompt.startsWith("You are Board Relay"))).toBe(true);
   });
 
   it("shows a post whole, and where it goes, before it is sent once to the connected board", async () => {

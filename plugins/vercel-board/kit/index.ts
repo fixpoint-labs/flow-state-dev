@@ -5,6 +5,7 @@ import { defineKit } from "@flow-state-dev/core";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { eventsFlow, RELAY } from "./events";
 import { createFlow } from "./flow";
+import { setupMixin } from "./setup";
 import { boardConnector } from "./tools";
 
 const WORKSTATION = { kitName: "workstation", slots: { panelTabs: "workstation.panelTabs", sheets: "workstation.sheets" } } as const;
@@ -20,12 +21,12 @@ export default defineKit({
   contributes: () => {
     const board = boardConnector();
     return {
-      // Off until a worker's file picks it: `mixins: { vercel-board: [tools] }`.
-      [WORKFORCE.slots.uses]: [board.mixin],
+      // Off until a worker's file picks them: `mixins: { vercel-board: [tools] }`.
+      [WORKFORCE.slots.uses]: [board.mixin, setupMixin(board)],
       [WORKFORCE.slots.flows]: { "vercel-board": (installation: WorkerInstallation) => [eventsFlow(installation)] },
       [CONNECTORS.slots.connectors]: { "vercel-board": board },
       [WORKSTATION.slots.panelTabs]: {
-        "vercel-board-threads": { title: "Board", icon: "message", worker: RELAY, entry: ui("panel-board.tsx") },
+        "vercel-board-threads": { title: "Board", icon: "kanban", worker: RELAY, entry: ui("panel-board.tsx") },
         "vercel-board-connect": { title: "Connect other tools", icon: "link", worker: RELAY, entry: ui("panel-tools.tsx") },
       },
       [WORKSTATION.slots.sheets]: { "vercel-board-thread": { title: "Thread", entry: ui("sheet-thread.tsx") } },
