@@ -1,0 +1,22 @@
+{
+  "name": "@flow-state-dev/dynamic-workflows-lab",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Private lab, not for merge: workflows written as JSON config. The same config compiles to a sequencer at build time, emits as TypeScript source, or runs straight from a resource at request time.",
+  "scripts": {
+    "generate": "tsx scripts/generate.ts",
+    "test": "vitest run --root .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "fsdev": "fsdev"
+  },
+  "devDependencies": {
+    "@flow-state-dev/core": "workspace:*",
+    "@flow-state-dev/engine": "workspace:*",
+    "@flow-state-dev/fsdev": "workspace:*",
+    "@flow-state-dev/testing": "workspace:*",
+    "@types/node": "^22.0.0",
+    "vitest": "^3.2.4",
+    "zod": "^3.25.76"
+  }
+}
