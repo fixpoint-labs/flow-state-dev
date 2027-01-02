@@ -1,0 +1,27 @@
+{
+  "name": "linear",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Teammates read your Linear issues, and create, change or comment on them once you approve each change, or without asking where you allow it.",
+  "files": [
+    "kit",
+    "ui",
+    "workforce",
+    "README.md",
+    "icon.svg"
+  ],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": {
+    "icon": "icon.svg",
+    "category": "connectors",
+    "keys": [
+      {
+        "name": "LINEAR_API_KEY",
+        "title": "Linear",
+        "sentTo": "https://mcp.linear.app"
+      }
+    ]
+  }
+}

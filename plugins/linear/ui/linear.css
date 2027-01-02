@@ -1,0 +1,31 @@
+/* What the cards and the panel's tabs share, and the tabs. Every class starts with "lin-"; colours are Workstation's variables. */
+.lin-soft {
+  color: var(--text-2);
+  font-size: 13px;
+}
+.lin-card .lin-steps {
+  margin: 0;
+  padding-left: var(--s5);
+  text-align: left;
+  list-style: decimal;
+}
+.lin-steps li + li {
+  margin-top: var(--s2);
+}
+.lin-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s2) 0;
+  overflow-wrap: anywhere;
+}
+.lin-item + .lin-item {
+  border-top: 1px solid var(--line);
+}
+.lin-outcome {
+  color: var(--red);
+  font-size: 13px;
+}
+.lin-meta {
+  font-variant-numeric: tabular-nums;
+}
