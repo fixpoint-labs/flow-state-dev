@@ -1,7 +1,7 @@
 import { errorText } from "@flow-state-dev/core/helpers";
 import { isSendKey, useDraftSend } from "@flow-state-dev/react";
 import { ChevronRightIcon } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 /** Who ⌘K's `>` writes to, and what the page does with the line. */
 export interface QuickMessageTo {
@@ -31,10 +31,18 @@ export function QuickMessage({ to, start, onBack, onClose }: {
 }) {
   // A draft of its own, apart from the one in the conversation's composer.
   const { text, setText, sending, failure, submit, canSend } = useDraftSend("workstation:quick", to.sessionId);
+  const [started, setStarted] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  // Before the next key lands: the cursor goes after what is there.
+  useLayoutEffect(() => {
+    const at = box.current;
+    at?.focus();
+    at?.setSelectionRange(at.value.length, at.value.length);
+  }, [started]);
   useEffect(() => {
-    if (start !== "") setText(start);
-    box.current?.focus();
+    // Words kept from a line that didn't go stay, with these after them, as the composer adds to a draft.
+    if (start !== "") setText(text.trim() === "" ? start : `${text.trimEnd()}\n\n${start}`);
+    setStarted(true);
   }, []);
   const send = (open: boolean) => {
     if (sending || !canSend) return;

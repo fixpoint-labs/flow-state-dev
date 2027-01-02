@@ -9,4 +9,4 @@
 - A search can name more than one thing: "writer notes" finds Writer's session Release Notes.
 - Type `>` and a message to send the lead a line from wherever you are. Enter sends it and leaves you where you were, and ⌘Enter (Ctrl+Enter) sends it and opens the conversation. If it doesn't go, the words are kept.
 
-Docs: `packages/workstation/README.md` (the keys).
+Docs: `packages/workstation/README.md` (a new line on ⌘K, its Tab filter and `>`; the app lists its keys under `?`).

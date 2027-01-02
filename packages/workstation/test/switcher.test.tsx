@@ -144,6 +144,13 @@ describe("> in ⌘K", () => {
     server.holdDoor(undefined);
     fireEvent.change(await palette(), { target: { value: ">" } });
     expect(within(screen.getByRole("dialog")).getByLabelText<HTMLTextAreaElement>("Message Lead").value).toBe("Move the launch");
+    // A line pasted over the kept one goes after it: neither is lost, and the cursor is at the end.
+    press("k", { metaKey: true });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    fireEvent.change(await palette(), { target: { value: "> Ship it" } });
+    const kept = within(screen.getByRole("dialog")).getByLabelText<HTMLTextAreaElement>("Message Lead");
+    expect(kept.value).toBe("Move the launch\n\nShip it");
+    expect(kept.selectionStart).toBe(kept.value.length);
   });
 
   it("takes a whole pasted line, and Backspace in an empty box goes back to the search", async () => {
