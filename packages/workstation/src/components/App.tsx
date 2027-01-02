@@ -16,6 +16,9 @@ import { CONVERSATION, TeammateScreen, useContentTabs } from "./TeammateScreen";
 import { WorkersList } from "./WorkersList";
 import { PageScreen } from "./PageScreen";
 import { PluginChatProvider } from "./PluginChat";
+import type { Prefill } from "./Composer";
+import { HandOverProvider, type HandOver } from "./UseInConversation";
+import type { MentionedItem } from "../lib/mentions";
 import { useRailTabs, type RailTab } from "./rail-tabs";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
 import { DEFAULT_SIDEBAR, railPins, SESSIONS_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins, type RailPin } from "../lib/rail";
@@ -342,29 +345,28 @@ export function App() {
     how.current = "push";
     setPopup(undefined);
   }, []);
-  // Words a task popup's follow-up hands the composer of the conversation that filed the task.
-  const [prefill, setPrefill] = useState<{ sessionId: string; text: string; n: number }>();
+  // What is handed to a conversation's composer: a task popup's follow-up, words; a plugin's screen, an item.
+  const [prefill, setPrefill] = useState<Prefill & { sessionId: string }>();
   // Counts every follow-up, so a composer that stayed open never mistakes a new one for the one it took.
   const followUps = useRef(0);
+  /** Opens teammate `id`'s conversation `session` with `text`, and `item`, in its box. */
+  const openWith = useCallback((id: string, session: string, text: string, item?: MentionedItem) => {
+    how.current = "push";
+    setPopup(undefined);
+    // It may have been asked for on a plugin's page: the conversation takes the page's place.
+    setScreen(undefined);
+    openAt(id, session);
+    openTab(id, CONVERSATION);
+    followUps.current += 1;
+    setPrefill({ sessionId: session, text, n: followUps.current, item });
+  }, [openAt, openTab]);
   // Who filed the open task: the teammate whose session it was filed in.
   const filer = popup?.kind === "task" ? ownerOf(popup.sessionId) : undefined;
   const followUp = useMemo<FollowUp | undefined>(() => {
     if (filer === undefined || popup?.kind !== "task") return undefined;
     const session = popup.sessionId;
-    return {
-      name: nameOf(filer),
-      start: (text) => {
-        how.current = "push";
-        setPopup(undefined);
-        // The task may have been opened over a plugin's page: its conversation takes the page's place.
-        setScreen(undefined);
-        openAt(filer, session);
-        openTab(filer, CONVERSATION);
-        followUps.current += 1;
-        setPrefill({ sessionId: session, text, n: followUps.current });
-      },
-    };
-  }, [filer, popup, nameOf, openTab, openAt]);
+    return { name: nameOf(filer), start: (text) => openWith(filer, session, text) };
+  }, [filer, popup, nameOf, openWith]);
   // Taken once: a composer that remounts (a switch away and back) doesn't add the words again.
   const consumePrefill = useCallback(() => setPrefill(undefined), []);
   // A task the address named that its conversation doesn't hold: dropped, not a step.
@@ -546,6 +548,18 @@ export function App() {
     const all = listed[w.id] ?? [];
     return all.every((s) => s.isDefault) ? [] : all.map((s) => ({ id: s.id, name: sessionName(s), worker: w, closed: s.closed }));
   });
+  // Where a plugin's item can go. A direct report has the one conversation to open.
+  const handOver: HandOver = {
+    teammates,
+    recent: teammates
+      .flatMap((w) => (listed[w.id] ?? []).filter((s) => !s.closed).map((s) => ({ at: s.updatedAt, id: s.id, name: sessionName(s), worker: w, closed: false })))
+      .sort((a, b) => b.at - a.at)
+      .slice(0, 5),
+    give: async (item, id, session) => {
+      const to = session ?? (await (listOf(teammates.find((w) => w.id === id)!) === "direct-reports" ? calls.open(id) : sessionCalls.start(id)));
+      fromPanel(openWith)(id, to, "", item);
+    },
+  };
 
   if (unreachable !== undefined) {
     return (
@@ -561,6 +575,7 @@ export function App() {
       <TaskAnchorsProvider>
         <FillLinksProvider value={links}>
         <PluginChatProvider workers={workers} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding}>
+        <HandOverProvider value={handOver}>
         {/* Clipped, not hidden: a hidden box still scrolls when something in it is brought into view, and takes the whole app with it. Relative, so what a plugin takes out of the flow is clipped here too. */}
         <div
           className="relative grid h-full grid-rows-[minmax(0,1fr)] overflow-clip"
@@ -726,6 +741,7 @@ export function App() {
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
           <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} filer={workers.find((w) => w.id === filer)} workers={workers} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
         </div>
+        </HandOverProvider>
         </PluginChatProvider>
         </FillLinksProvider>
       </TaskAnchorsProvider>

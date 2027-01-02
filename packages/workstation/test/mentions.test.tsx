@@ -6,6 +6,7 @@
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { UseInConversation } from "../plugin-ui";
 import { App } from "../src/components/App";
 import type { WorkstationPageProps } from "../src/components/fill-props";
 import { ScriptedProvider, scriptedServer } from "./scripted-server";
@@ -26,10 +27,19 @@ const NOTES: Record<string, { title: string; text: string }> = {
 const DRAWINGS: Record<string, { title: string; text: string }> = { d1: { title: "Price page", text: "A page with one big number." } };
 const find = (held: typeof NOTES) => ({ words }: { words: string }) =>
   Object.entries(held).flatMap(([id, { title }]) => (title.toLowerCase().includes(words.trim().toLowerCase()) ? [{ id, title }] : []));
-const PAGE: TestFill = { slot: "pages", key: "notebook", title: "Notebook", fields: { icon: "table" }, component: ({ item }: WorkstationPageProps) => <p>Reading {item}</p> };
+const PAGE: TestFill = { slot: "pages", key: "notebook", title: "Notebook", fields: { icon: "table" }, component: ({ item }: WorkstationPageProps) => (
+  <>
+    <p>Reading {item}</p>
+    {item === undefined ? null : <UseInConversation mention="notes" item={item} title={NOTES[item]!.title} />}
+  </>
+) };
 
 /** The app with two plugins that offer their items, on Lead's conversation. `views` stands in for some of theirs. */
 async function open(views: Record<string, unknown> = {}) {
+  const lab = await started(views);
+  return { lab, box: (await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement };
+}
+async function started(views: Record<string, unknown> = {}) {
   setUiFills([PAGE], [], {
     "workstation-mentions/offered": {
       notes: { title: "Notes", page: "notebook", find: "note-finder/find", read: "note-finder/read" },
@@ -43,7 +53,7 @@ async function open(views: Record<string, unknown> = {}) {
   });
   const lab = scriptedServer({ speed: 0.05 });
   render(<ScriptedProvider server={lab}><App /></ScriptedProvider>);
-  return { lab, box: (await screen.findByLabelText("Message Lead")) as HTMLTextAreaElement };
+  return lab;
 }
 function type(box: HTMLTextAreaElement, text: string) {
   act(() => box.focus());
@@ -105,5 +115,37 @@ describe("an @ in a teammate's message box", () => {
     await waitFor(() => expect(offered()).toEqual({ Teammates: ["Writer"] }));
     await act(async () => answer([{ id: "n3", title: "Writer's voice" }]));
     await waitFor(() => expect(offered()).toEqual({ Teammates: ["Writer"], Notes: ["Writer's voice"] }));
+  });
+});
+
+describe("Use in a conversation, on a plugin's own screen", () => {
+  /** From the note's page, press the button and pick `name`. */
+  async function use(name: RegExp) {
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Use in a conversation" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+  }
+
+  it("opens a recent conversation with the item in its box, over what was typed there", async () => {
+    window.history.replaceState(null, "", "/?page=notebook&item=n2");
+    const lab = await started();
+    const session = lab.startSession("teammates.writer", "Launch mail");
+    await use(/^Launch mail/);
+    const box = (await screen.findByLabelText("Message Writer")) as HTMLTextAreaElement;
+    expect(await form(box).findByRole("button", { name: "Open Price objections" })).toBeTruthy();
+    type(box, "Answer these");
+    await waitFor(() => expect((form(box).getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(form(box).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(lab.sends).toMatchObject([{ sessionId: session, attachments: [{ source: { page: "notebook", item: "n2", title: "Price objections" } }] }]));
+  });
+
+  it("starts a new conversation with a teammate, and sends nothing by itself", async () => {
+    window.history.replaceState(null, "", "/?page=notebook&item=n1");
+    const lab = await started();
+    await use(/^Writer/);
+    const box = (await screen.findByLabelText("Message Writer")) as HTMLTextAreaElement;
+    expect(await form(box).findByRole("button", { name: "Open Pricing" })).toBeTruthy();
+    expect(new URLSearchParams(window.location.search).get("session")).not.toBe(lab.conversationOf("teammates.writer"));
+    expect(new URLSearchParams(window.location.search).get("session")).toBeTruthy();
+    expect(lab.sends).toEqual([]);
   });
 });

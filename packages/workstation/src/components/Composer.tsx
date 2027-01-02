@@ -8,6 +8,13 @@ import { useFillLinks } from "./fill-links";
 import { useMentions, type Mentioned } from "./Mentions";
 import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader } from "@flow-state-dev/ui/components/attachments.tsx";
 
+/** Words for the box, and one of a plugin's items to attach. */
+export interface Prefill {
+  readonly text: string;
+  readonly n: number;
+  readonly item?: MentionedItem;
+}
+
 /**
  * Where you type to the open worker. Enter or Cmd+Enter (Ctrl+Enter) sends,
  * Shift+Enter is a new line.
@@ -36,7 +43,7 @@ import { AttachButton, AttachmentStrip, useAttachments, type AttachmentUploader 
  * after a blank line when something is already typed, and puts the cursor at
  * the end; nothing is sent. It calls `onPrefilled` once the words are in, so
  * the parent drops them: a box that closes and reopens (a switch away and
- * back) must not add them again.
+ * back) must not add them again. Its `item` (a plugin screen's *Use in a conversation*) is attached.
  *
  * `sessionMenu` stands in the box's button row: which of the teammate's sessions you write in.
  *
@@ -108,8 +115,8 @@ export function Composer({
   uploader?: AttachmentUploader;
   /** Resolves once the line has landed; rejects with why it didn't. */
   onSend: (text: string, attachments: FileContent[]) => Promise<void>;
-  /** Words to add to the box, once per `n`. */
-  prefill?: { text: string; n: number };
+  /** What to add to the box, once per `n`. */
+  prefill?: Prefill;
   /** Called once `prefill`'s words are in the box, for the parent to drop them. */
   onPrefilled?: () => void;
 }) {
@@ -123,11 +130,14 @@ export function Composer({
   const attach = ({ source, read }: MentionedItem) => attachments.addItem(source, read);
   const attached = attachments.files.flatMap(({ source }) => source?.title ?? []);
   const mentions = useMentions({ people, teammates, attached, attach }, box, text, setText);
+  const attachItem = useRef(attach);
+  attachItem.current = attach;
   const applied = useRef(0);
   const toEnd = useRef(false);
   useEffect(() => {
     if (prefill === undefined || prefill.n === applied.current) return;
     applied.current = prefill.n;
+    if (prefill.item !== undefined) attachItem.current(prefill.item);
     const typed = current.current.trimEnd();
     toEnd.current = prefill.text !== "";
     // With no words it only calls for the box.

@@ -21,6 +21,7 @@ import { useFillLinks } from "./fill-links";
 import { drawsLine, Line, useLineRenderers, useLinesNames } from "./lines";
 import { StepWords } from "./step-words";
 import { ConversationBody } from "./ConversationBody";
+import { UseInConversation } from "./UseInConversation";
 import { WorkingDots } from "./WorkingDots";
 
 interface Team {
@@ -30,7 +31,7 @@ interface Team {
   readonly isCoding: (id: string) => boolean;
 }
 const PageTeam = createContext<Team>({ workers: [], nameOf: (id) => id, lookOf: () => { throw new Error("No team on this page."); }, isCoding: () => false });
-const PARTS = { Chat: PluginChat, Speaker, Face, Time: SaidTime };
+const PARTS = { Chat: PluginChat, Speaker, Face, Time: SaidTime, UseInConversation };
 
 /** Hands `team` and Workstation's chat to every plugin's screen under it. */
 export function PluginChatProvider({ workers, nameOf, lookOf, isCoding, children }: Team & { children?: ReactNode }) {
