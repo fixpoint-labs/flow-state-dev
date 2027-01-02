@@ -1,0 +1,1 @@
+What was spent on models, by whom, and how the budget stands: `askSession` `budget-keeper.books`. It means this month unless you say today, last 7 days, last month or a day as YYYY-MM-DD. It changes nothing: budgets and switches are on its page.
