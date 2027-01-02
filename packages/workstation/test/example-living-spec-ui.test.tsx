@@ -2,13 +2,15 @@
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type ComponentType, useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
 import { FlowProvider } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { type Edit, type Spec, stampOf } from "../../../plugins/living-spec/ui/rules";
 import { closePlugins, loadScreen, openPlugin, type OpenedPlugin, say, scriptedModel } from "./example-plugin-host";
 
@@ -275,18 +277,25 @@ describe("living-spec screens", () => {
 
   it("starts no work from what it showed before it was closed, since a coder may have the line by now", async () => {
     const { app } = await open();
-    const Page = (await loadScreen(SLUG, "main-page.tsx")) as ComponentType<Record<string, unknown>>;
+    // Closed and opened inside one page of the app, which keeps its answers meanwhile.
+    const ui = fileURLToPath(new URL("../../../plugins/living-spec/ui", import.meta.url));
+    writeFileSync(join(project, "reopened.tsx"), `import Page from ${JSON.stringify(join(ui, "main-page.tsx"))};\nexport default ({ shown, ...links }) => (shown ? <Page {...links} /> : null);`);
+    const Page = await loadScreen<Record<string, unknown>>(SLUG, relative(ui, join(project, "reopened.tsx")));
     await seed(app);
     await edit(app, [{ do: "reword", id: "a", text: "Holds 50,000 rows.", from: "Holds 10,000 rows." }]);
     let hold: Promise<void> | undefined;
     const fetcher: typeof app.fetcher = async (input, init) => {
-      if (String(input instanceof Request ? input.url : input).includes("/inbox")) await hold;
-      return app.fetcher(input, init);
+      if (!String(input instanceof Request ? input.url : input).includes("/inbox")) return app.fetcher(input, init);
+      await hold;
+      const got = await app.fetcher(input, init);
+      const body = (await got.json()) as { output?: { tasks?: object[] } };
+      // Another task of the team's: an old answer with none in it isn't shown at all.
+      body.output?.tasks?.push({ id: "other", status: "done" });
+      return Response.json(body, { status: got.status });
     };
-    // One page of the app, which keeps its answers while the plugin's screen is closed.
     const at = (shown: boolean) => (
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        {shown ? <Page openTeammate={() => {}} openTask={() => {}} openPage={() => {}} /> : null}
+        <Page shown={shown} openTeammate={() => {}} openTask={() => {}} openPage={() => {}} />
       </FlowProvider>
     );
     const start = () => screen.getByRole<HTMLButtonElement>("button", { name: "Start 2 tasks" });
@@ -296,8 +305,8 @@ describe("living-spec screens", () => {
     let release = () => {};
     hold = new Promise((done) => (release = done));
     view.rerender(at(true));
-    // At once, and with nothing to press until the tasks were read again. Who can code is read anew, so that button comes second.
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Have Spec Checker check 2 lines" }).disabled).toBe(true);
+    // At once, and with nothing to press until the tasks were read again. Which of the two it is hangs on whether the team was read.
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: /^(Start 2 tasks|Have Spec Checker check 2 lines)$/ }).disabled).toBe(true);
     await screen.findByRole("button", { name: "Start 2 tasks" }, later);
     expect(start().disabled).toBe(true);
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Only check" }).disabled).toBe(true);
@@ -340,15 +349,38 @@ describe("living-spec screens", () => {
     expect(asked()).toHaveLength(1);
   }, 40_000);
 
-  it("shows Spec Checker's answer, with a link to the conversation", async () => {
+  it("keeps one conversation with Spec Checker beside the spec: what was said before, what the page asks and what the user says", async () => {
+    const { app, show } = await open({ model: scriptedModel([say("It says 7 no longer."), say("One proven."), say("In limits.ts.")]).resolver });
+    await edit(app, [{ do: "start", title: "Exports", lines: [{ id: "a", text: "Holds rows." }] }]);
+    // In the conversation Spec Checker had while it was on the team list, which no list opens any more.
+    const workforce = createWorkforceClient(app.client());
+    const { id, flowKind } = await workforce.ensureWorkerSession({ worker: "living-spec.checker" });
+    const { requestId } = await workforce.send(id, "Why was line 1 broken?");
+    await app.client().flow(flowKind).request(requestId).result();
+    show();
+    const beside = within(await screen.findByRole("complementary", { name: "Conversation" }));
+    expect(await beside.findByText("Why was line 1 broken?", {}, later)).toBeTruthy();
+    expect(beside.getByText("It says 7 no longer.")).toBeTruthy();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Have Spec Checker check it" }, later));
+    expect(await beside.findByText("One proven.", {}, { timeout: 10_000 })).toBeTruthy();
+    const box = beside.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "Where is that?" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await beside.findByText("In limits.ts.", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(((await app.client().view(viewRef("workforce-roster", "workerSessions"), { worker: "living-spec.checker" } as never)).value as unknown[]).length).toBe(1);
+  }, 40_000);
+
+  it("gives Spec Checker's answer on the page while the conversation is closed, with the way to it", async () => {
     const { app, show } = await open({ model: scriptedModel([say("One proven.")]).resolver });
     await edit(app, [{ do: "start", title: "Exports", lines: [{ id: "a", text: "Holds rows." }] }]);
-    const opened: string[] = [];
-    show(app.fetcher, { openTeammate: (id: string) => opened.push(id) });
-    fireEvent.click(await screen.findByRole("button", { name: "Have Spec Checker check it" }, later));
-    expect(await screen.findByText("One proven.", {}, { timeout: 10_000 })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
-    expect(opened).toEqual(["living-spec.checker"]);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Hide Spec Checker" }, later));
+    fireEvent.click(screen.getByRole("button", { name: "Have Spec Checker check it" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Show conversation" }, { timeout: 10_000 }));
+    expect(screen.getByRole("button", { name: "Hide Spec Checker" })).toBeTruthy();
+    // Once: the conversation has it now.
+    await waitFor(() => expect(document.querySelector(".ls-said")).toBeNull());
   }, 30_000);
 
   it("keeps the open line in the address on its page, and shows it beside the list", async () => {

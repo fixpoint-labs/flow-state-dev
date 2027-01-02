@@ -1,7 +1,8 @@
 /** Putting teammates to work on lines: real tasks for a coder, and checks by Spec Checker. */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, messageTeammate, useLive, useTeam } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
+import type { FileContent } from "@flow-state-dev/core/items";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Held } from "./api";
 import { type Edit, freshId, jobOf, type Line, numbers, type Offer, stands } from "./rules";
@@ -53,6 +54,10 @@ export interface Work {
   readonly start: (offers: readonly Offer[]) => void;
   readonly check: (lines: readonly Line[]) => void;
   readonly draft: () => void;
+  /** The conversation with Spec Checker. None until something was said there. */
+  readonly session: string | undefined;
+  /** Say `text` there, as the user typed it. */
+  readonly say: (text: string, files: readonly FileContent[]) => Promise<Response>;
 }
 
 export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string[]) => Promise<void> }): Work {
@@ -65,6 +70,26 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
   const [starting, setStarting] = useState(false);
   const [answer, setAnswer] = useState<Work["answer"]>();
   const number = numbers(held.spec);
+  const workforce = useMemo(() => createWorkforceClient(client), [client]);
+  const [session, setSession] = useState<string>();
+  const begun = (conversations?.length ?? 0) > 0;
+  // Looked up, not made: opening the page alone starts no conversation.
+  useEffect(() => {
+    if (!begun || session !== undefined) return;
+    let live = true;
+    workforce.findWorkerSession({ worker: CHECKER }).then((found) => live && found !== undefined && setSession((now) => now ?? found.id), () => {});
+    return () => {
+      live = false;
+    };
+  }, [workforce, begun, session]);
+  const say = useCallback<Work["say"]>(
+    async (text, files) => {
+      const to = session ?? (await workforce.ensureWorkerSession({ worker: CHECKER })).id;
+      setSession(to);
+      return workforce.send(to, text, { stream: true, attachments: files });
+    },
+    [workforce, session],
+  );
 
   const tell = async (message: string, about: readonly string[]) => {
     setSending(true);
@@ -72,7 +97,8 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
     setChecking(new Set(about));
     let got = false;
     try {
-      const { flow, requestId } = await messageTeammate(client, CHECKER, message);
+      const { flow, requestId, sessionId } = await messageTeammate(client, CHECKER, message, { sessionId: session });
+      setSession(sessionId);
       got = true;
       const done = await client.flow(flow).request(requestId).result({ pollMs: 500 });
       if (done.status !== "completed") setAnswer({ failed: `Spec Checker couldn’t finish. ${done.error?.message ?? "Its conversation says why."}` });
@@ -112,6 +138,7 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
       if (due.length > 0) check(due);
     })();
   });
+  const dismiss = useCallback(() => setAnswer(undefined), []);
   // What was said about a spec that was cleared isn't about the next one.
   const titled = held.spec.title !== "";
   const was = useRef(titled);
@@ -122,7 +149,7 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
 
   /** File one task for a coder. It carries lines the user has in view, and nothing else a model wrote or a file says: only where to look. */
   const file = async (line: Line, to: Coder & { ready: true }): Promise<string> => {
-    const { flowKind, id: sessionId } = await createWorkforceClient(client).ensureWorkerSession({ worker: LEAD });
+    const { flowKind, id: sessionId } = await workforce.ensureWorkerSession({ worker: LEAD });
     const run = async (action: string, input: Record<string, unknown>) => {
       const done = await (await client.flow(flowKind).send(action, input, { sessionId })).result({ pollMs: 200 });
       if (done.status !== "completed") throw new Error(done.error?.message ?? "The task wasn’t taken.");
@@ -180,7 +207,9 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
     checking,
     starting,
     answer,
-    dismiss: () => setAnswer(undefined),
+    dismiss,
+    session,
+    say,
     start: (offers) => void start(offers),
     check,
     draft: () => {

@@ -1,0 +1,1 @@
+When the user asks whether the project keeps a promise, or what a change broke, file a task on `living-spec.checker`. It knows the user’s living spec: what must hold, and the file that proves it. It can check lines again, not change them.

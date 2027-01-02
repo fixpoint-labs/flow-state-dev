@@ -1,12 +1,13 @@
 /** The Living Spec, how to begin and a sample, then the spec and the work it needs. */
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Loading, Problem, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { Button, Loading, Problem, Screen, Split, type SplitState, SplitToggle, useSplit, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useKept, useSampleSpec, useStoredSpec } from "./api";
+import { CheckerChat } from "./chat";
 import { Details } from "./details";
 import { Document, Editor, removeLine } from "./document";
 import { headingText, isHeading, type Line, linesIn, LONGEST, MOST, numbers, type Offer, offers, type State, tally } from "./rules";
 import { SAMPLE, TRY } from "./sample";
-import { CHECKER, useWork, type Work, withIds } from "./work";
+import { useWork, type Work, withIds } from "./work";
 import { asMarkdown, counts, lines, linesNamed } from "./words";
 import "./living-spec.css";
 
@@ -18,15 +19,49 @@ export interface Opened {
 type Links = Pick<WorkstationLinks, "openTeammate" | "openTask">;
 /** `aside`: there is room for a column beside the list. */
 type Room = { readonly aside?: boolean };
+/** The conversation beside the spec, and whether it is on screen now. */
+interface Talk {
+  readonly split: SplitState;
+  readonly shown: boolean;
+}
 
-export function SpecScreen({ aside = false, opened, openTeammate, openTask }: Links & Room & { opened: Opened }) {
+/** From here on the list keeps readable lines with a column beside it, and {@link Split} shows both its sides. */
+const WIDE = 900;
+/** Whether the element that gets `ref` is that wide. */
+function useWide() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const node = ref.current;
+    if (node === null || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => setWide(node.clientWidth >= WIDE));
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, []);
+  return { ref, wide };
+}
+
+export function SpecScreen({ opened, openTeammate, openTask }: Links & { opened: Opened }) {
   const held = useStoredSpec();
   const work = useWork(held);
+  const split = useSplit("living-spec");
+  const whole = useWide();
+  const main = useWide();
+  const talk = { split, shown: whole.wide ? split.open : split.over };
+  // Read in the conversation, so it isn't said again once that is closed.
+  const { answer, dismiss } = work;
+  useEffect(() => {
+    if (talk.shown && answer?.said !== undefined) dismiss();
+  }, [talk.shown, answer, dismiss]);
   return (
-    <>
+    <Screen accent="mint" className="ls-root" ref={whole.ref}>
+      <Split split={split} label="Conversation" title={<strong>Spec Checker</strong>} back="Spec" side={<CheckerChat work={work} />}>
+        <div className="ls-main" data-wide={main.wide || undefined} ref={main.ref}>
       {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Workstation isn’t answering." : "The spec didn’t load."}</Problem>}
-      {!held.loaded ? held.failed === undefined ? <Loading label="Loading the spec" /> : null : held.spec.title === "" ? <Start held={held} work={work} openTeammate={openTeammate} /> : <Own held={held} work={work} aside={aside} opened={opened} openTeammate={openTeammate} openTask={openTask} />}
-    </>
+      {!held.loaded ? held.failed === undefined ? <Loading label="Loading the spec" /> : null : held.spec.title === "" ? <Start held={held} work={work} talk={talk} /> : <Own held={held} work={work} talk={talk} aside={main.wide} opened={opened} openTeammate={openTeammate} openTask={openTask} />}
+        </div>
+      </Split>
+    </Screen>
   );
 }
 
@@ -34,7 +69,7 @@ const NOBODY: ReadonlySet<string> = new Set();
 const needsWork = (state: State) => state !== "proven" && state !== "yours";
 
 /** Before there is a spec: how to begin one, and a sample of what it becomes. */
-function Start({ held, work, openTeammate }: { held: Held; work: Work } & Pick<Links, "openTeammate">) {
+function Start({ held, work, talk }: { held: Held; work: Work; talk: Talk }) {
   const sample = useSampleSpec(SAMPLE);
   const [hidden, setHidden] = useKept("living-spec.sample", "shown");
   const shown = hidden === "shown";
@@ -45,7 +80,10 @@ function Start({ held, work, openTeammate }: { held: Held; work: Work } & Pick<L
   if (work.drafting) return <Drafting />;
   return (
     <div className="ls-start">
-      <p className="ls-intro">List what your project must do. Each requirement is checked against the project’s files, and you see when a later change breaks one.</p>
+      <div className="ls-intro">
+        <p>List what your project must do. Each requirement is checked against the project’s files, and you see when a later change breaks one.</p>
+        <SplitToggle split={talk.split}>Spec Checker</SplitToggle>
+      </div>
       <div ref={own}>
         <Write held={held} work={work}>
           {shown ? null : (
@@ -55,7 +93,7 @@ function Start({ held, work, openTeammate }: { held: Held; work: Work } & Pick<L
           )}
         </Write>
       </div>
-      <Answer work={work} openTeammate={openTeammate} />
+      <Answer work={work} talk={talk} />
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
       {shown ? (
         <section className="ls-case ls-example" aria-label="Sample spec">
@@ -152,7 +190,7 @@ function Write({ held, work, children }: { held: Held; work: Work; children: Rea
   );
 }
 
-function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held; work: Work; opened: Opened } & Room & Links) {
+function Own({ held, work, talk, aside, opened, openTeammate, openTask }: { held: Held; work: Work; talk: Talk; opened: Opened } & Room & Links) {
   const page = useRef<HTMLDivElement>(null);
   const [filtered, setFiltered] = useState(false);
   const waiting = [...held.verdicts.values()].filter((one) => needsWork(one.state)).length;
@@ -178,7 +216,7 @@ function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held
   }, []);
   return (
     <div className="ls-case" ref={page}>
-      <Top held={held} own>
+      <Top held={held} talk={talk}>
         {!some ? null : (
           <span className="ls-filter" role="group" aria-label="Show">
             <button type="button" aria-pressed={!filtered} onClick={() => setFiltered(false)}>
@@ -194,7 +232,7 @@ function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held
       <div className="ls-columns">
         <Document held={held} only={some && filtered ? needsWork : undefined} checking={work.checking} onCheck={onCheck} startOf={startOf} opened={opened} aside={aside} openTask={openTask} openTeammate={openTeammate} />
         <div className="ls-aside">
-          <Answer work={work} openTeammate={openTeammate} />
+          <Answer work={work} talk={talk} />
           <ToDo held={held} work={work} />
           {line === undefined || verdict === undefined ? null : (
             <section ref={pane} className="ls-pane" aria-label={`Line ${numbers(held.spec).get(line.id)}`}>
@@ -229,7 +267,8 @@ function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held
 }
 
 /** The title and how the spec stands. */
-function Top({ held, own = false, children }: { held: Held; own?: boolean; children?: ReactNode }) {
+function Top({ held, talk, children }: { held: Held; /** The sample has none. */ talk?: Talk; children?: ReactNode }) {
+  const own = talk !== undefined;
   const { spec, verdicts, edit } = held;
   const [naming, setNaming] = useState(false);
   const sum = tally(verdicts);
@@ -271,13 +310,13 @@ function Top({ held, own = false, children }: { held: Held; own?: boolean; child
       <div className="ls-sum">
         <span>{counts(sum)}</span>
         {children}
-        {own ? <Menu held={held} /> : null}
+        {talk === undefined ? null : <Menu held={held} talk={talk} />}
       </div>
     </header>
   );
 }
 
-function Menu({ held }: { held: Held }) {
+function Menu({ held, talk }: { held: Held; talk: Talk }) {
   const [sure, setSure] = useState(false);
   const [copied, setCopied] = useState<string>();
   const copy = async () => {
@@ -303,6 +342,7 @@ function Menu({ held }: { held: Held }) {
       <Button look="quiet" onClick={() => setSure(true)}>
         New spec
       </Button>
+      <SplitToggle split={talk.split}>Spec Checker</SplitToggle>
     </span>
   );
 }
@@ -405,7 +445,7 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
       )}
       {work.busy ? (
         <p className="ls-busy" role="status">
-          Spec Checker is checking{work.checking.size === 0 ? "" : ` ${lines(work.checking.size)}`}.
+          Spec Checker is {work.checking.size === 0 ? "working" : `checking ${lines(work.checking.size)}`}.
         </p>
       ) : null}
       {children}
@@ -420,8 +460,9 @@ function taskWords(offer: Offer, number: ReadonlyMap<string, number>, shown: rea
   return offer.was ? `Check that ${line} still holds.` : `Look for proof of ${line}: “${offer.line.text}”`;
 }
 
-function Answer({ work: { answer, dismiss }, openTeammate }: { work: Work } & Pick<Links, "openTeammate">) {
-  if (answer === undefined) return null;
+/** What Spec Checker said, while the conversation isn’t on screen, or what went wrong. */
+function Answer({ work: { answer, dismiss }, talk }: { work: Work; talk: Talk }) {
+  if (answer === undefined || (talk.shown && answer.failed === undefined)) return null;
   return (
     <div className="ls-said" role={answer.failed === undefined ? "status" : "alert"} data-failed={answer.failed !== undefined || undefined}>
       <p>
@@ -432,9 +473,11 @@ function Answer({ work: { answer, dismiss }, openTeammate }: { work: Work } & Pi
         )}
       </p>
       <span className="ls-acts">
-        <Button look="quiet" onClick={() => openTeammate(CHECKER)}>
-          Open conversation
-        </Button>
+        {talk.shown ? null : (
+          <Button look="quiet" onClick={talk.split.showSide}>
+            Show conversation
+          </Button>
+        )}
         <Button
           look="quiet"
           onClick={() => {

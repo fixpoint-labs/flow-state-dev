@@ -2,7 +2,7 @@
 
 A list of what your project must do, where each requirement is checked against the project's files. You see which ones are proven, by what text in which file, and which one a later change broke.
 
-![A requirements list after one edit: two lines lost their proof, and the work to prove them again is ready to start](screenshot.png)
+![A requirements list with one broken line opened, and beside it the conversation where Spec Checker says why it is broken](screenshot.png)
 
 ## When it helps
 
@@ -20,7 +20,9 @@ A list of what your project must do, where each requirement is checked against t
 
 ## Where it opens
 
-Living Spec has a tab on the left rail and fills the main area. The line you open is shown beside the list and kept in the address, so a reload or a link comes back to it. The tab counts the broken lines.
+Living Spec has a tab on the left rail and fills the main area. Your conversation with Spec Checker is to the right of the spec, and the button at the top right hides it. On a narrow screen that button switches between the two. The tab counts the broken lines.
+
+The line you open is kept in the address, so a reload or a link comes back to it. Its details unfold in the list, or stand beside it where there is room.
 
 ## How it works
 
@@ -38,7 +40,7 @@ There is one spec, with up to 30 lines. Tasks for a coder need coding to be on i
 
 ## Teammate
 
-The plugin adds a team, **Living Spec**, with one teammate: Spec Checker (`living-spec.checker`).
+The plugin adds one teammate: Spec Checker (`living-spec.checker`). It isn't on your team list, because you talk with it beside the spec. There is one conversation, and what the page's buttons ask is said there too. Chief of Staff is told to ask it when you want to know whether the project keeps a promise. To change how it works, open **Plugins**, **Living Spec** and press **Edit** next to it.
 
 ## Remove it
 

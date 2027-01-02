@@ -436,6 +436,16 @@ describe("living-spec plugin", () => {
     expect(tasks).toEqual([]);
   });
 
+  it("keeps Spec Checker off the team list, and tells the lead when to give it a task, which it then does", async () => {
+    const { resolver, calls } = scriptedModel([callTool("createTask", { title: "Is the limit kept?", goal: "Does the project hold 10,000 rows?", assignee: CHECKER }), say("It looks."), say("It looks."), say("It looks.")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const team = (await app.client().view(viewRef("workforce-roster", "roster"), {} as never)).value as { id: string; userSession?: string }[];
+    expect(team.find((one) => one.id === CHECKER)!.userSession).toBe("none");
+    await turn(app, "teammates.chief-of-staff", "Do we still hold 10,000 rows?");
+    expect(JSON.stringify(calls[0])).toContain("file a task on `living-spec.checker`");
+    await vi.waitFor(() => expect(calls.some((call) => call.tools.includes("readLivingSpec") && call.prompt.includes("Does the project hold 10,000 rows?"))).toBe(true), { timeout: 15_000 });
+  }, 30_000);
+
   it("refuses to store more than a line's words with a task", async () => {
     const app = await openPlugin(SLUG);
     await edit(app, [START]);

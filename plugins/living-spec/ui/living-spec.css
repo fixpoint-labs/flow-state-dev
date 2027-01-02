@@ -27,8 +27,14 @@
   gap: var(--s4);
 }
 .ls-intro {
-  max-width: 60ch;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
   color: var(--ink2);
+}
+.ls-intro > p {
+  max-width: 60ch;
 }
 .ls-example {
   margin-top: var(--s2);
@@ -520,8 +526,20 @@
 }
 /* On a page: the list, and a column for the open line and the work to do. */
 .ls-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
   container: ls-main / inline-size;
-  padding: var(--s5);
+}
+/* The rows use the whole width while the conversation is closed. */
+.ls-root .ls-main {
+  max-width: none;
+}
+.ls-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  max-width: 34ch;
 }
 .ls-columns,
 .ls-aside {
@@ -686,9 +704,6 @@
   .ls-by,
   .ls-head {
     display: none;
-  }
-  .ls-main {
-    padding: var(--s4);
   }
   .ls-lines {
     border-top: 1px solid var(--line3);
