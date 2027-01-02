@@ -12,10 +12,10 @@ import { WorkList } from "./work";
 import "./knowledge-hub.css";
 
 export default function MainPage({ item = "inbox", openPage, openTask }: WorkstationPageProps) {
-  const { value: hub, failed, refresh } = useHub();
+  const { value: hub, failed, answered, refresh } = useHub();
   const { act, busy, said, tell } = useActs(refresh);
   useKnowTeam(hub?.team);
-  const page = useMemo(() => (hub === undefined ? null : { hub, act, busy, go: (to: string) => openPage(PAGE, to), tell: (words: string) => tell(words === "" ? undefined : { words, failed: true }) }), [hub, act, busy, openPage, tell]);
+  const page = useMemo(() => (hub === undefined ? null : { hub, answered, act, busy, go: (to: string) => openPage(PAGE, to), tell: (words: string) => tell(words === "" ? undefined : { words, failed: true }) }), [hub, answered, act, busy, openPage, tell]);
   // What went wrong in one place says nothing about the next.
   useEffect(() => tell(undefined), [item, tell]);
   return (
@@ -71,8 +71,9 @@ function Notes() {
 }
 
 function Home({ refresh }: { refresh: () => void }) {
-  const { hub, act, busy } = useHubPage();
-  const empty = hub.waits + hub.aside.length + hub.notes.length + hub.desk.work.length === 0;
+  const { hub, answered, act, busy } = useHubPage();
+  // What was read before the page opened may be from before the first thing was kept.
+  const empty = answered && hub.waits + hub.aside.length + hub.notes.length + hub.desk.work.length === 0;
   return (
     <>
       <Inbox refresh={refresh} />

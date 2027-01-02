@@ -36,6 +36,8 @@ export const useKept = () => useLive<{ replies: Record<string, readonly string[]
 /** What every part of the page shares. */
 export interface HubContext {
   readonly hub: Hub;
+  /** Whether `hub` was read since the page opened. Until then it is the last one shown. */
+  readonly answered: boolean;
   /** Run an action. A refusal or a failure shows on the page; answers whether it held. */
   readonly act: (action: string, input?: Record<string, unknown>) => Promise<boolean>;
   readonly busy: boolean;

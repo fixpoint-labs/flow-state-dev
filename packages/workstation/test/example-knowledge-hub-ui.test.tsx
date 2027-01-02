@@ -55,6 +55,30 @@ describe("knowledge-hub screens", () => {
     expect((main().getByRole("textbox", { name: "Something to keep" }) as HTMLTextAreaElement).value).toBe(" and more");
   });
 
+  it("doesn't call itself empty from an old answer when the page is opened again", async () => {
+    const app = await openPlugin(SLUG);
+    const Page = await loadScreen<Links>(SLUG, "main-page.tsx");
+    let hold: Promise<void> | undefined;
+    const fetcher: typeof app.fetcher = async (...asked) => (await hold, app.fetcher(...asked));
+    const at = (open: boolean) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        <main>{open ? <Page openPage={() => {}} openTask={() => {}} /> : null}</main>
+      </FlowProvider>
+    );
+    const { rerender } = render(at(true));
+    expect(await main().findByText("What your team should know, in one place")).toBeTruthy();
+    rerender(at(false));
+    await keep(app, "Said while the page was closed.");
+    let go = () => {};
+    hold = new Promise((resolve) => (go = resolve));
+    rerender(at(true));
+    // The sample would be loaded beside what is there, and its button is gone a moment later.
+    expect(main().queryByRole("button", { name: "Show me a sample" })).toBeNull();
+    go();
+    expect(await main().findByText("Said while the page was closed.")).toBeTruthy();
+    expect(main().queryByRole("button", { name: "Show me a sample" })).toBeNull();
+  });
+
   it("files the inbox and leads to the note, with the words it came from", async () => {
     const { resolver } = librarianModel([{ has: "price", note: "Pricing", work: "Tell the studios" }]);
     const app = await openPlugin(SLUG, { model: resolver });
