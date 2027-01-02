@@ -5,6 +5,10 @@
   min-height: 100%;
   container: ms-page / inline-size;
 }
+.ms-page:has(.wsp-split) {
+  height: 100%;
+  min-height: 0;
+}
 .ms-page > .ms-root {
   width: 100%;
   max-width: 1040px;
@@ -537,271 +541,18 @@ button.ms-take {
   gap: var(--s3);
   padding: var(--s1) var(--s1) var(--s4);
 }
-@container ms-work (min-width: 760px) {
+@container wsp-split-main (min-width: 760px) {
   .ms-two {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
 
-/* One song, and beside it the conversation with Producer. Each fills the height and scrolls by itself. */
-.ms-page:has(.ms-wide) {
-  height: 100%;
-  min-height: 0;
-}
-.ms-page > .ms-root:has(> .ms-wide) {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  max-width: none;
-  min-height: 0;
-  padding: 0;
-}
-.ms-wide {
-  display: grid;
-  flex: 1;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  min-height: 0;
-}
-.ms-wide > * {
-  grid-area: 1 / 1;
-  min-width: 0;
-  min-height: 0;
-}
-.ms-work {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s4);
-  padding: 20px clamp(16px, 3cqi, 24px) 40px;
-  overflow-y: auto;
-  container: ms-work / inline-size;
-}
-.ms-work > * {
-  width: 100%;
-  max-width: 1040px;
-  margin-inline: auto;
-}
-.ms-beside {
-  display: flex;
-  flex-direction: column;
-  background: var(--card);
-}
-.ms-beside > header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--s2);
-  height: 44px;
-  padding: 0 var(--s3);
-  border-bottom: 1px solid var(--line);
-}
-
-/* Only one of the two fits: the work, until the other is asked for. */
-.ms-wide:not([data-over]) > .ms-beside,
-.ms-wide[data-over] > .ms-work {
-  visibility: hidden;
-}
-.wsp-btn.ms-if-wide {
-  display: none;
-  width: 32px;
-  padding: 0;
-}
-@container ms-page (min-width: 900px) {
-  .ms-wide[data-side="open"] {
-    grid-template-columns: minmax(0, 1fr) clamp(340px, 34%, 460px);
-  }
-  .ms-wide[data-side="open"] > .ms-beside {
-    grid-column: 2;
-    border-left: 1px solid var(--line);
-  }
-  .ms-wide[data-side] > .ms-work,
-  .ms-wide[data-side="open"] > .ms-beside {
-    visibility: visible;
-  }
-  .ms-wide[data-side="closed"] > .ms-beside {
-    display: none;
-  }
-  .wsp-btn.ms-if-wide {
-    display: inline-flex;
-  }
-  .wsp-btn.ms-if-narrow {
-    display: none;
-  }
-}
-
-/* The conversation */
-.ms-chat {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-}
-.ms-lines {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--s3);
-  min-height: 0;
-  padding: var(--s4);
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-}
-.ms-lines > * {
-  flex: none;
-}
-.ms-lines:focus-visible {
-  outline-offset: -3px;
-}
-.ms-entry {
-  display: flex;
-  flex-direction: column;
-}
-/* An answer's words are as tall as they are. Told to fill the line, they push the button for touch out of it, over what comes next. */
-.ms-lines [data-entry="assistant"] > :first-child {
-  height: auto;
-}
-/* The page takes the space off every paragraph; an answer's come back. */
-.ms-lines [data-entry="assistant"] p + p {
-  margin-top: 0.8em;
-}
-.ms-lines > .ms-did {
-  color: var(--ink3);
-  font-size: 13px;
-}
-.ms-doing {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--ink3);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.ms-dots {
-  display: inline-flex;
-  gap: 3px;
-}
-.ms-dots i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--blue);
-  animation: ms-breathe 0.6s ease-in-out infinite alternate;
-}
-.ms-dots i:nth-child(2) {
-  animation-delay: 0.2s;
-}
-.ms-dots i:nth-child(3) {
-  animation-delay: 0.4s;
-}
-/* What Producer asks: drawn by the framework, which leaves its look to the page. */
-.ms-ask {
-  padding: var(--s3);
-  border: 1px solid var(--line3);
-  border-radius: var(--radius-md);
-  font-size: 14px;
-}
-.ms-ask :is(textarea, input:not([type="checkbox"], [type="radio"]), select) {
-  padding: 8px 10px;
-  border: 1px solid var(--line2);
-  border-radius: var(--radius-md);
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
-}
-.ms-ask button {
-  min-height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--line2);
-  border-radius: var(--radius-md);
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-}
-.ms-ask button:hover {
-  background: var(--wash);
-}
 .ms-empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--s2);
-  margin: auto;
-  padding: var(--s5) var(--s4);
-  text-align: center;
-  text-wrap: balance;
+  gap: var(--s3);
 }
-.ms-empty strong {
-  font-weight: 600;
-}
-.ms-empty p {
-  max-width: 34ch;
-  color: var(--ink2);
-}
-.ms-write {
-  position: relative;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--s2);
-  padding: 0 var(--s3) var(--s3);
-}
-/* Over the conversation, so its coming and going moves nothing. */
-.ms-write > .ms-latest {
-  position: absolute;
-  bottom: calc(100% + var(--s2));
-  align-self: center;
-}
-.ms-write .ms-box .wsp-btn {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  min-height: 0;
-  padding: 0;
-  border-radius: 9px;
-}
-.ms-box {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--s2);
-  padding: 9px;
-  border: 1px solid var(--line2);
-  border-radius: 14px;
-  background: var(--card);
-  transition: border-color var(--quick);
-}
-.ms-box:focus-within {
-  border-color: var(--line3);
-}
-.ms-box textarea.wsp-field {
-  flex: 1 1 200px;
-  width: auto;
-  min-width: 0;
-  min-height: 36px;
-  max-height: 220px;
-  padding: 6px;
-  border: 0;
-  outline: none;
-  background: none;
-  font-size: 14px;
-  line-height: 22px;
-  resize: none;
-  field-sizing: content;
-}
-.ms-box svg {
-  display: block;
-  width: 16px;
-  height: 16px;
-  margin: auto;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* The list beside the page */
 .ms-side {
   display: flex;
   flex-direction: column;
@@ -852,9 +603,16 @@ button.ms-take {
   font-weight: 400;
 }
 
+/* The sample has no conversation beside it. */
 .ms-alone {
-  padding: 0;
-  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+@container ms-page (min-width: 800px) {
+  .ms-alone .ms-two {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
 }
 @media (pointer: coarse) {
   .ms-section-head,

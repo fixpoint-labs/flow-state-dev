@@ -1,8 +1,9 @@
 /** Music Studio's data as its screens read and change it, its sound files, and the message to Producer. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { FileContent } from "@flow-state-dev/core/items";
 import { type Client, ClientHttpError, viewRef } from "@flow-state-dev/client";
-import { useClient, useView } from "@flow-state-dev/react";
-import { createWorkforceClient, sessionTurnsViewRef, type WorkforceClient } from "@flow-state-dev/workforce/browser";
+import { useClient } from "@flow-state-dev/react";
+import { createWorkforceClient, type WorkforceClient } from "@flow-state-dev/workforce/browser";
 import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { apply, type Change, type Line, type ModelId, type Plan, Refused, type Song, STALE } from "./rules";
 import type { Sung } from "./sung";
@@ -64,17 +65,14 @@ export interface Held {
   readonly stop: (take: string) => void;
   readonly change: (change: Extract<Change, { do: "heard" | "best" | "drop" }>) => void;
   /** Send Producer a message in the song's conversation. Throws what went wrong. Answers the reply as it comes. */
-  readonly say: (text: string) => Promise<Response>;
+  readonly say: (text: string, files?: readonly FileContent[]) => Promise<Response>;
 }
 
 /** Workstation's own way to its teammates: it opens a closed conversation again, and stops what was sent before the press. */
-export function useWorkforce(): WorkforceClient {
+function useWorkforce(): WorkforceClient {
   const client = useClient();
   return useMemo(() => createWorkforceClient(client), [client]);
 }
-const turnsView = sessionTurnsViewRef();
-/** The turns of a conversation, oldest first. Read every other second where the server can't push them. */
-export const useTurns = (session: string | null) => useView(turnsView, { sessionId: session ?? "" }, { client: useClient(), pollIntervalMs: 2_000, enabled: session !== null }).value;
 
 /** One song, live, and what can be done to it. */
 export function useSong(id: string): { readonly held: Held | undefined; readonly gone: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
@@ -162,8 +160,8 @@ export function useSong(id: string): { readonly held: Held | undefined; readonly
         }),
       );
     },
-    say: async (text) => {
-      const send = (session: string) => workforce.send(session, text, { stream: true });
+    say: async (text, attachments = []) => {
+      const send = (session: string) => workforce.send(session, text, { stream: true, attachments });
       const open = async () => {
         setOpening(true);
         const session = await openChat(client, studio, one, take).finally(() => setOpening(false));

@@ -1,6 +1,6 @@
 /** One song: its player, its takes, its plan, and beside them the conversation with Producer. */
 import { type ReactNode, useCallback, useRef, useState } from "react";
-import { Announce, Button, Loading, Problem, SampleNote, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { Announce, Button, Loading, Problem, SampleNote, Split, SplitToggle, errorText, useSplit, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useSong, useStudio } from "./api";
 import { Chat } from "./chat";
 import { PlanEditor } from "./plan";
@@ -8,19 +8,10 @@ import { Player } from "./player";
 import { BLANK, MOST, nameOf } from "./rules";
 import { Maker, Takes } from "./takes";
 
-const SIDE = "music-studio.side";
-const SideIcon = () => (
-  <svg viewBox="0 0 16 16" width="16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-    <rect x="1.7" y="2.7" width="12.6" height="10.6" rx="2" />
-    <path d="M10 2.7v10.6" />
-  </svg>
-);
-
 export function SongScreen({ id, openPage }: { id: string } & Pick<WorkstationLinks, "openPage">) {
   const { held, gone, failed, refresh } = useSong(id);
-  const [side, setSide] = useState(() => localStorage.getItem(SIDE) !== "closed");
-  // Where only one of the two fits, whether that is the conversation. A song without a plan begins there.
-  const [over, setOver] = useState<boolean>();
+  // A song without a plan begins at the conversation.
+  const split = useSplit("music-studio", { startOver: held?.one.plan === null });
   const [called, setCalled] = useState(0);
   const [busy, setBusy] = useState(false);
   const onBusy = useCallback((now: boolean) => setBusy(now), []);
@@ -35,22 +26,7 @@ export function SongScreen({ id, openPage }: { id: string } & Pick<WorkstationLi
     ) : (
       <Problem onRetry={refresh}>This song didn't load.</Problem>
     );
-  const show = (to: boolean) => {
-    setSide(to);
-    if (to) localStorage.removeItem(SIDE);
-    else localStorage.setItem(SIDE, "closed");
-  };
-  const says = side ? "Hide the conversation" : "Show the conversation";
-  const toggle = held.one.sample ? null : (
-    <>
-      <Button className="ms-if-wide" aria-pressed={side} aria-label={says} title={says} onClick={() => show(!side)}>
-        <SideIcon />
-      </Button>
-      <Button className="ms-if-narrow" onClick={() => setOver(true)}>
-        Producer
-      </Button>
-    </>
-  );
+  const toggle = held.one.sample ? null : <SplitToggle split={split}>Producer</SplitToggle>;
   const work = (
     <>
       {failed === undefined ? null : <Problem onRetry={refresh}>This may be out of date.</Problem>}
@@ -60,27 +36,17 @@ export function SongScreen({ id, openPage }: { id: string } & Pick<WorkstationLi
         toggle={toggle}
         openPage={openPage}
         onTalk={() => {
-          show(true);
-          setOver(true);
+          split.showSide();
           setCalled((now) => now + 1);
         }}
       />
     </>
   );
-  if (held.one.sample) return <div className="ms-work ms-alone">{work}</div>;
+  if (held.one.sample) return <div className="ms-alone">{work}</div>;
   return (
-    <div className="ms-wide" data-side={side ? "open" : "closed"} data-over={(over ?? held.one.plan === null) || undefined}>
-      <div className="ms-work">{work}</div>
-      <aside className="ms-beside" aria-label="Conversation">
-        <header>
-          <Button look="quiet" className="ms-if-narrow" onClick={() => setOver(false)}>
-            ‹ Song
-          </Button>
-          <strong>Producer</strong>
-        </header>
-        <Chat held={held} called={called} onBusy={onBusy} />
-      </aside>
-    </div>
+    <Split split={split} label="Conversation" title={<strong>Producer</strong>} back="Song" side={<Chat held={held} called={called} onBusy={onBusy} />}>
+      {work}
+    </Split>
   );
 }
 
