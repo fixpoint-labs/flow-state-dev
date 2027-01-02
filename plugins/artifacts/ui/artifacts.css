@@ -640,30 +640,33 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   }
 }
 
-/* Maker's work */
-.af-list.af-work {
+/* Maker's work. Its lines each decide whether they are there. */
+.af-doing:not(:has(li)) {
+  display: none;
+}
+.af-list.af-tasks {
   gap: 0;
 }
-.af-list.af-work > li {
+.af-list.af-tasks > li {
   display: flex;
   align-items: center;
   margin: 0;
   border-bottom: 1px solid var(--line);
 }
-.af-work li > button {
+.af-tasks li > button {
   border: 0;
 }
-.af-work li > button:first-child {
+.af-tasks li > button:first-child {
   flex: 1;
   min-width: 0;
 }
-.af-list.af-work .wsp-btn {
+.af-list.af-tasks .wsp-btn {
   flex: none;
   width: auto;
   min-height: 0;
   padding: var(--s1) var(--s3);
 }
-.af-work i {
+.af-tasks i {
   flex: none;
   width: 8px;
   height: 8px;
@@ -671,20 +674,20 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   border-radius: 50%;
   background: var(--ink4);
 }
-.af-work [data-state="working"] i {
+.af-tasks [data-state="working"] i {
   background: var(--accent);
   animation: af-breathe 1.6s ease-in-out infinite alternate;
 }
-.af-work [data-state="waiting"] i {
+.af-tasks [data-state="waiting"] i {
   background: var(--blue);
 }
-.af-work [data-state="waiting"] .af-title > .af-quiet {
+.af-tasks [data-state="waiting"] .af-title > .af-quiet {
   color: var(--ink);
 }
-.af-work [data-state="failed"] i {
+.af-tasks [data-state="failed"] i {
   background: var(--red);
 }
-.af-work [data-state="failed"] .af-title > .af-quiet {
+.af-tasks [data-state="failed"] .af-title > .af-quiet {
   color: var(--red);
 }
 @keyframes af-breathe {
@@ -712,7 +715,7 @@ section:has(> .af-gallery, > .af-templates, > .af-bar) {
   font-size: 13px;
 }
 .af-panel h3,
-section:has(> .af-work) > h3 {
+.af-doing > h3 {
   font-size: 14px;
   font-weight: 600;
 }
@@ -739,57 +742,82 @@ section:has(> .af-work) > h3 {
   font-size: 13px;
   font-weight: 500;
 }
-.af-maker textarea {
-  resize: vertical;
-}
-.af-maker [type="submit"] {
-  align-self: flex-end;
-}
 .af-code,
 .af-edit textarea {
   font-family: var(--font-mono);
   font-size: 13px;
   line-height: 1.55;
 }
-.af-root .wsp-note[data-working] strong {
-  background: linear-gradient(90deg, var(--ink) 35%, var(--ink4) 50%, var(--ink) 65%) 0 0 / 300% 100%;
-  background-clip: text;
-  color: transparent;
-  animation: af-sheen 2.4s linear infinite;
-}
-@keyframes af-sheen {
-  from {
-    background-position: 100% 0;
-  }
-  to {
-    background-position: 0 0;
-  }
-}
-
-/* A reply in full, under the line that stands for it. It scrolls, so what was made stays in view. */
-.af-said {
-  flex: 1 0 100%;
-  min-width: 0;
-  max-height: min(320px, 40vh);
-  padding: var(--s3) 0 var(--s1);
-  overflow-y: auto;
-  border-top: 1px solid var(--line2);
-  color: var(--ink);
-}
-.af-said > .af-document {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.55;
-}
-
 /* One artifact */
 .af-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2) var(--s3);
 }
-.af-head > div {
+.af-head > div:not(.af-end) {
+  flex: 1 1 220px;
   min-width: 0;
+}
+.af-root .af-end {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+.af-head h2 button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: text;
+}
+.af-head h2 button:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+/* The versions: one back, any of them, one on. */
+.af-pick {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+.af-pick > * {
+  height: 100%;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.af-pick button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  padding: 0;
+  color: var(--ink2);
+  cursor: pointer;
+}
+.af-pick button:hover:not(:disabled) {
+  color: var(--ink);
+}
+.af-pick button:disabled {
+  color: var(--line3);
+  cursor: default;
+}
+.af-pick select {
+  max-width: 150px;
+  padding: 0 4px;
+  text-align: center;
+  text-align-last: center;
+  appearance: none;
+  cursor: pointer;
 }
 .af-root .af-head h2:focus-visible {
   outline: none;
@@ -801,9 +829,9 @@ section:has(> .af-work) > h3 {
   -webkit-line-clamp: 2;
   outline: none;
   overflow-wrap: anywhere;
-  font-size: 22px;
+  font-size: 18px;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.3;
   letter-spacing: -0.01em;
 }
 .af-changed {
@@ -822,7 +850,7 @@ section:has(> .af-work) > h3 {
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
   animation: wsp-appear var(--quick) both;
 }
-.af-wide .af-body > .af-passage {
+.wsp-split .af-body > .af-passage {
   flex: none;
 }
 .af-edit {
@@ -841,16 +869,13 @@ section:has(> .af-work) > h3 {
 .af-root .wsp-window-body {
   gap: var(--s3);
 }
-.wsp-window .af-head h2 {
-  display: none;
-}
-.af-wide .af-body {
+.wsp-split .af-body {
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
   min-height: 360px;
 }
-.af-wide .af-body > * {
+.wsp-split .af-body > * {
   flex: 1;
 }
 
@@ -908,7 +933,7 @@ section:has(> .af-work) > h3 {
   }
 }
 
-/* Across the main area: the work, and beside it asking for a change and the versions. */
+/* Across the main area. */
 .af-page {
   display: flex;
   flex-direction: column;
@@ -924,26 +949,74 @@ section:has(> .af-work) > h3 {
 .af-root .wsp-window-body {
   container: af-page / inline-size;
 }
-.af-wide {
+
+/* One artifact, or a template, with what stands beside it. Workstation lays the two out. */
+.af-page:has(.wsp-split) {
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+}
+.af-root .wsp-window-body:has(> .wsp-split) {
+  padding: 0;
+}
+.af-root .wsp-split-main {
+  gap: var(--s3);
+}
+/* An app or a design takes all the width there is. */
+.af-root .wsp-split-main > * {
+  max-width: none;
+}
+.af-root .wsp-split-main > .af-back {
+  width: auto;
+  margin-right: auto;
+}
+.af-making {
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s5);
+  place-items: center;
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-lg);
+  color: var(--ink3);
 }
-.af-work,
-.af-beside {
+.af-tabs {
   display: flex;
-  flex-direction: column;
-  gap: var(--s3);
+  align-self: stretch;
+  gap: var(--s1);
   min-width: 0;
+  overflow-x: auto;
 }
-.af-history {
-  display: none;
-}
-.af-history h3 {
-  margin-bottom: var(--s1);
+.af-tabs button {
+  flex: none;
+  padding: 0 var(--s2);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink3);
+  font: inherit;
   font-size: 13px;
   font-weight: 500;
+  cursor: pointer;
+}
+.af-tabs button:hover {
+  color: var(--ink);
+}
+.af-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+}
+.af-tabs button:focus-visible {
+  outline-offset: -3px;
+}
+.af-beside {
+  flex: 1;
+  min-height: 0;
+}
+.af-beside[hidden] {
+  display: none;
+}
+.af-panels {
+  padding: var(--s3) var(--s4);
+  overflow-y: auto;
 }
 .af-history ol {
   margin: 0 calc(-1 * var(--s2));
@@ -973,31 +1046,57 @@ section:has(> .af-work) > h3 {
 .af-history button[aria-current] {
   background: var(--wash2);
 }
-@container af-page (min-width: 900px) {
-  .af-wide {
-    grid-template-columns: minmax(0, 1fr) 300px;
-  }
-  .af-beside {
-    position: sticky;
-    top: 20px;
-    align-self: start;
-    gap: var(--s5);
-    max-height: calc(100vh - 100px);
-    padding: 0 var(--s2);
-    overflow-y: auto;
-  }
-  .af-history {
-    display: block;
-  }
-  .af-wide .af-jump {
-    display: none;
-  }
-  .af-wide .af-changed,
-  .af-select[data-pick] {
-    display: none;
-  }
-}
 
+/* A version, where it was made. */
+.af-made {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--s3);
+  padding: 7px var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+}
+.af-made[data-on] {
+  border-color: var(--line3);
+  background: var(--wash);
+}
+.af-made > button:first-child {
+  flex: 1 1 200px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.af-made strong {
+  margin-right: var(--s2);
+  color: var(--ink);
+  font-weight: 500;
+}
+.af-made > .af-link {
+  color: var(--ink3);
+}
+.af-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  margin: auto;
+  padding: var(--s5) var(--s4);
+  text-align: center;
+  text-wrap: balance;
+}
+.af-empty strong {
+  font-weight: 600;
+}
+.af-empty p {
+  max-width: 34ch;
+  color: var(--ink2);
+}
 /* A document */
 .af-paper {
   padding: var(--s5) clamp(var(--s4), 5%, var(--s6));
@@ -1383,7 +1482,7 @@ section:has(> .af-work) > h3 {
   color: var(--ink3);
   font-size: 13px;
 }
-.af-wide .af-side .af-stage {
+.wsp-split .af-side .af-stage {
   height: 62vh;
 }
 .af-changes {

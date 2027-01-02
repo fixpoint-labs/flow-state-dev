@@ -30,11 +30,35 @@ export interface Artifact {
   /** Oldest first, never empty. */
   readonly versions: readonly Version[];
   readonly sample: boolean;
+  /** The conversation with Maker about it. None until the user first writes to Maker there. */
+  readonly chat?: string;
 }
+/** A conversation with Maker about something that isn't made yet. The first thing saved in it takes it over. */
+export interface Making {
+  readonly session: string;
+  readonly at: number;
+  /** What the user asked for, on one line. */
+  readonly text: string;
+  /** The kind or the template the user chose, or "". */
+  readonly kind: string;
+  readonly template: string;
+  /** Make it on Maker's own model and not the template's. */
+  readonly own: boolean;
+}
+const TALK = "talk-";
+/** In the address in place of an artifact's id, while the thing is still being made in conversation `session`. */
+export const inTalk = (session: string): string => TALK + session;
+export const talkIn = (item: string | undefined): string | undefined => (item?.startsWith(TALK) ? item.slice(TALK.length) : undefined);
 export interface Library {
   readonly artifacts: readonly Artifact[];
+  /** Oldest first. */
+  readonly making?: readonly Making[];
 }
 export const EMPTY: Library = { artifacts: [] };
+
+/** The teammates that run a coding agent, each on its own. */
+export const CODERS = ["teammates.claude-code", "teammates.codex", "teammates.cursor"] as const;
+export const isCoder = (id: string | null | undefined): boolean => (CODERS as readonly string[]).includes(id ?? "");
 
 /** An artifact as a list shows it: without its versions' details. */
 export interface Listed {
@@ -52,10 +76,12 @@ export interface Listed {
   readonly sessions: readonly string[];
   /** Every reply kept in it. */
   readonly replies: readonly string[];
+  /** The conversation with Maker about it. */
+  readonly chat?: string;
 }
 
-/** The most artifacts a user keeps, the newest versions kept of each, and lengths in characters. */
-export const LIMITS = { artifacts: 300, versions: 30, title: 120, note: 200, content: 200_000 } as const;
+/** The most artifacts a user keeps, the conversations that may wait for something new, the newest versions kept of each, and lengths in characters. */
+export const LIMITS = { artifacts: 300, making: 20, versions: 30, title: 120, note: 200, content: 200_000 } as const;
 
 /** Why a change was refused, in words for the user or a teammate. `gone`: what it was about was deleted. */
 export class Refused extends Error {
@@ -85,23 +111,41 @@ export const find = (library: Library, id: string): Artifact => {
   if (found === undefined) throw new Refused("That artifact isn't there any more.", "gone");
   return found;
 };
-export const listed = ({ id, title, kind, sample, versions }: Artifact): Listed => {
+export const listed = ({ id, title, kind, sample, versions, chat }: Artifact): Listed => {
   const { by, n, at, key } = versions.at(-1)!;
   const given = (of: (one: Version) => string) => [...new Set(versions.map(of).filter((one) => one !== ""))];
-  return { id, title, kind, sample, by, n, at, key, sessions: given((one) => one.session), replies: given((one) => one.reply) };
+  return { id, title, kind, sample, by, n, at, key, sessions: given((one) => one.session), replies: given((one) => one.reply), ...(chat === undefined ? {} : { chat }) };
 };
 
-const put = (library: Library, artifact: Artifact): Library => ({ artifacts: library.artifacts.map((one) => (one.id === artifact.id ? artifact : one)) });
+const put = (library: Library, artifact: Artifact): Library => ({ ...library, artifacts: library.artifacts.map((one) => (one.id === artifact.id ? artifact : one)) });
 /** The newest versions an artifact keeps. */
 const kept = (versions: readonly Version[]): readonly Version[] => versions.slice(-LIMITS.versions);
 
 export type NewVersion = Omit<Version, "n">;
 
-/** Keep something new. The first real artifact replaces the sample. */
+/** Keep something new. The first real artifact replaces the sample. Made in a conversation that waits for it, it takes that conversation over. */
 export function add(library: Library, artifact: Omit<Artifact, "versions" | "sample">, version: NewVersion): Library {
   const real = library.artifacts.filter((one) => !one.sample);
   if (real.length >= LIMITS.artifacts) throw new Refused(`Artifacts holds ${LIMITS.artifacts} at most. Delete one you don't need first.`);
-  return { artifacts: [...real, { ...artifact, title: titled(artifact.title) || "Untitled", sample: false, versions: [{ ...version, note: oneLine(version.note, LIMITS.note), n: 1 }] }] };
+  const here = library.making?.find((one) => one.session === version.session);
+  return { ...without(library, here?.session), artifacts: [...real, { ...artifact, title: titled(artifact.title) || "Untitled", sample: false, ...(here === undefined ? {} : { chat: here.session }), versions: [{ ...version, note: oneLine(version.note, LIMITS.note), n: 1 }] }] };
+}
+
+/** The list without the conversation `session` among those that wait for something to be made. */
+export const without = (library: Library, session: string | undefined): Library => (session === undefined || library.making === undefined ? library : { ...library, making: library.making.filter((one) => one.session !== session) });
+
+/** Have conversation `session` be the one about artifact `id`. One it has already stays. */
+export function talkAbout(library: Library, id: string, session: string): Library {
+  const artifact = find(library, id);
+  if (artifact.sample) throw new Refused("A sample can't be changed. Keep a copy first.");
+  return artifact.chat === undefined ? put(library, { ...artifact, chat: session }) : library;
+}
+
+/** Have conversation `one` wait for what is made in it. */
+export function makeIn(library: Library, one: Making): Library {
+  const making = library.making ?? [];
+  if (making.length >= LIMITS.making) throw new Refused(`Maker has ${LIMITS.making} things started already. Finish one, or dismiss one under Maker’s work.`);
+  return { ...library, making: [...making, { ...one, text: oneLine(one.text, LIMITS.title) }] };
 }
 
 /** Add a version to artifact `id`. Its kind stays: a document's next version is a document. */
@@ -120,7 +164,7 @@ export function rename(library: Library, id: string, title: string): Library {
 
 export function remove(library: Library, id: string): Library {
   const gone = find(library, id);
-  return { artifacts: library.artifacts.filter((one) => one !== gone) };
+  return { ...library, artifacts: library.artifacts.filter((one) => one !== gone) };
 }
 
 /** Make artifact `from` the next versions of artifact `into`: the same weekly report from another conversation, say. */
@@ -130,7 +174,8 @@ export function moveInto(library: Library, from: string, into: string): Library 
   if (from === into) throw new Refused("Choose another artifact.");
   if (moved.kind !== target.kind) throw new Refused("Only two of the same kind can be joined.");
   const next = moved.versions.map((version, at) => ({ ...version, n: latest(target).n + 1 + at }));
-  return remove(put(library, { ...target, versions: kept([...target.versions, ...next]) }), from);
+  const chat = target.chat ?? moved.chat;
+  return remove(put(library, { ...target, ...(chat === undefined ? {} : { chat }), versions: kept([...target.versions, ...next]) }), from);
 }
 
 /** The keys of the content no artifact of `after` holds any more. */
@@ -310,7 +355,7 @@ const ORDINAL = ["", "1st", "2nd", "3rd"];
  */
 export function partCalled(text: string, place?: Place): string {
   const words = text.trim().split(/\s+/);
-  const some = (from: readonly string[]) => `“${from.join(" ").slice(0, 60)}”`;
+  const some = (from: readonly string[]) => `“${oneLine(from.join(" "), 120)}”`;
   const part = words.length <= EDGE * 2 ? some(words) : `from ${some(words.slice(0, EDGE))} to ${some(words.slice(-EDGE))}`;
   if (place === undefined) return `In the part ${part}`;
   const line = oneLine(place.line, 80);

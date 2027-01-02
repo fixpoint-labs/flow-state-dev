@@ -5,8 +5,9 @@ import { partFrom, PARTS, spotAtLine, spotsOf, withChanges } from "../../../plug
 import { boxed, heard, SANDBOX } from "../../../plugins/artifacts/ui/frame";
 import { addTemplate, changeTemplate, isSameModel, modelOf, worded } from "../../../plugins/artifacts/ui/templates";
 import { standalone, wordParts, zipped } from "../../../plugins/artifacts/ui/files";
-import { gist, inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
-import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, moveInto, partCalled, readable, around, titled, whichOf, worthKeeping, type NewVersion } from "../../../plugins/artifacts/ui/rules";
+import { inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
+import { fromVersion, readSent } from "../../../plugins/artifacts/ui/sent";
+import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, makeIn, moveInto, partCalled, readable, around, talkAbout, titled, whichOf, without, worthKeeping, type NewVersion } from "../../../plugins/artifacts/ui/rules";
 
 const version = (key: string): NewVersion => ({ key, at: 1, by: "", note: "", size: 1, session: "", reply: "" });
 const APP = "<!doctype html><title>Tip splitter</title><button>Split</button><script>1</script>";
@@ -42,14 +43,30 @@ describe("files that work without Workstation", () => {
   });
 });
 
-describe("a reply in one line", () => {
-  it("says the first sentence without its marks, and that there is more", () => {
-    expect(gist("I added **search** (now version 3). It ranks pages.\n\n- **Search:** at the top\n- Not tested")).toEqual({ line: "I added search (now version 3).", more: true });
-    expect(gist(`${"word ".repeat(60)}end`).line).toMatch(/^(word )+word…$/);
+describe("a conversation about one artifact", () => {
+  const waits = (session: string) => ({ session, at: 1, text: "A tip splitter", kind: "app", template: "", own: false });
+  const artifact = { id: "a-1", title: "Tips", kind: "app" };
+  it("has one for each artifact, whichever window opens it first", () => {
+    const library = talkAbout(talkAbout(add(EMPTY, artifact, version("k1")), "a-1", "s-1"), "a-1", "s-2");
+    expect(library.artifacts[0]!.chat).toBe("s-1");
   });
-  it("leaves a short one whole", () => {
-    expect(gist("Moved it by a week. Check the date.")).toEqual({ line: "Moved it by a week. Check the date.", more: false });
-    expect(gist("")).toEqual({ line: "", more: false });
+  it("gives what is made in a waiting conversation that conversation, and the next thing made there none", () => {
+    const library = add(add(makeIn(EMPTY, waits("s-1")), artifact, { ...version("k1"), session: "s-1" }), { ...artifact, id: "a-2" }, { ...version("k2"), session: "s-1" });
+    expect([library.making, library.artifacts.map((one) => one.chat)]).toEqual([[], ["s-1", undefined]]);
+  });
+  it("refuses one more waiting conversation than it holds, since the first may still be at work", () => {
+    const full = Array.from({ length: LIMITS.making }, (_, at) => `s-${at}`).reduce((library, session) => makeIn(library, waits(session)), EMPTY);
+    expect(() => makeIn(full, waits("s-more"))).toThrow("Finish one, or dismiss one");
+    expect(add(full, artifact, { ...version("k1"), session: "s-0" }).artifacts[0]!.chat).toBe("s-0");
+  });
+  it("keeps the artifacts when a waiting conversation is dropped, and the conversation when versions are joined", () => {
+    const two = add(talkAbout(add(EMPTY, artifact, version("k1")), "a-1", "s-1"), { ...artifact, id: "a-2" }, version("k2"));
+    expect(without(makeIn(two, waits("s-3")), "s-3").artifacts).toHaveLength(2);
+    expect(moveInto(two, "a-1", "a-2").artifacts[0]!.chat).toBe("s-1");
+  });
+  it("names the older version the words are about, and shows the words alone", () => {
+    expect(readSent(fromVersion("Shorter", 2))).toEqual({ about: "About version 2", words: "Shorter" });
+    expect(readSent(fromVersion("Shorter", undefined))).toEqual({ words: "Shorter" });
   });
 });
 

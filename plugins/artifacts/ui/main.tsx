@@ -4,6 +4,7 @@ import { Button, Loading, Problem, Screen, errorText, type WorkstationLinks } fr
 import { useAct, useList } from "./api";
 import { ListView } from "./list-view";
 import { TemplateView } from "./template-view";
+import { talkIn } from "./rules";
 import { isTemplate } from "./templates";
 import { Viewer } from "./viewer";
 import "./artifacts.css";
@@ -18,7 +19,7 @@ const toTop = (node: HTMLElement | null) => {
 };
 
 export function Artifacts({ open, onOpen, ...links }: WorkstationLinks & { open?: string; onOpen: (id?: string) => void }) {
-  const { artifacts, failed, refresh } = useList();
+  const { artifacts, making = [], failed, refresh } = useList();
   const act = useAct();
   const [problem, setProblem] = useState<string>();
   const top = useCallback(toTop, []);
@@ -32,6 +33,8 @@ export function Artifacts({ open, onOpen, ...links }: WorkstationLinks & { open?
     }
   };
   const asking = open === NEW || open?.startsWith(newFrom("")) === true;
+  /** Something being made is open at its conversation, and stays there once it is made. */
+  const session = talkIn(open);
   const back = () => {
     refresh();
     onOpen();
@@ -52,7 +55,9 @@ export function Artifacts({ open, onOpen, ...links }: WorkstationLinks & { open?
       ) : open !== undefined && !asking ? (
         <Viewer
           {...links}
-          id={open}
+          id={session === undefined ? open : artifacts?.find((one) => one.chat === session)?.id}
+          session={session}
+          onMade={refresh}
           onOpen={onOpen}
           onBack={back}
         />
@@ -60,7 +65,7 @@ export function Artifacts({ open, onOpen, ...links }: WorkstationLinks & { open?
         <>
           {problem === undefined ? null : <Problem>{problem}</Problem>}
           {failed === undefined ? null : <Problem onRetry={refresh}>{artifacts === undefined ? "This didn’t load." : "This may be out of date."}</Problem>}
-          {artifacts === undefined ? failed === undefined ? <Loading /> : null : <ListView artifacts={artifacts} asking={asking} from={asking ? open!.slice(newFrom("").length) : ""} openTask={links.openTask} onOpen={onOpen} onChanged={refresh} onSample={(action) => void sample(action)} />}
+          {artifacts === undefined ? failed === undefined ? <Loading /> : null : <ListView artifacts={artifacts} making={making} asking={asking} from={asking ? open!.slice(newFrom("").length) : ""} openTask={links.openTask} onOpen={onOpen} onChanged={refresh} onSample={(action) => void sample(action)} />}
         </>
       )}
     </Screen>
