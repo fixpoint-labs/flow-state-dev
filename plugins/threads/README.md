@@ -9,7 +9,7 @@ Take one topic from a teammate's reply into a conversation of its own, and find 
 - **Start thread**, under every reply of a teammate, beside *Copy*. It opens a sheet with that reply at the top and a message box. The same teammate answers. Once a reply has a thread, the button reads **Open thread**.
 - **The Threads tab** in the right panel: this teammate's threads, newest first. A thread that is answering says so, and one that waits on you says *Needs you*. **Close thread** folds a thread under *Closed*. A new message opens it again. While a thread is answering or waiting on you, it stays open.
 
-You can approve things and answer questions inside a thread. If you ask for work there, the teammate passes the line you typed to your main conversation, word for word, so the task shows on the board you already watch.
+The thread is Workstation's own chat, so you can attach files, approve things and answer questions in it. If you ask for work there, the teammate passes the line you typed to your main conversation, word for word, so the task shows on the board you already watch. A file you attached stays in the thread.
 
 ## Try it in two minutes
 
@@ -26,6 +26,7 @@ pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins
 
 ## Good to know
 
+- It needs a Workstation that gives plugins its chat (`Chat` in `@flow-state-dev/workstation/plugin-ui`).
 - Threads are saved with your account in Workstation, so they survive a restart and show in every window.
 - A thread knows the reply it started from, not the rest of the main conversation.
 - Retrying a reply writes a new one. The thread stays in the tab, and the new reply offers *Start thread*.

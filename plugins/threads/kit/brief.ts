@@ -16,7 +16,7 @@ const inThread = (mainId: string) =>
 
 Answer what the user says yourself, in this turn, from the quoted reply and what you know. Questions, opinions, saying more, explaining, rewording, comparing and new ideas are talk, not work: just answer, however short, and call no tool to pass them on. When an answer needs a file or a page, read it here.
 
-Work is never done or tracked here, whatever your other instructions say about tasks. Only when the user asks for work you would otherwise file as a task, give a teammate or hire for, pass it on: don't file, message a teammate or hire, but call \`tell\` once, with \`to\` set to { session: "${mainId}" }, your main conversation. Here a tell does carry work. That conversation gets the line the user just typed, word for word, in place of your \`text\`, with this reply and their earlier lines, and nothing you say or read here. So when their line leaves out something it needs, first ask them to say it all in one message. After the tell, say you passed it on to your main conversation.`;
+Work is never done or tracked here, whatever your other instructions say about tasks. Only when the user asks for work you would otherwise file as a task, give a teammate or hire for, pass it on: don't file, message a teammate or hire, but call \`tell\` once, with \`to\` set to { session: "${mainId}" }, your main conversation. Here a tell does carry work. That conversation gets the line the user just typed, word for word, in place of your \`text\`, with this reply and their earlier lines, and nothing you say or read here, nor any file. So when their line leaves out something it needs, first ask them to say it all in one message. After the tell, say you passed it on to your main conversation.`;
 
 /** What a message from a thread says when it carries nothing the user typed. */
 const LEFT_OUT = "(Sent from a side conversation, but not in the user's words, so it was left out. There is nothing to do.)";
@@ -44,7 +44,7 @@ function typed(ctx: BlockContext): string | undefined {
   const item = ctx.session.items.all().find((each) => each.type === "message" && each.role === "user" && each.requestId === ctx.request.identity.id);
   const content = typeof item?.payload === "string" ? item.payload : (item?.payload as { content?: unknown } | undefined)?.content;
   const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((part) => (part as { text?: string }).text ?? "").join("\n") : "";
-  return text === "" ? undefined : withoutQuote(text);
+  return withoutQuote(text) || undefined;
 }
 
 /** Before main reads what its threads sent: each message is made to say what the user typed, or that it was left out. Throws, which stops the turn, when it can't. */

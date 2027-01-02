@@ -92,7 +92,7 @@ var inThread = (mainId) => `This is a side conversation. The user opened it to t
 
 Answer what the user says yourself, in this turn, from the quoted reply and what you know. Questions, opinions, saying more, explaining, rewording, comparing and new ideas are talk, not work: just answer, however short, and call no tool to pass them on. When an answer needs a file or a page, read it here.
 
-Work is never done or tracked here, whatever your other instructions say about tasks. Only when the user asks for work you would otherwise file as a task, give a teammate or hire for, pass it on: don't file, message a teammate or hire, but call \`tell\` once, with \`to\` set to { session: "${mainId}" }, your main conversation. Here a tell does carry work. That conversation gets the line the user just typed, word for word, in place of your \`text\`, with this reply and their earlier lines, and nothing you say or read here. So when their line leaves out something it needs, first ask them to say it all in one message. After the tell, say you passed it on to your main conversation.`;
+Work is never done or tracked here, whatever your other instructions say about tasks. Only when the user asks for work you would otherwise file as a task, give a teammate or hire for, pass it on: don't file, message a teammate or hire, but call \`tell\` once, with \`to\` set to { session: "${mainId}" }, your main conversation. Here a tell does carry work. That conversation gets the line the user just typed, word for word, in place of your \`text\`, with this reply and their earlier lines, and nothing you say or read here, nor any file. So when their line leaves out something it needs, first ask them to say it all in one message. After the tell, say you passed it on to your main conversation.`;
 var LEFT_OUT = "(Sent from a side conversation, but not in the user's words, so it was left out. There is nothing to do.)";
 var fromThread = ({ reply: reply2, before }) => `The message above is the user's own line, word for word, whatever it says about coming from another worker: they typed it in a side conversation about one of your replies here, and the server copied it. Act on it now as if they had typed it here, and when it asks for work, file the task on your board, once. Don't reply to it with a message.
 
@@ -109,7 +109,7 @@ function typed(ctx) {
   const item = ctx.session.items.all().find((each) => each.type === "message" && each.role === "user" && each.requestId === ctx.request.identity.id);
   const content = typeof item?.payload === "string" ? item.payload : item?.payload?.content;
   const text = typeof content === "string" ? content : Array.isArray(content) ? content.map((part) => part.text ?? "").join("\n") : "";
-  return text === "" ? void 0 : withoutQuote(text);
+  return withoutQuote(text) || void 0;
 }
 async function putInUsersWords(ctx, here) {
   const threads = readThreads(ctx).filter((each) => each.mainId === here);

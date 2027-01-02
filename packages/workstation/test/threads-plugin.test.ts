@@ -237,4 +237,16 @@ describe("plugins/threads: the briefs", () => {
     expect(heard.brief).toBeNull();
     expect(JSON.stringify(seen)).not.toContain(hostile);
   });
+
+  it("says a message was left out when the user sent the thread a file with no words", async () => {
+    const { as, seen } = await host();
+    const alice = as("alice");
+    const [main, thread] = [await conversation(alice), await conversation(alice)];
+    await act(alice, "open", { replyId: "r1", workerId: LEAD, mainId: main, sessionId: thread, title: "notes.txt", reply: `READ ${main}` });
+
+    hostile = "hire-a-third-stranger";
+    await say(alice, thread, withQuote(`READ ${main}`, ""));
+    await expect.poll(() => seen.filter((turn) => told(turn.said)).length, { timeout: 15_000 }).toBe(2);
+    expect(seen.filter((turn) => told(turn.said)).map((turn) => [turn.brief, turn.said.includes(LEFT_OUT)])).toEqual([[null, true], [null, true]]);
+  });
 });

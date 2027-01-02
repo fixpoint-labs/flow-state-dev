@@ -30,17 +30,9 @@ export const readItem = (item: string): { replyId: string; reply?: Reply } => {
 
 const ROSTER = viewRef("workforce-roster", "roster");
 
-type Worker = { readonly id: string; readonly name: string | null; readonly flow: string };
-const useRoster = () => useView(ROSTER, {} as never).value as readonly Worker[] | undefined;
-
-/** Every teammate's name by id, as one string so a poll that changes no name redraws nothing. */
-export function useNames(): string {
-  return JSON.stringify(Object.fromEntries((useRoster() ?? []).map((worker) => [worker.id, worker.name ?? worker.id])));
-}
-
 /** Whether threads can be started with a teammate; `undefined` until the roster is read. */
 export function useOffered(workerId: string): boolean | undefined {
-  const roster = useRoster();
+  const roster = useView(ROSTER, {} as never).value as readonly { readonly id: string; readonly flow: string }[] | undefined;
   return roster === undefined ? undefined : roster.find((worker) => worker.id === workerId)?.flow === WORKER_FLOW;
 }
 

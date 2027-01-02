@@ -57,3 +57,5 @@
 | 2026-12-30 | 02d7d3ecc + main at 19005702f (Workstation) + the plugin on the new names | scripted | PASS (legs a to e) | the app, its slots and this folder were renamed on main (PR 7000) |
 | 2027-01-01 | ae17aa236 + main at 4c20a9bab + the button's icon | scripted | PASS (legs a to e) | before the icon, `a:label`, `b:list` and `c:kept` failed: main now draws a reply's buttons as icons, and ours showed "S" |
 | 2027-01-01 | 22089ab50 + main at f72a98f00 + the list stored as `threads/list` | scripted | PASS (legs a to e) | read from the running store: the user record holds `threads/list` and no longer `threadsPlugin` |
+| 2027-01-02 | 0ad85b448 (main at 0306b02a7) + Workstation's own chat in the sheet | scripted | PASS (legs a to e) | with the sheet's own stop keys taken out, `b:keys` failed alone: Ctrl+. also stopped the main answer |
+| 2027-01-02 | same | scripted | FAIL (expected) | `no-quote`: a:quoted · `tasks-on`: a:untasked · `own-words`: d:theirs, each alone |

@@ -57,7 +57,7 @@ const PATCHES: Record<string, { file: string; from: string; to: string }[]> = {
 };
 
 const sheetOf = (page: Page) => page.getByRole("dialog", { name: "Thread" });
-const composer = (page: Page) => page.getByLabel("Message in this thread");
+const composer = (page: Page) => sheetOf(page).getByPlaceholder("Message in this thread…");
 const main = (page: Page) => page.locator('main[aria-label="Conversation"]');
 const replies = (page: Page) => main(page).locator('[data-entry="assistant"]');
 /** The words of each main reply's buttons, in order. */
@@ -271,9 +271,9 @@ await goal("workstation-lab › a thread from a reply", { model: "openai/gpt-6-l
     const approved = await until(() => sheetOf(page).innerText(), (text) => text.includes(`Settled ${SEED}: done.`), { ms: 20_000 });
     await say(page, "Ask me [ask] (36)");
     await sheetOf(page).getByText("Which day?").last().waitFor();
-    const field = sheetOf(page).locator(".threads-lines input, .threads-lines textarea").last();
+    const field = sheetOf(page).getByRole("log").locator("input, textarea").last();
     await field.fill("Friday");
-    await sheetOf(page).locator(".threads-lines button").filter({ hasText: /submit|send|answer/i }).last().click();
+    await sheetOf(page).getByRole("log").locator("button").filter({ hasText: /submit|send|answer/i }).last().click();
     const answered = await until(() => sheetOf(page).innerText(), (text) => text.includes("Friday it is."), { ms: 20_000 });
     if (check("answer", approved.includes(`Settled ${SEED}: done.`), "the approval didn't go through in the thread") && check("answer", answered.includes("Friday it is."), "the question's answer didn't reach the thread")) evidence("answer: an approval and a question, both in the sheet");
     const inMain = (await wordsOf(at)).filter((line) => /\(3[1-6]\)|Friday/.test(line));

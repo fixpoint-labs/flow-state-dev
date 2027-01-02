@@ -12,15 +12,16 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it } from "vitest";
 import { bundleEntry } from "@flow-state-dev/app/kit";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
-import { createClient } from "@flow-state-dev/client";
 import * as core from "@flow-state-dev/core";
 import * as coreHelpers from "@flow-state-dev/core/helpers";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
 import { FlowProvider } from "@flow-state-dev/react";
 import * as zod from "zod";
-import { AppProvider } from "../src/app";
+import * as workforce from "@flow-state-dev/workforce/browser";
+import * as pluginUi from "../plugin-ui";
 import { workstationRenderers } from "../src/components/lines";
+import { onPage } from "./example-plugin-host";
 
 const { defineFlow, defineView, handler } = core;
 const { z } = zod;
@@ -52,7 +53,7 @@ async function boot() {
   table[HOST_LIBRARIES_GLOBAL] = { "@flow-state-dev/core": core, "@flow-state-dev/core/helpers": coreHelpers, zod };
   const { threadsFlow } = (await load(root, "kit/flow.ts")) as { threadsFlow: FlowInstance };
   delete table[HOST_LIBRARIES_GLOBAL];
-  provideHostLibraries({});
+  provideHostLibraries({ "@flow-state-dev/workstation/plugin-ui": pluginUi, "@flow-state-dev/workforce/browser": workforce });
   const [Button, Tab, Sheet] = (await Promise.all(["ui/thread-button.tsx", "ui/threads-tab.tsx", "ui/thread.tsx"].map((file) => load(root, file)))).map((mod) => mod.default as ComponentType<Record<string, unknown>>);
 
   const sent: string[] = [];
@@ -64,6 +65,8 @@ async function boot() {
       sent.push(message);
       if (message.includes("Draft it")) {
         ctx.emit.data("workforce:sent", { to: { session: "main" }, text: "Draft the one-pager.", messageId: "msg_1" });
+        // Said before the answer comes, so the answer is a line of its own.
+        ctx.emit.message("Passed on to our main conversation.");
         ctx.emit.data("workforce:received", { id: "msg_2", from: LEAD, text: "On it.", inReplyTo: "msg_1" });
         ctx.emit.data("workforce:received", { id: "msg_3", from: "teammates.writer", text: "Here you go.", inReplyTo: "msg_0" });
       }
@@ -113,7 +116,7 @@ async function boot() {
       </section>
     );
     return (
-      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher} renderers={workstationRenderers}>
+      <>
         {reply("older", LEAD)}
         {reply("newer", LEAD)}
         {reply("manager", "teammates.plugin-manager")}
@@ -126,14 +129,14 @@ async function boot() {
             <Sheet key={item} item={item} />
           </div>
         )}
-      </FlowProvider>
+      </>
     );
   }
-  // Workstation's own line for a message reads the app's client.
+  const Placed = await onPage(Page);
   render(
-    <AppProvider client={createClient({ userId: "alice", baseUrl: "", fetcher })}>
-      <Page />
-    </AppProvider>,
+    <FlowProvider userId="alice" baseUrl="" fetcher={fetcher} renderers={workstationRenderers}>
+      <Placed />
+    </FlowProvider>,
   );
   return { sent, down, lost, reads };
 }
@@ -148,7 +151,7 @@ it("takes one reply into a thread, sends it along, and finds the thread again fr
   // Plugin Manager runs on a flow the plugin can't brief, so its replies offer nothing.
   expect(reply("manager").queryByRole("button")).toBeNull();
 
-  const box = await screen.findByRole("textbox", { name: "Message in this thread" });
+  const box = await screen.findByRole("textbox", { name: "Message to The lead" });
   fireEvent.change(box, { target: { value: "Why not two plans?" } });
   fireEvent.keyDown(box, { key: "Enter" });
 
@@ -184,7 +187,7 @@ it("keeps the reply when the first message is refused, however the thread is ope
   const { sent, down } = await boot();
   const reply = within(screen.getByRole("region", { name: "older" }));
   const type = async (message: string) => {
-    const box = await screen.findByRole("textbox", { name: "Message in this thread" });
+    const box = await screen.findByRole("textbox", { name: "Message to The lead" });
     fireEvent.change(box, { target: { value: message } });
     fireEvent.keyDown(box, { key: "Enter" });
   };
@@ -208,7 +211,7 @@ it("keeps a thread the server saved when its answer is lost, and the next send g
   const reply = within(screen.getByRole("region", { name: "older" }));
   lost.now = true;
   fireEvent.click(await reply.findByRole("button", { name: "Start thread" }));
-  const box = await screen.findByRole("textbox", { name: "Message in this thread" });
+  const box = await screen.findByRole("textbox", { name: "Message to The lead" });
   fireEvent.change(box, { target: { value: "Why not two plans?" } });
   fireEvent.keyDown(box, { key: "Enter" });
   await screen.findByRole("alert", {}, { timeout: 4_000 });
@@ -232,7 +235,7 @@ it("starts a thread on a page served over plain HTTP, where the browser has no c
     else Object.defineProperty(crypto, "randomUUID", randomUUID);
   });
   fireEvent.click(await within(screen.getByRole("region", { name: "older" })).findByRole("button", { name: "Start thread" }));
-  const box = await screen.findByRole("textbox", { name: "Message in this thread" });
+  const box = await screen.findByRole("textbox", { name: "Message to The lead" });
   fireEvent.change(box, { target: { value: "Why not two plans?" } });
   fireEvent.keyDown(box, { key: "Enter" });
   await waitFor(() => expect(sent).toHaveLength(1), { timeout: 4_000 });
@@ -241,7 +244,7 @@ it("starts a thread on a page served over plain HTTP, where the browser has no c
 it("names the main conversation and other teammates in what a thread passes on, never their ids", async () => {
   await boot();
   fireEvent.click(await within(screen.getByRole("region", { name: "older" })).findByRole("button", { name: "Start thread" }));
-  const box = await screen.findByRole("textbox", { name: "Message in this thread" });
+  const box = await screen.findByRole("textbox", { name: "Message to The lead" });
   fireEvent.change(box, { target: { value: "Draft it" } });
   fireEvent.keyDown(box, { key: "Enter" });
   const sheet = within(screen.getByRole("dialog"));
