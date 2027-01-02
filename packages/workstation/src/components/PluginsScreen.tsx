@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAction, useView } from "@flow-state-dev/react";
 import { PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, usePluginChanges, type KeysAnswer, type PluginChange } from "@flow-state-dev/app/react";
 import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
+import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { CONNECTORS_FLOW } from "../../server/connectors-ref.ts";
@@ -27,19 +28,20 @@ import { useAppClient } from "../app";
 import { clearPluginsRequest, pluginsRequest, takeSignInAnswer } from "../lib/address";
 import type { Look } from "../lib/looks";
 import { groupsOf } from "../lib/plugin-groups";
-import { titleOf } from "../lib/roster";
+import { displayName, titleOf } from "../lib/roster";
 import { cn } from "../lib/utils";
 import { useRestart } from "./AppScreen";
 import { KeyRow } from "./KeyRow";
 import { Avatar } from "./Avatar";
 import { ConnectorTools } from "./ConnectorTools";
 import { DiscoverPlugins } from "./DiscoverPlugins";
+import { EditTeammateDialog } from "./EditTeammateDialog";
 import { InstallPluginDialog } from "./InstallPluginDialog";
 import { PluginTile, Tag } from "./PluginTile";
 import { inUpdateAll, UpdateButton, updateWords } from "./PluginUpdate";
 import { TabIcon } from "./TabIcon";
 import { Toggle } from "./Toggle";
-import { plain, primary } from "./TeammateForms";
+import { plain, primary, type SettingsChoices } from "./TeammateForms";
 
 /** One plugin as the settings view lists it. */
 export type Listed = NonNullable<ReturnType<typeof useAppSettings>["plugins"]>[number];
@@ -79,9 +81,14 @@ export interface PluginsScreenProps {
   /** A teammate's name and look, by worker id, for the teammates a plugin came with. */
   readonly nameOf: (id: string) => string;
   readonly lookOf: (id: string) => Look;
+  /** The roster, for editing a teammate a plugin came with: the only place to, for one on no list. */
+  readonly workers?: readonly RosterEntry[];
+  /** What a teammate's model is picked from, and the lab's own, which one with none runs on. */
+  readonly choices?: SettingsChoices;
+  readonly defaults?: { model?: string };
 }
 
-export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
+export function PluginsScreen({ nameOf, lookOf, workers = [], choices, defaults }: PluginsScreenProps) {
   const { client, pollIntervalMs } = useAppClient();
   const settings = useAppSettings();
   const restart = useRestart();
@@ -216,7 +223,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
 
   return (
-    <main aria-label="Plugins" className="flex h-full min-h-0 flex-col overflow-hidden bg-background">
+    <main aria-label="Plugins" data-screen tabIndex={-1} className="flex h-full min-h-0 flex-col overflow-hidden bg-background outline-none">
       <header className={cn("mx-auto flex w-full items-start gap-4 px-6 pt-8 pb-4", open === undefined && "max-w-4xl")}>
         <div className="min-w-0 flex-1">
           <h1 className="text-xl font-semibold text-foreground">Plugins</h1>
@@ -334,6 +341,9 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
               teammates={teammatesOf[open.name] ?? []}
               nameOf={nameOf}
               lookOf={lookOf}
+              workers={workers}
+              choices={choices}
+              defaults={defaults}
               waiting={queuedFor(open)}
               busy={busy}
               held={held}
@@ -612,8 +622,8 @@ function PartHeading({ children, note }: { children: ReactNode; note?: ReactNode
   );
 }
 
-/** A card in the panel: a mark, a title and a line under it. */
-function Card({ mark, title, line }: { mark: ReactNode; title: ReactNode; line: ReactNode }) {
+/** A card in the panel: a mark, a title and a line under it, and what it offers at its end. */
+function Card({ mark, title, line, children }: { mark: ReactNode; title: ReactNode; line: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex items-center gap-3 rounded-lg border border-border bg-surface px-3 py-2.5">
       {mark}
@@ -621,7 +631,22 @@ function Card({ mark, title, line }: { mark: ReactNode; title: ReactNode; line: 
         <p className="text-sm font-medium text-foreground">{title}</p>
         <p className="truncate text-xs text-text-2">{line}</p>
       </div>
+      {children}
     </div>
+  );
+}
+
+/** *Edit*, on the card of a teammate the plugin came with. Nothing until the roster has it. */
+function EditTeammate({ worker, look, choices, defaults }: { worker: RosterEntry | undefined; look: Look; choices: SettingsChoices | undefined; defaults: { model?: string } | undefined }) {
+  const [editing, setEditing] = useState(false);
+  if (worker === undefined) return null;
+  return (
+    <>
+      <button type="button" aria-label={`Edit ${displayName(worker)}`} className={cn(plain, "ml-auto shrink-0 bg-card text-xs")} onClick={() => setEditing(true)}>
+        Edit
+      </button>
+      <EditTeammateDialog worker={worker} look={look} choices={choices} defaults={defaults} open={editing} onOpenChange={setEditing} />
+    </>
   );
 }
 
@@ -632,6 +657,9 @@ function PluginPanel({
   teammates,
   nameOf,
   lookOf,
+  workers,
+  choices,
+  defaults,
   onClose,
   onSaved,
   onAutoUpdate,
@@ -643,6 +671,9 @@ function PluginPanel({
   teammates: readonly string[];
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
+  workers: readonly RosterEntry[];
+  choices: SettingsChoices | undefined;
+  defaults: { model?: string } | undefined;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -718,7 +749,9 @@ function PluginPanel({
                 <Card key={`${add.kind}:${add.key}`} mark={<span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-card"><TabIcon icon={add.icon ?? (add.kind === "connector" ? "globe" : undefined)} title={add.title} /></span>} title={ADD_WORDS[add.kind]} line={add.title} />
               ))}
               {teammates.map((id) => (
-                <Card key={id} mark={<Avatar look={lookOf(id)} />} title="Teammate" line={nameOf(id)} />
+                <Card key={id} mark={<Avatar look={lookOf(id)} />} title="Teammate" line={nameOf(id)}>
+                  <EditTeammate worker={workers.find((w) => w.id === id)} look={lookOf(id)} choices={choices} defaults={defaults} />
+                </Card>
               ))}
             </div>
           )}

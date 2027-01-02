@@ -1,8 +1,9 @@
 /** Music Studio's flow: what its screens read, and the actions they run. Only these make takes that cost money, and only the user runs them. */
 import { randomBytes } from "node:crypto";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { BLANK, chatOf, isModel, MODELS, MOST } from "../ui/rules";
+import { BLANK, chatOf, isModel, type Line, lineOf, MODELS, MOST } from "../ui/rules";
 import { hasKey } from "./makers";
 import { SAMPLE, SAMPLE_BRIEF, SAMPLE_TITLE } from "./sample";
 import { id, listSchema, modelSchema, planSchema, songSchema } from "./schema";
@@ -105,10 +106,15 @@ const sample = handler({
     }) as never,
 });
 
+/** A line written before 1.1.0 doesn't say what its song looks like, so that is read from the song. */
+const whole = async (ctx: BlockContext, line: Line): Promise<Line> => {
+  const song = line.shape === undefined ? await readOne(ctx, line.id) : undefined;
+  return song === undefined ? line : lineOf(song);
+};
 const list = defineView({
   scope: "user",
   description: "Every song, in a line each.",
-  block: handler({ name: "list", inputSchema: z.object({}), outputSchema: listSchema, resources: listResources, execute: (_input, ctx) => ({ songs: readList(ctx) }) as never }),
+  block: handler({ name: "list", inputSchema: z.object({}), outputSchema: listSchema, resources, execute: async (_input, ctx) => ({ songs: await Promise.all(readList(ctx).map((line) => whole(ctx, line))) }) as never }),
 });
 const one = defineView({
   scope: "user",

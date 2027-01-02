@@ -19,7 +19,7 @@ var MOST = {
   making: 3,
   undo: 12,
   title: 80,
-  brief: 2e3,
+  brief: 1e4,
   style: 400,
   name: 40,
   chords: 300,
@@ -47,7 +47,9 @@ var lineOf = (song) => ({
   takes: song.takes.filter((take) => take.state === "ready").length,
   making: song.takes.some((take) => take.state === "making"),
   unheard: song.takes.filter((take) => take.state === "ready" && !take.heard).length,
-  sample: song.sample
+  sample: song.sample,
+  shape: song.plan === null ? [] : song.plan.sections.map((section) => [secondsOf(song.plan, section), section.energy]),
+  play: song.best ?? song.takes.filter((take) => take.state === "ready").at(-1)?.id ?? null
 });
 var line = (text2, most) => text2.replace(/\s+/g, " ").trim().slice(0, most).trim();
 var secondsOf = (plan, section) => section.bars * plan.beats * 60 / plan.tempo;
@@ -57,8 +59,8 @@ function spansOf(plan, part = null) {
   return plan.sections.filter((section) => part === null || section.id === part).map((section) => ({ section, from: at, to: at += secondsOf(plan, section) }));
 }
 var clock = (seconds) => {
-  const whole = Math.max(0, Math.floor(seconds + 0.05));
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
+  const whole2 = Math.max(0, Math.floor(seconds + 0.05));
+  return `${Math.floor(whole2 / 60)}:${String(whole2 % 60).padStart(2, "0")}`;
 };
 var NOTES = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 var SHAPES = {
@@ -140,9 +142,9 @@ function checked(plan) {
     if (seconds < MOST.section[0] || seconds > MOST.section[1]) throw new Refused(`${name} would last ${Math.round(seconds)} seconds. A section lasts ${MOST.section[0]} to ${MOST.section[1]}.`);
     return { id: id2, name, bars, chords: chords.join(" "), feel: trimmed(section.feel, MOST.feel, `${name}: how it goes`), energy: between(section.energy, 1, 5, `${name}: its energy`), lyrics: trimmed(section.lyrics, MOST.lyrics, `${name}: its lyrics`) };
   });
-  const whole = { ...head, sections };
-  if (lengthOf(whole) > MOST.song) throw new Refused(`That's ${clock(lengthOf(whole))} long. A song can be up to ${clock(MOST.song)}.`);
-  return whole;
+  const whole2 = { ...head, sections };
+  if (lengthOf(whole2) > MOST.song) throw new Refused(`That's ${clock(lengthOf(whole2))} long. A song can be up to ${clock(MOST.song)}.`);
+  return whole2;
 }
 var BLANK = {
   style: "",
@@ -360,11 +362,11 @@ async function lyria({ plan, over, signal }) {
   if (!answer2.ok) throw await saidWrong(answer2, "Google Lyria");
   let audio = "";
   let cost;
-  let whole = false;
+  let whole2 = false;
   for (const row of (await answer2.text()).split("\n")) {
     if (!row.startsWith("data: ")) continue;
     if (row.startsWith("data: [DONE]")) {
-      whole = true;
+      whole2 = true;
       continue;
     }
     const part = JSON.parse(row.slice(6));
@@ -373,7 +375,7 @@ async function lyria({ plan, over, signal }) {
     audio += part.choices?.[0]?.delta?.audio?.data ?? "";
     cost = part.usage?.cost ?? cost;
   }
-  if (!whole) throw new Refused("Google Lyria's answer broke off. It may still be charged.");
+  if (!whole2) throw new Refused("Google Lyria's answer broke off. It may still be charged.");
   if (audio === "") throw new Refused("Google Lyria sent no sound. It does that when it won't sing some lyrics, or a style names an artist.");
   return { ...asFile(Buffer.from(audio, "base64")), ...cost === void 0 ? {} : { cost } };
 }
@@ -446,7 +448,7 @@ var songSchema = z.object({
   best: z.string().nullable(),
   sample: z.boolean()
 });
-var lineSchema = z.object({ id, title: z.string(), at: z.number(), rev: z.number(), seconds: z.number(), takes: z.number(), making: z.boolean(), unheard: z.number(), sample: z.boolean() });
+var lineSchema = z.object({ id, title: z.string(), at: z.number(), rev: z.number(), seconds: z.number(), takes: z.number(), making: z.boolean(), unheard: z.number(), sample: z.boolean(), shape: z.array(z.tuple([z.number(), z.number()])).optional(), play: z.string().nullable().optional() });
 var listSchema = z.object({ songs: z.array(lineSchema).default([]) });
 
 // ../../plugins/music-studio/kit/store.ts
@@ -817,10 +819,14 @@ var sample = handler({
     return { one: await makeSketch(ctx, song.id) };
   })
 });
+var whole = async (ctx, line2) => {
+  const song = line2.shape === void 0 ? await readOne(ctx, line2.id) : void 0;
+  return song === void 0 ? line2 : lineOf(song);
+};
 var list2 = defineView({
   scope: "user",
   description: "Every song, in a line each.",
-  block: handler({ name: "list", inputSchema: z3.object({}), outputSchema: listSchema, resources: listResources, execute: (_input, ctx) => ({ songs: readList(ctx) }) })
+  block: handler({ name: "list", inputSchema: z3.object({}), outputSchema: listSchema, resources, execute: async (_input, ctx) => ({ songs: await Promise.all(readList(ctx).map((line2) => whole(ctx, line2))) }) })
 });
 var one = defineView({
   scope: "user",

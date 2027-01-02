@@ -23,6 +23,7 @@ export { runningSessionOf } from "../helpers/running-session";
 
 /** Every page of a collection read across the running owner's sessions. */
 export { entriesAcrossSessions } from "../helpers/entries-across-sessions";
+export { untilAborted } from "../helpers/with-timeout";
 
 // FIX-999.
 /**
