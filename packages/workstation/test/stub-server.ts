@@ -58,6 +58,8 @@ export interface StubData {
   routines?: unknown[];
   /** Each pull request's shared record, by its key (`github.com/acme/app/7`), as the work item view answers it. Read on every view call. Absent: none. */
   records?: Record<string, unknown>;
+  /** The work items' own views: the list, what waits on you, and your tasks for items. Read on every view call. Absent: nothing. */
+  work?: { list?: Partial<WorkItemList>; needs?: unknown[]; tasks?: WorkItemTask[]; talk?: { session: string } };
   /** Answers a POST the screen made: a throw fails it as the board's refusal does. Absent: done. */
   answer?: (posted: Posted) => unknown;
   /** Holds the open task's read (the one naming a `taskId`) until it resolves, as a slow host does. */
@@ -201,6 +203,12 @@ export function stubServer(data: StubData = {}) {
       if (/\/views\/(sessionTurns|workerMessages|workerSessions)$/.test(path)) return json({ output: [], topics: [] });
       if (path.endsWith("/views/routines")) return json({ output: { routines: data.routines ?? [] }, topics: [] });
       if (path.endsWith("/flows/work-item/views/item")) return json({ output: data.records?.[(body.input as { key: string }).key] ?? null, topics: [] });
+      if (path.endsWith("/flows/work-item/views/named")) return json({ output: (body.input as { items: { key: string }[] }).items.flatMap(({ key }) => data.records?.[key] ?? []), topics: [] });
+      if (path.endsWith("/flows/work-item/views/items")) return json({ output: { types: [], open: [], closed: { items: [], more: false }, observed: { items: [], more: false }, ...data.work?.list }, topics: [] });
+      if (path.endsWith("/flows/work-item/views/needsYou")) return json({ output: data.work?.needs ?? [], topics: [] });
+      if (path.endsWith("/flows/work-item/views/needsYouCount")) return json({ output: data.work?.needs?.length ?? 0, topics: [] });
+      if (path.endsWith("/flows/work-item/views/tasks")) return json({ output: data.work?.tasks ?? [], topics: [] });
+      if (path.endsWith("/flows/work-item/views/talk")) return json({ output: data.work?.talk ?? null, topics: [] });
       // Nobody to hand work to: a test that needs delegates reads them off the scripted server.
       if (path.endsWith("/views/delegates")) return json({ output: { delegates: [], fallback: null, max: 25, filingSessionId: "s1" }, topics: [] });
       const posted = { path, body };

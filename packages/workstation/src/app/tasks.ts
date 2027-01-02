@@ -13,6 +13,7 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
 import { CODER_FLOW, codingBoardViewRef, readRecordedWork, type CodingBoardTask, type RecordedWork } from "@flow-state-dev/harness-manager/browser";
 import { workstationRenderers } from "../components/lines";
+import { useStandingNow } from "../lib/pull-requests";
 import { useTaskPlan } from "../lib/task-plan";
 import type { PlanRowNow } from "@flow-state-dev/ui/components/working-status.ts";
 import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
@@ -29,18 +30,17 @@ const TOOL_CALLS = { itemTypes: ["tool_output"] };
 export function useTasks(sessionId: string | undefined): { value: CodingBoardTask[] | undefined; stale: boolean } {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined });
-  return { value: sessionId === undefined ? undefined : read.value, stale: read.stale };
+  return { value: useStandingNow(sessionId === undefined ? undefined : read.value), stale: read.stale };
 }
 
 /**
- * The open popup's read: every task of the conversation, as {@link useTasks}
- * reads them, with the one `taskId` names carrying its answer (`detail`), and why its last read failed (`failure`).
- * Only the popup calls it; a card reads {@link useTasks}.
+ * The open popup's read, which only it makes: every task of the conversation, as {@link useTasks} reads
+ * them, with the one `taskId` names carrying its answer (`detail`), and why its last read failed (`failure`).
  */
 export function useTaskDetail(sessionId: string, taskId: string): { value: CodingBoardTask[] | undefined; stale: boolean; failure: string | undefined } {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(codingBoardViewRef(), { sessionId, taskId }, { client, pollIntervalMs });
-  return { value: read.value, stale: read.stale, failure: read.failure?.message };
+  return { value: useStandingNow(read.value), stale: read.stale, failure: read.failure?.message };
 }
 
 /**

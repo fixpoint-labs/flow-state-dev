@@ -2,16 +2,19 @@
  * A teammate's pull requests: the ones the runs of the tasks its conversation
  * filed recorded opening. So a coordinator's are the pull requests of the
  * coding tasks it handed out, and a coding worker's are those of the tasks its
- * own conversation filed. Read with the board, never GitHub itself and never
- * a run session of its own: harness-manager's coding board view carries each
- * task's run session's record (`recordedPullRequests`), each entry's state as
- * last seen there. A run session's follow writes a pull request's merge or
- * close to that record when it hears it, and the board's read hears that
- * write, so nothing here reads on a timer.
+ * own conversation filed. Which ones they are comes with the board: harness-manager's
+ * coding board view carries what each task's run session recorded
+ * (`recordedPullRequests`). How one stands now is its shared record's to say
+ * ({@link useStandingNow}), so every screen says the same. What the run last saw
+ * is used only for one with no record, and for one that had ended already.
  */
 import { pullRequestKey, pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
 import type { PullRequestFacts } from "@flow-state-dev/github/browser";
+import { useMemo } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { useView } from "@flow-state-dev/react";
+import { namedWorkItemsView } from "@flow-state-dev/work-items/browser";
+import { useAppClient } from "../app/provider";
 
 /** One pull request a teammate's task opened, with the task. */
 export interface TeammatePullRequest {
@@ -149,4 +152,35 @@ export function teammatePullRequests(tasks: readonly CodingBoardTask[]): Teammat
     }
   }
   return [...found.filter(isOpenPullRequest), ...found.filter((r) => !isOpenPullRequest(r))];
+}
+
+/** The most shared records one read names: the newest tasks' come last on a board, and are the ones kept. */
+const MOST_READ = 200;
+/** The shared records' keys of the pull requests `tasks` recorded and last saw open. */
+export const openRecordKeys = (tasks: readonly CodingBoardTask[]): string[] =>
+  [...new Set(tasks.flatMap((task) => (task.recordedPullRequests ?? []).filter(isOpenPullRequest).flatMap((pr) => recordKeyOf(pr.url) ?? [])))].slice(-MOST_READ);
+
+// FIX-3539.
+/** The shared records of the pull requests `tasks` recorded and last saw open, live; `undefined` until read. */
+export function usePullRequestRecords(tasks: readonly CodingBoardTask[] | undefined) {
+  const { client, pollIntervalMs } = useAppClient();
+  const keys = openRecordKeys(tasks ?? []).join("\n");
+  const input = useMemo(() => ({ items: keys.split("\n").filter(Boolean).map((key) => ({ type: "pull-request", key })) }), [keys]);
+  return useView(namedWorkItemsView, input, { client, pollIntervalMs, enabled: keys !== "" }).value;
+}
+
+/** `tasks`, with each pull request they recorded standing as its shared record says. The same array while nothing changed. */
+export function useStandingNow(tasks: CodingBoardTask[] | undefined): CodingBoardTask[] | undefined {
+  const records = usePullRequestRecords(tasks);
+  return useMemo(() => {
+    const now = new Map((records ?? []).flatMap(({ key, facts }) => (facts === null ? [] : [[key, facts as PullRequestFacts] as const])));
+    if (tasks === undefined || now.size === 0) return tasks;
+    return tasks.map((task) => {
+      const recorded = task.recordedPullRequests?.map((pr) => {
+        const facts = isOpenPullRequest(pr) ? now.get(recordKeyOf(pr.url) ?? "") : undefined;
+        return facts === undefined ? pr : { ...pr, state: facts.state, title: facts.title };
+      });
+      return recorded === undefined ? task : { ...task, recordedPullRequests: recorded };
+    });
+  }, [tasks, records]);
 }

@@ -11,6 +11,7 @@ import * as pluginUi from "../plugin-ui";
 import { App } from "./components/App";
 import { PluginCards } from "./components/lines";
 import { onCaughtError } from "./components/ReplyButtons";
+import * as work from "./components/work";
 import { DesktopPacks } from "./components/DesktopPacks";
 import { renameFormerKeys } from "./lib/former-keys";
 import { applyTheme, initialTheme } from "./lib/theme";
@@ -30,6 +31,7 @@ provideHostLibraries({
   // The sidebar's built-in tabs and the coding part of the teammate forms are fills that read the page's own bodies: the same module, not a copy (`kit.mts`).
   "@flow-state-dev/workstation/sidebar": sidebarBodies,
   "@flow-state-dev/workstation/coder": coderSettings,
+  "@flow-state-dev/workstation/work": work,
 });
 
 renameFormerKeys();

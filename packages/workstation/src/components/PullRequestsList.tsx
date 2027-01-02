@@ -7,18 +7,19 @@
  * sections' *Show N more*, which reveals the rest at once, because a teammate's
  * pull requests only grow, and ten at a time is what was asked for. Each
  * links to the pull request on GitHub (plain text when its link isn't a
- * github.com address), gives its state as its run last saw it, and names its
+ * github.com address), gives its state as its shared record has it, and names its
  * task, which opens in the task popup. *Refresh* reads every one still open
- * again from GitHub (harness-manager's `refreshPullRequests`), for a merge or
- * close the server missed; the page does it once as it starts too (`App`). {@link PullRequestBadge}
+ * again from GitHub, for a merge or close the server missed. {@link PullRequestBadge}
  * draws one on a task card.
  */
-import { Fragment, useCallback, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { GitMergeIcon, GitPullRequestArrowIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, RefreshCwIcon } from "lucide-react";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { refreshPullRequests } from "@flow-state-dev/harness-manager/browser";
+import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { FOLLOW_ACTION, lookAtWorkItem, WORK_ITEM_FLOW } from "@flow-state-dev/work-items/browser";
+import { useRun } from "../../plugin-ui/data";
 import { useAppClient } from "../app";
-import { isOpenPullRequest, type TeammatePullRequest } from "../lib/pull-requests";
+import { isOpenPullRequest, openRecordKeys, usePullRequestRecords, type TeammatePullRequest } from "../lib/pull-requests";
 import { useOpenSections } from "../lib/task-sections";
 import { cn } from "../lib/utils";
 import { PanelSection, panelSectionListId } from "./PanelSection";
@@ -38,8 +39,10 @@ export const PULL_REQUEST_LOOKS = {
 const SECTION_DEFAULTS = { open: true, ended: false } as const;
 
 /** The tab's content: `rows` in their two sections, or the empty line; nothing until the first read settles. */
-export function PullRequestsList({ rows, workerId, sessionId, onOpen }: {
+export function PullRequestsList({ rows, tasks, workerId, sessionId, onOpen }: {
   rows: readonly TeammatePullRequest[] | undefined;
+  /** The tasks they're from. */
+  tasks: readonly CodingBoardTask[];
   /** The teammate whose panel this is: each section's open state is kept for it. */
   workerId: string;
   sessionId: string;
@@ -47,7 +50,7 @@ export function PullRequestsList({ rows, workerId, sessionId, onOpen }: {
 }) {
   // Kept apart from the Tasks sections' state: that hook writes back only the ids its own instance holds.
   const [isOpen, toggle] = useOpenSections(`${workerId}/pull-requests`, SECTION_DEFAULTS);
-  const { refresh, refreshing, failure } = usePullRequestsRefresh();
+  const { refresh, refreshing, failure } = usePullRequestsRefresh(tasks);
   if (rows === undefined) return null;
   if (rows.length === 0) return <p className="text-xs text-text-3">No pull requests yet.</p>;
   const section = (id: keyof typeof SECTION_DEFAULTS, label: string, heading: string, list: readonly TeammatePullRequest[]) =>
@@ -81,23 +84,34 @@ export function PullRequestsList({ rows, workerId, sessionId, onOpen }: {
   );
 }
 
-// FIX-3442.
 /**
- * *Refresh*: `refresh()` reads every still-open pull request again from GitHub,
- * `refreshing` while it runs, and `failure` when the last one failed. One
- * already running (another tab's, or the page's start-up one) is no failure.
+ * *Refresh*: `refresh()` reads each open pull request again from GitHub, `refreshing` while it
+ * runs, and `failure` when one couldn't be read. As the list opens, one still open that has no shared
+ * record yet, from before there were any, gets one, which reads it too.
  */
-function usePullRequestsRefresh(): { refresh: () => void; refreshing: boolean; failure: string | undefined } {
+function usePullRequestsRefresh(tasks: readonly CodingBoardTask[]): { refresh: () => void; refreshing: boolean; failure: string | undefined } {
   const { client } = useAppClient();
+  const records = usePullRequestRecords(tasks);
+  const run = useRun(WORK_ITEM_FLOW);
   const [refreshing, setRefreshing] = useState(false);
   const [failure, setFailure] = useState<string>();
-  const refresh = useCallback(() => {
+  const followed = useRef(new Set<string>());
+  const keys = openRecordKeys(tasks);
+  const missing = records === undefined ? "" : keys.filter((key) => !records.some((record) => record.key === key)).join("\n");
+  useEffect(() => {
+    for (const key of missing.split("\n").filter((each) => each !== "" && !followed.current.has(each))) {
+      followed.current.add(key);
+      run(FOLLOW_ACTION, { type: "pull-request", key }).catch((error: unknown) => setFailure(errorText(error)));
+    }
+  }, [missing, run]);
+  const refresh = () => {
     setRefreshing(true);
     setFailure(undefined);
-    refreshPullRequests(client)
+    Promise.all(keys.map((key) => lookAtWorkItem(client, { type: "pull-request", key })))
+      .then((read) => setFailure(read.find((item) => item?.lookFailed != null)?.lookFailed?.why))
       .catch((error: unknown) => setFailure(errorText(error)))
       .finally(() => setRefreshing(false));
-  }, [client]);
+  };
   return { refresh, refreshing, failure };
 }
 

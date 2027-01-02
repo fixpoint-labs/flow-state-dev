@@ -19,6 +19,8 @@ import { useAppClient, useConversation, useTasks } from "../app";
 import { knownToolVerbs, TOOL_VERB_MAP } from "@flow-state-dev/ui/components/tool-grouping.ts";
 import { toolBaseName } from "@flow-state-dev/ui/components/tool-naming.ts";
 import { stepOf } from "@flow-state-dev/ui/components/conversation-lines.tsx";
+import { workItemsNeedYouView } from "@flow-state-dev/work-items/browser";
+import { LEAD_WORKER } from "./roster";
 import { attemptStartedAt, elapsedText, taskStanding, waitsOnPullRequest, workerOf } from "./task";
 import type { BotStatus } from "./looks";
 import { useInbox, useWorkerSessions } from "./sessions";
@@ -59,7 +61,7 @@ export interface Status {
 }
 
 /** One thing that waits on you: its key (one per approval or question, or per hold of a task, for the notifier), what it asks, the session it waits in, and for a task the worker whose session that is. */
-export type Need = { key: string; text: string; kind: "approval" | "question" | "task"; sessionId: string; worker?: string };
+export type Need = { key: string; text: string; kind: "approval" | "question" | "task" | "item"; sessionId: string; worker?: string; /** The id of the work item it's about, which waits in no session. */ item?: string };
 
 /**
  * Everything that waits on you, oldest first, each in the session you answer it
@@ -86,11 +88,18 @@ export function needsOf(inbox: Pick<InboxViewValue, "items" | "tasks"> | undefin
   });
 }
 
-/** {@link needsOf}, live; `undefined` until read. The same list while the inbox's answer holds. */
+/** The work items that wait on you, as needs of the lead's: an item has no teammate of its own, and the lead's conversation is where its card is. */
+export const itemNeedsOf = (items: readonly { id: string; why: string; item: string }[]): Need[] => items.map(({ id, why, item }) => ({ key: `item:${id}`, text: why, kind: "item", sessionId: "", worker: LEAD_WORKER, item }));
+
+/** {@link needsOf} and {@link itemNeedsOf}, live; `undefined` until both are read. The same list while their answers hold. */
 export function useNeeds(): readonly Need[] | undefined {
+  const { client, pollIntervalMs } = useAppClient();
   const inbox = useInbox();
-  return useMemo(() => (inbox === undefined ? undefined : needsOf(inbox)), [inbox]);
+  const { value, failure } = useView(workItemsNeedYouView, {}, { client, pollIntervalMs });
+  const items = value ?? (failure === undefined ? undefined : NO_ITEMS);
+  return useMemo(() => (inbox === undefined || items === undefined ? undefined : [...needsOf(inbox), ...itemNeedsOf(items)]), [inbox, items]);
 }
+const NO_ITEMS: readonly never[] = [];
 
 /** When a task ended, as its row reads it; absent while it runs, or when the row says nothing. */
 export const endedAt = (t: Pick<CodingBoardTask, "completedAt">): number | undefined => t.completedAt ?? undefined;

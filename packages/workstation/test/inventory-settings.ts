@@ -21,9 +21,10 @@ export const workstation: AppInventory = {
    * content, not glue: capping them pushes nothing into packages, so they
    * count as content. The code stays capped, so reusable behaviour still
    * can't settle in the app. Raised from 255 to 275 for the `coder` kit
-   * and its `workerSettings` slot: a kit is declared in `kit.mts`.
+   * and its `workerSettings` slot: a kit is declared in `kit.mts`;
+   * and to 290 for the `work` kit, a page and a list.
    */
-  configLines: 275,
+  configLines: 290,
   instructions: "content",
   /**
    * The `flow-state` command's install shell: the command and its bin

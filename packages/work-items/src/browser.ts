@@ -6,7 +6,7 @@ import { viewRef, type Client, type ViewRef } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition, ViewDefinition } from "@flow-state-dev/core/types";
 import type { ZodType } from "zod";
-import { ITEM_TASKS_VIEW, LISTED_ITEMS_VIEW, LOOK_ACTION, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, TALK_VIEW, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
+import { ITEM_TASKS_VIEW, LISTED_ITEMS_VIEW, LOOK_ACTION, NAMED_ITEMS_VIEW, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, TALK_VIEW, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
 import type { WorkItem, WorkItemRef } from "./record";
 import type { WorkItemViews } from "./views";
 
@@ -24,6 +24,8 @@ export const workItemView = <TFacts = unknown>(): ViewRef<ItemView<TFacts>> => v
 
 /** Every open item that's for somebody, and as many done and observed ones as asked for, live. */
 export const workItemListView = viewRef<WorkItemViews[typeof LISTED_ITEMS_VIEW]>(WORK_ITEM_FLOW, LISTED_ITEMS_VIEW);
+/** The items named, live, each as the list has it. One with no record is left out. */
+export const namedWorkItemsView = viewRef<WorkItemViews[typeof NAMED_ITEMS_VIEW]>(WORK_ITEM_FLOW, NAMED_ITEMS_VIEW);
 /** What waits on the user, live: one entry for each item with a question or a new goal for them. */
 export const workItemsNeedYouView = viewRef<WorkItemViews[typeof NEEDS_YOU_VIEW]>(WORK_ITEM_FLOW, NEEDS_YOU_VIEW);
 /** The user's own tasks for items, live. */

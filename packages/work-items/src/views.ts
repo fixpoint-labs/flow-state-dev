@@ -12,7 +12,7 @@ import { WORKER_TASK_BOARD_ID } from "@flow-state-dev/workforce";
 import { conversationLedgerResources } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { TASK_LINK, workItemTaskLinkSchema } from "./filing";
-import { LISTED_ITEMS_VIEW, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, ITEM_TASKS_VIEW, TALK_VIEW } from "./names";
+import { LISTED_ITEMS_VIEW, NAMED_ITEMS_VIEW, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, ITEM_TASKS_VIEW, TALK_VIEW } from "./names";
 import { factsOf, firstRecords, isOpen, itemId, openRecordsForSomebody, parentOf, refOfId, savedRecord, statusOf, titleOf, workItemRefSchema, workItemResources, workItemSchema, type WorkItemRecord } from "./record";
 import { runSessionOf, runsResources } from "./runs";
 import { roundsOf } from "./steps";
@@ -21,6 +21,9 @@ import type { WorkItemTypes } from "./writes";
 
 /** How many done and observed items a screen gets at a time. */
 export const LIST_PAGE = 50;
+
+/** The most items one read may name. */
+export const MOST_NAMED = 200;
 
 /** One item in the list. */
 const listedItemSchema = workItemSchema.pick({ type: true, key: true, status: true, outcome: true, title: true, facts: true, priority: true, forUser: true, holder: true, milestone: true }).extend({
@@ -115,7 +118,18 @@ export function listViews(types: WorkItemTypes) {
     }),
   });
 
-  /** What waits on the running user, the longest wait first. */
+  const named = handler({
+    name: "work-items-named",
+    inputSchema: z.object({ items: z.array(workItemRefSchema).max(MOST_NAMED) }),
+    outputSchema: z.array(listedItemSchema),
+    resources: workItemResources,
+    execute: async ({ items }, ctx) => {
+      const records = await Promise.all(items.map((item) => savedRecord(ctx, item)));
+      return Promise.all(records.flatMap((record) => (record === undefined ? [] : [listed(ctx, record)])));
+    },
+  });
+
+  /** What waits on the running user. */
   const waiting = async (ctx: BlockContext) =>
     (await openRecordsForSomebody(ctx)).flatMap((record) => {
       const waits = waitsOn(record, userOf(ctx));
@@ -136,16 +150,23 @@ export function listViews(types: WorkItemTypes) {
     name: "work-item-tasks",
     inputSchema: z.object({}),
     outputSchema: z.array(itemTaskSchema),
-    resources: conversationLedgerResources as never,
-    execute: async (_input, ctx) =>
-      (await entriesAcrossSessions(ctx.resources, WORKER_TASK_BOARD_ID)).flatMap(({ session, value }) => {
+    resources: { ...conversationLedgerResources, ...workItemResources } as never,
+    execute: async (_input, ctx) => {
+      const linked = (await entriesAcrossSessions(ctx.resources, WORKER_TASK_BOARD_ID)).flatMap(({ session, value }) => {
         const task = value as unknown as Task;
-        const items = Object.entries(task.metadata ?? {}).flatMap(([key, value]) => {
+        const links = Object.entries(task.metadata ?? {}).flatMap(([key, value]) => {
           const link = workItemTaskLinkSchema.safeParse(value);
-          return key.startsWith(TASK_LINK) && link.success ? [{ ...refOfId(key.slice(TASK_LINK.length)), link: link.data }] : [];
+          return key.startsWith(TASK_LINK) && link.success ? [{ id: key.slice(TASK_LINK.length), link: link.data }] : [];
         });
-        return items.length === 0 ? [] : [{ task: task.id, session, title: task.title ?? task.goal, status: task.status, assignee: task.assignee ?? null, filedAt: task.createdAt ?? null, items }];
-      }),
+        return links.length === 0 ? [] : [{ task, session, links }];
+      });
+      const titles = new Map<string, string | null>();
+      for (const id of new Set(linked.flatMap(({ links }) => links.map((link) => link.id)))) {
+        const record = await savedRecord(ctx, refOfId(id));
+        titles.set(id, record === undefined ? null : titleOf(record));
+      }
+      return linked.map(({ task, session, links }) => ({ task: task.id, session, title: task.title ?? task.goal, status: task.status, items: links.map(({ id, link }) => ({ ...refOfId(id), link, title: titles.get(id) ?? null })) }));
+    },
   });
 
   const talk = handler({
@@ -161,6 +182,7 @@ export function listViews(types: WorkItemTypes) {
 
   return {
     [LISTED_ITEMS_VIEW]: defineView({ scope: "user", block: list }),
+    [NAMED_ITEMS_VIEW]: defineView({ scope: "user", block: named }),
     [NEEDS_YOU_VIEW]: defineView({ scope: "user", block: needsYou }),
     [NEEDS_YOU_COUNT_VIEW]: defineView({ scope: "user", block: needsYouCount }),
     [ITEM_TASKS_VIEW]: defineView({ scope: "user", block: tasks }),
@@ -174,10 +196,8 @@ const itemTaskSchema = z.object({
   session: z.string(),
   title: z.string(),
   status: z.string(),
-  assignee: z.string().nullable(),
-  filedAt: z.number().nullable(),
   /** The items it's for, opened or worked on. */
-  items: z.array(workItemRefSchema.extend({ link: workItemTaskLinkSchema })).min(1),
+  items: z.array(workItemRefSchema.extend({ link: workItemTaskLinkSchema, title: z.string().nullable() })).min(1),
 });
 /** One of the user's tasks for an item. */
 export type WorkItemTask = z.infer<typeof itemTaskSchema>;

@@ -11,6 +11,8 @@ export const WORK_ITEM_VIEW = "item";
 export const LOOK_ACTION = "look";
 /** The list of items. */
 export const LISTED_ITEMS_VIEW = "items";
+/** The items a screen names, out of any list. */
+export const NAMED_ITEMS_VIEW = "named";
 /** What waits on the user: a list, and how many. Other screens read the pair by these names from any flow. */
 export const NEEDS_YOU_VIEW = "needsYou";
 export const NEEDS_YOU_COUNT_VIEW = "needsYouCount";

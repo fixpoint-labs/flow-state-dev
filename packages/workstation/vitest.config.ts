@@ -10,6 +10,7 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
       // The host library the page supplies its fills (`main.tsx`), which the built-in tabs' fills import.
       "@flow-state-dev/workstation/sidebar": fileURLToPath(new URL("./src/components/sidebar-bodies.tsx", import.meta.url)),
+      "@flow-state-dev/workstation/work": fileURLToPath(new URL("./src/components/work/index.ts", import.meta.url)),
       "@flow-state-dev/workstation/coder": fileURLToPath(new URL("./src/components/coder-settings.tsx", import.meta.url)),
       // And what it supplies every plugin's screen.
       "@flow-state-dev/workstation/plugin-ui": fileURLToPath(new URL("./plugin-ui/index.ts", import.meta.url)),

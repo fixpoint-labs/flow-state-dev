@@ -34,6 +34,8 @@ import type { WorkstationPanelTabProps } from "./fill-props";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { WORKSTATION_KIT, usePluginFills } from "../lib/plugin-fills";
 import { useSidebarLook } from "../lib/sidebar-look";
+import { useNeeds } from "../lib/status";
+import { groupedByItem, useTaskItems, WORK_PAGE, type TaskItem } from "../lib/work-items";
 import { workTypeOf, type WorkType } from "../lib/work-type";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, openPullRequestsByTask, teammatePullRequests } from "../lib/pull-requests";
@@ -60,6 +62,16 @@ const SECTIONS = [
 ] as const;
 type Section = (typeof SECTIONS)[number]["id"];
 const SECTION_DEFAULTS = Object.fromEntries(SECTIONS.map((s) => [s.id, s.open])) as Record<Section, boolean>;
+
+/** The name of the work item some tasks are under, with a dot while it waits on you. It opens the item. */
+function ItemName({ item, waits, onOpen }: { item: TaskItem; waits: boolean; onOpen: () => void }) {
+  return (
+    <button type="button" onClick={onOpen} className="flex min-w-0 items-center gap-2 rounded-sm px-1 text-left text-xs font-medium text-text-2 hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">
+      {waits ? <AttentionDot /> : null}
+      <span className="min-w-0 truncate">{item.name}</span>
+    </button>
+  );
+}
 
 /** Each tab's name: its accessible name and the title of its hover preview, as the rail shows only its icon. */
 const PANEL_NAMES: Record<PanelTab, string> = { tasks: "Tasks", "pull-requests": "Pull requests", routines: "Routines" };
@@ -245,6 +257,10 @@ export function TeammatePanel({
   // Sectioned on the cards' own tick: a run whose lease lapses leaves Running as its card stops saying working.
   const groups = useMemo(() => groupTasks(tasks, cleared, now, stale), [tasks, cleared, now, stale]);
   const compact = useSidebarLook().tasks === "compact";
+  // Which work item each task is for, and the items that wait on you.
+  const itemsOf = useTaskItems(sessionId);
+  const needs = useNeeds();
+  const itemsThatWait = useMemo(() => new Set((needs ?? []).flatMap(({ item }) => item ?? [])), [needs]);
   // Each section open or closed, kept per teammate; and the ones showing all their cards, for this visit only.
   const [isOpen, toggleSection] = useOpenSections(worker.id, SECTION_DEFAULTS);
   const [showingAll, setShowingAll] = useState<ReadonlySet<Section>>(new Set());
@@ -309,7 +325,7 @@ export function TeammatePanel({
       return next;
     });
 
-  const card = (t: CodingBoardTask, section: Section) => {
+  const card = (t: CodingBoardTask, section: Section, item?: TaskItem) => {
     const coding = isCoding(workerOf(t));
     const line = taskLine({ title: t.title, to: workerOf(t) }, coding, nameOf);
     const status = taskStatus(t);
@@ -400,6 +416,11 @@ export function TeammatePanel({
               </span>
             </span>
           )}
+          {item === undefined ? null : (
+            <span data-task-item={item.id} className="block truncate text-xs text-text-3">
+              For {item.name}
+            </span>
+          )}
           {/* A line kept for the pull request badges, drawn over it below: a link can't sit inside the card's button. */}
           {!compact && prs.length > 0 ? <span aria-hidden className="block h-4" /> : null}
         </PanelCard>
@@ -482,7 +503,18 @@ export function TeammatePanel({
                     }
                   >
                     <ul id={panelSectionListId(`tasks-section-${id}`)} aria-label={label} className="flex flex-col gap-2">
-                      {shown.map((t) => card(t, id))}
+                      {groupedByItem(shown, (t) => itemsOf.get(t.id), (item) => itemsThatWait.has(item)).map((entry) =>
+                        "task" in entry ? (
+                          card(entry.task, id, entry.item)
+                        ) : (
+                          <li key={entry.item.id} data-item-tasks={entry.item.id} className="flex flex-col gap-2 rounded-lg border border-border p-2">
+                            <ItemName item={entry.item} waits={itemsThatWait.has(entry.item.id)} onOpen={() => links.openPage(WORK_PAGE, entry.item.id)} />
+                            <ul aria-label={entry.item.name} className="flex flex-col gap-2">
+                              {entry.tasks.map((t) => card(t, id))}
+                            </ul>
+                          </li>
+                        ),
+                      )}
                     </ul>
                   {all.length > FIRST_SHOWN ? (
                     <button
@@ -532,7 +564,7 @@ export function TeammatePanel({
               </div>
             </section>
           ) : null}
-          {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
+          {panelTab === "pull-requests" ? <PullRequestsList rows={pullRequests} tasks={tasks} workerId={worker.id} sessionId={sessionId} onOpen={onOpen} /> : null}
           {pluginTab === undefined ? null : (
             <section aria-label={tabName(pluginTab.key)} data-plugin-panel-tab={pluginTab.key}>
               <PanelSheetsProvider value={sheets}>

@@ -32,7 +32,7 @@ import { LOOK, openBuiltInTeam, type PluginManagerHost } from "./server/built-in
 import { mainSessionResolver, sessionMixins } from "./server/main-session.ts";
 import { canReply, namesGateway } from "./server/model-list.ts";
 import { JUDGE_MODEL, MODEL_NAME, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
-import { coder, workstation, workstationSidebar } from "./kit.mts";
+import { coder, work, workstation, workstationSidebar } from "./kit.mts";
 
 /** The one organization every request of the lab is taken under. */
 const LAB_ORG = "teammates-lab"; // Stored: every conversation is kept under it, so it keeps the name it was made with.
@@ -185,7 +185,7 @@ export async function openWorkstation(options: WorkstationOptions) {
       exposeAccount: options.user === undefined,
       onPullRequestRecorded: reviewers.follow(github),
     }),
-    workstation(), options.sidebar ?? workstationSidebar(), options.coder ?? coder(),
+    workstation(), options.sidebar ?? workstationSidebar(), options.coder ?? coder(), work(),
     itemRenderers(), connectors(options.address === undefined ? {} : { address: options.address }), // a plugin's card for its own data type (`PluginCards`), and its outside service's tools
     ...(options.kits ?? []),
   ];

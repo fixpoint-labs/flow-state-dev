@@ -29,7 +29,7 @@ export function PanelSection({
   label: string;
   /** Drawn before the label, such as the yellow dot on *Waiting on You*. */
   marker?: ReactNode;
-  count: number;
+  count: number | string;
   open: boolean;
   onToggle: () => void;
   /** Drawn beside the heading, such as *Clear* on *Failed*. */

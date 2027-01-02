@@ -24,7 +24,7 @@ interface CardProps {
 /** The cards, under one quiet label; nothing while nothing waits. */
 export function OtherSessionsWaits({ workerId, sessionId, ...card }: { workerId: string; sessionId: string } & CardProps): ReactNode {
   const needs = useNeeds() ?? [];
-  const sessions = [...new Set(needs.filter((need) => need.worker === workerId && need.sessionId !== sessionId).map((need) => need.sessionId))];
+  const sessions = [...new Set(needs.filter((need) => need.worker === workerId && need.item === undefined && need.sessionId !== sessionId).map((need) => need.sessionId))];
   if (sessions.length === 0) return null;
   return (
     <section aria-label="Waiting on you in other sessions" data-other-waits className="mt-4 flex flex-col gap-2">

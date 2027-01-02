@@ -12,7 +12,7 @@ import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf } from "../lib/roster";
+import { displayName, LEAD_WORKER, settingOf } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
 import { useNow } from "../lib/use-watch";
@@ -35,6 +35,7 @@ import { ReplyButtonsProvider } from "./ReplyButtons";
 import { PullRequestStatesProvider } from "./TaskResult";
 import { toldOnce } from "./told-once";
 import { OtherSessionsWaits } from "./OtherSessionsWaits";
+import { ItemWaits } from "./work/ItemWaits";
 import { WaitingCard } from "./WaitingCard";
 import { WorkingDots } from "./WorkingDots";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
@@ -427,6 +428,7 @@ export function Conversation({
               </div>
             ))}
             {main ? <OtherSessionsWaits workerId={worker.id} sessionId={sessionId} whoOf={whoOf} onOpen={(at, taskId) => onOpen({ kind: "task", sessionId: at, taskId })} /> : null}
+            {main && worker.id === LEAD_WORKER ? <ItemWaits /> : null}
           </div>
           <ConversationScrollButton feed={feed} className="size-8" />
         </div>
