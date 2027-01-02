@@ -114,6 +114,34 @@ describe("budget-keeper screens", () => {
     expect(await screen.findByText("Writer is all of your spend.")).toBeTruthy();
   });
 
+  it("doesn't say nobody has worked from an old answer when it is opened again", async () => {
+    const { app } = await open();
+    const Page = await loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx");
+    let held: Promise<unknown> | undefined;
+    const fetcher: typeof fetch = async (...asked) => {
+      await held;
+      return app.fetcher(...asked);
+    };
+    // One app around the page: what it read stays known while the page is closed.
+    const at = (page: boolean) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        {page ? <Page openPage={() => undefined} /> : null}
+      </FlowProvider>
+    );
+    const { rerender } = render(at(true));
+    await screen.findByText("Sample.");
+    rerender(at(false));
+    await work(app, WRITER);
+    let release = () => {};
+    held = new Promise<void>((done) => (release = done));
+    rerender(at(true));
+    await screen.findByLabelText("Loading what your team costs");
+    expect(screen.queryByText("Sample.")).toBeNull();
+    release();
+    await screen.findByRole("heading", { name: /this month$/ }, later);
+    expect(screen.queryByText("Sample.")).toBeNull();
+  });
+
   it("shows today and yesterday apart, says which hours those are, and what each provider and gateway took of the budget", async () => {
     vi.stubEnv("TZ", "America/Los_Angeles");
     const { app, show } = await open();
