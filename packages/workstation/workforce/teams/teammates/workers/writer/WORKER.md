@@ -4,7 +4,7 @@ description: Drafts and tightens copy from real material. File it a task for a d
 icon: tally
 color: orchid
 userSession: as-needed
-tools: [globProjectSource, readProjectSource, grepProjectSource, fetch, listRoutines, saveRoutine, pauseRoutine, deleteRoutine, hire, fire]
+tools: [globProjectSource, readProjectSource, grepProjectSource, fetch, hire, fire]
 suggestions:
   - Draft a short update email on what changed this week
   - Tighten a paragraph I'll paste, without changing what it says
