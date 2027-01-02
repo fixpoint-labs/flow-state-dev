@@ -7,21 +7,18 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { bundleEntry } from "@flow-state-dev/app/kit";
-import { provideHostLibraries } from "@flow-state-dev/app/react";
 import * as core from "@flow-state-dev/core";
 import * as coreHelpers from "@flow-state-dev/core/helpers";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
 import { FlowProvider } from "@flow-state-dev/react";
 import * as zod from "zod";
-import * as workforce from "@flow-state-dev/workforce/browser";
-import * as pluginUi from "../plugin-ui";
 import { workstationRenderers } from "../src/components/lines";
-import { onPage } from "./example-plugin-host";
+import { closePlugins, loadScreen } from "./example-plugin-host";
 
 const { defineFlow, defineView, handler } = core;
 const { z } = zod;
@@ -35,9 +32,10 @@ const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   cleanup();
   for (const undo of cleanups.splice(0).reverse()) await undo();
+  await closePlugins();
 });
 
-/** Build one of the plugin's files as a host does, and load it. */
+/** Build the plugin's flow as a host does, and load it. */
 async function load(root: string, file: string): Promise<Record<string, unknown>> {
   const built = await bundleEntry({ entry: join(PLUGIN_DIR, file), platform: "browser", outDir: join(root, file) });
   if (!built.ok) throw new Error(`${file}: ${built.error}`);
@@ -53,8 +51,7 @@ async function boot() {
   table[HOST_LIBRARIES_GLOBAL] = { "@flow-state-dev/core": core, "@flow-state-dev/core/helpers": coreHelpers, zod };
   const { threadsFlow } = (await load(root, "kit/flow.ts")) as { threadsFlow: FlowInstance };
   delete table[HOST_LIBRARIES_GLOBAL];
-  provideHostLibraries({ "@flow-state-dev/workstation/plugin-ui": pluginUi, "@flow-state-dev/workforce/browser": workforce });
-  const [Button, Tab, Sheet] = (await Promise.all(["ui/thread-button.tsx", "ui/threads-tab.tsx", "ui/thread.tsx"].map((file) => load(root, file)))).map((mod) => mod.default as ComponentType<Record<string, unknown>>);
+  const [Button, Tab, Sheet] = await Promise.all(["thread-button.tsx", "threads-tab.tsx", "thread.tsx"].map((file) => loadScreen<Record<string, unknown>>("threads", file)));
 
   const sent: string[] = [];
   const respond = handler({
@@ -132,10 +129,9 @@ async function boot() {
       </>
     );
   }
-  const Placed = await onPage(Page);
   render(
     <FlowProvider userId="alice" baseUrl="" fetcher={fetcher} renderers={workstationRenderers}>
-      <Placed />
+      <Page />
     </FlowProvider>,
   );
   return { sent, down, lost, reads };
@@ -167,7 +163,7 @@ it("takes one reply into a thread, sends it along, and finds the thread again fr
   const sheet = within(screen.getByRole("dialog"));
   expect(await sheet.findByText("Why not two plans?", {}, { timeout: 4_000 })).toBeTruthy();
   expect(sheet.queryByText(/About this reply of yours/)).toBeNull();
-  expect(sheet.getByText("About this reply")).toBeTruthy();
+  expect(await sheet.findByText("About this reply", {}, { timeout: 4_000 })).toBeTruthy();
 
   // Closed, it folds away in the tab, and its reply still opens it.
   fireEvent.click(sheet.getByRole("button", { name: "Close thread" }));
