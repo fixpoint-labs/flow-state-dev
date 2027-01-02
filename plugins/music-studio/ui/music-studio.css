@@ -11,8 +11,6 @@
 }
 .ms-page > .ms-root {
   width: 100%;
-  max-width: 1040px;
-  margin: 0 auto;
   padding: 20px clamp(16px, 3cqi, 24px) 40px;
 }
 .ms-soft {
@@ -74,47 +72,249 @@
   font-size: 13px;
 }
 
-/* Beginning a song */
-.ms-narrow {
+/* Beginning a song: the box, and the kinds it can be, which stand up from the bottom edge. */
+.ms-nothing {
   display: flex;
-  flex-direction: column;
-  gap: var(--s4);
-  width: min(100%, 560px);
-  margin: 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  padding: var(--s6) var(--s4);
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-lg);
 }
-.ms-begin {
+.ms-nothing p {
+  flex: 1 0 100%;
+  margin-bottom: var(--s1);
+  color: var(--ink2);
+  text-align: center;
+  text-wrap: balance;
+}
+
+/* Having something made: the box, and the kinds it can be, which stand up from the bottom edge. */
+.ms-make {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--s3);
-  text-align: left;
+  padding: 44px var(--s4) 0;
+  overflow: clip;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--card));
 }
-.ms-begin textarea {
-  resize: vertical;
+.ms-make > * {
+  max-width: 680px;
 }
-.ms-ideas {
+.ms-make > .ms-ask {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
+  width: 100%;
+  gap: var(--s4);
 }
-.ms-ideas button {
-  padding: 6px 10px;
+.ms-make > .ms-ask > label {
+  align-self: center;
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+.ms-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s2);
+  padding: 9px;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--quick);
+}
+.ms-box:focus-within {
+  border-color: var(--line3);
+}
+.ms-box textarea.wsp-field {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  max-height: 220px;
+  padding: 6px;
   border: 0;
-  border-radius: var(--radius-md);
+  outline: none;
   background: none;
+  font-size: 16px;
+  line-height: 24px;
+  resize: none;
+  field-sizing: content;
+}
+.ms-box [type="submit"] {
+  flex: none;
+  align-self: flex-end;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 9px;
+}
+.ms-box svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ms-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 36px;
+  padding-left: 10px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 500;
+}
+.ms-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-chip button {
+  flex: none;
+  align-self: stretch;
+  width: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: var(--ink3);
+  cursor: pointer;
+}
+.ms-chip button:hover {
+  color: var(--ink);
+}
+.ms-chip button svg {
+  width: 12px;
+  height: 12px;
+}
+.ms-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--s3);
+  margin-top: var(--s4);
+}
+.ms-kinds button {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 132px;
+  height: 136px;
+  /* Its end stays under the edge when it stands up. */
+  margin-bottom: -16px;
+  padding: 9px 10px 0;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--card);
   color: var(--ink2);
   font: inherit;
   font-size: 13px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
+  transform: translateY(14px);
+  transition: transform var(--move) var(--ease), border-color var(--quick);
 }
-.ms-ideas button:hover {
-  background: var(--wash2);
+.ms-kinds button:is(:hover, :focus-visible, [aria-pressed="true"]) {
   color: var(--ink);
+  transform: none;
+}
+.ms-kinds button:focus-visible {
+  outline-offset: -3px;
+}
+.ms-kinds button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.ms-kinds svg {
+  flex: none;
+  width: 112px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ms-kinds button {
+    transform: none;
+    transition: none;
+  }
+}
+/* Four of the drawings don't fit across a phone, so there the kinds are their names. */
+@container ms-page (max-width: 620px) {
+  .ms-make {
+    padding: 28px var(--s3) var(--s4);
+  }
+  .ms-make > .ms-ask > label {
+    font-size: 22px;
+  }
+  .ms-kinds {
+    gap: var(--s2);
+    margin-top: 0;
+  }
+  .ms-kinds button {
+    width: auto;
+    height: auto;
+    margin: 0;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line2);
+    border-radius: 999px;
+    transform: none;
+  }
+  .ms-kinds button[aria-pressed="true"] {
+    border-color: var(--accent);
+  }
+  .ms-kinds svg {
+    display: none;
+  }
 }
 
-/* Every song */
-.ms-songs,
+/* Every song, as a gallery. The button lies over its picture too, and the play button over that. */
+.ms-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.ms-root section:has(> .ms-bar, > .ms-ideas) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin-top: var(--s4);
+}
+.ms-root :is(#ms-recent, #ms-ideas) {
+  margin-right: auto;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.ms-search {
+  flex: 0 1 220px;
+  width: auto;
+  height: 32px;
+  min-height: 32px;
+  padding-block: 0;
+}
+.ms-all {
+  align-self: center;
+}
+.ms-gallery,
+.ms-ideas,
 .ms-takes ul,
 .ms-sections,
 .ms-arrangement {
@@ -122,20 +322,22 @@
   padding: 0;
   list-style: none;
 }
-.ms-songs {
+.ms-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+  gap: var(--s5) var(--s4);
+}
+.ms-gallery > li {
+  position: relative;
   display: flex;
   flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
 }
-.ms-songs li + li {
-  border-top: 1px solid var(--line);
-}
-.ms-songs button {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s1) var(--s3);
-  width: 100%;
-  padding: var(--s3) var(--s2);
+.ms-gallery [data-id] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 4px;
   border: 0;
   background: none;
   color: inherit;
@@ -143,12 +345,150 @@
   text-align: left;
   cursor: pointer;
 }
-.ms-songs button:hover {
-  background: var(--wash);
+.ms-gallery [data-id]::after {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-lg);
+  content: "";
 }
-.ms-songs strong {
-  flex: 1 1 200px;
+.ms-gallery [data-id]:focus-visible {
+  outline: none;
+}
+.ms-gallery [data-id]:focus-visible::after {
+  outline: 2px solid var(--blue);
+  outline-offset: 4px;
+}
+.ms-gallery [data-id] > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ms-gallery [data-id] > :first-child {
   font-weight: 500;
+}
+.ms-gallery .ms-new-mark {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+}
+.ms-shot {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  padding: 52px 14px 0;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--tint) 12%, var(--card));
+  transition: border-color var(--quick);
+}
+.ms-gallery > li:hover .ms-shot {
+  border-color: var(--line3);
+}
+.ms-shot > [data-energy] {
+  flex-basis: 0;
+  min-width: 2px;
+  height: calc(20% + var(--full) * 0.95);
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--tint) calc(25% + var(--full) * 0.85), var(--card));
+}
+.ms-shot > .ms-flat {
+  inset: 50% 14px auto;
+}
+.ms-shot > .ms-head {
+  top: 0;
+  left: calc(14px + var(--at, 0) * (100% - 28px));
+}
+.ms-listen {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color var(--quick);
+}
+.ms-listen:hover,
+.ms-listen[data-on] {
+  border-color: var(--ink3);
+}
+.ms-listen[data-waiting] {
+  animation: ms-breathe 0.7s ease-in-out infinite alternate;
+}
+.ms-listen svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Ideas: what one asks for, beside its kind's drawing. */
+.ms-ideas {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: var(--s4);
+}
+.ms-ideas > li {
+  position: relative;
+  display: flex;
+  gap: var(--s3);
+  min-height: 116px;
+  overflow: hidden;
+  padding: 18px 16px 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent-soft) 22%, var(--card));
+  transition: border-color var(--quick);
+}
+.ms-ideas > li:hover {
+  border-color: var(--line3);
+}
+.ms-ideas > li > div {
+  flex: 1;
+  min-width: 0;
+  padding-bottom: 18px;
+}
+.ms-ideas svg {
+  flex: none;
+  align-self: flex-end;
+  width: 104px;
+}
+.ms-ideas button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.ms-ideas button::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  content: "";
+}
+.ms-ideas button:focus-visible {
+  outline: none;
+}
+.ms-ideas button:focus-visible::after {
+  outline: 2px solid var(--blue);
+  outline-offset: -3px;
+}
+.ms-ideas p {
+  margin-top: var(--s1);
+  color: var(--ink3);
+  font-size: 13.5px;
 }
 
 /* The player */
@@ -608,6 +948,9 @@ button.ms-take {
   display: flex;
   flex-direction: column;
   gap: var(--s4);
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
 }
 @container ms-page (min-width: 800px) {
   .ms-alone .ms-two {
@@ -616,8 +959,7 @@ button.ms-take {
 }
 @media (pointer: coarse) {
   .ms-section-head,
-  .ms-take,
-  .ms-ideas button {
+  .ms-take {
     min-height: 44px;
   }
 }
