@@ -88,7 +88,8 @@ const builtInAgentWorkerFlow = defineAgentWorkerFlow() as unknown as AnyFlowType
  * - `standardOnly` keeps the flow for the workers the app's files declare.
  * - `roles` is what the flow does beside taking a user's message: `contributor`,
  *   `manager` or `coordinator` ({@link WorkerRole}). The hire checks each role's
- *   entries. Omitted, a built-in flow declares its own and any other has none.
+ *   entries, and refuses a role's entry on a flow that doesn't declare the role.
+ *   Omitted, a built-in flow declares its own and any other has none.
  * - `showSettings` names the only settings whose values a user sees on `roster()`.
  * - `retiredSettings` names settings the flow no longer takes: a stored worker
  *   that set one reads without it, and a hire or an edit naming one is refused.
@@ -291,6 +292,9 @@ export interface HireOptions {
    * only the entries of its flow's map that this names, and leaves boards and stores
    * alone. The app names them because guessing a document from an entry's shape
    * would make a permission rest on a heuristic.
+   *
+   * Call `resourcesFromDocs` once and give the worker flow the same map: a second
+   * call makes new definitions, which are refused as a different resource.
    *
    * Read only for a worker that declares `resources:`, which is refused when this
    * is absent.
@@ -601,8 +605,7 @@ export function mintWorkers(
     if (Object.hasOwn(settings, "tools")) settings["tools"] = catalogNames;
     settings[WORKER_TOOLS_KEY] = workerTools;
 
-    // Only for a worker that holds one, so a flow that has not declared the key
-    // still hires every worker that holds none.
+    // Only for a worker that holds one: absent, never an empty list.
     if (held.length > 0) {
       settings[WORKER_PACKAGES_KEY] = held.map(({ manifest: pkg, blocks }) => ({
         name: pkg.name,

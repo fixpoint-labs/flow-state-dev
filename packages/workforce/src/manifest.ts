@@ -13,9 +13,9 @@ export interface WorkerManifest {
    * - a team worker (`teams/<teamId>/workers/<name>/`) is "<teamId>.<name>", e.g. "engineering.lead";
    * - an org worker (`org/workers/<name>/`) has no team and is the bare "<name>", e.g. "shift-coordinator".
    *
-   * On a worker a user hired it is the row's id. To read a worker's team use
-   * `parseDeclaredWorkerId`, never a split of your own. Dot-joined because a "/"
-   * is unroutable.
+   * On a worker a user hired it is the id they hired it under. To read a worker's
+   * team use `parseDeclaredWorkerId`, never a split of your own. Dot-joined because
+   * a "/" is unroutable.
    */
   id: string;
   /** Frontmatter exactly as written — keys as the file spelled them, values uninterpreted. */
@@ -261,11 +261,11 @@ export const PACKAGES_KEY = "packages";
  * Where the packages a worker holds arrive in its flow's settings bag: each one's
  * name, address, instructions and blocks.
  *
- * Imposed only on a worker that holds at least one. A flow that has not declared
- * the key is refused the first time a worker of it holds a package, rather than
- * dropping the package. What a flow does with one is its own: the built-in `agent`
- * flow adds the instructions to the prompt after the team's and the worker's own,
- * and offers the blocks when the worker wrote no `tools:` line.
+ * Imposed only on a worker that holds at least one, but a flow that doesn't declare
+ * the key is refused before any worker is hired. What a flow does with one is its
+ * own: the built-in `agent` flow adds the instructions to the prompt after the
+ * team's and the worker's own, and offers the blocks when the worker wrote no
+ * `tools:` line.
  */
 export const WORKER_PACKAGES_KEY = "workerPackages";
 

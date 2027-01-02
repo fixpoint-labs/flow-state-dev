@@ -3,9 +3,9 @@
  * composes it with `workerConfigSchema().extend({ ... })`, its own settings beside
  * these at the top level.
  *
- * The flow's closed schema is the only check, so a flow that declares these keys by
- * hand hires too, until the factory imposes one it lacks and it refuses at boot,
- * naming the key.
+ * Every worker flow is probed with all of these keys before any worker is hired
+ * (`worker-flow-contract.ts`). A flow that declares them by hand passes too, and one
+ * missing a key is refused at boot, naming it.
  */
 
 import { z } from "zod";
