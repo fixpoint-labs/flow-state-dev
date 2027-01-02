@@ -41,7 +41,7 @@ worth having, with everything on it at first.
 |---|---|
 | **Instead of** | Starting a new coding task by itself |
 | **Because** | A task that failed or was cancelled has no run that will push. If you cancelled it, a new one would undo that. If it failed, the same thing may fail again |
-| **Locks in** | Three answers: start a coding task on this pull request, leave the fixing to me, or stop reviews. With *leave it to me*, your next push is reviewed like any other |
+| **Locks in** | Three answers: have a coding task fix it on this pull request, leave the fixing to me, or stop reviews. With *leave it to me*, your next push is reviewed like any other |
 
 ![What happens to a finding when the coding task is gone: you're asked, chosen, beside starting a new task. Decides it: a task you cancelled yourself. Price: it waits for you](figures/d2-nobody.svg)
 
@@ -71,6 +71,23 @@ new try.
   *Changed while building. It was: known by its exact text when GitHub sent it back, which one changed character
   would have broken.*
 - **Adding a reviewer is trusting it** to steer your coding tasks. The plugin's own page says so.
+- **On code from a fork, you decide first.** A reviewer reads what a stranger wrote, and can be talked into saying
+  what they want. So no coding task is told what it found until you choose a coding task for it.
+  *Added while building, from Jake's rule below.*
+
+<a name="unlisted"></a>
+**Reviewers you haven't listed**
+
+Jake, 2027-01-02: *"untrusted reviewers we should flag for the user but not block on their approach or auto
+implement […] as long as its not a concern we can review what they wrote and take it as a recommendation if its a
+clear thing we should do, but not as something that should necessarily be acted on."*
+
+- **Chief of Staff hears them, and the coding task doesn't.** Its conversation with you follows the same pull request
+  for everyone the trusted list refuses. It tells you what they want and whether it would do it.
+- **Nothing new decides what's safe.** The text goes through the check every outside text does, and wakes a turn
+  with the few tools any outside text gets. Your reply opens the rest.
+- **Nothing waits on them.** A change they ask for is shown on the item, and its reviews, checks and merge go on.
+- **Left out:** a bot's plain comments, such as a preview link, and a review with no words.
 
 **Ours or not**
 

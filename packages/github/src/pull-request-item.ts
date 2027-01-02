@@ -74,6 +74,8 @@ async function readPull(call: GitHubCall, ctx: BlockContext, repo: string, numbe
   const pr = obj(await res.json()) ?? {};
   const state = pullRequestState(pr);
   const ended = state === "merged" || state === "closed";
+  // GitHub says null once the fork is deleted.
+  const from = obj(pr.head)?.repo;
   return {
     title: String(pr.title),
     url: String(pr.html_url),
@@ -81,6 +83,7 @@ async function readPull(call: GitHubCall, ctx: BlockContext, repo: string, numbe
     state,
     ended,
     conflicts: ended || typeof pr.mergeable !== "boolean" ? null : !pr.mergeable,
+    fork: from === null || (obj(from) !== undefined && `/repos/${String(obj(from)!.full_name)}`.toLowerCase() !== repo.toLowerCase()),
     author: obj(pr.user)?.login,
     base: obj(pr.base)?.ref as string | undefined,
   };
@@ -156,7 +159,7 @@ export function pullRequestType({ provider, reviewers = {}, coding }: PullReques
           const checks = pr.ended ? null : await checksOf(call, ctx, repo, pr.head, pr.base);
           // Last: a look that fails keeps the open facts, so it must keep hearing the pull request too.
           if (pr.ended) await follow(true);
-          return { facts: { title: pr.title, url: pr.url, head: pr.head, state: pr.state, checks, conflicts: pr.conflicts, reviews: { said, by } } };
+          return { facts: { title: pr.title, url: pr.url, head: pr.head, state: pr.state, checks, conflicts: pr.conflicts, fork: pr.fork, reviews: { said, by } } };
         } catch (error) {
           if (error instanceof Unread) return { failed: error.message };
           console.warn(`[github] a look at ${key} failed: ${errorText(error)}`);

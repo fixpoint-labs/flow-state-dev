@@ -31,6 +31,8 @@ export const pullRequestFactsSchema = z.object({
   checks: z.enum(["green", "running", "red", "none", "unknown"]).nullable(),
   /** Whether it conflicts with its base branch. Null while GitHub hasn't worked it out, and once it's merged or closed. */
   conflicts: z.boolean().nullable().default(null),
+  /** Whether its branch is in somebody's fork, so its code may come from anyone. */
+  fork: z.boolean().default(false),
   reviews: z.object({
     /** One word for all of them: anyone asking for changes, else anyone approving, else anyone commenting. Not whether GitHub would let it merge. */
     said: z.enum([...reviewWordSchema.options, "none", "unknown"]),

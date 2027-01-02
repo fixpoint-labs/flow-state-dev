@@ -48,6 +48,8 @@ export interface Reviewed {
   /** The model the plugin runs on, or undefined to leave the plugin out. */
   readonly model: string | undefined;
   readonly changes: Readonly<Record<string, PlantedChange>>;
+  /** Whether the teammates answer on that model too, and not with one scripted word. */
+  readonly lead?: boolean;
 }
 
 export const word = () => randomBytes(4).toString("hex");
@@ -84,7 +86,7 @@ export async function pullRequestHost({ scratch, defer, say, until }: LegContext
     GOAL_CONTROL: "", GOAL_PAGES: pages ?? "", GH_TOKEN: "",
     GITHUB_TOKEN: gh.operatorToken, GOAL_AGENT_GITHUB_TOKEN: gh.agentToken, GITHUB_REVIEWERS: gh.operator, GOAL_GITHUB_API: gh.api, GOAL_PR_REPO: gh.repo,
     GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_FOLDER: folder, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_MODEL_LOG: modelLog,
-    GOAL_CHANGES: reviewed === undefined ? "" : changesFile, GOAL_REVIEWER: reviewed?.model ?? "",
+    GOAL_CHANGES: reviewed === undefined ? "" : changesFile, GOAL_REVIEWER: reviewed?.model ?? "", GOAL_LEAD: reviewed?.lead === true ? "real" : "",
     AI_GATEWAY_API_KEY: reviewed?.model === undefined ? "" : (process.env.AI_GATEWAY_API_KEY ?? ""), OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "",
     ...modulePatchEnv(patches, REPO_ROOT, mark),
   });
@@ -135,6 +137,8 @@ export async function pullRequestHost({ scratch, defer, say, until }: LegContext
       if (found === undefined) throw new Error(`no pull request "${filed.word}" was opened; host log tail:\n${log.slice(-2000)}`);
       return found.number;
     },
+    /** How many times the scripted coder ran. */
+    coderRuns: () => log.split(/^goal-coder /m).length - 1,
     /** How many times the scripted coder resolved a conflict. */
     resolved: () => log.split("goal-coder resolved a conflict").length - 1,
     modelCalls: (): Json[] => (existsSync(modelLog) ? readFileSync(modelLog, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line) as Json) : []),

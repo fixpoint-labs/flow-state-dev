@@ -31,9 +31,9 @@ const CHECKS = "checks";
 /** What an item leads to when nobody wrote its goal. */
 export const PULL_REQUEST_GOAL = "The change is merged, with nothing serious left in it.";
 
-/** The field that says what happens to a finding when no coding task is left to fix it, and what it can hold. */
+/** The field that says what happens to a finding when no coding task is left to fix it, or the code is somebody else's, and what it can hold. */
 const FIXES = "whoFixes";
-const TASK = "Start a coding task";
+const TASK = "Have a coding task fix it";
 const USER = "Leave it to me";
 const STOP = "Stop reviews";
 /** The field that says who gets that coding task. */
@@ -41,7 +41,7 @@ const CODER = "coder";
 
 /** What the type's `fields` are. */
 export const pullRequestFields = {
-  [FIXES]: z.enum([TASK, USER, STOP]).optional().describe(`what happens to a review's finding when no coding task is left to fix it. "${STOP}" ends the reviews of this pull request`),
+  [FIXES]: z.enum([TASK, USER, STOP]).optional().describe(`what happens to a review's finding when no coding task is left to fix it, or the code is somebody else's. "${STOP}" ends the reviews of this pull request`),
   [CODER]: z.string().min(1).optional().describe("the id of the hired worker who gets a coding task on this pull request"),
 };
 
@@ -58,6 +58,11 @@ const atOf = ({ item }: MilestoneInput): PullRequestAt => {
   if (at === undefined) throw new Error(`"${item.key}" isn't a pull request on GitHub`);
   return at;
 };
+/**
+ * Whether what a review says has to go past the user first: the code is somebody else's, so what it got a
+ * reviewer to say may be theirs too, and the user hasn't given it to a coding task.
+ */
+const asksFirst = (given: MilestoneInput): boolean => factsOf(given)?.fork === true && given.item.fields[FIXES] !== TASK;
 const isSerious = (review: AppReview | undefined): boolean => review?.worst === "P0" || review?.worst === "P1";
 const foundBy = ({ head, findings, worst }: AppReview): string => `The review of ${shortSha(head)} found ${findings} thing${findings === 1 ? "" : "s"} to fix, the worst a ${worst}.`;
 
@@ -84,16 +89,20 @@ const tellResources = (installation: WorkerInstallation) => ({ ...installation.r
 /** The kind of the flow this runs in, which a message records as its sender's. */
 const ORCHESTRATOR_FLOW = "orchestrator";
 
+/** The running user's coding tasks on this pull request. A cancelled or failed one follows only its close, and isn't one. */
+async function tasksOn(ctx: BlockContext, at: PullRequestAt) {
+  const thread = githubThreadKey(at.repository, at.number).toLowerCase();
+  const all = (await subscriptionsOf(ctx).list()).map(({ state }) => state);
+  return all.filter((state) => state.enabled && state.hearsClose === true && state.readsSource !== true && state.thread.toLowerCase() === thread && state.kinds?.length !== 0);
+}
+
 /**
- * Tell the running user's coding tasks on this pull request what `review` found. A cancelled or failed one
- * follows only its close, and isn't told. Each is told once, however often this runs, so one that
+ * Tell the running user's coding tasks on this pull request what `review` found. Each is told once, however often this runs, so one that
  * starts following later hears it too. @returns Whether any was told.
  */
 async function tellTasks(ctx: BlockContext, installation: WorkerInstallation, at: PullRequestAt, review: AppReview): Promise<boolean> {
-  const thread = githubThreadKey(at.repository, at.number).toLowerCase();
   let told = false;
-  for (const { state } of await subscriptionsOf(ctx).list()) {
-    if (!state.enabled || state.hearsClose !== true || state.readsSource === true || state.thread.toLowerCase() !== thread || state.kinds?.length === 0) continue;
+  for (const state of await tasksOn(ctx, at)) {
     const sent = await sendServiceMessage(
       ctx,
       installation,
@@ -103,7 +112,7 @@ async function tellTasks(ctx: BlockContext, installation: WorkerInstallation, at
         to: { sessionId: state.sessionId, flow: state.flow, worker: state.worker },
         text: `This app reviewed the pull request you work on, https://github.com/${at.repository}/pull/${at.number}:\n\n${review.text}`,
         id: `app-review_${review.head}_${review.at}:${state.sessionId}`,
-        // Installing a reviewer trusted it to steer this user's coding tasks.
+        // Installing a reviewer trusted it to steer this user's coding tasks, on their own code. On anybody else's, the user said so.
         outside: false,
       },
       "pull-request-review",
@@ -140,7 +149,7 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
       return came === undefined || "nothing" in came ? null : "posted" in came ? came.posted : came;
     });
 
-  /** What to do about findings that no coding task will hear. */
+  /** What to do about findings that no coding task was told. */
   async function nobodyHears(ctx: BlockContext, installation: WorkerInstallation, given: MilestoneInput, last: AppReview): Promise<Judgement> {
     const { item } = given;
     const at = atOf(given);
@@ -165,8 +174,10 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
       });
       return notYet(`${foundBy(last)} A coding task is on it.`);
     }
-    const ended = task === undefined ? "No coding task is working on it any more." : `The coding task for it ${task.status === "refused" ? "was refused" : `is ${task.status}`}${task.why === undefined ? "." : `: ${task.why}`}`;
-    return notYet(foundBy(last), { question: { text: `${foundBy(last)} ${ended} What now?`, options: [...(coders.length === 0 ? [] : [TASK]), USER, STOP], field: FIXES } });
+    const waits = asksFirst(given);
+    const canFix = coders.length > 0 || (waits && (await tasksOn(ctx, at)).length > 0);
+    const ended = waits ? "It's somebody else's code, so no coding task was told." : task === undefined ? "No coding task is working on it any more." : `The coding task for it ${task.status === "refused" ? "was refused" : `is ${task.status}`}${task.why === undefined ? "." : `: ${task.why}`}`;
+    return notYet(foundBy(last), { question: { text: `${foundBy(last)} ${ended} What now?`, options: [...(canFix ? [TASK] : []), USER, STOP], field: FIXES } });
   }
 
   const isReviewed = (installation: WorkerInstallation) =>
@@ -182,7 +193,7 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
         const { last, current } = await reviewOfLatest(ctx, given);
         if (last === undefined || !current) return notYet("Its latest commit hasn't been reviewed.", {});
         if (last.findings === 0) return { verdict: "met", reason: `The review of ${shortSha(last.head)} found nothing to fix.` };
-        const told = await tellTasks(ctx, installation, atOf(given), last);
+        const told = !asksFirst(given) && (await tellTasks(ctx, installation, atOf(given), last));
         // Small things after the last round are left, whoever could have fixed them.
         if (lastRound && !isSerious(last)) return notYet(foundBy(last), {});
         if (!told) return nobodyHears(ctx, installation, given, last);
@@ -208,7 +219,7 @@ export function pullRequestSteps({ github, reviewers, coding, type }: PullReques
     if (!reviewed) return undefined;
     // One the user asked for may have found something after the rounds were used up.
     const { last, current } = await reviewOfLatest(ctx, given);
-    if (current && last!.findings > 0 && given.item.fields[FIXES] !== STOP) await tellTasks(ctx, installation, atOf(given), last!);
+    if (current && last!.findings > 0 && given.item.fields[FIXES] !== STOP && !asksFirst(given)) await tellTasks(ctx, installation, atOf(given), last!);
     const why = await needsReview(ctx, given);
     return why === undefined ? undefined : notYet(why, { back: REVIEWED });
   };

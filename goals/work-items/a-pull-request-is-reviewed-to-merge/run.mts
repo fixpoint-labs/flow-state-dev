@@ -139,9 +139,9 @@ await goal("work-items › a pull request is reviewed to its merge", { model: MO
     await cancel(filed.task);
     const asked = (number: number) => until(() => item(n), (now) => now?.question?.number === number, { ms: STEP_MS, every: 1_000 });
     const what = await asked(1);
-    if (!check("asks-what-to-do", what?.question?.options.includes("Start a coding task") === true, `the item reads ${brief(what)}; reviews: ${JSON.stringify(reviewsOf(n).map(({ body }) => body))}`)) return;
+    if (!check("asks-what-to-do", what?.question?.options.includes("Have a coding task fix it") === true, `the item reads ${brief(what)}; reviews: ${JSON.stringify(reviewsOf(n).map(({ body }) => body))}`)) return;
     equal("one-review-then-waits", [reviewsOf(n).length, gh.pull(n).head], [1, reviewsOf(n)[0]!.head], "the reviews, and the commit they're of");
-    await act("answer", n, { number: 1, answer: "Start a coding task" });
+    await act("answer", n, { number: 1, answer: "Have a coding task fix it" });
     const who = await asked(2);
     if (!check("asks-who", who?.question?.options.includes(fixture.coder) === true, `the item reads ${brief(who)}`)) return;
     await act("answer", n, { number: 2, answer: fixture.coder });

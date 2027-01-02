@@ -13,7 +13,7 @@
  * - **The model**, which answers every call the same way and writes each to `GOAL_MODEL_LOG`.
  *
  * With `GOAL_REVIEWER`, `plugins/pull-request-reviewer` is packed, added to a folder and loaded, as a
- * user adds it, and its own calls go to that model, which is real.
+ * user adds it, and its own calls go to that model, which is real. With `GOAL_LEAD` too, so do the teammates' own, and the check on text from outside.
  *
  * Requests are taken as the user their `x-user` header names, or, with `GOAL_PAGES` (a built pages
  * folder to serve too), all as the owner: a browser sends no such header.
@@ -155,8 +155,10 @@ const real = createModelResolver();
 const scripted = scriptedModels({}, () => ({ text: "ok" }));
 const modelResolver = ((model: string, block?: string) => {
   appendFileSync(need("GOAL_MODEL_LOG"), `${JSON.stringify({ model, block })}\n`);
-  return block === REVIEWER && reviewerModel !== "" ? real(reviewerModel, block) : scripted(model, block);
+  return (block === REVIEWER || (block === "agent-answer" && process.env.GOAL_LEAD === "real")) && reviewerModel !== "" ? real(reviewerModel, block) : scripted(model, block);
 }) as ModelResolver;
+// The check on text from outside, too: without it, each text says that it couldn't be checked.
+if (process.env.GOAL_LEAD === "real") Object.assign(modelResolver, { resolveEvaluationModel: real.resolveEvaluationModel });
 
 /** The reviewer plugin as a user gets it: packed, added to a folder, and loaded from its bundle. */
 async function reviewerPlugin(): Promise<KitInstance[]> {

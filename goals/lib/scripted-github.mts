@@ -63,8 +63,8 @@ export interface ScriptedGitHub {
   pulls(): readonly Readonly<Pull>[];
   /** Report `name` on commit `sha`: running without a conclusion. A second report updates the run. */
   check(sha: string, name: string, conclusion?: "success" | "failure"): void;
-  /** Post a review on pull request `n`'s head as `by`. */
-  review(n: number, by: string, state: ReviewState): void;
+  /** Post a review on pull request `n`'s head as `by`, saying `body`. */
+  review(n: number, by: string, state: ReviewState, body?: string): void;
   /** Open a pull request that puts `files` on a branch of their own, as a stranger to the app does. @returns its number. */
   openOutside(title: string, files: Record<string, string>): number;
   /** Mark draft `n` ready for review. */
@@ -308,7 +308,7 @@ const call = async (method, path, body) => {
       if (run === undefined) runs.push((run = { id: ++ids, sha, name, startedAt: now(), completedAt: null, conclusion: null }));
       if (conclusion !== undefined) [run.conclusion, run.completedAt] = [conclusion, now()];
     },
-    review: (n, by, state) => (refresh(), review(pulls[n - 1]!, by, pulls[n - 1]!.head, state, "")),
+    review: (n, by, state, body = "") => (refresh(), review(pulls[n - 1]!, by, pulls[n - 1]!.head, state, body)),
     openOutside: (title, files) => {
       const branch = `outside-${++ids}`;
       git(seed, "switch", "-q", "-c", branch, "main");

@@ -29,15 +29,20 @@
  *   listed bot is heard on the run's own follow and on no other subscription.
  *   A later screen goes after the list screen and sees only senders it passed
  *   (an injection evaluator, when it lands).
+ * - **Everyone else** is heard too, when the host names a worker for it (`unlisted`): that worker's
+ *   conversation with the user follows the same pull request on the opposite screen. The words arrive
+ *   checked and marked as a stranger's, as any follow's do, so its turn can read, recommend and ask,
+ *   and the coding task hears none of it unless the user says so.
  */
 import { defineMixin, defineResource, type DefinedMixin } from "@flow-state-dev/core";
 import type { BlockContext, DeclaredResourceEntry } from "@flow-state-dev/core/types";
 import type { PullRequestFollower } from "@flow-state-dev/core/harness";
 import { z } from "zod";
-import type { CustomScreen, SubscriptionProvider, WorkerInstallation } from "@flow-state-dev/workforce";
-import { GITHUB_REVIEWERS_SCREEN, type IndexEntry } from "@flow-state-dev/workforce/internal";
-import { followPullRequest } from "./follow-pull-request";
-import { githubCheckFailed } from "./normalize";
+import { errorText } from "@flow-state-dev/core/helpers";
+import { deriveWorkerSessionId, subscribe, type CustomScreen, type SubscriptionProvider, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { GITHUB_REVIEWERS_SCREEN, pollingOn, sha256Hex, subscriptionsOf, type IndexEntry } from "@flow-state-dev/workforce/internal";
+import { followPullRequest, pullRequestThread } from "./follow-pull-request";
+import { GITHUB_PROVIDER, githubCheckFailed } from "./normalize";
 import { githubRepositoryOf } from "./provider";
 import { GITHUB_REVIEWERS_DOC, githubLoginsListed, githubReviewersDocument, isListedBot, reviewersDocumentOf, reviewersRender } from "./reviewers-document";
 import { githubReviewersTool } from "./reviewers-tool";
@@ -127,6 +132,27 @@ export function githubTrustedReviewersScreen(options: GitHubTrustedReviewersScre
   };
 }
 
+/** The custom screen that passes the reviewers the trusted list doesn't. Part of saved follows. **Pinned**. */
+export const GITHUB_UNLISTED_SCREEN = "github-unlisted-reviewers";
+
+/**
+ * The opposite of `trusted`, the list screen: it passes what a reviewer said that the list screen refuses.
+ * A bot's plain comments (previews, coverage) aren't a review, so they're refused, and so is a review with no
+ * words of its own, whose comments arrive by themselves.
+ */
+export function githubUnlistedReviewersScreen(trusted: CustomScreen): CustomScreen {
+  return {
+    describe: "a review or comment from anyone the trusted reviewers' screen refuses",
+    ...(trusted.resources === undefined ? {} : { resources: trusted.resources }),
+    async screen(event, entry, ctx) {
+      if (event.kind !== "review" && event.kind !== "comment") return "not a review or a comment";
+      if (event.text.trim() === "") return "it says nothing";
+      if (event.sender.role === "bot" && event.object.id.startsWith("issue_comment:")) return "a bot's comment that isn't a review";
+      return (await trusted.screen(event, entry, ctx)) === undefined ? "a trusted reviewer, whom the coding task hears" : undefined;
+    }
+  };
+}
+
 /** What {@link githubTrustedReviewers} is built with. */
 export interface GitHubTrustedReviewersOptions {
   /** The one user who may change the list: the host's operator, as the session's server-set user. */
@@ -167,8 +193,11 @@ export interface GitHubTrustedReviewers {
    * listing the list screen first, taking outsiders, and handing bots on to it.
    * It delivers every failed check to the run's task (`wakesOnFailedCheck`).
    * `github` must declare the screen (`operatorGitHub({ reviewers })` does).
+   *
+   * @param options.unlisted The worker that hears everyone else's reviews and comments, in its conversation
+   *   with the user, as a stranger's words. Without it, nobody hears them.
    */
-  follow(github: SubscriptionProvider): (installation: WorkerInstallation) => PullRequestFollower;
+  follow(github: SubscriptionProvider, options?: { readonly unlisted?: string }): (installation: WorkerInstallation) => PullRequestFollower;
 }
 
 /**
@@ -200,19 +229,55 @@ export function githubTrustedReviewers(options: GitHubTrustedReviewersOptions): 
     read,
     tool,
     mixin: defineMixin({ name: GITHUB_REVIEWERS_MIXIN, resources, presets: { tool: { tools: [tool] } } }),
-    follow: (github) => (installation) =>
-      Object.assign(
-        followPullRequest({
-          providers: [github],
-          installation,
-          // The list screen first: a later screen (FIX-2880's evaluator) goes after it, and sees only senders it passed.
-          screens: [{ screen: "custom", name: GITHUB_REVIEWERS_SCREEN }],
-          // The list screen decides who outside the project is heard, and which bots: no one it doesn't list.
-          outsiders: true,
-          botsScreenedBy: GITHUB_REVIEWERS_SCREEN
-        }),
+    follow: (github, { unlisted } = {}) => (installation) => {
+      const follower = followPullRequest({
+        providers: [github],
+        installation,
+        // The list screen first: a later screen (FIX-2880's evaluator) goes after it, and sees only senders it passed.
+        screens: [{ screen: "custom", name: GITHUB_REVIEWERS_SCREEN }],
+        // The list screen decides who outside the project is heard, and which bots: no one it doesn't list.
+        outsiders: true,
+        botsScreenedBy: GITHUB_REVIEWERS_SCREEN,
+        ...(unlisted === undefined ? {} : { onFollowed: (pr, outcome, ctx) => ("refused" in outcome ? undefined : followUnlisted(ctx, github, installation, unlisted, pullRequestThread(pr)!)) })
+      });
+      return Object.assign(follower, {
         // The list screen passes every failed check, whichever app ran it.
-        { wakesOnFailedCheck: true as const }
-      )
+        wakesOnFailedCheck: true as const,
+        ...(unlisted === undefined ? {} : { resources: { ...follower.resources, ...installation.resources } })
+      });
+    }
   };
+}
+
+/**
+ * Have `worker`'s conversation with the running user follow `thread` for the reviewers the list doesn't
+ * name. Once for each pull request: one the user stopped stays stopped. It never throws, so the coding
+ * task's own follow stands whatever comes of it.
+ */
+async function followUnlisted(ctx: BlockContext, github: SubscriptionProvider, installation: WorkerInstallation, worker: string, thread: string): Promise<void> {
+  try {
+    const { userId, orgId, tenantId } = ctx.session.identity;
+    const hears = await installation.rosterWorker(ctx, worker);
+    if (hears === undefined || userId === undefined || orgId === undefined) throw new Error(`"${worker}" isn't on the roster`);
+    const id = `unlisted_${await sha256Hex(JSON.stringify([worker, thread.toLowerCase(), tenantId ?? ""]), 12)}`;
+    if ((await subscriptionsOf(ctx).getOptional(id)) !== undefined) return;
+    const polling = pollingOn(installation);
+    const outcome = await subscribe(
+      ctx,
+      [github],
+      {
+        provider: GITHUB_PROVIDER,
+        thread,
+        kinds: ["review", "comment"],
+        screens: [{ screen: "custom", name: GITHUB_UNLISTED_SCREEN }],
+        outsiders: true,
+        interest: "What reviewers who aren't on the trusted list say about this pull request."
+      },
+      { sessionId: await deriveWorkerSessionId({ userId, orgId, flow: hears.flow, criteria: { worker } }), flow: hears.flow, worker, ...(tenantId ? { tenantId } : {}) },
+      { id, botsScreenedBy: GITHUB_UNLISTED_SCREEN, ...(polling === undefined ? {} : { polling }) }
+    );
+    if ("refused" in outcome) throw new Error(outcome.refused);
+  } catch (error) {
+    ctx.emit.status(`Reviewers who aren't on the trusted list won't be heard on ${thread}: ${errorText(error)}`, { transient: false });
+  }
 }
