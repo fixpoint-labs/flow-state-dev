@@ -1,0 +1,105 @@
+{
+  "id": "b-sample",
+  "title": "Harbor Front Desk",
+  "wish": "The desk should see at a glance what needs doing today.",
+  "by": "user",
+  "at": 0,
+  "rev": 1,
+  "screens": [
+    {
+      "id": "s-now",
+      "label": "Harbor Front Desk",
+      "at": 0,
+      "size": "desktop",
+      "width": 1440,
+      "height": 948,
+      "url": "http://localhost:5173/",
+      "copied": true
+    }
+  ],
+  "rounds": [
+    {
+      "n": 1,
+      "at": 0,
+      "note": "",
+      "from": null,
+      "screens": [
+        "s-now"
+      ],
+      "key": "b-sample_1",
+      "coder": null,
+      "task": null,
+      "ideas": [
+        {
+          "id": "i1-1",
+          "screen": "s-now",
+          "title": "Put the guests still to arrive first",
+          "why": "The desk opens this screen to see who is coming. Today that is the last thing on it, in no order.",
+          "changes": [
+            "Guests still to arrive lead the screen, by time",
+            "The late guest is marked",
+            "Each line says if the room is ready",
+            "Check in is one press",
+            "The chart moves to the side"
+          ],
+          "effort": "medium",
+          "width": 1440,
+          "height": 900,
+          "noPicture": null
+        },
+        {
+          "id": "i1-2",
+          "screen": "s-now",
+          "title": "Give every guest a next step",
+          "why": "The table says where a guest stands but not what to do. The desk has to open each booking to act.",
+          "changes": [
+            "Guests are grouped by to arrive, here and gone",
+            "Each line has the one button that fits its status",
+            "Statuses have colors",
+            "Tabs with counts show one group"
+          ],
+          "effort": "small",
+          "width": 1440,
+          "height": 1124,
+          "noPicture": null
+        },
+        {
+          "id": "i1-3",
+          "screen": "s-now",
+          "title": "Show the week as a room board",
+          "why": "Finding a free room for a walk-in means opening rooms one by one. A board shows the gaps at once.",
+          "changes": [
+            "A board of rooms by day replaces the chart and the table",
+            "Today's arrivals stand out, with their time",
+            "Empty squares are free rooms"
+          ],
+          "effort": "large",
+          "width": 1440,
+          "height": 900,
+          "noPicture": null
+        },
+        {
+          "id": "i1-4",
+          "screen": "s-now",
+          "title": "Say what the numbers ask for",
+          "why": "Saturday is nearly full at the usual price. The chart shows it, but nobody is told to do something.",
+          "changes": [
+            "A notice says what is about to sell out, with the price to set",
+            "Full days stand out and show rooms left",
+            "Each number says how it compares with last week"
+          ],
+          "effort": "medium",
+          "width": 1440,
+          "height": 1104,
+          "noPicture": null
+        }
+      ],
+      "failed": null,
+      "endedAt": 0
+    }
+  ],
+  "builds": [],
+  "chosen": [],
+  "seen": 1,
+  "sample": true
+}
