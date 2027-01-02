@@ -26,6 +26,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppProvider } from "../src/app";
 import { PluginsScreen } from "../src/components/PluginsScreen";
 import { lookOf } from "../src/lib/looks";
+import type { RosterEntry } from "@flow-state-dev/workforce/browser";
+import { rosterEntry } from "./scripted-server";
 import { stubServer, type Posted } from "./stub-server";
 
 afterEach(cleanup);
@@ -71,8 +73,8 @@ function server(answers: Record<string, unknown>) {
   return stubServer({ answer: (posted) => (typeof all[nameOf(posted)] === "function" ? (all[nameOf(posted)] as (posted: Posted) => unknown)(posted) : all[nameOf(posted)]) });
 }
 
-function drawn(stand: ReturnType<typeof stubServer>, { strict = false } = {}) {
-  const ui = <PluginsScreen nameOf={(id) => (id === "workstation.maker" ? "Maker" : id)} lookOf={(id) => lookOf({ id, name: id })} />;
+function drawn(stand: ReturnType<typeof stubServer>, { strict = false, workers }: { strict?: boolean; workers?: readonly RosterEntry[] } = {}) {
+  const ui = <PluginsScreen workers={workers} defaults={{ model: "openai/gpt-6-luna" }} nameOf={(id) => (id === "workstation.maker" ? "Maker" : id)} lookOf={(id) => lookOf({ id, name: id })} />;
   return render(
     <AppProvider client={stand.client} connection={{ basePath: "", fetcher: stand.fetcher }} pollIntervalMs={100}>
       {strict ? <StrictMode>{ui}</StrictMode> : ui}
@@ -239,6 +241,15 @@ describe("the Plugins screen", () => {
     await screen.findByRole("button", { name: "Sign in to Notes" }, LOAD);
     expect(stand.posts.filter((posted) => nameOf(posted) === "finishSignIn")).toEqual([]);
     expect(window.location.search).toBe("");
+  });
+
+  it("edits a teammate the plugin came with from its panel: one on no list has no other place to, and is offered no list", async () => {
+    drawn(server({ settings: settings(FOLDER) }), { workers: [rosterEntry({ id: "workstation.maker", name: "Maker", userSession: "none", shownSettings: ["model"] })] });
+    fireEvent.click(await within(await screen.findByRole("region", { name: "Productivity" }, LOAD)).findByText("Artifacts"));
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Maker" }, LOAD));
+    const form = await screen.findByRole("dialog", { name: "Edit Maker" }, LOAD);
+    expect(within(form).getByLabelText("Model for Maker")).toBeTruthy();
+    expect(within(form).queryByLabelText("List for Maker")).toBeNull();
   });
 
   it("opens one plugin's panel: its switch, what it adds, what it needs, what stops without it, and its enable", async () => {
