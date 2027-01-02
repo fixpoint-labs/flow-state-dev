@@ -28,7 +28,9 @@ const running = new Map<string, { readonly note: string; readonly accounts: Read
 /** The version of each file that went to a model, by review, model and path, until its batch is on record. */
 const given = new Map<string, string>();
 
-const show = async (ctx: BlockContext, register = readRegister(ctx)) => ({ register, seen: await look(ctx, register), running: register.review !== null && register.review.ended === null && running.has(register.review.run) }) as never;
+/** Whether this server is at work on the register's last review. */
+export const isRunning = ({ review }: Register): boolean => review !== null && review.ended === null && running.has(review.run);
+const show = async (ctx: BlockContext, register = readRegister(ctx)) => ({ register, seen: await look(ctx, register), running: isRunning(register) }) as never;
 const words = (text: string, most: number) => {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > most ? `${line.slice(0, most - 1)}…` : line;
@@ -53,7 +55,7 @@ interface Due {
 /** Said for the second model when both found the same hole. */
 const BOTH = "It found this too, on its own.";
 /** The project's files against what the reviews so far have read. */
-async function due(ctx: BlockContext, root: string, fresh = false): Promise<Due> {
+export async function due(ctx: BlockContext, root: string, fresh = false): Promise<Due> {
   const known = readFiles(ctx);
   const scope = await scopeOf(ctx, root, fresh ? 0 : undefined);
   const { paths, tests, folders, more } = scope.listed;

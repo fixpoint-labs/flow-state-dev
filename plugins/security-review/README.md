@@ -7,7 +7,7 @@ Finds security holes in the project you have open, and keeps each one until you 
 ## Try it in two minutes
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/security-review --out /tmp`
-2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.4.1.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.5.0.fsd-plugin`, approve it and restart.
 3. Open **Security Review** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample. Under **Areas to test**, untick what you don't care about, then choose a model and start. The screen says how much code is sent, and to which models, before you press.
 
@@ -23,6 +23,7 @@ Finds security holes in the project you have open, and keeps each one until you 
 - **Lists every review** in the sidebar, up to the last 50. Open one to see what it found, and what is still open now.
 - **Compares two models**, if you choose a second one. Both read the same files on their own, and each is then asked about what only the other found. You see what both found, what one found alone, and where they disagree. As you test findings, the comparison shows which model was right.
 - **Writes a report** to copy or save as Markdown, including what was not covered.
+- **Answers your other teammates.** Ask Chief of Staff "Any open holes in the API?" and it asks Security Review, which isn't in your team list. It says what is open, how serious each is, where, and whether anything confirmed it. It only answers, from what is on record, and uses no model. Starting a review, testing a finding and closing one stay on the page.
 
 ## Choosing what to test
 
@@ -45,6 +46,7 @@ A review finds some holes, never all. It doesn't check the packages you depend o
 - The source files of the folder you opened, sent to the models named on the screen. Known kinds of keys and passwords are replaced by `[hidden]` first. `.env` and key files are never opened. An unusual secret can slip through.
 - Live requests go only to `localhost`, whatever the address resolves to. They are GET requests with no sign-in, and redirects aren't followed.
 - Workstation keeps a log of model requests in your project's `.flow-state` folder, so that log holds the code that was sent.
+- When a teammate asks which findings are open, their titles, files and lines become part of that teammate's conversation, so the model it runs on gets them. The code itself isn't included.
 
 ## Choosing the models
 
