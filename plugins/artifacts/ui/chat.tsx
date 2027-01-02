@@ -114,7 +114,8 @@ function HandedLine({ item }: { item: TaskItem }) {
   const names = useNames();
   const { taskId, assignee } = item.value;
   const ending = endings.get(taskId);
-  const task = useCoding().find((one) => one.taskId === taskId);
+  const { work: coding, answered } = useCoding();
+  const task = coding.find((one) => one.taskId === taskId);
   const on = ending === undefined && task !== undefined && task.state !== "failed";
   const now = useClock(on);
   if (!isCoder(assignee)) return <Own of={FILED_TASK_DATA_TYPE} item={item} />;
@@ -125,7 +126,7 @@ function HandedLine({ item }: { item: TaskItem }) {
         <strong>{names(assignee!)}</strong>
         <span>{said}</span>
       </span>
-      {task === undefined || openTask === undefined ? null : <Button onClick={() => openTask({ sessionId: task.sessionId, taskId })}>{task.state === "waiting" ? "Answer it" : "Open"}</Button>}
+      {task === undefined || openTask === undefined ? null : <Button disabled={!answered} onClick={() => openTask({ sessionId: task.sessionId, taskId })}>{task.state === "waiting" ? "Answer it" : "Open"}</Button>}
     </div>
   );
 }

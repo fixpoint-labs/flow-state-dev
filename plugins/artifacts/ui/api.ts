@@ -22,10 +22,10 @@ export function useOne(id: string | undefined) {
   return { artifact: value?.artifact, failed, refresh };
 }
 
-/** The user's templates, newest first. */
+/** The user's templates, newest first. They may be from before the screen opened until `answered`. */
 export function useTemplates() {
-  const { value, failed, refresh } = useLive<{ templates: readonly Template[] }>(FLOW, "templates");
-  return { templates: value?.templates, failed, refresh };
+  const { value, answered, failed, refresh } = useLive<{ templates: readonly Template[] }>(FLOW, "templates");
+  return { templates: value?.templates, answered, failed, refresh };
 }
 
 /** The models that are turned on, and why one of them can't be used. */
@@ -262,7 +262,7 @@ const useTalks = () => useView(talksView, { worker: MAKER }, { client: useClient
 /** The conversations where Maker works now, or a coding agent for it. */
 export function useWorking(): ReadonlySet<string> {
   const talks = useTalks();
-  const coding = useCoding();
+  const { work: coding } = useCoding();
   return useMemo(() => new Set([...(talks ?? []).flatMap((one) => (one.running ? [one.id] : [])), ...coding.flatMap((one) => (one.state === "failed" ? [] : [one.sessionId]))]), [talks, coding]);
 }
 
@@ -297,12 +297,13 @@ export interface Work {
   /** When it was filed, or failed. */
   readonly at: number;
 }
-/** Every task open here that `of` takes, and those that failed lately: what waits for the user first, then the newest. `undefined` until read. */
-function useTasksOf(of: (assignee: string | null) => boolean): readonly Work[] | undefined {
+const NO_WORK: readonly Work[] = [];
+/** Every task open here that `of` takes, and those that failed lately: what waits for the user first, then the newest. They may be from before the screen opened until `answered`. */
+function useTasksOf(of: (assignee: string | null) => boolean): { readonly work: readonly Work[]; readonly answered: boolean } {
   // Without the finished ones, which can be many.
-  const { value } = useLive<Inbox>("workforce-roster", "inbox");
-  return useMemo(() => {
-    if (value === undefined) return undefined;
+  const { value, answered } = useLive<Inbox>("workforce-roster", "inbox");
+  const work = useMemo(() => {
+    if (value === undefined) return NO_WORK;
     const asked = new Map(value.items.flatMap((item) => (item.task === null ? [] : [[item.task.board + item.task.taskId, item.holds[0]?.ask.prompt ?? ""] as const])));
     const work = value.tasks
       .filter((task) => of(task.assignee))
@@ -313,13 +314,13 @@ function useTasksOf(of: (assignee: string | null) => boolean): readonly Work[] |
       });
     return work.filter((one) => one.state !== "failed" || Date.now() - one.at < RECENT).sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || b.at - a.at);
   }, [value, of]);
+  return { work, answered };
 }
 const isMaker = (assignee: string | null) => assignee === MAKER;
-const NO_WORK: readonly Work[] = [];
 /** The tasks Maker was given. */
-export const useWork = (): readonly Work[] => useTasksOf(isMaker) ?? NO_WORK;
+export const useWork = () => useTasksOf(isMaker);
 /** The tasks coding agents have open, and those that failed lately, from every conversation. */
-export const useCoding = (): readonly Work[] => useTasksOf(isCoder) ?? NO_WORK;
+export const useCoding = () => useTasksOf(isCoder);
 /** What a coding agent makes now for conversation `session`. */
 export const codingIn = (coding: readonly Work[], session: string): Work | undefined => coding.find((one) => one.sessionId === session && one.state !== "failed");
 
