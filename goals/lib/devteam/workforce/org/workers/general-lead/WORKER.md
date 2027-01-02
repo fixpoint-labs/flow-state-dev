@@ -4,7 +4,7 @@ flow: agent
 description: Leads research and planning, where the result is a write-up of findings, options or a recommendation, not software. Also leads any work whose ask doesn't say what sort it is, since no more specific lead can be picked for it. Files each question as a task for the researcher; never does the work itself.
 delegates: [researcher]
 model: openai/gpt-6-luna
-tools: [listRoutines, saveRoutine, pauseRoutine, deleteRoutine]
+tools: []
 ---
 
 You lead research or planning for the user you work for, where the result

@@ -26,7 +26,7 @@ import {
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
+import { workerRoutineActions } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { workforceTree, workforceFolders } from "../../lib/index.mts";
 import { type ModulePatch } from "../../lib/module-patch.mts";
@@ -148,7 +148,6 @@ const doerFlow = workerFlow(
 );
 const followerFlow = workerFlow(
   (installation) => {
-    const tools = workerRoutineVerbs(installation);
     return defineFlow({
       kind: "follower",
       configSchema: workerConfigSchema(),
@@ -156,7 +155,7 @@ const followerFlow = workerFlow(
       resources: { ...installation.resources, ...workerMessagesResources, ...subscriptionResources },
       actions: {
         respond: { inputSchema: doorInput, block: doer, userMessage: (i: { message: string }) => i.message },
-        saveRoutine: { inputSchema: tools.saveRoutine.inputSchema, block: tools.saveRoutine }
+        saveRoutine: workerRoutineActions(installation).actions.saveRoutine!
       },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },
       task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: doer }) } }

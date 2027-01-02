@@ -39,7 +39,7 @@ const flow = (kind: string, resources: Record<string, unknown>, more: object = {
 
 const ANN = "ann:~org:acme";
 
-async function setup(options: { enabled?: boolean; as?: { userId: string; orgId: string }; stores?: (stores: ReturnType<typeof createInMemoryStores>) => void } = {}) {
+async function setup(options: { flows?: ReturnType<typeof flow>[]; enabled?: boolean; as?: { userId: string; orgId: string }; stores?: (stores: ReturnType<typeof createInMemoryStores>) => void } = {}) {
   const stores = createInMemoryStores();
   const registry = createFlowRegistry();
   registry.register(flow("alpha", { notes, own, keys }));
@@ -47,6 +47,7 @@ async function setup(options: { enabled?: boolean; as?: { userId: string; orgId:
   // Two flows that refuse Ann: one by its own sign-in, one pinned to Bob.
   registry.register(flow("refuses", { vault }, { authentication: { resolvePrincipal: () => null } }));
   registry.register(flow("bobs", { diary }), { pin: { orgId: "acme", userId: "bob" } });
+  for (const one of options.flows ?? []) registry.register(one);
   const put = (scope: "user" | "org", cell: string, key: string, state: Record<string, string>) =>
     stores.resourceState.set(scope, cell, key, state, "any");
   await put("user", ANN, "notes/a", { text: "Ann's" });
@@ -91,6 +92,26 @@ describe("GET /debug/resources", () => {
     expect(at("team")).toMatchObject([{ flow: "beta", scope: "org", recordCount: 1, isCollection: false }]);
     // Each flow's own copy is its own entry: only beta has written one.
     expect(at("own").map((one) => [one.flow, one.recordCount, one.isolated])).toEqual([["alpha", 0, true], ["beta", 1, true]]);
+  });
+
+  it("says which are visible to users: the marked ones, and only where every flow marks it", async () => {
+    const at = { scope: "org", flowIsolation: false, stateSchema: any } as const;
+    const marked = defineResourceCollection({ ...at, pattern: "marked/*", userVisible: true });
+    const get = await setup({
+      flows: [
+        flow("gamma", { marked, plan: defineResource({ ...at, ref: "plan", userVisible: true }), split: defineResource({ ...at, ref: "split", userVisible: true }), turned: defineResource({ ...at, ref: "turned" }) }),
+        flow("delta", { marked, split: defineResource({ ...at, ref: "split" }), turned: defineResource({ ...at, ref: "turned", userVisible: true }) })
+      ]
+    });
+    const body: DebugStoredResourcesResponse = JSON.parse((await get("")).text);
+    const visible = (key: string) => body.resources.filter((one) => one.key === key).map((one) => one.userVisible);
+
+    expect(visible("marked/*")).toEqual([true]);
+    expect(visible("plan")).toEqual([true]);
+    // Whichever of the two flows is read first.
+    expect(visible("split")).toEqual([false]);
+    expect(visible("turned")).toEqual([false]);
+    expect(visible("team")).toEqual([false]);
   });
 
   it("names records nothing declares, with no value, and says which fields are secret", async () => {

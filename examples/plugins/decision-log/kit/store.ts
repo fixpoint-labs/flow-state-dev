@@ -22,6 +22,7 @@ export const DECISION_LOG_RESOURCE = "decisionLog";
 
 /** User-scoped, cross-flow resource so worker turns and UI sheets share one ledger. */
 export const decisionLogResource = defineResource({
+  ref: "decision-log/decisions",
   scope: "user",
   flowIsolation: false,
   stateSchema: decisionLogStateSchema,

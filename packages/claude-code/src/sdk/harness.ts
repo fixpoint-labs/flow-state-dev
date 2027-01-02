@@ -17,6 +17,7 @@ import { CLAUDE_CODE_PASS } from "./env-pass";
 import { listClaudeCodeModels } from "./model-list";
 import type { ClaudeCodeMcpTools } from "./mcp-tools";
 import type { ClaudeCodeEffort } from "./types";
+import { createDefaultResolveClaudeCodeAgent, installedClaudeCodeImporter } from "./sdk-client";
 import { readClaudeCodeUsage } from "./usage";
 
 const DEFAULT_ALLOWED_TOOLS = ["Read", "Write", "Edit", "Bash"] as const;
@@ -73,6 +74,13 @@ export interface ClaudeCodeHarnessOptions {
    */
   userSettings?: boolean;
   /**
+   * When true, runs, the model list and the sign-in check use the user's own
+   * `claude` when it is newer than the one the Agent SDK carries, so new models
+   * show once it updates itself. This package wasn't tested against that
+   * version. Default false: always the SDK's.
+   */
+  preferInstalled?: boolean;
+  /**
    * Tools the host vouches are read-only, served to a `read-only` run, which
    * has no shell and no other network (`claudeCodeAgent`'s `readTools`). The
    * host is the judge of "reads only".
@@ -102,6 +110,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
   const plan = options.plan === true;
   const allowedTools = [...new Set([...DEFAULT_ALLOWED_TOOLS, ...(options.extraAllowedTools ?? [])])];
   const env = () => ({ ...harnessEnv({ pass: CLAUDE_CODE_PASS }), ...options.extraEnv });
+  const program = () => (options.preferInstalled === true ? { importSdk: installedClaudeCodeImporter(env()) } : {});
   // The plan value is read-only on its own level, the mark a host reads to know
   // its runs are plan runs, and no level asked of it widens that.
   const own = plan ? "read-only" : options.access;
@@ -125,6 +134,7 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
         ...(options.outsideText === undefined ? {} : { outsideText: options.outsideText }),
         ...(options.readTools === undefined ? {} : { readTools: options.readTools }),
         env: env(),
+        ...(options.preferInstalled === true ? { resolveClaudeAgent: createDefaultResolveClaudeCodeAgent(installedClaudeCodeImporter(env())) } : {}),
         detached: true,
         recordWork: true,
         allowedTools,
@@ -135,9 +145,9 @@ export function claudeCodeHarness(options: ClaudeCodeHarnessOptions = {}): Harne
           ...(options.disableSkillShellExecution === true ? { disableSkillShellExecution: true } : {}),
         },
       }),
-    readiness: (check) => checkClaudeCodeReadiness({ env: env(), ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
+    readiness: (check) => checkClaudeCodeReadiness({ env: env(), ...program(), ...(check?.signal === undefined ? {} : { signal: check.signal }) }),
     pass: CLAUDE_CODE_PASS,
-    usage: (read) => readClaudeCodeUsage({ env: env(), ...(read?.signal === undefined ? {} : { signal: read.signal }) }),
-    models: (list) => listClaudeCodeModels({ env: env(), ...(list?.signal === undefined ? {} : { signal: list.signal }) }),
+    usage: (read) => readClaudeCodeUsage({ env: env(), ...program(), ...(read?.signal === undefined ? {} : { signal: read.signal }) }),
+    models: (list) => listClaudeCodeModels({ env: env(), ...program(), ...(list?.signal === undefined ? {} : { signal: list.signal }) }),
   };
 }

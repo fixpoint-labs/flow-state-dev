@@ -23,7 +23,7 @@
  */
 export { UiSlot, UiFill, useUiSlot, UiRenderers, RendererPropsProvider, type UiSlotProps, type UiFillProps, type UiRenderersProps, type UiSlotFill } from "./ui-slot";
 export { provideHostLibraries } from "./host-libraries";
-export { PluginSettingsPage, SettingsStatus, useAppSettings, type PluginSettingsPageProps, type SettingsStatusProps, type AppSettings } from "./plugin-settings";
+export { PluginSettingsPage, SettingsStatus, useAppSettings, useDiscoveredPlugins, type PluginSettingsPageProps, type SettingsStatusProps, type AppSettings } from "./plugin-settings";
 export {
   APP_ADMIN_FLOW,
   APP_ADMIN_SETTINGS_VIEW,
@@ -48,6 +48,8 @@ export {
   PLUGIN_PACK_EXTENSION,
   PLUGIN_CATEGORIES,
   type PluginCategory,
+  type DiscoveredPlugin,
+  type PluginStanding,
   type KeysAnswer,
   type ListedKey,
   type SaveAnswer,

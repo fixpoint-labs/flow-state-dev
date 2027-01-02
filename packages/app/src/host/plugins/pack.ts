@@ -121,7 +121,7 @@ export async function packPlugin(dir: string, outDir: string): Promise<{ file: s
  * @throws Error naming a negated entry, the kit's bundle when it is left out (the kit would not
  *   load), or each `flowState.required` file it leaves out (the plugin would not fill).
  */
-function shippedFiles(files: readonly string[], manifest: PluginManifest): readonly string[] {
+export function shippedFiles(files: readonly string[], manifest: PluginManifest): readonly string[] {
   if (manifest.files === undefined) return files;
   // A subset of npm's field: no negated entries (npm applies them in order), and README or LICENSE ship only when named.
   const negated = manifest.files.filter((entry) => normalEntry(entry).startsWith("!"));
@@ -313,23 +313,32 @@ function packageRoot(file: string, name: string): string | undefined {
 }
 
 /**
- * Build plugin `name`'s `kit/index.ts` into `kit/bundle.mjs`, and write `package.json` → `flowState.config` from the kit it exports.
- * Each plugin dependency stays an import, never a bundled copy (the host supplies its gated kit at load), and so does
- * each library (`dependencies`, installed from the lockfile at Add); to read the kit here, an import of either resolves
- * to the copy the author's `npm install` put in the folder.
+ * Build the `kit/index.ts` of the plugin at `dir` into the file `bundle`, running none of it. Each plugin dependency stays an import, never a bundled copy (the host supplies its gated kit at load), and so does
+ * each library (`dependencies`, installed from the lockfile at Add).
+ *
+ * @throws Error when the kit doesn't build.
  */
-async function buildKit(dir: string, plugin: PluginManifest): Promise<void> {
-  const { name } = plugin;
+export async function bundleKit(dir: string, plugin: PluginManifest, bundle: string): Promise<void> {
   const dependencies = pluginNeeds(plugin).map((need) => need.name);
   const outDir = await mkdtemp(join(tmpdir(), "fsd-plugin-pack-"));
   try {
     // By the real path: esbuild names the kit's default export from the path it is given, so a folder reached through a link would pack to other bytes.
     const built = await bundleEntry({ entry: join(await realpath(dir), PLUGIN_KIT_DIR, "index.ts"), platform: "node", outDir, external: [...dependencies, ...Object.keys(plugin.dependencies ?? {})] });
     if (!built.ok) throw new Error(`the plugin's kit does not build: ${built.error}`);
-    await copyFile(built.files.find((path) => path.endsWith(".js"))!, join(dir, PLUGIN_BUNDLE));
+    await copyFile(built.files.find((path) => path.endsWith(".js"))!, bundle);
   } finally {
     await rm(outDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Build plugin `name`'s kit into `kit/bundle.mjs` ({@link bundleKit}), and write `package.json` → `flowState.config` from the kit
+ * it exports. To read the kit here, an import of a plugin dependency or a library resolves to the copy the author's `npm install`
+ * put in the folder.
+ */
+async function buildKit(dir: string, plugin: PluginManifest): Promise<void> {
+  const { name } = plugin;
+  await bundleKit(dir, plugin, join(dir, PLUGIN_BUNDLE));
   const needs = installedNeeds(dir, plugin, new Map());
   const kit = await importKit(markedKitUrl(`${pathToFileURL(join(dir, PLUGIN_BUNDLE)).href}?v=${Date.now()}`, name, needs, libraryMark(dir, plugin)), name, join(dir, PLUGIN_KIT_DIR, "index.ts"));
   checkKitAgrees(kit, plugin, Object.keys(needs), dir);
