@@ -127,7 +127,10 @@ export function canonicalSegment(value: string): string {
   return value.toLowerCase();
 }
 
-/** Whether two spellings name the same owned segment: `implement` and `IMPLEMENT` are one task, checkout and branch. */
+/**
+ * Whether two spellings name the same owned segment: `implement` and `IMPLEMENT` are one
+ * task, checkout and branch.
+ */
 export function sameSegment(a: string, b: string): boolean {
   return canonicalSegment(a) === canonicalSegment(b);
 }
@@ -181,7 +184,10 @@ export interface RunLocation {
   trackerIssue?: string;
   /** The task's title as filed, which the run's name is a slug of ({@link runName}). */
   title?: string;
-  /** The slug the run's record names, kept whatever the title says now. Set by {@link locationFor}. */
+  /**
+   * The slug the run's record names, kept whatever the title says now. Set by
+   * {@link locationFor}.
+   */
   slug?: string;
   /**
    * Which free spelling of the name the run took ({@link freeRunLocation}):
@@ -398,7 +404,10 @@ export function followUpRootId(
   return root;
 }
 
-/** The issue a task's run is keyed by, on a board that mints its ids: its {@link followUpRootId}, encoded. */
+/**
+ * The issue a task's run is keyed by, on a board that mints its ids: its
+ * {@link followUpRootId}, encoded.
+ */
 export function runIssueSegment(
   task: { readonly id: string; readonly followUpOf?: string },
   lookup: (id: string) => { readonly followUpOf?: string } | undefined,
