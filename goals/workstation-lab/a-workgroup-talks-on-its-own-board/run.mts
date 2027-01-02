@@ -25,7 +25,7 @@ import { createClient, readEveryCollectionPage } from "@flow-state-dev/client";
 import { createWorkforceClient, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, workerSessionsViewRef } from "@flow-state-dev/workforce/browser";
 import { goal } from "../../lib/goal.mts";
 import { loadFixture, repoPath, stopProcessGroup } from "../../lib/index.mts";
-import { serveWorkstationFolder, sleep, workstationFolder, type Fsd } from "../lab.mts";
+import { serveWorkstationFolder, untilQuiet, workstationFolder, type Fsd } from "../lab.mts";
 
 const fixture = loadFixture<{
   writer: string;
@@ -42,33 +42,12 @@ const fixture = loadFixture<{
 const USER = "u_goal";
 const CONFIG = repoPath("goals", "workstation-lab", "a-workgroup-talks-on-its-own-board", "lab.config.mts");
 const LAB = repoPath("packages", "workstation");
-const SETTLED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled", "suspended"]);
 const QUIET_MS = 15_000;
 const STEP_MS = 10 * 60_000;
 const MEMBERS = [fixture.writer, fixture.researcher, fixture.reviewer];
 
 const pick = <T,>(list: readonly T[]): T => list[randomInt(0, list.length)]!;
 const short = (text: string) => JSON.stringify(text.length > 120 ? `${text.slice(0, 119)}…` : text);
-
-/** Every request in any of the user's sessions has ended or waits on the user. */
-async function settled(fsd: Fsd): Promise<boolean> {
-  const all = (await fsd.sessions.list({ userId: USER })) as Array<{ id: string }>;
-  for (const { id } of all) {
-    const listed = await fsd.sessions.requests(id, { limit: 50 });
-    if (listed.some((request) => !SETTLED.has(String(request.status)))) return false;
-  }
-  return true;
-}
-
-/** Wait until nothing has run for {@link QUIET_MS}; `false` when {@link STEP_MS} passed first. */
-async function quiet(fsd: Fsd): Promise<boolean> {
-  for (let waited = 0, still = 0; waited < STEP_MS; waited += 2_000) {
-    still = (await settled(fsd)) ? still + 2_000 : 0;
-    if (still >= QUIET_MS) return true;
-    await sleep(2_000);
-  }
-  return false;
-}
 
 async function logRows(fsd: Fsd, sessionId: string) {
   return (await readEveryCollectionPage(fsd.resources, sessionId, WORKER_MESSAGES_RESOURCE))
@@ -143,7 +122,7 @@ await goal("workstation-lab › a workgroup talks on its own board", { model: "t
     // ---- the app's event opens the workstream; its act opens the workgroup ----------------------
     const opener = (await me.flow("goal-launch").createSession({})) as { id: string };
     await me.flow("goal-launch").send("open", { key: `launch-${randomInt(0, 1e9)}` }, { sessionId: opener.id });
-    check("settled", await quiet(me), `still working after ${STEP_MS / 60_000} minutes`);
+    check("settled", await untilQuiet(me, USER, QUIET_MS, STEP_MS), `still working after ${STEP_MS / 60_000} minutes`);
 
     // The workgroup's board is named for its workstream, so it is known whatever the members did.
     const [opened] = (await me.sessions.requests(opener.id, { limit: 5, includeResultOutput: true })) as Array<{ result?: { output?: { sessionId?: string } } }>;

@@ -2,7 +2,7 @@
  * model-failures › it a fallback list retries each model as set (FIX-3379).
  *
  * Real AI SDK (`@ai-sdk/openai` through `createModelResolver` intents) against
- * the local server that speaks OpenAI's streaming format (`../servers.mts`).
+ * the local server that speaks OpenAI's streaming format (`lib/scripted-model.mts`).
  * The first model of each intent fails the way a provider does: an HTTP 503 or
  * 429, or an SSE error event after half a sentence. The count is the server's
  * own call log, per model id, at `maxAttemptsPerModel` 1 and 3: one
@@ -13,14 +13,12 @@
  * Run: pnpm --dir goals exec tsx model-failures/a-fallback-list-retries-each-model-as-set/run.mts
  * Control: GOAL_CONTROL=nested-retries (the list's models never see its call mark).
  */
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bindStoreToCallbacks, createRequestStreamStore, createSSEClientFromResponse } from "@flow-state-dev/client";
-import { TESTBED, actingAs, messageText, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
+import { actingAs } from "../../lib/index.mts";
 import { goal, here } from "../../lib/goal.mts";
-import { modelServer, type Script } from "../servers.mts";
+import { modelServer, type Say, type Script } from "../../lib/scripted-model.mts";
+import { assistant, cliTurn, hostTurn, resolvePrincipal, type CliTurn } from "../turns.mts";
 import type { Action } from "./app/host.mts";
 
 const CONFIG = here(import.meta.url, "app", "fsdev.config.mts");
@@ -32,7 +30,6 @@ const ANSWER = `answer-${nonce}`;
 const BACKUP = `backup-${nonce}`;
 const RETRY_AFTER_MS = 600;
 
-type Say = Parameters<Script>[1];
 const half = (say: Say, n: number) => say.text("I was ", "saying ", `${HALF}-${n} `);
 const answer = async (say: Say, word: string) => {
   await say.text("The final ", "answer ", "is ", `${word}.`);
@@ -71,97 +68,12 @@ const scripts: Record<string, Script> = {
   },
 };
 
-interface Turn {
-  status: string;
-  /** The assistant message's text at each frame of the live view. */
-  frames: string[];
-  /** The stored assistant text. */
-  stored: string;
-  /** The action's stored output (an unstreamed generator's answer). */
-  output: unknown;
-  error?: string;
+/** One turn on an in-process host, with its stored assistant text and its error's message. */
+async function readHost(http: ReturnType<typeof actingAs>, action: Action) {
+  const turn = await hostTurn(http, "retries", action);
+  return { ...turn, stored: assistant(turn.stored), error: turn.stored.find((i) => i.type === "error")?.message as string | undefined };
 }
-interface CliTurn {
-  success: boolean | undefined;
-  ndjson: string;
-}
-
-const assistant = (items: readonly CapturedItem[]) =>
-  items.filter((i) => i.type === "message" && i.role === "assistant").map(messageText).join("\n");
-
-/** One turn on an in-process host: the live view frame by frame, then what was stored. */
-async function hostTurn(http: ReturnType<typeof actingAs>, action: Action): Promise<Turn> {
-  const flow = http.client.flow("retries");
-  const sessionId = (await flow.createSession({ state: {} })).id;
-  const response = (await flow.send(action as never, { message: `Leg ${action}: say something.` } as never, { sessionId, stream: true } as never)) as unknown as Response;
-  const store = createRequestStreamStore();
-  const frames: string[] = [];
-  let scheduled: ReturnType<typeof setTimeout> | undefined;
-  const flush = () => {
-    scheduled = undefined;
-    store.flushDeltas();
-    const text = assistant(store.getSorted() as CapturedItem[]);
-    if (frames.at(-1) !== text) frames.push(text);
-  };
-  await new Promise<void>((resolve) => {
-    createSSEClientFromResponse({
-      response,
-      ...bindStoreToCallbacks(store, { onChange: () => (scheduled ??= setTimeout(flush, 16)) }),
-      onClose: () => resolve(),
-      onError: () => resolve(),
-    } as never);
-  });
-  if (scheduled !== undefined) clearTimeout(scheduled);
-  flush();
-  const listed = await http.client.sessions.requests(sessionId, { includeItems: true, includeResultOutput: true, limit: 10 });
-  const request = listed[0] as unknown as { items?: CapturedItem[]; result?: { output?: unknown } };
-  const items = request?.items ?? [];
-  return {
-    status: store.status,
-    frames,
-    stored: assistant(items),
-    output: request?.result?.output,
-    error: (items.find((i) => i.type === "error") as { message?: string } | undefined)?.message,
-  };
-}
-
-/** One `fsdev run` of the action at `setting`, its lines joined as a reader joins them. */
-function cliTurn(scratch: string, env: Record<string, string>, action: Action, setting: number): Promise<CliTurn> {
-  const input = join(scratch, `${action}-s${setting}-input.json`);
-  const capture = join(scratch, `${action}-s${setting}-capture.json`);
-  writeFileSync(input, JSON.stringify({ message: `Leg ${action}: say something.` }));
-  const childEnv: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("FSDEV_")) childEnv[k] = v;
-  const child = spawn(
-    "pnpm",
-    ["fsdev", "run", "retries", action, "--input-file", input, "--capture", capture, "--quiet", "--config", CONFIG],
-    { cwd: TESTBED, env: { ...childEnv, ...env, GOAL_SETTING: String(setting) }, stdio: "ignore", detached: true }
-  );
-  return new Promise((resolve) => {
-    let killed = false;
-    const timer = setTimeout(() => {
-      killed = true;
-      stopProcessGroup(child, "SIGKILL");
-    }, 120_000);
-    child.on("exit", () => {
-      clearTimeout(timer);
-      if (killed || !existsSync(capture)) return resolve({ success: undefined, ndjson: "" });
-      const raw = JSON.parse(readFileSync(capture, "utf8")) as { events: any[]; result?: { success?: boolean } };
-      const parts = new Map<string, string>();
-      const assistants = new Set<string>();
-      for (const line of raw.events) {
-        if (line.item?.type === "message" && line.item.role === "assistant") assistants.add(line.item.id);
-        if (line.type === "content_added" && line.content?.type === "output_text") parts.set(`${line.itemId}:${line.contentIndex}`, line.content.text ?? "");
-        if (line.type === "content_delta") {
-          const key = [...parts.keys()].filter((k) => k.startsWith(`${line.itemId}:`)).at(-1) ?? `${line.itemId}:0`;
-          parts.set(key, (parts.get(key) ?? "") + line.delta);
-        }
-      }
-      const ndjson = [...parts].filter(([k]) => assistants.has(k.split(":")[0]!)).map(([, v]) => v).join("\n");
-      resolve({ success: raw.result?.success, ndjson });
-    });
-  });
-}
+type Turn = Awaited<ReturnType<typeof readHost>>;
 
 const CONTROL_LEGS = ["generate-503", "stream-503", "stream-mid"];
 /** The legs that run at each setting; the rest run at 3. */
@@ -178,10 +90,6 @@ await goal("model-failures › it a fallback list retries each model as set", { 
     process.env.MODEL_URL = server.url;
     process.env.GOAL_CONTROL = control;
     const { buildHost, failingId, backupId } = await import("./app/host.mts");
-    const resolvePrincipal = (context: any) => {
-      const user = context.request?.headers.get("x-user");
-      return typeof user === "string" ? { userId: user, orgId: "goal-org" } : null;
-    };
     const hosts = new Map(SETTINGS.map((s) => [s, actingAs(buildHost("host", s, { resolvePrincipal }) as never, USER)]));
     const env = { MODEL_URL: server.url, GOAL_CONTROL: control };
     const legs: Action[] = ["generate-503", "stream-503", "stream-mid", "recovers", "retry-after-generate", "retry-after-stream", "nested-generate", "nested-stream", "ran-inside"];
@@ -189,9 +97,9 @@ await goal("model-failures › it a fallback list retries each model as set", { 
     const runs = new Map<string, Promise<Turn>>();
     const clis = new Map<number, Promise<CliTurn>>();
     for (const leg of running) {
-      for (const s of BOTH.has(leg) ? SETTINGS : ([3] as const)) runs.set(`${leg}.s${s}`, hostTurn(hosts.get(s)!, leg));
+      for (const s of BOTH.has(leg) ? SETTINGS : ([3] as const)) runs.set(`${leg}.s${s}`, readHost(hosts.get(s)!, leg));
     }
-    if (running.includes("stream-mid")) for (const s of SETTINGS) clis.set(s, cliTurn(scratch, env, "stream-mid", s));
+    if (running.includes("stream-mid")) for (const s of SETTINGS) clis.set(s, cliTurn(CONFIG, "retries", "stream-mid", join(scratch, `stream-mid-s${s}-capture.json`), { ...env, GOAL_SETTING: String(s) }));
     say(`running ${runs.size} host turns and ${clis.size} fsdev runs, at once`);
     const calls = (id: string) => server.calls.get(id) ?? 0;
     return {

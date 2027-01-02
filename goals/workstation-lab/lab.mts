@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { Page } from "playwright";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
-import { intentFreeEnv, refuseIfAnswering, REPO_ROOT, repoPath, sleep, stopProcessGroup } from "../lib/index.mts";
+import { intentFreeEnv, refuseIfAnswering, REPO_ROOT, repoPath, sleep, stopProcessGroup, type StartHostOptions } from "../lib/index.mts";
 
 /** The package whose `flow-state` command, config and pages the lab serves. */
 export const WORKSTATION_PACKAGE = repoPath("packages", "workstation");
@@ -155,6 +155,14 @@ export async function serveWorkstationFolder(o: { workdir: string; env: Record<s
   throw new Error(`setup: Workstation did not answer on ${origin} within 120s; log tail:\n${log.slice(-2000)}`);
 }
 
+/** For a goal's `host`: `fsdev dev` in `cwd` over the goal's own `config`, on the `pages` it built. */
+export const workstationDev = ({ pages, config, ...host }: { pages: string; config: string; cwd: string; env: Record<string, string>; port: number; name?: string; ready?: string }): StartHostOptions => ({
+  name: "Workstation",
+  command: TSX,
+  args: [FSDEV, "dev", "--app", pages, "--config", config, "--port", String(host.port), "--no-open"],
+  ...host,
+});
+
 /**
  * Workstation for `user` over the folder `workdir` (an empty git repository is made there when none
  * exists), its home under `dir`, so a fresh `dir` is a fresh store and trust. `env`'s `WORKSTATION_*`
@@ -197,6 +205,25 @@ export const signedInClient = (userId: string, baseUrl: string) =>
       return fetch(input, { ...init, headers });
     },
   });
+
+/** A request in one of these has ended, or waits on the user; any other is still working. */
+const SETTLED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled", "suspended"]);
+
+/** Wait until no request in any of `userId`'s sessions has been working for `quietMs`; `false` when `limitMs` passed first. */
+export async function untilQuiet(fsd: Fsd, userId: string, quietMs: number, limitMs: number): Promise<boolean> {
+  const working = async () => {
+    for (const { id } of (await fsd.sessions.list({ userId })) as Array<{ id: string }>) {
+      if ((await fsd.sessions.requests(id, { limit: 50 })).some((request) => !SETTLED.has(String(request.status)))) return true;
+    }
+    return false;
+  };
+  for (let waited = 0, still = 0; waited < limitMs; waited += 2_000) {
+    still = (await working()) ? 0 : still + 2_000;
+    if (still >= quietMs) return true;
+    await sleep(2_000);
+  }
+  return false;
+}
 
 /** Every item of a session. */
 export async function itemsOf(fsd: Fsd, sessionId: string): Promise<Item[]> {

@@ -22,7 +22,7 @@ import { createClient } from "@flow-state-dev/client";
 import { createWorkforceClient, inboxViewRef } from "@flow-state-dev/workforce/browser";
 import { REPO_ROOT, stopProcessGroup } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
-import { itemsOf, serveWorkstationFolder, sleep, workstationFolder, type Fsd } from "../lab.mts";
+import { itemsOf, serveWorkstationFolder, untilQuiet, workstationFolder, type Fsd } from "../lab.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const TSX = join(REPO_ROOT, "node_modules/.bin/tsx");
@@ -31,25 +31,13 @@ const DRIVER = join(HERE, "..", "a-folder-worker-joins-the-team", "fixture", "dr
 const USER = "u_goal";
 const LEAD = "teammates.chief-of-staff";
 const PLUGIN = "signing-desk";
-const SETTLED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled", "suspended"]);
 
 /** A prefix no prompt, worker file or description names: only the fill carries it. */
 const PREFIX = `Seal-${randomInt(1000, 10_000)}:`;
 const FILL = `Every notary task's title starts "${PREFIX} " then the document's name. Hand any signed summary to notary.`;
 
-/** Every request in the user's conversations has ended or waits on them, for 15s running. */
-async function quiet(fsd: Fsd): Promise<boolean> {
-  for (let waited = 0, still = 0; waited < 6 * 60_000; waited += 2_000) {
-    let done = true;
-    for (const { id } of (await fsd.sessions.list({ userId: USER })) as Array<{ id: string }>) {
-      if ((await fsd.sessions.requests(id, { limit: 50 })).some((request) => !SETTLED.has(String(request.status)))) done = false;
-    }
-    still = done ? still + 2_000 : 0;
-    if (still >= 15_000) return true;
-    await sleep(2_000);
-  }
-  return false;
-}
+/** Nothing in the user's conversations has worked for 15s; `false` after 6 minutes. */
+const quiet = (fsd: Fsd) => untilQuiet(fsd, USER, 15_000, 6 * 60_000);
 
 /** The chief of staff's replies from item `from` on. */
 const repliesFrom = async (fsd: Fsd, sessionId: string, from: number) =>

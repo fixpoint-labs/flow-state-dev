@@ -10,18 +10,10 @@
  * - `panel-log`: a tab of every teammate's right panel, and the sheet it opens.
  * - `ledger`: a sidebar of its own on the rail (the pins goal, `goals/workstation-lab/pins-a-teammate-to-the-rail`).
  */
-import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { defineKit } from "@flow-state-dev/core";
-import { openWorkstation } from "../../../../packages/workstation/host.mts";
 import { workstation, workstationSidebar } from "../../../../packages/workstation/kit.mts";
-import { workstationStore } from "../../../workstation-lab/lab.mts";
+import { openFolderWorkstation } from "../../../workstation-lab/folder-config.mts";
 
-const need = (key: string) => {
-  const value = process.env[key];
-  if (value === undefined || value === "") throw new Error(`a-plugin-section-in-workstation: ${key} is unset`);
-  return value;
-};
 const ui = (name: string) => new URL(`./ui/${name}.tsx`, import.meta.url).href;
 
 const PLUGINS = {
@@ -63,17 +55,9 @@ const PLUGINS = {
 
 const plugins = (process.env.GOAL_PLUGINS ?? "").split(",").filter((name) => name !== "");
 const withhold = process.env.GOAL_WITHHOLD ?? "";
-const workdir = process.cwd();
-const store = workstationStore(workdir);
-mkdirSync(dirname(store), { recursive: true });
 
-export default await openWorkstation({
-  store,
+export default await openFolderWorkstation({
   model: "openai/gpt-6-luna",
-  userId: need("WORKSTATION_USER"),
-  workdir,
-  runsRoot: join(dirname(store), "runs"),
-  scriptedHarnessStepMs: 200,
   kits: plugins.map((name) => PLUGINS[name as keyof typeof PLUGINS]()),
   ...(withhold === "" ? {} : { sidebar: workstationSidebar().without(workstation.slots.sections, withhold) }),
 });

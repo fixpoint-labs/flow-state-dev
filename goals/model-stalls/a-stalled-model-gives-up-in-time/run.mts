@@ -14,19 +14,29 @@
  * Run: pnpm tsx goals/model-stalls/a-stalled-model-gives-up-in-time/run.mts
  * Control: GOAL_CONTROL=no-limit (every generator gets `timeout: false`).
  */
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { TESTBED, messageText, readCapture, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
+import { TESTBED, messageText, startFsdev, type CapturedItem } from "../../lib/index.mts";
 import { goal, here } from "../../lib/goal.mts";
-import { answeringServer, stallingServer } from "./servers.mts";
+import { modelServer, type Say, type Script } from "../../lib/scripted-model.mts";
 
 const CONFIG = here(import.meta.url, "app", "fsdev.config.mts");
 /** The stalling server's `late` mode answers after this: past Node's 300-second `fetch` limit. */
 const LATE_MS = 320_000;
 /** Slack on every "within the limit" bound, for `fsdev run`'s own start. */
 const SLACK_MS = 10_000;
+
+const answering = async (say: Say, sentence: string) => {
+  await say.text(sentence);
+  say.finish("stop");
+};
+/** The stalling server's modes. It never closes a stalled socket and never sends an error, so only a limit on the caller's side can end the call. */
+const STALLS: Record<string, Script> = {
+  // Holds the socket and writes nothing, not even headers.
+  first: async () => undefined,
+  mid: (_n, say) => say.text("Partly there"),
+  late: (_n, say) => say.wait(LATE_MS).then(() => answering(say, "The late answer arrived.")),
+};
 
 /** One leg's turn: the action, how long it may run before it counts as still running, and what came back. */
 interface Turn {
@@ -55,46 +65,22 @@ const LEGS = {
 type LegId = keyof typeof LEGS;
 
 /** Run one `fsdev run` of `action`, killing its process group at `deadlineMs`. */
-function runTurn(scratch: string, env: Record<string, string>, leg: LegId): Promise<Turn> {
+async function runTurn(scratch: string, env: Record<string, string>, leg: LegId): Promise<Turn> {
   const { action, deadlineMs } = LEGS[leg];
-  const input = join(scratch, `${leg}-input.json`);
-  const capture = join(scratch, `${leg}-capture.json`);
-  writeFileSync(input, JSON.stringify({ message: `Leg ${leg}: say something.` }));
-  const childEnv: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("FSDEV_")) childEnv[k] = v;
-  const child = spawn(
-    "pnpm",
-    ["fsdev", "run", "stalls", action, "--input-file", input, "--capture", capture, "--quiet", "--config", CONFIG],
-    { cwd: TESTBED, env: { ...childEnv, ...env }, stdio: "ignore", detached: true }
-  );
-  return new Promise((resolve) => {
-    let killed = false;
-    const timer = setTimeout(() => {
-      killed = true;
-      stopProcessGroup(child, "SIGKILL");
-    }, deadlineMs);
-    child.on("exit", (exit) => {
-      clearTimeout(timer);
-      const exitedAt = Date.now();
-      if (killed || !existsSync(capture)) {
-        resolve({ exit, killed, items: [], success: undefined });
-        return;
-      }
-      const parsed = readCapture(capture);
-      const trace = parsed.items.find((i) => i.type === "block_trace" && i.blockName === action);
-      const error = parsed.items.find((i) => i.type === "error");
-      const lastTs = Math.max(...parsed.items.map((i) => Number(i.ts ?? 0)));
-      resolve({
-        exit,
-        killed,
-        items: parsed.items,
-        success: parsed.result.success,
-        startedAt: typeof trace?.startedAt === "number" ? trace.startedAt : undefined,
-        errorAt: typeof error?.ts === "number" ? error.ts : undefined,
-        exitLagMs: exitedAt - lastTs,
-      });
-    });
-  });
+  const { exit, killed, exitedAt, capture } = await startFsdev({ app: TESTBED, flow: "stalls", action, input: { message: `Leg ${leg}: say something.` }, capture: join(scratch, `${leg}-capture.json`), config: CONFIG, env, deadlineMs });
+  if (capture === undefined) return { exit, killed, items: [], success: undefined };
+  const { items, result } = capture;
+  const trace = items.find((i) => i.type === "block_trace" && i.blockName === action);
+  const error = items.find((i) => i.type === "error");
+  return {
+    exit,
+    killed,
+    items,
+    success: result.success,
+    startedAt: typeof trace?.startedAt === "number" ? trace.startedAt : undefined,
+    errorAt: typeof error?.ts === "number" ? error.ts : undefined,
+    exitLagMs: exitedAt - Math.max(...items.map((i) => Number(i.ts ?? 0))),
+  };
 }
 
 const errorItem = (turn: Turn) => turn.items.find((i) => i.type === "error");
@@ -109,8 +95,8 @@ await goal("model-stalls › it a stalled model gives up in time", { model: "n/a
   })
   .setup(async ({ scratch, defer, control, say }) => {
     const sentence = `The answer is ${randomUUID().slice(0, 8)}.`;
-    const stall = await stallingServer(LATE_MS);
-    const answer = await answeringServer(sentence);
+    const stall = await modelServer(STALLS);
+    const answer = await modelServer({ fixed: (_n, say) => answering(say, sentence) });
     defer(() => stall.close());
     defer(() => answer.close());
     const env = { STALL_URL: stall.url, ANSWER_URL: answer.url, GOAL_CONTROL: control };

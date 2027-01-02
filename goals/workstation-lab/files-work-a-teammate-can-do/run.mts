@@ -36,7 +36,7 @@ import { createWorkforceClient, inboxViewRef, WORKER_MESSAGES_RESOURCE, workerMe
 import { goalTmpDir, loadFixture, pairBoard, REPO_ROOT, stopProcessGroup } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { installedNotLinked, installPackedRelease } from "../../lib/packed-install.mts";
-import { installedWorkstationBin, itemsOf, serveWorkstationFolder, sleep, workstationBinAt, workstationFolder, type Fsd } from "../lab.mts";
+import { installedWorkstationBin, itemsOf, serveWorkstationFolder, untilQuiet, workstationBinAt, workstationFolder, type Fsd } from "../lab.mts";
 
 /** A request's kind: a teammate's task (a fact, a lookup, copy), the user's own answer, or a quick fact put to a teammate with `askSession`. */
 type Kind = "fact" | "lookup" | "copy" | "person" | "quick";
@@ -64,8 +64,6 @@ const pool: Pool = POOL === "" ? fixture : loadFixture<Pool>(import.meta.url, `$
 
 const RUNS = Number(process.env.GOAL_RUNS ?? 2);
 const USER = "u_goal";
-/** A request in one of these has ended, or waits on the user; any other is still working. */
-const SETTLED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled", "suspended"]);
 /** How long nothing may run before a request is graded, and the most one request may take. */
 const QUIET_MS = 15_000;
 const REQUEST_MS = 6 * 60_000;
@@ -147,25 +145,8 @@ async function repliesFrom(fsd: Fsd, sessionId: string, from: number): Promise<s
     .join("\n");
 }
 
-/** Every request in any of the user's conversations has ended or waits on the user. */
-async function settled(fsd: Fsd): Promise<boolean> {
-  const all = (await fsd.sessions.list({ userId: USER })) as Array<{ id: string }>;
-  for (const { id } of all) {
-    const listed = await fsd.sessions.requests(id, { limit: 50 });
-    if (listed.some((request) => !SETTLED.has(String(request.status)))) return false;
-  }
-  return true;
-}
-
 /** Wait until nothing has run for {@link QUIET_MS}; `false` when {@link REQUEST_MS} passed first. */
-async function quiet(fsd: Fsd): Promise<boolean> {
-  for (let waited = 0, still = 0; waited < REQUEST_MS; waited += 2_000) {
-    still = (await settled(fsd)) ? still + 2_000 : 0;
-    if (still >= QUIET_MS) return true;
-    await sleep(2_000);
-  }
-  return false;
-}
+const quiet = (fsd: Fsd) => untilQuiet(fsd, USER, QUIET_MS, REQUEST_MS);
 
 /** What the user can see now: every board task (finished ones too), every Inbox hold, and the message log. */
 async function snapshot(fsd: Fsd, logSession: string) {

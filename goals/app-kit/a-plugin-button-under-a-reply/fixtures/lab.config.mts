@@ -11,13 +11,12 @@
  * way through its answer until the file `GOAL_GATE` names exists. Plugin Manager calls
  * `listPluginSlots`.
  */
-import { existsSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync } from "node:fs";
 import { defineFlow, defineKit, defineResource, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
-import { openWorkstation } from "../../../../packages/workstation/host.mts";
 import { workstation } from "../../../../packages/workstation/kit.mts";
-import { sleep, workstationStore } from "../../../workstation-lab/lab.mts";
+import { openFolderWorkstation } from "../../../workstation-lab/folder-config.mts";
+import { sleep } from "../../../workstation-lab/lab.mts";
 
 const need = (key: string) => {
   const value = process.env[key];
@@ -96,18 +95,8 @@ const model = (modelId: string, block?: string) => ({
   },
 });
 
-const workdir = process.cwd();
-const store = workstationStore(workdir);
-mkdirSync(dirname(store), { recursive: true });
-
-export default await openWorkstation({
-  store,
-  model: "test/scripted",
-  userId: need("WORKSTATION_USER"),
-  workdir,
-  runsRoot: join(dirname(store), "runs"),
-  scriptedHarnessStepMs: 200,
+export default await openFolderWorkstation({
   modelResolver: Object.assign(model, { resolveId: (id: string) => id }) as never,
-  pluginManager: { folder: { workingRoot: workdir, trusted: true, scopes: [] } },
+  pluginManager: { folder: { workingRoot: process.cwd(), trusted: true, scopes: [] } },
   kits: (process.env.GOAL_PLUGINS ?? "").split(",").filter((name) => name !== "").map((name) => PLUGINS[name as keyof typeof PLUGINS]()),
 });

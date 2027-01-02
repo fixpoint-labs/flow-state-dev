@@ -91,7 +91,7 @@ export function buildHost(extra: Record<string, unknown> = {}) {
   const input = z.object({ message: z.string() });
   const shown = { itemVisibility: { client: true, history: true } };
   const chat = (name: string, tool: string, more: Record<string, unknown>) =>
-    generator({ name, model: `${name}/${tool}`, inputSchema: input, prompt: "Answer in one sentence.", user: (i: { message: string }) => i.message, ...shown, ...more });
+    generator({ name, model: `${tool}.${name}`, inputSchema: input, prompt: "Answer in one sentence.", user: (i: { message: string }) => i.message, ...shown, ...more });
 
   const toolDefaults =
     leg === "stopped" ? { timeoutMs: 1_000 } : leg === "retry" ? { timeoutMs: 1_000, retry: { maxAttempts: 3, baseDelayMs: 0 } } : undefined;
@@ -103,7 +103,7 @@ export function buildHost(extra: Record<string, unknown> = {}) {
       "mcp-default": chat("mcp-default", "mcp__hang__wait", { uses: [mcp("mcp-default", "hold", undefined)] }),
       "mcp-own": chat("mcp-own", "mcp__hang__wait", { uses: [mcp("mcp-own", "hold", 2_000)] }),
       stop: chat("stop", "mcp__hang__wait", { uses: [mcp("stop", "hold", 2_000)] }),
-      "mcp-connect": chat("mcp-connect", "-", { uses: [mcp("mcp-connect", "stuck-list", 2_000)] }),
+      "mcp-connect": chat("mcp-connect", "none", { uses: [mcp("mcp-connect", "stuck-list", 2_000)] }),
       "mcp-relay": { block: relay, inputSchema: input },
       stopped: chat("stopped", "count", { tools: [count] }),
       retry: chat("retry", "count", { tools: [count] }),

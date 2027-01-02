@@ -23,7 +23,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { REPO_ROOT, stopProcessGroup } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { itemsOf, openTeammate, serveWorkstationFolder, sleep, workstationFolder, type Fsd } from "../lab.mts";
+import { itemsOf, openTeammate, serveWorkstationFolder, untilQuiet, workstationFolder, type Fsd } from "../lab.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const TSX = join(REPO_ROOT, "node_modules/.bin/tsx");
@@ -31,24 +31,12 @@ const TSX = join(REPO_ROOT, "node_modules/.bin/tsx");
 const DRIVER = join(HERE, "..", "a-folder-worker-joins-the-team", "fixture", "driver.mts");
 const USER = "u_goal";
 const WORKER = "stager";
-const SETTLED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled", "suspended"]);
 
 /** A title only the item's value carries: no file names it. */
 const TITLE = `Playtest ${randomInt(1000, 10_000)}`;
 
-/** Every request in the user's conversations has ended or waits on them, for 10s running. */
-async function quiet(fsd: Fsd): Promise<boolean> {
-  for (let waited = 0, still = 0; waited < 4 * 60_000; waited += 2_000) {
-    let done = true;
-    for (const { id } of (await fsd.sessions.list({ userId: USER })) as Array<{ id: string }>) {
-      if ((await fsd.sessions.requests(id, { limit: 50 })).some((request) => !SETTLED.has(String(request.status)))) done = false;
-    }
-    still = done ? still + 2_000 : 0;
-    if (still >= 10_000) return true;
-    await sleep(2_000);
-  }
-  return false;
-}
+/** Nothing in the user's conversations has worked for 10s; `false` after 4 minutes. */
+const quiet = (fsd: Fsd) => untilQuiet(fsd, USER, 10_000, 4 * 60_000);
 
 /** Run the shared driver; its one JSON line. */
 function driver(env: Record<string, string>, ...args: string[]): { ok: boolean; result?: unknown; error?: string } {

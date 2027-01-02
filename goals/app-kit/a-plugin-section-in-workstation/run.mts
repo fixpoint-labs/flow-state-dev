@@ -33,10 +33,10 @@
  */
 import { join } from "node:path";
 import type { Page } from "playwright";
-import { fixturePath, freePort, REPO_ROOT, repoPath, type Host } from "../../lib/index.mts";
+import { fixturePath, freePort, type Host } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, openTeammate, pickList, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, openTeammate, pickList, workstationDev, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const USER = "u_goal";
 
@@ -76,15 +76,7 @@ const CONTROLS: Record<string, PagePatch[]> = {
 function startWorkstation(host: LegContext["host"], scratch: string, pages: string, port: number, plugins: string, withhold: string): Promise<Host> {
   const folder = join(scratch, `folder-${withhold || "all"}`);
   const env = workstationFolder(folder, join(scratch, "home"), { WORKSTATION_USER: USER, GOAL_PLUGINS: plugins, GOAL_WITHHOLD: withhold });
-  return host({
-    name: `Workstation (plugins: ${plugins || "none"}; withheld: ${withhold || "none"})`,
-    command: repoPath("node_modules", ".bin", "tsx"),
-    args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
-    cwd: folder,
-    env,
-    port,
-    ready: "/",
-  });
+  return host(workstationDev({ name: `Workstation (plugins: ${plugins || "none"}; withheld: ${withhold || "none"})`, pages, config: fixturePath(import.meta.url, "lab.config.mts"), cwd: folder, env, port }));
 }
 
 /** What the sidebar draws: each section's key, its header's text and class, and its text. */

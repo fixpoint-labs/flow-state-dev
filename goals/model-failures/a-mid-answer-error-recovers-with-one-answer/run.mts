@@ -4,29 +4,19 @@
  * Real AI SDK (`@ai-sdk/openai`'s chat model through `createAiSdkModelResolver`)
  * against a local server that speaks OpenAI's streaming format and sends its
  * errors the way a provider does: an SSE error event after part of the answer.
- * Every leg runs its turn twice, at once:
- *
- * - **host**: an in-process host driven through `@flow-state-dev/client`. The
- *   live view is a client request store fed from the inline SSE response and
- *   flushed once a frame (16ms), each frame recorded. The stored view is the
- *   request's items read back through `sessions.requests`. A second turn in
- *   the same session is the **next** reading: its request body, as the server
- *   got it.
- * - **cli**: a real `fsdev run --capture`; its lines are joined the way a
- *   reader joins them (`content_delta` appends, `content_added` starts the
- *   part over).
+ * Every leg runs its turn twice, at once: on an in-process **host** and through
+ * a real `fsdev run`, the **cli** (`../turns.mts`). A second turn in the host's
+ * session is the **next** reading: its request body, as the server got it.
  *
  * Run: pnpm --dir goals exec tsx model-failures/a-mid-answer-error-recovers-with-one-answer/run.mts
  * Control: GOAL_CONTROL=no-withdraw (the generator never sees `step_reset`).
  */
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { bindStoreToCallbacks, createRequestStreamStore, createSSEClientFromResponse } from "@flow-state-dev/client";
-import { TESTBED, actingAs, messageText, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
+import { actingAs, sleep } from "../../lib/index.mts";
 import { goal, here } from "../../lib/goal.mts";
-import { modelServer, type Script } from "../servers.mts";
+import { modelServer, type ModelServer, type Script } from "../../lib/scripted-model.mts";
+import { assistant, cliTurn, hostTurn, resolvePrincipal, storedTurn } from "../turns.mts";
 
 const CONFIG = here(import.meta.url, "app", "fsdev.config.mts");
 const USER = "goal-user";
@@ -125,128 +115,34 @@ const MODELS: Record<string, string[]> = {
 /** Legs whose turn completes, so a next turn can read its history. */
 const WITH_NEXT = new Set(["retry", "multi-step", "tool-started"]);
 
-interface HostTurn {
-  status: string;
-  /** The assistant message's text at each frame. */
-  frames: string[];
-  /** Everything the client store held at the end, serialized. */
-  liveAll: string;
-  stored: CapturedItem[];
-  storedAll: string;
-  error?: string;
-  /** `twice`: the stored assistant text read while the second call's half answer streamed. */
-  midStream?: string;
-  /** The next turn's request body, as the server got it. */
-  next?: Record<string, unknown>;
-}
-interface CliTurn {
-  success: boolean | undefined;
-  /** The assistant message's text, joined from the lines. */
-  ndjson: string;
-  error?: string;
-  killed: boolean;
-}
-
-const assistant = (items: readonly CapturedItem[]) =>
-  items.filter((i) => i.type === "message" && i.role === "assistant").map(messageText).join("\n");
-const errorOf = (items: readonly CapturedItem[]) => items.find((i) => i.type === "error") as { message?: string } | undefined;
-
-/** One turn on the in-process host, read live and back. */
-async function hostTurn(http: ReturnType<typeof actingAs>, server: { bodies: Map<string, unknown[]> }, leg: string): Promise<HostTurn> {
-  const flow = http.client.flow("answers");
-  const sessionId = (await flow.createSession({ state: {} })).id;
-  const response = (await flow.send(leg as never, { message: `Leg ${leg}: say something.` } as never, { sessionId, stream: true } as never)) as unknown as Response;
-  const store = createRequestStreamStore();
-  const frames: string[] = [];
-  let scheduled: ReturnType<typeof setTimeout> | undefined;
+/** One turn on the in-process host, and the next turn's request body where the leg reads one. */
+async function readHost(http: ReturnType<typeof actingAs>, server: ModelServer, leg: string) {
+  // `twice`: the stored assistant text read while the second call's half answer streams, until it shows it.
   let midStream: Promise<string> | undefined;
-  const flush = () => {
-    scheduled = undefined;
-    store.flushDeltas();
-    const text = assistant(store.getSorted() as CapturedItem[]);
-    if (frames.at(-1) !== text) frames.push(text);
-    if (leg === "twice" && midStream === undefined && text.includes(`${HALF}-2`)) midStream = readMidStream();
-  };
-  // Read the stored items while the request runs, until they show the second half answer.
-  const readMidStream = async (): Promise<string> => {
+  const readMidStream = async (sessionId: string): Promise<string> => {
     let text = "";
     for (let i = 0; i < 40 && !text.includes(`${HALF}-2`); i += 1) {
-      const listed = await http.client.sessions.requests(sessionId, { includeItems: true, limit: 10 });
-      text = assistant(((listed[0] as unknown as { items?: CapturedItem[] })?.items ?? []));
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      text = assistant((await storedTurn(http, sessionId)).items);
+      await sleep(25);
     }
     return text;
   };
-  await new Promise<void>((resolve) => {
-    createSSEClientFromResponse({
-      response,
-      ...bindStoreToCallbacks(store, { onChange: () => (scheduled ??= setTimeout(flush, 16)) }),
-      onClose: () => resolve(),
-      onError: () => resolve(),
-    } as never);
+  const turn = await hostTurn(http, "answers", leg, (text, sessionId) => {
+    if (leg === "twice" && text.includes(`${HALF}-2`)) midStream ??= readMidStream(sessionId);
   });
-  if (scheduled !== undefined) clearTimeout(scheduled);
-  flush();
-  const listed = await http.client.sessions.requests(sessionId, { includeItems: true, limit: 10 });
-  const request = listed[0] as unknown as { items?: CapturedItem[] };
-  const stored = request?.items ?? [];
-  const turn: HostTurn = {
-    status: store.status,
-    frames,
-    liveAll: JSON.stringify(store.getSorted()),
-    stored,
-    storedAll: JSON.stringify(stored),
-    error: errorOf(stored)?.message,
-    ...(midStream === undefined ? {} : { midStream: await midStream }),
+  const read = {
+    ...turn,
+    liveAll: JSON.stringify(turn.live),
+    storedAll: JSON.stringify(turn.stored),
+    error: turn.stored.find((i) => i.type === "error")?.message as string | undefined,
+    midStream: await midStream,
   };
-  if (WITH_NEXT.has(leg) && store.status === "completed") {
-    const id = `${MODELS[leg]![0]}.host`;
-    const before = server.bodies.get(id)?.length ?? 0;
-    const sent = await flow.send(leg as never, { message: "And then?" } as never, { sessionId } as never);
-    await (sent as { wait(o: object): Promise<unknown> }).wait({ pollMs: 20, timeoutMs: 30_000 });
-    turn.next = server.bodies.get(id)?.[before] as Record<string, unknown> | undefined;
-  }
-  return turn;
-}
-
-/** One `fsdev run` of the leg, its lines joined as a reader joins them. */
-function cliTurn(scratch: string, env: Record<string, string>, leg: string): Promise<CliTurn> {
-  const input = join(scratch, `${leg}-input.json`);
-  const capture = join(scratch, `${leg}-capture.json`);
-  writeFileSync(input, JSON.stringify({ message: `Leg ${leg}: say something.` }));
-  const childEnv: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("FSDEV_")) childEnv[k] = v;
-  const child = spawn(
-    "pnpm",
-    ["fsdev", "run", "answers", leg, "--input-file", input, "--capture", capture, "--quiet", "--config", CONFIG],
-    { cwd: TESTBED, env: { ...childEnv, ...env }, stdio: "ignore", detached: true }
-  );
-  return new Promise((resolve) => {
-    let killed = false;
-    const timer = setTimeout(() => {
-      killed = true;
-      stopProcessGroup(child, "SIGKILL");
-    }, 120_000);
-    child.on("exit", () => {
-      clearTimeout(timer);
-      if (killed || !existsSync(capture)) return resolve({ success: undefined, ndjson: "", killed });
-      const raw = JSON.parse(readFileSync(capture, "utf8")) as { events: any[]; result?: { success?: boolean } };
-      const parts = new Map<string, string>();
-      const assistants = new Set<string>();
-      let error: string | undefined;
-      for (const line of raw.events) {
-        if (line.item?.type === "message" && line.item.role === "assistant") assistants.add(line.item.id);
-        if (line.item?.type === "error") error = line.item.message;
-        if (line.type === "content_added" && line.content?.type === "output_text") parts.set(`${line.itemId}:${line.contentIndex}`, line.content.text ?? "");
-        if (line.type === "content_delta") {
-          const key = [...parts.keys()].filter((k) => k.startsWith(`${line.itemId}:`)).at(-1) ?? `${line.itemId}:0`;
-          parts.set(key, (parts.get(key) ?? "") + line.delta);
-        }
-      }
-      const ndjson = [...parts].filter(([k]) => assistants.has(k.split(":")[0]!)).map(([, v]) => v).join("\n");
-      resolve({ success: raw.result?.success, ndjson, error, killed });
-    });
-  });
+  if (!WITH_NEXT.has(leg) || turn.status !== "completed") return { ...read, next: undefined };
+  const id = `${MODELS[leg]![0]}.host`;
+  const before = server.bodies.get(id)?.length ?? 0;
+  const sent = await http.client.flow("answers").send(leg as never, { message: "And then?" } as never, { sessionId: turn.sessionId } as never);
+  await sent.wait({ pollMs: 20, timeoutMs: 30_000 });
+  return { ...read, next: server.bodies.get(id)?.[before] };
 }
 
 /** Messages of a request body, as text, for the next reading. */
@@ -265,17 +161,11 @@ await goal("model-failures › it a mid-answer error recovers with one answer", 
     process.env.MODEL_URL = server.url;
     process.env.GOAL_CONTROL = control;
     const { buildHost, toolRuns } = await import("./app/host.mts");
-    const state = buildHost("host", {
-      resolvePrincipal: (context: any) => {
-        const user = context.request?.headers.get("x-user");
-        return typeof user === "string" ? { userId: user, orgId: "goal-org" } : null;
-      },
-    });
-    const http = actingAs(state as never, USER);
+    const http = actingAs(buildHost("host", { resolvePrincipal }) as never, USER);
     const env = { MODEL_URL: server.url, GOAL_CONTROL: control };
     const legs = Object.keys(MODELS).filter((id) => control === "" || ["retry", "fallback"].includes(id));
     say(`running ${legs.length} legs, each in-process and through fsdev run, at once`);
-    const runs = new Map(legs.map((id) => [id, Promise.all([hostTurn(http, server, id), cliTurn(scratch, env, id)])]));
+    const runs = new Map(legs.map((id) => [id, Promise.all([readHost(http, server, id), cliTurn(CONFIG, "answers", id, join(scratch, `${id}-capture.json`), env)])]));
     return { server, toolRuns, run: (id: string) => runs.get(id)! };
   })
   .leg("retry", "a retryable error mid-answer starts the step again, and every reading holds the second answer only", async ({ run, check, equal, evidence }) => {

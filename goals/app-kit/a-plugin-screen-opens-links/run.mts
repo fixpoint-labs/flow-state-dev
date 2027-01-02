@@ -19,10 +19,10 @@
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-plugin-screen-opens-links/run.mts
  */
 import { join } from "node:path";
-import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
+import { fixturePath, freePort } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, openTeammate, pickList, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, openTeammate, pickList, workstationDev, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const TASK = "Draft the launch note";
 const FIRST_TEAMMATE: PagePatch[] = [{ file: "src/components/App.tsx", from: "fromPanel(selectWorker)(id);", to: "fromPanel(selectWorker)(landedTalking.current[0]!.id);", why: "a plugin's link opens the first teammate" }];
@@ -38,15 +38,7 @@ await goal("app-kit › what a plugin's screen shows opens", { model: "n/a", iss
     const folder = join(scratch, "folder");
     const env = workstationFolder(folder, join(scratch, "home"), { WORKSTATION_USER: "u_goal" });
     const port = await freePort();
-    const served = await host({
-      name: "Workstation",
-      command: repoPath("node_modules", ".bin", "tsx"),
-      args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
-      cwd: folder,
-      env,
-      port,
-      ready: "/",
-    });
+    const served = await host(workstationDev({ pages, config: fixturePath(import.meta.url, "lab.config.mts"), cwd: folder, env, port }));
     const browser = await launchChromium();
     defer(() => browser.close());
     const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();

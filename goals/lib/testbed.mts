@@ -116,7 +116,7 @@ export const stopButton = (page: Page) => page.getByRole("button", { name: "Stop
 export const rail = (page: Page): Locator => page.getByTestId("rail");
 
 /** A kind's or an instance's row in the rail, by its exact name. */
-export const row = (page: Page, name: string): Locator => rail(page).getByRole("button", { name, exact: true });
+const row = (page: Page, name: string): Locator => rail(page).getByRole("button", { name, exact: true });
 
 /** The picked panel. The page draws the stream twice, one hidden by width. */
 export const panel = (page: Page): Locator => page.locator('[data-testid="picked-session"]:visible');

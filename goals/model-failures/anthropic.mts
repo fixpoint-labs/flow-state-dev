@@ -1,12 +1,12 @@
 /**
- * The model-failures goals' Anthropic stream, spoken on `servers.mts`'s
+ * The model-failures goals' Anthropic stream, spoken on `lib/scripted-model.mts`'s
  * server through its raw SSE events: what `@ai-sdk/anthropic` reads from
  * `/v1/messages`. A reply ends one of three ways, as a provider ends it: whole
  * (`message_stop` after a `stop_reason`), stopped short (`max_tokens`, or
  * `refusal` for the content filter), or cut, where the response closes after
  * a text delta with no stop event and no error.
  */
-import type { Say } from "./servers.mts";
+import type { Say } from "../lib/scripted-model.mts";
 
 /** How a reply ends: a provider's `stop_reason`, or `cut` for a closed stream. */
 export type Ending = "end_turn" | "max_tokens" | "refusal" | "tool_use" | "cut";

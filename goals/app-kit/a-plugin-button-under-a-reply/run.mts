@@ -33,10 +33,10 @@ import { join } from "node:path";
 import type { Page } from "playwright";
 import { createClient } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
+import { fixturePath, freePort } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, itemsOf, openTeammate, workstationFolder, type Item, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, itemsOf, openTeammate, workstationDev, workstationFolder, type Item, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const USER = "u_goal";
 /** The teammate whose reply is clicked, the one that gives one of the same words, and Plugin Manager, whose tool lists the slots. */
@@ -105,15 +105,7 @@ await goal("app-kit › a plugin button under a reply", { model: "n/a", issue: "
     const port = await freePort();
     /** Workstation on the run's one store, with `plugins` installed. */
     const serve = (plugins: string) =>
-      host({
-        name: `Workstation (plugins: ${plugins || "none"})`,
-        command: repoPath("node_modules", ".bin", "tsx"),
-        args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
-        cwd: folder,
-        env: { ...env, GOAL_PLUGINS: plugins },
-        port,
-        ready: "/",
-      });
+      host(workstationDev({ name: `Workstation (plugins: ${plugins || "none"})`, pages, config: fixturePath(import.meta.url, "lab.config.mts"), cwd: folder, env: { ...env, GOAL_PLUGINS: plugins }, port }));
     const browser = await launchChromium();
     defer(() => browser.close());
     /** A page of a browser profile of its own, on Workstation. */

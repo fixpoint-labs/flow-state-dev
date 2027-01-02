@@ -4,31 +4,22 @@
  * Real AI SDK (`@ai-sdk/anthropic` through `createAiSdkModelResolver`) against
  * a local server that speaks Anthropic's streaming format and cuts a reply the
  * way a dropped stream does: it closes the response after half a sentence,
- * with no stop event and no error. Every leg runs its turn twice, at once:
- *
- * - **host**: an in-process host driven through `@flow-state-dev/client`. The
- *   live view is a client request store fed from the inline SSE response and
- *   flushed once a frame (16ms), each frame recorded. The stored view is the
- *   request's items read back through `sessions.requests`. A second turn in
- *   the same session is the **next** reading: its request body, as the server
- *   got it.
- * - **cli**: a real `fsdev run --capture`; its lines are joined the way a
- *   reader joins them (`content_delta` appends, `content_added` starts the
- *   part over).
+ * with no stop event and no error. Every leg runs its turn twice, at once: on
+ * an in-process **host** and through a real `fsdev run`, the **cli** (`../turns.mts`).
+ * A second turn in the host's session is the **next** reading: its request
+ * body, as the server got it.
  *
  * Run: pnpm --dir goals exec tsx model-failures/a-cut-off-answer-is-never-passed-off-as-whole/run.mts
  * Control: GOAL_CONTROL=finish-hidden (every finish reason rewritten to `stop`).
  */
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createAnthropic } from "@ai-sdk/anthropic";
-import { bindStoreToCallbacks, createRequestStreamStore, createSSEClientFromResponse } from "@flow-state-dev/client";
-import { TESTBED, actingAs, messageText, stopProcessGroup, type CapturedItem } from "../../lib/index.mts";
+import { actingAs } from "../../lib/index.mts";
 import { goal, here } from "../../lib/goal.mts";
-import { modelServer, type Say, type Script } from "../servers.mts";
+import { modelServer, type ModelServer, type Say, type Script } from "../../lib/scripted-model.mts";
 import { anthropicReply } from "../anthropic.mts";
+import { assistant, cliTurn, hostTurn, isAssistant, resolvePrincipal, type CliTurn } from "../turns.mts";
 
 const CONFIG = here(import.meta.url, "app", "fsdev.config.mts");
 const USER = "goal-user";
@@ -77,114 +68,23 @@ const MODELS: Record<string, string[]> = {
 const WITH_NEXT = new Set(["cut-once", "cut-twice", "multi-step", "length", "content-filter", "stop"]);
 const CONTROL_LEGS = ["cut-once", "cut-twice", "cut-in-list", "length", "content-filter", "stop"];
 
-interface HostTurn {
-  status: string;
-  /** The assistant message's text at each frame. */
-  frames: string[];
-  /** The assistant message items the client store held at the end. */
-  live: Array<Record<string, unknown>>;
-  stored: CapturedItem[];
-  error?: { message?: string; code?: string };
-  /** Calls the leg's first model had taken when the turn ended. */
-  calls: number;
-  /** The next turn's request body, as the server got it. */
-  next?: Record<string, unknown>;
-}
-interface CliTurn {
-  success: boolean | undefined;
-  /** The assistant message's text, joined from the lines. */
-  ndjson: string;
-  /** The last line's copy of each assistant message item. */
-  messages: Array<Record<string, unknown>>;
-  killed: boolean;
-}
-
-const isAssistant = (i: { type?: unknown; role?: unknown }) => i.type === "message" && i.role === "assistant";
-const assistant = (items: readonly CapturedItem[]) => items.filter(isAssistant).map(messageText).join("\n");
 /** The `finishReason` the assistant messages carry, `none` when no message has the key. */
 const finishOf = (messages: ReadonlyArray<Record<string, unknown>>) =>
   messages.filter((m) => "finishReason" in m).map((m) => String(m.finishReason)).join(",") || "none";
 
-/** One turn on the in-process host, read live and back. */
-async function hostTurn(http: ReturnType<typeof actingAs>, server: { bodies: Map<string, unknown[]>; calls: Map<string, number> }, leg: string): Promise<HostTurn> {
-  const flow = http.client.flow("replies");
-  const sessionId = (await flow.createSession({ state: {} })).id;
-  const response = (await flow.send(leg as never, { message: `Leg ${leg}: say something.` } as never, { sessionId, stream: true } as never)) as unknown as Response;
-  const store = createRequestStreamStore();
-  const frames: string[] = [];
-  let scheduled: ReturnType<typeof setTimeout> | undefined;
-  const flush = () => {
-    scheduled = undefined;
-    store.flushDeltas();
-    const text = assistant(store.getSorted() as CapturedItem[]);
-    if (frames.at(-1) !== text) frames.push(text);
-  };
-  await new Promise<void>((resolve) => {
-    createSSEClientFromResponse({
-      response,
-      ...bindStoreToCallbacks(store, { onChange: () => (scheduled ??= setTimeout(flush, 16)) }),
-      onClose: () => resolve(),
-      onError: () => resolve(),
-    } as never);
-  });
-  if (scheduled !== undefined) clearTimeout(scheduled);
-  flush();
-  const listed = await http.client.sessions.requests(sessionId, { includeItems: true, limit: 10 });
-  const stored = (listed[0] as unknown as { items?: CapturedItem[] })?.items ?? [];
+/** One turn on the in-process host, and the next turn's request body where the leg reads one. */
+async function readHost(http: ReturnType<typeof actingAs>, server: ModelServer, leg: string) {
+  const turn = await hostTurn(http, "replies", leg);
   const id = `${MODELS[leg]![0]}.host`;
-  const turn: HostTurn = {
-    status: store.status,
-    frames,
-    live: (store.getSorted() as Array<Record<string, unknown>>).filter(isAssistant),
-    stored,
-    error: stored.find((i) => i.type === "error") as HostTurn["error"],
-    calls: server.calls.get(id) ?? 0,
-  };
-  if (WITH_NEXT.has(leg)) {
-    const before = server.bodies.get(id)?.length ?? 0;
-    const sent = await flow.send(leg as never, { message: "And then?" } as never, { sessionId } as never);
-    await (sent as { wait(o: object): Promise<unknown> }).wait({ pollMs: 20, timeoutMs: 30_000 }).catch(() => undefined);
-    turn.next = server.bodies.get(id)?.[before] as Record<string, unknown> | undefined;
-  }
-  return turn;
-}
-
-/** One `fsdev run` of the leg, its lines joined as a reader joins them. */
-function cliTurn(scratch: string, env: Record<string, string>, leg: string): Promise<CliTurn> {
-  const input = join(scratch, `${leg}-input.json`);
-  const capture = join(scratch, `${leg}-capture.json`);
-  writeFileSync(input, JSON.stringify({ message: `Leg ${leg}: say something.` }));
-  const childEnv: Record<string, string> = {};
-  for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith("FSDEV_")) childEnv[k] = v;
-  const child = spawn(
-    "pnpm",
-    ["fsdev", "run", "replies", leg, "--input-file", input, "--capture", capture, "--quiet", "--config", CONFIG],
-    { cwd: TESTBED, env: { ...childEnv, ...env }, stdio: "ignore", detached: true }
-  );
-  return new Promise((resolve) => {
-    let killed = false;
-    const timer = setTimeout(() => {
-      killed = true;
-      stopProcessGroup(child, "SIGKILL");
-    }, 120_000);
-    child.on("exit", () => {
-      clearTimeout(timer);
-      if (killed || !existsSync(capture)) return resolve({ success: undefined, ndjson: "", messages: [], killed });
-      const raw = JSON.parse(readFileSync(capture, "utf8")) as { events: any[]; result?: { success?: boolean } };
-      const parts = new Map<string, string>();
-      const messages = new Map<string, Record<string, unknown>>();
-      for (const line of raw.events) {
-        if (line.item !== undefined && isAssistant(line.item)) messages.set(line.item.id, line.item);
-        if (line.type === "content_added" && line.content?.type === "output_text") parts.set(`${line.itemId}:${line.contentIndex}`, line.content.text ?? "");
-        if (line.type === "content_delta") {
-          const key = [...parts.keys()].filter((k) => k.startsWith(`${line.itemId}:`)).at(-1) ?? `${line.itemId}:0`;
-          parts.set(key, (parts.get(key) ?? "") + line.delta);
-        }
-      }
-      const ndjson = [...parts].filter(([k]) => messages.has(k.split(":")[0]!)).map(([, v]) => v).join("\n");
-      resolve({ success: raw.result?.success, ndjson, messages: [...messages.values()], killed });
-    });
-  });
+  // Calls the leg's first model had taken when the turn ended.
+  const calls = server.calls.get(id) ?? 0;
+  const live = turn.live.filter(isAssistant);
+  const error = turn.stored.find((i) => i.type === "error") as { message?: string; code?: string } | undefined;
+  if (!WITH_NEXT.has(leg)) return { ...turn, live, error, calls, next: undefined };
+  const before = server.bodies.get(id)?.length ?? 0;
+  const sent = await http.client.flow("replies").send(leg as never, { message: "And then?" } as never, { sessionId: turn.sessionId } as never);
+  await sent.wait({ pollMs: 20, timeoutMs: 30_000 }).catch(() => undefined);
+  return { ...turn, live, error, calls, next: server.bodies.get(id)?.[before] };
 }
 
 /** The next turn's history: its assistant lines' text, and the whole message list. */
@@ -224,17 +124,11 @@ await goal("model-failures › it a cut-off answer is never passed off as whole"
     process.env.MODEL_URL = server.url;
     process.env.GOAL_CONTROL = control;
     const { buildHost, toolRuns } = await import("./app/host.mts");
-    const state = buildHost("host", {
-      resolvePrincipal: (context: any) => {
-        const user = context.request?.headers.get("x-user");
-        return typeof user === "string" ? { userId: user, orgId: "goal-org" } : null;
-      },
-    });
-    const http = actingAs(state as never, USER);
+    const http = actingAs(buildHost("host", { resolvePrincipal }) as never, USER);
     const env = { MODEL_URL: server.url, GOAL_CONTROL: control };
     const legs = Object.keys(MODELS).filter((id) => control === "" || CONTROL_LEGS.includes(id));
     say(`running ${legs.length} legs, each in-process and through fsdev run, at once`);
-    const runs = new Map(legs.map((id) => [id, Promise.all([hostTurn(http, server, id), cliTurn(scratch, env, id)])]));
+    const runs = new Map(legs.map((id) => [id, Promise.all([readHost(http, server, id), cliTurn(CONFIG, "replies", id, join(scratch, `${id}-capture.json`), env)])]));
     return { server, toolRuns, run: (id: string) => runs.get(id)! };
   })
   .leg("precondition", "the pinned Anthropic package, on its own, reports a cut stream as interrupted and a limit as length, with no error part", async ({ server, over, check, evidence }) => {
@@ -295,7 +189,7 @@ await goal("model-failures › it a cut-off answer is never passed off as whole"
   .leg("stop", "a whole reply carries no finishReason in any reading", async ({ run, check, evidence }) => {
     const [host, cli] = await run("stop");
     check("completed", host.status === "completed" && cli.success === true, `host ${host.status}, cli success ${cli.success}`);
-    const stored = host.stored.filter(isAssistant) as unknown as Array<Record<string, unknown>>;
+    const stored = host.stored.filter(isAssistant);
     check("stored", stored.length > 0 && finishOf(stored) === "none", `stored messages: ${finishOf(stored)}`);
     check("live", host.live.length > 0 && finishOf(host.live) === "none", `live messages: ${finishOf(host.live)}`);
     check("ndjson", cli.messages.length > 0 && finishOf(cli.messages) === "none", `ndjson messages: ${finishOf(cli.messages)}`);
@@ -307,7 +201,7 @@ await goal("model-failures › it a cut-off answer is never passed off as whole"
 
 /** The `length` and `content-filter` legs: the turn completes, the reply keeps its text and says why it stopped. */
 async function stoppedShort(
-  run: (id: string) => Promise<[HostTurn, CliTurn]>,
+  run: (id: string) => Promise<[Awaited<ReturnType<typeof readHost>>, CliTurn]>,
   leg: string,
   reason: string,
   check: (tag: string, ok: boolean, detail: string) => boolean,
@@ -315,7 +209,7 @@ async function stoppedShort(
 ) {
   const [host, cli] = await run(leg);
   check("completed", host.status === "completed" && cli.success === true, `host ${host.status}, cli success ${cli.success}`);
-  const stored = host.stored.filter(isAssistant) as unknown as Array<Record<string, unknown>>;
+  const stored = host.stored.filter(isAssistant);
   const text = assistant(host.stored);
   check("stored", finishOf(stored) === reason && text.includes(SHORT), `stored "${text}", finishReason ${finishOf(stored)}`);
   check("live", finishOf(host.live) === reason && (host.frames.at(-1) ?? "").includes(SHORT), `live finishReason ${finishOf(host.live)}, last frame "${host.frames.at(-1)}"`);

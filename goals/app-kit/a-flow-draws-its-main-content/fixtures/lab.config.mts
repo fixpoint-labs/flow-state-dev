@@ -4,15 +4,12 @@
  * `contracts-desk`, the teammate that runs on it (`workforce/`), and the screen that flow's teammates
  * open on.
  */
-import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 import { defineAgentWorkerFlow, workerFlow } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { openWorkstation } from "../../../../packages/workstation/host.mts";
 import { workstation } from "../../../../packages/workstation/kit.mts";
-import { workstationStore } from "../../../workstation-lab/lab.mts";
+import { openFolderWorkstation, scriptedModel } from "../../../workstation-lab/folder-config.mts";
 
 const contracts = defineKit({
   name: "contracts",
@@ -24,21 +21,8 @@ const contracts = defineKit({
   install: () => ({ flows: [] }),
 });
 
-const answer = (block: string | undefined) => ({ text: block === "memory/observe" ? JSON.stringify({ items: [] }) : block?.startsWith("agent-answer") ? "Acme needs sixty days." : "{}", finishReason: "stop" });
-const model = (modelId: string, block?: string) => ({ modelId, generate: async () => answer(block), generateStep: async () => answer(block) });
-
-const workdir = process.cwd();
-const store = workstationStore(workdir);
-mkdirSync(dirname(store), { recursive: true });
-
-export default await openWorkstation({
-  store,
-  model: "test/scripted",
-  userId: process.env.WORKSTATION_USER!,
-  workdir,
-  runsRoot: `${dirname(store)}/runs`,
-  scriptedHarnessStepMs: 200,
-  modelResolver: Object.assign(model, { resolveId: (id: string) => id }) as never,
+export default await openFolderWorkstation({
+  modelResolver: scriptedModel(() => ({ text: "Acme needs sixty days.", finishReason: "stop" })),
   folders: { scopes: [{ path: fileURLToPath(new URL(".", import.meta.url)), scope: "folder" }], trusted: () => true },
   kits: [contracts()],
 });
