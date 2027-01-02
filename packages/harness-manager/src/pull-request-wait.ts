@@ -9,7 +9,7 @@
  * {@link readSessionPullRequests} reads those rows off one run session.
  * Browser-safe (`./browser`).
  */
-import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, pullRequestKey, type ObservedPullRequestState } from "@flow-state-dev/core/harness";
+import { OBSERVED_PULL_REQUESTS, PULL_REQUEST_EVENT, pullRequestKey, pullRequestNumberOfKey, type ObservedPullRequestState } from "@flow-state-dev/core/harness";
 import { isExternalHold } from "@flow-state-dev/orchestration/tasks";
 import type { RecordedWorkClient } from "./recorded-work";
 
@@ -151,10 +151,9 @@ export function pullRequestWait(row: PullRequestWaitInput, records: readonly Pul
     .map((releaser): WaitedPullRequest => {
       const key = releaser.key!;
       const record = byKey.get(key);
-      const fromKey = Number(key.slice(key.lastIndexOf("/") + 1));
       return {
         key,
-        number: record?.number ?? (Number.isInteger(fromKey) && fromKey > 0 ? fromKey : null),
+        number: record?.number ?? pullRequestNumberOfKey(key),
         url: record?.url ?? null,
         title: record?.title ?? null,
       };

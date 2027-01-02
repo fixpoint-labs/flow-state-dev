@@ -20,7 +20,7 @@ import {
   useAttachments,
   type AttachmentUploader,
 } from "../../registry/components/attachments";
-import { Message } from "../../registry/components/message";
+import { Message, MessageFiles } from "../../registry/components/message";
 import {
   PromptInput,
   PromptInputAttachButton,
@@ -708,5 +708,90 @@ describe("a user line with files", () => {
     );
     expect(await screen.findByText("Couldn't load")).toBeTruthy();
     expect(screen.queryByRole("img", { name: "locked.png" })).toBeNull();
+  });
+});
+
+// A person hands a teammate a thing the app holds. What matters is that its text is what is sent,
+// that Send can't leave without it, and that the chip is a way back to the thing.
+describe("an item of the app's own on a message", () => {
+  const source = { page: "shelf", item: "7", title: "Prices" };
+
+  /** A box whose *Add* button adds `source`, and whose *Take* button reports what Send would carry. */
+  function box(client: AttachmentUploader, read: () => Promise<{ title: string; text: string }>, limits = {}) {
+    const taken = vi.fn<(files: FileContent[]) => void>();
+    const held = vi.fn();
+    function Box() {
+      const attachments = useAttachments({ client, limits });
+      return (
+        <>
+          <AttachmentStrip attachments={attachments} />
+          <button type="button" onClick={() => attachments.addItem(source, read)}>Add</button>
+          <button type="button" onClick={() => void attachments.take().then(taken, held)}>Take</button>
+        </>
+      );
+    }
+    render(<Box />);
+    return { taken, held, press: (name: string) => fireEvent.click(screen.getByRole("button", { name })) };
+  }
+
+  it("is sent as its whole text, under a file name with no slash, saying where it came from", async () => {
+    const client = uploader();
+    let answer!: (item: { title: string; text: string }) => void;
+    const { taken, press } = box(client, () => new Promise((resolve) => (answer = resolve)));
+    press("Add");
+    // On screen at once, and Send pressed now waits for the text.
+    expect(screen.getByText("Prices")).toBeTruthy();
+    press("Take");
+    await act(async () => answer({ title: "Prices 2026/27", text: "Small: 4\nLarge: 9" }));
+    await waitFor(() => expect(taken).toHaveBeenCalled());
+    const [sent] = taken.mock.calls[0]!;
+    expect(sent).toMatchObject([{ filename: "Prices 2026-27.md", mediaType: "text/markdown", source: { ...source, title: "Prices 2026/27" } }]);
+    expect(await client.upload.mock.calls[0]![0].data.text()).toBe("Small: 4\nLarge: 9");
+  });
+
+  it("opens from its chip once sent; before, opening it would leave the box and lose it", async () => {
+    const { press } = box(uploader(), async () => ({ title: "Prices", text: "4" }));
+    press("Add");
+    expect(await screen.findByRole("button", { name: "Remove Prices" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open Prices" })).toBeNull();
+    cleanup();
+    const opened = vi.fn();
+    render(<MessageFiles files={[{ type: "file", mediaType: "text/markdown", filename: "Prices.md", data: "fsd-blob:b_1", source }]} onOpenSource={opened} />);
+    fireEvent.click(screen.getByRole("button", { name: "Open Prices" }));
+    expect(opened).toHaveBeenCalledWith(source);
+  });
+
+  it.each([
+    ["too much text", async () => ({ title: "Prices", text: "x".repeat(200 * 1024 + 1) }), "Prices is over 200 KB"],
+    ["no text", async () => ({ title: "Prices", text: " \n" }), "Prices has no text"],
+    ["a read that fails", async () => { throw new Error("gone"); }, "Prices couldn't be read"],
+  ])("with %s is refused in the box, by name, and holds the message until it is removed", async (_, read, line) => {
+    const client = uploader();
+    const { taken, held, press } = box(client, read as never);
+    press("Add");
+    expect((await within(screen.getByRole("status", { name: "Attachment notices" })).findByText(line)).textContent).toBe(line);
+    // The words name the item, so they don't go without it.
+    press("Take");
+    await waitFor(() => expect(held).toHaveBeenCalledWith(new Error(`${line}. Remove it to send without it`)));
+    expect(taken).not.toHaveBeenCalled();
+    press("Remove Prices");
+    press("Take");
+    await waitFor(() => expect(taken).toHaveBeenCalledWith([]));
+    expect(client.upload).not.toHaveBeenCalled();
+  });
+
+  it("counts as a document: over the message's limit it is refused without being read", async () => {
+    const read = vi.fn(async () => ({ title: "Prices", text: "4" }));
+    const { taken, held, press } = box(uploader(), read, { documentsPerMessage: 1 });
+    press("Add");
+    press("Add");
+    expect(await within(screen.getByRole("status", { name: "Attachment notices" })).findByText("Only 1 documents per message")).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(1);
+    // Its name is in the words by now, so it holds them as any refused item does.
+    press("Take");
+    await waitFor(() => expect(held).toHaveBeenCalledWith(new Error("Only 1 documents per message. Remove it to send without it")));
+    fireEvent.click(screen.getAllByRole("button", { name: "Remove Prices" })[1]!);
+    press("Take");
+    await waitFor(() => expect(taken).toHaveBeenCalledWith([expect.objectContaining({ source })]));
   });
 });

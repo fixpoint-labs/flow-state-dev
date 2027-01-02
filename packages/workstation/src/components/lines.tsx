@@ -49,6 +49,7 @@ import { ApprovalLine, conversationLineRenderers, useLineContext, type LineConte
 import { MessageFiles } from "@flow-state-dev/ui/components/message.tsx";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { FoldTrigger, SentLine, sentWords, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
+import { useFillLinks } from "./fill-links";
 import { clockTime, LineTime, SaidAt, SaidTime } from "./LineTime";
 import { PluginChangeCard } from "./PluginChangeCard";
 import { PluginDraftCard } from "./PluginDraftCard";
@@ -97,6 +98,7 @@ export const filesOf = (item: MessageItem): FileContent[] => item.content.filter
 /** What you said, and what the worker said. */
 function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   const { readFile } = useLineContext();
+  const { openPage } = useFillLinks();
   const compact = useContext(InPopup);
   // In a plugin's chat the time stands beside your words, in view where the chat says so.
   const beside = useContext(SaidAt) !== undefined;
@@ -108,7 +110,7 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
       <div className={cn("group/mine relative flex", beside ? "items-baseline-last justify-end gap-2" : "flex-col items-end gap-1.5")}>
         {beside ? <SaidTime /> : null}
         <div className={beside ? "flex max-w-[min(560px,85%)] min-w-0 flex-col items-end gap-1.5" : "contents"}>
-        {files.length > 0 ? <MessageFiles files={files} readFile={readFile} /> : null}
+        {files.length > 0 ? <MessageFiles files={files} readFile={readFile} onOpenSource={({ page, item: of }) => openPage(page, of)} /> : null}
         {/* A line of files alone has no words to box. */}
         {text !== "" || files.length === 0 ? (
           <div className={cn("rounded-xl bg-(--mine) px-4 py-2.5 text-base leading-[1.5] wrap-anywhere whitespace-pre-wrap text-(--on-mine)", beside ? "max-w-full" : "max-w-[min(560px,85%)]")} data-entry="user">

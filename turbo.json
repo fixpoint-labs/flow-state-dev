@@ -24,6 +24,11 @@
       "dependsOn": ["^build"],
       "env": ["CI", "REDIS_URL", "FSD_TEST_POSTGRES_URL"]
     },
+    "@flow-state-dev/app#test": {
+      "dependsOn": ["^build"],
+      "env": ["CI", "REDIS_URL", "FSD_TEST_POSTGRES_URL", "INVENTORY_BASE"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/plugins/**"]
+    },
     "@flow-state-dev/workstation#test": {
       "dependsOn": ["^build"],
       "env": ["CI", "REDIS_URL", "FSD_TEST_POSTGRES_URL", "INVENTORY_BASE"],

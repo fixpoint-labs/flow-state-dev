@@ -21,6 +21,7 @@ import { useFillLinks } from "./fill-links";
 import { drawsLine, Line, useLineRenderers, useLinesNames } from "./lines";
 import { StepWords } from "./step-words";
 import { ConversationBody } from "./ConversationBody";
+import { UseItemButton } from "./UseInConversation";
 import { WorkingDots } from "./WorkingDots";
 
 interface Team {
@@ -30,7 +31,7 @@ interface Team {
   readonly isCoding: (id: string) => boolean;
 }
 const PageTeam = createContext<Team>({ workers: [], nameOf: (id) => id, lookOf: () => { throw new Error("No team on this page."); }, isCoding: () => false });
-const PARTS = { Chat: PluginChat, Speaker, Face, Time: SaidTime };
+const PARTS = { Chat: PluginChat, Speaker, Face, Time: SaidTime, UseInConversation: UseItemButton };
 
 /** Hands `team` and Workstation's chat to every plugin's screen under it. */
 export function PluginChatProvider({ workers, nameOf, lookOf, isCoding, children }: Team & { children?: ReactNode }) {
@@ -68,7 +69,7 @@ function PluginChat(props: ChatProps) {
 }
 
 function Followed({
-  teammate, renderers, sessionId, draftId, reply, name, placeholder, empty, onSend, readSent, about, tools, prefill, onLines, onBusy, people, children, busy = false, onStop, notes,
+  teammate, renderers, sessionId, draftId, reply, name, placeholder, empty, onSend, readSent, about, tools, files, prefill, onLines, onBusy, people, children, busy = false, onStop, notes,
 }: ChatProps & { teammate: RosterEntry; renderers: RendererRegistry }) {
   const team = useContext(PageTeam);
   const links = useFillLinks();
@@ -85,8 +86,8 @@ function Followed({
     follow(early.current);
     early.current = undefined;
   }, [follow]);
-  const send = async (text: string, files: FileContent[]) => {
-    const response = await onSend!(text, files);
+  const send = async (text: string, files: FileContent[], originals: File[]) => {
+    const response = await onSend!(text, files, originals);
     if (!response) return;
     if (!response.ok) throw new Error("It wasn't taken. Try again in a moment.");
     take(response);
@@ -144,7 +145,7 @@ function Followed({
         onStop={onStop}
         onSend={onSend === undefined ? undefined : send}
         empty={loading || running ? (loading ? <p role="status" className="text-sm text-text-3">Loading the conversation</p> : null) : empty === undefined ? null : <div className="m-auto py-10 text-center text-sm text-text-3">{empty}</div>}
-        composer={{ draft: draftId, label: `Message to ${called}`, placeholder: placeholder ?? `Message ${called}…`, about, tools, notes, prefill }}
+        composer={{ draft: draftId, label: `Message to ${called}`, placeholder: placeholder ?? `Message ${called}…`, about, tools, files, notes, prefill }}
       >
         {children}
       </ConversationBody>
