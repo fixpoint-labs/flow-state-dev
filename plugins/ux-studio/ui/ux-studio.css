@@ -1,0 +1,1133 @@
+/* UX Studio's own styles. Every class starts with "ux-"; colors are Workstation's variables. */
+.ux-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  container: ux-page / inline-size;
+}
+.ux-page > .ux-root {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 20px clamp(16px, 3cqi, 24px) 40px;
+}
+.ux-soft {
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.ux-root h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.ux-root h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ux-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.ux-head h2 {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ux-back {
+  max-width: 100%;
+  margin-left: calc(var(--s3) * -1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ux-head > .ux-back {
+  flex: 0 0 auto;
+}
+.ux-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.ux-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.ux-link:disabled {
+  color: var(--ink3);
+  text-decoration: none;
+  cursor: default;
+}
+/* Pictures. The frame stays light in Night: a picture of an app is what it is. */
+.ux-picture {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.ux-picture img {
+  display: block;
+  width: 100%;
+  animation: wsp-appear var(--move) both;
+}
+.ux-picture[data-top] {
+  aspect-ratio: 16 / 10;
+}
+/* A phone's whole screen, on its own ground. */
+.ux-picture[data-size="phone"][data-top] {
+  padding: var(--s3) var(--s3) 0;
+}
+.ux-picture[data-size="phone"][data-top] img {
+  width: min(46%, 170px);
+  margin: 0 auto;
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.ux-picture-none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink3);
+  font-size: 13px;
+}
+
+/* Every brainstorm */
+.ux-cards,
+.ux-ideas,
+.ux-now,
+.ux-builds,
+.ux-given {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ux-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--s4);
+}
+.ux-card,
+.ux-idea-open {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ux-cards li {
+  position: relative;
+}
+/* Over the card's corner, as a button can't be inside another. */
+.ux-put {
+  position: absolute;
+  right: var(--s1);
+  bottom: var(--s1);
+}
+.ux-cards li:has(.ux-put) .ux-soft {
+  padding-right: 80px;
+}
+.ux-card {
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  transition: border-color var(--quick);
+}
+.ux-card:hover {
+  border-color: var(--line3);
+}
+.ux-card .ux-picture,
+.ux-idea-card .ux-picture {
+  width: 100%;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+.ux-card-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--s3);
+  overflow-wrap: anywhere;
+}
+.ux-new-mark {
+  margin-top: var(--s1);
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* The list beside the page */
+.ux-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.ux-side > div:not(.wsp-note),
+.ux-side > p {
+  padding: 0 8px;
+}
+.ux-side ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ux-side li button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.ux-side li button:hover {
+  background: var(--wash2);
+}
+.ux-side li button[aria-current="page"] {
+  border-color: var(--line2);
+  background: var(--card);
+}
+.ux-side li strong,
+.ux-side li .ux-soft {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ux-side li .ux-soft {
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.ux-side .ux-new-mark {
+  display: inline-block;
+}
+
+/* Starting one: a large box on the plugin's color, and the running apps standing at its edge. */
+.ux-start {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s4);
+  padding: 44px var(--s4) 0;
+  overflow: clip;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent-soft) 45%, var(--card));
+}
+.ux-start > :last-child:not(.ux-apps) {
+  padding-bottom: 36px;
+}
+.ux-start > form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  width: 100%;
+  max-width: 760px;
+}
+.ux-start > form > label {
+  font-size: 26px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-align: center;
+}
+.ux-start > p {
+  text-align: center;
+}
+.ux-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  max-width: 680px;
+  margin-top: var(--s3);
+}
+.ux-box {
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--quick);
+}
+.ux-box:has(:is(.ux-bar input, textarea):focus) {
+  border-color: var(--blue);
+  box-shadow: var(--shadow-card), 0 0 0 1px var(--blue);
+}
+/* The box shows it: its own edge would cut the field's. */
+.ux-box :is(.ux-bar input, textarea):focus-visible {
+  outline: none;
+}
+.ux-box[data-over] {
+  border-color: var(--blue);
+  background: var(--bluebg);
+}
+.ux-box svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+.ux-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 7px 8px 7px 15px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink3);
+}
+.ux-bar input,
+.ux-box textarea {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+.ux-bar input {
+  flex: 1;
+  height: 30px;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+.ux-box ::placeholder {
+  color: var(--ink3);
+  opacity: 1;
+}
+.ux-box textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 92px;
+  max-height: 50vh;
+  padding: 14px 16px;
+  font-size: 16px;
+  line-height: 24px;
+  resize: none;
+  field-sizing: content;
+}
+.ux-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: 8px;
+}
+.ux-foot > .wsp-btn:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: auto;
+  padding: 0 10px 0 7px;
+}
+.ux-over {
+  flex-basis: 100%;
+  color: var(--red);
+  font-size: 13px;
+}
+.ux-box > .ux-over {
+  display: block;
+  padding: 0 16px;
+}
+.ux-note {
+  max-height: 200px;
+  resize: none;
+  field-sizing: content;
+}
+.ux-apps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 var(--s3);
+}
+.ux-apps button {
+  display: flex;
+  flex-direction: column;
+  width: 158px;
+  height: 124px;
+  /* Its end stays under the edge when it stands up. */
+  margin-bottom: -16px;
+  padding: 9px 10px 0;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: var(--card);
+  color: var(--ink3);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transform: translateY(14px);
+  transition: transform var(--move) var(--ease), border-color var(--quick);
+}
+.ux-apps button:is(:hover, :focus-visible, [aria-pressed="true"]) {
+  transform: none;
+}
+.ux-apps button:focus-visible {
+  outline-offset: -3px;
+}
+.ux-apps button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.ux-apps :is(strong, span) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ux-apps strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.ux-apps svg {
+  flex: none;
+  width: 136px;
+  margin-top: 8px;
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ux-apps button {
+    transform: none;
+    transition: none;
+  }
+}
+@container ux-page (max-width: 620px) {
+  .ux-start {
+    padding: 28px var(--s3) var(--s4);
+  }
+  .ux-start > :last-child {
+    padding-bottom: 0;
+  }
+  .ux-start > form > label {
+    font-size: 22px;
+  }
+  .ux-foot .ux-coder > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+.ux-start ~ .ux-head {
+  margin-top: var(--s4);
+}
+/* Many apps, or one more picture: only their names. So too where the cards don't fit side by side. */
+.ux-apps[data-names] {
+  gap: var(--s2);
+}
+.ux-start > .ux-apps[data-names] {
+  padding-bottom: 36px;
+}
+.ux-apps[data-names] button {
+  flex-direction: row;
+  gap: 6px;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line2);
+  border-radius: 99px;
+  transform: none;
+}
+.ux-apps[data-names] svg {
+  display: none;
+}
+@container ux-page (max-width: 620px) {
+  .ux-apps {
+    gap: var(--s2);
+  }
+  .ux-apps button {
+    flex-direction: row;
+    gap: 6px;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--line2);
+    border-radius: 99px;
+    transform: none;
+  }
+  .ux-apps svg {
+    display: none;
+  }
+}
+.ux-nothing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s5) var(--s4);
+  color: var(--ink2);
+  text-align: center;
+}
+.ux-nothing p {
+  max-width: 56ch;
+  text-wrap: balance;
+}
+.ux-said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ux-said[data-cut] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.ux-tabs {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.ux-tab {
+  min-height: 30px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ux-tab[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.ux-given {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  padding: 14px 16px 0;
+}
+.ux-given li {
+  position: relative;
+}
+.ux-given img {
+  display: block;
+  max-width: 180px;
+  height: 96px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  object-fit: contain;
+}
+.ux-given button {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line2);
+  border-radius: 99px;
+  background: var(--card);
+  color: var(--ink2);
+  cursor: pointer;
+}
+.ux-given button svg {
+  width: 12px;
+  height: 12px;
+}
+.ux-coder {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ux-coder strong {
+  color: var(--ink2);
+  font-weight: 500;
+}
+.ux-coder select {
+  width: auto;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+/* One brainstorm */
+.ux-one {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.ux-one > section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.ux-wish {
+  margin-top: calc(var(--s4) * -1) !important;
+  max-width: 70ch;
+  color: var(--ink2);
+}
+.ux-name {
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.ux-name:hover {
+  background: var(--wash2);
+}
+.ux-name-form {
+  flex: 1 1 260px;
+}
+.ux-sure {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 13px;
+}
+.ux-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3) var(--s5);
+}
+.ux-now li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.ux-now .ux-picture {
+  flex: none;
+  width: 150px;
+}
+.ux-now-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 200px;
+  overflow-wrap: anywhere;
+}
+.ux-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.ux-next > .wsp-field {
+  flex: 1 1 260px;
+}
+.ux-set > header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+}
+.ux-wanted {
+  margin-top: calc(var(--s2) * -1) !important;
+  color: var(--ink2);
+}
+.ux-ideas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  gap: var(--s4);
+}
+.ux-idea-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  transition: border-color var(--quick), box-shadow var(--quick);
+}
+.ux-idea-card:hover {
+  border-color: var(--line3);
+}
+.ux-idea-card[data-chosen] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.ux-idea-open {
+  flex: 1;
+}
+.ux-idea-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s3) var(--s3) 0;
+}
+.ux-idea-words strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ux-idea-words > span {
+  color: var(--ink2);
+}
+/* Copying a picture: beside what else a card offers, at its end. */
+.ux-idea-card footer .ux-copy {
+  margin-left: auto;
+}
+.ux-compare-bar .ux-copy {
+  margin-left: auto;
+}
+.ux-now-words .ux-copy.wsp-btn {
+  margin-left: calc(var(--s3) * -1);
+}
+.ux-idea-card footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3) var(--s3);
+}
+.ux-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 32px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ux-pick input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+
+/* A set on its way */
+.ux-drawing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-lg);
+}
+.ux-ghosts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--s3);
+}
+.ux-ghosts:empty {
+  display: none;
+}
+.ux-ghosts i {
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+.ux-drawing[data-state="working"] .ux-ghosts i {
+  animation: ux-breathe 2.4s ease-in-out infinite;
+}
+.ux-drawing .ux-ghosts i:nth-child(2) {
+  animation-delay: 0.3s;
+}
+.ux-drawing .ux-ghosts i:nth-child(3) {
+  animation-delay: 0.6s;
+}
+.ux-drawing .ux-ghosts i:nth-child(4) {
+  animation-delay: 0.9s;
+}
+@keyframes ux-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+.ux-drawing-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+}
+
+/* What is being built */
+.ux-builds {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.ux-builds > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3);
+}
+.ux-builds > li + li {
+  border-top: 1px solid var(--line);
+}
+.ux-build-words {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ux-build-words ul {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.ux-build-words li::marker {
+  color: var(--ink3);
+}
+.ux-build-words .ux-link {
+  text-align: left;
+}
+.ux-build-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.ux-state {
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--wash2);
+  color: var(--ink2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ux-state[data-state="done"] {
+  background: var(--donebg);
+  color: var(--done);
+}
+.ux-state[data-state="failed"],
+.ux-state[data-state="stuck"] {
+  background: var(--redbg);
+  color: var(--red);
+}
+.ux-state[data-state="working"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+/* "Needs you" is this color all over Workstation. */
+.ux-state[data-state="asks"] {
+  background: var(--hlbg);
+  color: var(--ink);
+}
+.ux-chosen {
+  position: sticky;
+  bottom: var(--s3);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+  animation: ux-rise var(--move) var(--ease) both;
+}
+.ux-chosen > .wsp-field {
+  flex: 1 1 200px;
+}
+@keyframes ux-rise {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+
+/* One idea, large */
+.ux-idea {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.ux-idea-nav,
+.ux-idea-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.ux-idea-nav .ux-back {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.ux-idea-step {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.ux-idea-head p {
+  max-width: 70ch;
+  margin-top: var(--s1);
+  color: var(--ink2);
+}
+.ux-idea-head > .ux-actions {
+  flex: none;
+}
+.ux-idea-more {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s5);
+}
+.ux-idea-more ul {
+  margin: var(--s2) 0 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.ux-idea-more li + li {
+  margin-top: var(--s1);
+}
+.ux-idea-more div > .wsp-btn {
+  margin-top: var(--s2);
+}
+.ux-compare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+}
+.ux-compare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.ux-compare-stage {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.ux-compare[data-size="phone"] .ux-compare-stage {
+  width: min(100%, 390px);
+}
+.ux-compare-stage img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: auto;
+}
+/* It has a ground of its own: the shorter of the two hides the rest of the other. */
+.ux-compare-over {
+  position: absolute;
+  inset: 0;
+  background: var(--card);
+  clip-path: inset(0 0 0 var(--at));
+}
+.ux-compare-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--at);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--blue);
+}
+.ux-compare-line[hidden] {
+  display: none;
+}
+.ux-compare-line::after {
+  content: "";
+  position: absolute;
+  top: min(50%, 300px);
+  left: -11px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 0 3px var(--card);
+}
+/* The whole picture is the slider: it can be dragged from anywhere, and the arrow keys move it. */
+.ux-compare-stage input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.ux-compare-stage:has(input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* One brainstorm or idea, and beside it the conversation with UX Studio. */
+.ux-page:has(.wsp-split) {
+  height: 100%;
+  min-height: 0;
+}
+.wsp-split .ux-set {
+  scroll-margin-top: var(--s4);
+}
+/* Takes no space of its own among the page's parts. */
+.ux-top {
+  margin-bottom: calc(-1 * var(--s4));
+  scroll-margin-top: 20px;
+}
+
+/* In the conversation */
+/* A set, and what was chosen to build, where it was asked for. */
+.ux-made {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+}
+.ux-made > span,
+.ux-made > button:first-child {
+  flex: 1 1 200px;
+}
+.ux-made > button:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ux-made:has(> button:first-child:hover) {
+  border-color: var(--line3);
+}
+.ux-made strong {
+  margin-right: var(--s2);
+  color: var(--ink);
+  font-weight: 500;
+}
+.ux-made-ideas {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.ux-made-ideas .ux-picture {
+  border-radius: var(--radius-sm);
+}
+.ux-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s2);
+  margin: auto;
+  padding: var(--s5) var(--s4);
+  text-align: center;
+  text-wrap: balance;
+}
+.ux-empty strong {
+  font-weight: 600;
+}
+.ux-empty p {
+  max-width: 34ch;
+  color: var(--ink2);
+}
+.ux-show.wsp-btn {
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+}
+.ux-show svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+@media (pointer: coarse) {
+  .ux-tab,
+  .ux-apps button,
+  .ux-given button,
+  .ux-coder select,
+  .ux-pick {
+    min-height: 44px;
+  }
+}
+@container (max-width: 720px) {
+  /* The name goes under the two buttons. */
+  .ux-one > .ux-head > .ux-back {
+    margin-right: auto;
+  }
+  .ux-one > .ux-head h2,
+  .ux-one > .ux-head .ux-name-form {
+    flex-basis: 100%;
+    order: 1;
+  }
+  .ux-idea-head {
+    flex-direction: column;
+  }
+  .ux-idea-more {
+    grid-template-columns: 1fr;
+  }
+}
