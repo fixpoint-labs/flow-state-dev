@@ -22,7 +22,7 @@
  * arrives at run time and a path built at run time are not in its list.
  */
 import { readFile } from "node:fs/promises";
-import { isBuiltin, SourceMap } from "node:module";
+import { isBuiltin, SourceMap, type SourceMapping } from "node:module";
 import { extname, resolve } from "node:path";
 import { parse, type Node } from "acorn";
 import type { Metafile } from "esbuild";
@@ -459,7 +459,8 @@ function bindRequire(id: AnyNode, module: string, bound: Map<string, { module: s
 function originalLines(mapJson: string): (generated: number, column: number) => number {
   const map = new SourceMap(JSON.parse(mapJson));
   return (generated, column) => {
-    const entry = map.findEntry(generated - 1, column);
-    return "originalLine" in entry ? entry.originalLine + 1 : generated;
+    // An unmapped segment is found too, with no original line.
+    const { originalLine } = map.findEntry(generated - 1, column) as Partial<SourceMapping>;
+    return originalLine === undefined ? generated : originalLine + 1;
   };
 }
