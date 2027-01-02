@@ -1,26 +1,10 @@
 /**
  * The worker factory: a worker record becomes one addressable, configured copy of
- * a flow the app already defined.
- *
- * The design fact the rest of this file follows from: the flow's own closed
- * `configSchema` is the only gatekeeper. This module reads `flow` and
- * `description` and hands over everything else — a worker's instructions
- * included, as one setting, `instructions`.
- *
- * **A bag goes to every record, and every record meets its worker flow's schema.**
- * There is no probe of what a worker flow happens to declare and no thin record that
- * mints without being admitted, because the one silent branch a probe has —
- * *this flow did not declare the key, so say nothing* — is exactly the failure
- * this step exists to remove. A worker flow whose schema cannot take that bag refuses,
- * loudly, for the whole roster, at boot — and composing `workerConfigSchema()`
- * is how a worker flow makes sure it can.
- *
- * **Before any record, the flows themselves.** The app's worker
- * flows, the built-in `agent` among them, are checked against the worker
- * contract (`worker-flow-contract.ts`) once per flow, and any problem refuses
- * the whole call: no flow is registered and no worker is hired over one. A
- * worker then resolves to a registered flow — `agent` when it names none —
- * and a flow the app keeps for declared workers refuses a hired worker.
+ * a flow the app already defined. The worker flows are checked against the worker
+ * contract first (`worker-flow-contract.ts`), and any problem refuses the whole
+ * call. Every record's settings then meet its flow's closed `configSchema`, which
+ * is the only gatekeeper: a flow that cannot take them refuses at boot instead of
+ * hiring a worker that silently lost a setting.
  */
 
 import type {
@@ -77,16 +61,9 @@ import { builtInRolesOf, type WorkerRole } from "./worker-roles";
 
 /**
  * The keys the factory itself reads. Everything else is the worker's settings.
- *
- * `name` is the worker's display name, for people only: views read it off the
- * worker's entries, and no worker flow is handed it. `userSession` is the
- * same: apps read it off the roster, and no flow acts on it.
- *
- * `resources`, `references` and `packages` join them rather than travelling to
- * the worker flow as settings: each is an instruction to THIS step about what to mint
- * the worker with, not a value any worker flow declares. A flow that happened to declare a
- * setting of either name no longer receives an authored one — both keys are
- * public and pinned here, and a worker file cannot mean two things at once.
+ * `name` and `userSession` are for the app to read off the roster. `resources`,
+ * `references` and `packages` tell this step what to mint the worker with, so a
+ * flow that declares a setting of one of those names never receives it.
  */
 const RESERVED_KEYS = [
   "flow",
@@ -99,36 +76,22 @@ const RESERVED_KEYS = [
 ] as const;
 
 /**
- * The stock `agent` flow, built once for the life of the module.
- *
- * Held here rather than exported: an app that wants a different one registers
- * its own under `agent` (`workerFlows: { agent: defineAgentWorkerFlow({ ... }) }`),
- * which merges over this one. Define once, hire many — never per hire or per request.
+ * The stock `agent` flow, built once for the life of the module. An app replaces
+ * it with `workerFlows: { agent: defineAgentWorkerFlow({ ... }) }`.
  */
 const builtInAgentWorkerFlow = defineAgentWorkerFlow() as unknown as AnyFlowType;
 
 /**
- * One entry of {@link HireOptions.workerFlows}: a flow; a flow with whether
- * this app keeps it for declared workers and the roles it declares; or a
+ * One entry of {@link HireOptions.workerFlows}: a flow, a flow with options, or a
  * `workerFlow(...)` builder the installation builds on itself.
  *
- * `roles` is what the flow does beside taking a user's message on `respond`:
- * `contributor` (takes tasks on `onTaskReceived`), `manager` (runs its delegation board
- * on `dispatch`), `coordinator` (routes messages; the built-in coordinator's).
- * The hire checks each declared role's entries, and refuses a role's piece on
- * a flow that doesn't declare it. Omitted, a flow has no role beyond every
- * worker's; a built-in flow declares its own.
- *
- * `showSettings` names the flow's settings a user may see: each worker's
- * value for them rides on its `roster()` row. Every other setting stays on
- * the server. Omitted, none shows.
- *
- * `retiredSettings` names settings the flow no longer takes: a stored worker
- * that set one reads without it, and a hire or an edit naming one is refused
- * ({@link RetiredSetting} for one whose stored value may still matter).
- *
- * Whether the flow's tasks need a project, and what else they take, is the
- * flow's own: its `onTaskReceived` entry's `inputSchema` (`taskInputSchema(schema, { project })`).
+ * - `standardOnly` keeps the flow for the workers the app's files declare.
+ * - `roles` is what the flow does beside taking a user's message: `contributor`,
+ *   `manager` or `coordinator` ({@link WorkerRole}). The hire checks each role's
+ *   entries. Omitted, a built-in flow declares its own and any other has none.
+ * - `showSettings` names the only settings whose values a user sees on `roster()`.
+ * - `retiredSettings` names settings the flow no longer takes: a stored worker
+ *   that set one reads without it, and a hire or an edit naming one is refused.
  */
 export type WorkerFlowEntry =
   | AnyFlowType
@@ -151,14 +114,9 @@ export type ResolvedWorkerFlow = {
 };
 
 /**
- * The worker flows a hire resolves a `flow:` against: the built-in `agent`
- * underneath the app's map, so the app's own `agent` wins,
- * each entry read as a flow and its standard-only flag.
- *
- * Unchecked: {@link hireWorkforce} checks every one before any worker runs.
- * Shared with the roster's per-row check (`roster/check.ts`), which decides a
- * stored worker's flow is gone before anything is minted, and has to decide it
- * against exactly this map.
+ * The worker flows a hire resolves a `flow:` against: the app's map over the
+ * built-in `agent`, so the app's own `agent` wins. Unchecked: run
+ * {@link checkWorkerFlows} before any worker runs.
  */
 export function resolveWorkerFlows(
   workerFlows: HireOptions["workerFlows"]
@@ -166,7 +124,7 @@ export function resolveWorkerFlows(
   const all: Record<string, WorkerFlowEntry> = { [AGENT_FLOW]: builtInAgentWorkerFlow, ...workerFlows };
   const resolved: Record<string, ResolvedWorkerFlow> = {};
   for (const [name, entry] of Object.entries(all)) {
-    // FIX-2894; BP-034: a removed option is refused by name, never ignored.
+    // A removed option is refused by name, never ignored.
     if (typeof entry === "object" && entry !== null && Object.hasOwn(entry, "needsProject")) throw needsProjectRemoved(`Worker flow "${name}"`);
     if (isWorkerFlowBuilder(entry)) {
       throw new Error(
@@ -189,10 +147,9 @@ export function resolveWorkerFlows(
 }
 
 /**
- * Each flow's contract problems, by the name and roles it was registered
- * under — kept for the life of the flow definition, so a flow is checked once
- * however many hires, reloads and runtime hires resolve against it, and two
- * registrations with different roles never share a verdict.
+ * Each flow's contract problems, by the name, roles and shown settings it was
+ * registered under, so a flow is checked once per registration however many
+ * hires resolve against it.
  */
 const contractVerdicts = new WeakMap<object, Map<string, readonly string[]>>();
 
@@ -212,10 +169,8 @@ function contractProblemsOf(name: string, { flow, roles, showSettings }: Resolve
 }
 
 /**
- * Why a flow's `showSettings` can't stand: a name that is part of every
- * worker's configuration (its instructions, its skills), a key the hire reads
- * itself, or one the flow doesn't declare. A shown name is a promise that its
- * value is safe in a browser, so only the flow's own settings may carry it.
+ * Why a flow's `showSettings` can't stand. A shown value reaches a browser, so
+ * only a setting the flow itself declares may be shown.
  */
 function showSettingsProblems(name: string, flow: AnyFlowType, showSettings: readonly string[]): string[] {
   const problems: string[] = [];
@@ -235,11 +190,7 @@ function showSettingsProblems(name: string, flow: AnyFlowType, showSettings: rea
   return problems;
 }
 
-/**
- * Refuse unless every worker flow meets the contract — every problem with
- * every flow in one error, so an author fixes them in one pass. Exported for
- * `hireWorkforce` (`workers/register.ts`), not from the package root.
- */
+/** Refuse unless every worker flow meets the contract, naming every problem with every flow in one error. */
 export function checkWorkerFlows(flows: Record<string, ResolvedWorkerFlow>): void {
   const refused: string[] = [];
   const problems: string[] = [];
@@ -285,12 +236,10 @@ function hireRefusalMessage(refused: number, total: number, problems: readonly s
 }
 
 /**
- * The reasons a one-worker {@link hireWorkforce} call refused `workerId` for,
- * each without the call's header or the worker's name in front of it: the
- * sentences a caller that names the worker itself shows. Reads the message
- * {@link hireRefusalMessage} builds, so the two stay in one file.
+ * The reasons a one-worker mint refused `workerId` for, without the header or the
+ * worker's name that {@link hireRefusalMessage} puts in front.
  *
- * @param error What `hireWorkforce` threw.
+ * @param error What the hire threw.
  * @param workerId The one worker it was given.
  * @returns The reasons, or the whole message when it isn't a hire refusal.
  */
@@ -304,104 +253,58 @@ export function hireRefusalReasons(error: unknown, workerId: string): string[] {
 
 export interface HireOptions {
   /**
-   * The app's worker flows, by name — `defineFlow(...)` results,
-   * passed directly, or `{ flow, standardOnly: true }` for a flow kept for the
-   * workers the app's WORKER.md files define. A record's `flow` names one, and
-   * it is called once per worker to mint that worker's copy.
+   * The app's worker flows, by name: `defineFlow(...)` results, or
+   * `{ flow, standardOnly: true }` for a flow kept for the workers the app's
+   * WORKER.md files define. A record's `flow` names one.
    *
-   * Every flow here, and the built-in `agent` under them, is checked against
-   * the worker contract before any worker is hired: it takes the configuration
-   * a hire supplies, has one door, and declares any resource with `writtenBy`
-   * through `sharedResource()` (`workerFlowProblems`). One problem refuses the whole call.
-   *
-   * Optional: the built-in `agent` flow is always available underneath, so a
-   * roster of records that name no flow needs none of these. Passing a flow
-   * under `agent` replaces the built-in for every worker, and its
-   * `standardOnly` is the entry's.
-   *
-   * Standard-only is checked after the `agent` default: a hired worker (a
-   * runtime hire or a stored roster row, org-visible or private: any record
-   * carrying an owner) that names no flow is refused when `agent` is kept
-   * for declared workers.
+   * Every flow, the built-in `agent` included, is checked against the worker
+   * contract before any worker is hired (`workerFlowProblems`), and one problem
+   * refuses the whole call. Optional: `agent` is always available, and a flow
+   * passed under `agent` replaces it for every worker.
    */
   workerFlows?: Record<string, WorkerFlowEntry>;
 
   /**
-   * The blocks each worker's own folders REGISTER, keyed by worker id and then by
-   * block name — `fsdev gen`'s `workerBlocks` export, passed straight through.
+   * The blocks each worker's own folders register, keyed by worker id and then by
+   * block name: `fsdev gen`'s `workerBlocks` export. Registering a block makes its
+   * name resolvable, ahead of the app's catalog; only the worker's `tools:` lets it
+   * call one.
    *
-   * **Registration, not a grant.** An entry here makes that name resolvable by
-   * that worker; the worker's `tools:` is still what decides whether it may call
-   * it, and a registered block the file never names is not on the model's
-   * toolset. A name resolves worker folder → team folder → the app's catalog,
-   * first match wins; the first two arrive here already collapsed by the
-   * generated map, and this step is where the last hop happens.
-   *
-   * Per worker and never installed on the worker flow: a flow's mixins and
-   * resources are shared by every worker of it, so one worker's folder installed
-   * there would change every sibling. That is why a block here may USE a store
-   * the flow has and may not DECLARE one — see
-   * {@link colocatedResourceMessage}.
-   *
-   * Optional. Omitted, every worker hires exactly as it did before this existed.
+   * A block here may use a store the flow has but not declare one, because a flow's
+   * resources are shared by every worker of it ({@link colocatedResourceMessage}).
    */
   workerBlocks?: Record<string, Record<string, BlockDefinition<any, any>>>;
 
   /**
-   * The blocks each package carries, keyed by the package's address and then
-   * by block name — `fsdev gen`'s `packageBlocks` export, passed straight
-   * through.
-   *
-   * A package's blocks reach only the workers that HOLD the package: the ones
-   * with it in their own `packages/` folder, and the ones whose `packages:`
-   * line takes it from their team's or the org's library. They are never put
-   * in a worker flow's catalog, so no other worker can name them. A worker holding a
-   * package with no `tools:` line can call every block in it; a worker that
-   * writes a `tools:` line can call the ones it lists.
-   *
-   * Optional. Omitted, a held package brings its instructions and no tools.
+   * The blocks each package carries, keyed by the package's address and then by
+   * block name: `fsdev gen`'s `packageBlocks` export. They reach only the workers
+   * that hold the package, never a worker flow's catalog. A holder with no `tools:`
+   * line can call every block in it; one with a `tools:` line can call the ones it
+   * lists. Omitted, a held package brings its instructions and no tools.
    */
   packageBlocks?: Record<string, Record<string, BlockDefinition<any, any>>>;
 
 
   /**
-   * The documents this app declared, keyed by ref — the map
-   * `resourcesFromDocs(documents)` returns, handed over unchanged.
+   * The documents this app declared, keyed by ref: the map
+   * `resourcesFromDocs(documents)` returns. A worker's `resources:` grant narrows
+   * only the entries of its flow's map that this names, and leaves boards and stores
+   * alone. The app names them because guessing a document from an entry's shape
+   * would make a permission rest on a heuristic.
    *
-   * **Handed over, never worked out.** A worker's `resources:` grant narrows the
-   * DOCUMENTS in the map its worker flow declares at flow level and leaves the rest of
-   * that map — the app's boards, its stores — standing. Telling a document from
-   * a board is what this answers, and the app is the only party that knows:
-   * inferring it from an entry's shape would make the boundary of a permission
-   * feature rest on a heuristic, and a board that happened to look like a
-   * document would become grantable.
-   *
-   * The same list the app already spreads into its own flow-level map, so there
-   * is one catalog and not a second table describing the same documents.
-   *
-   * Optional, and consulted only for a worker that declares `resources:`. A
-   * roster where no worker does hires exactly as it did before this existed. A
-   * worker that DOES declare one while this is absent refuses, rather than
-   * resolving every ref to nothing — a lockout that reads like a typo.
+   * Read only for a worker that declares `resources:`, which is refused when this
+   * is absent.
    */
   documents?: DeclaredResources;
 
   /**
-   * The references this app declared, keyed by ref — the map
-   * `referencesFromDocs(references)` returns, handed over unchanged.
+   * The references this app declared, keyed by ref: the map
+   * `referencesFromDocs(references)` returns. A worker reaches the references at or
+   * above its place in the tree and no others, whether or not it declares
+   * `references:`, which can only narrow that further.
    *
-   * **Handed over for the reason `documents` is, and used for more.** It says
-   * which entries on a worker flow's map are references, which is what the derived
-   * tree wall narrows: a worker reaches the references at or above its place in
-   * the tree, and no others. That wall applies whether or not the worker declares
-   * `references:` — the key narrows within it, and can never widen past it.
-   *
-   * Optional. Absent, no entry is a reference, no wall applies, and every worker
-   * is minted exactly as it was before this existed.
-   *
-   * A ref may not appear in both this map and {@link HireOptions.documents}:
-   * the two behave differently and one accessor cannot be both, so the pair is
-   * refused rather than resolved.
+   * Absent, no wall applies, and a worker flow that holds a reference is refused. A
+   * ref in both this map and {@link HireOptions.documents} is refused.
    */
   references?: DeclaredResources;
 }
@@ -420,15 +323,12 @@ type WideFlowType<TConfigSchema extends ZodTypeAny | undefined> = FlowType<
 /**
  * A flow whose settings schema is `TConfigSchema`, whatever it declares elsewhere.
  *
- * `FlowType`'s properties as they are, and its call signature re-declared as a
- * method, so it is checked bivariantly. Under `strictFunctionTypes` (any app on
- * `strict: true`) the call's `options` are checked contravariantly, and a flow
- * that declares a session — every worker flow does — takes narrower options than
- * the wide ones, so `defineFlow(...)` itself would not be accepted.
- *
- * `Omit<…, never>` keeps the properties and drops the original call signature;
- * intersecting `WideFlowType` itself would keep it, and the strict check with it.
- * `bivariantCall` is a type-only name: nothing calls it.
+ * The call signature is re-declared as a method so it is checked bivariantly:
+ * under `strictFunctionTypes`, a flow that declares a session takes narrower
+ * options than the wide ones, and `defineFlow(...)` itself would not be accepted.
+ * `Omit<…, never>` keeps the properties and drops the original call signature,
+ * which an intersection with `WideFlowType` would keep. `bivariantCall` is a
+ * type-only name.
  */
 type FlowOf<TConfigSchema extends ZodTypeAny | undefined> = Omit<WideFlowType<TConfigSchema>, never> &
   {
@@ -438,30 +338,18 @@ type FlowOf<TConfigSchema extends ZodTypeAny | undefined> = Omit<WideFlowType<TC
   }["bivariantCall"];
 
 /**
- * A flow of either shape: one that declares settings, and one that declares
- * none.
- *
- * **Do not collapse this union to one shape.** It reads redundant and is not:
- * a flow's settings schema sits in an invariant position (`config` is a
- * deferred conditional on it), so neither half accepts the other's flows, and
- * both sorts are hired here. Each collapse fails a different way, and both were
- * hit while writing this:
- *
- * - bare `FlowType` pins `TConfigSchema` to its own default, `undefined`, so it
- *   means "a flow that declares no settings". A configured flow is rejected —
- *   *Type 'ZodObject<…>' is not assignable to type 'undefined'*.
- * - `FlowOf<ZodTypeAny>` alone flips that failure onto the settings-less flow a
- *   thin worker is hired into — *Type 'undefined' is not assignable to type
- *   'ZodTypeAny'*.
+ * A flow that declares settings, or one that declares none. Do not collapse the
+ * union: the settings schema sits in an invariant position, so neither half
+ * accepts the other's flows. Bare `FlowType` pins `TConfigSchema` to `undefined`
+ * and rejects a configured flow; `FlowOf<ZodTypeAny>` alone rejects one with no
+ * settings.
  */
 type AnyFlowType = FlowOf<ZodTypeAny> | FlowOf<undefined>;
 
 /**
- * The one unsound spot, and deliberately here rather than at every call site: a
- * flow's bag type belongs to that one definition, while a roster's settings are
- * data whose shape is unknown until run time. The flow's `configSchema` checks
- * it at the mint, per worker, so a type here would only restate a guarantee
- * made somewhere else.
+ * The one unsound cast: a flow's bag type belongs to its definition, while a
+ * roster's settings are data of unknown shape. The flow's `configSchema` checks
+ * them at the mint, per worker.
  */
 function minter(
   flow: AnyFlowType
@@ -477,7 +365,6 @@ function minter(
   }) => FlowInstance;
 }
 
-/** The worker's settings bag: what the record declared, minus the reserved keys. */
 function settingsOf(manifest: WorkerManifest): Record<string, unknown> {
   const settings: Record<string, unknown> = { ...manifest.declared };
   for (const key of RESERVED_KEYS) delete settings[key];
@@ -485,18 +372,9 @@ function settingsOf(manifest: WorkerManifest): Record<string, unknown> {
 }
 
 /**
- * Why one worker's own block registry cannot be used as written — every reason,
- * or an empty list.
- *
- * Checked against the REGISTRY rather than against the names the worker declared,
- * on purpose: registering a name is a promise that the name resolves to
- * something callable, so a registry the framework cannot keep that promise over
- * is broken whether or not this particular worker happens to name it. Waiting
- * until it is named would make the same tree pass or fail depending on one line
- * of a Markdown file.
- *
- * Collected, not thrown, so one run names every problem — the bargain the rest
- * of this step makes.
+ * Every reason one worker's own block registry cannot be used. Checks the whole
+ * registry, not just the names the worker declared, so a broken one is refused
+ * whichever blocks `tools:` names.
  */
 function workerBlockProblems(registry: Record<string, BlockDefinition<any, any>>): string[] {
   const problems: string[] = [];
@@ -513,17 +391,11 @@ function workerBlockProblems(registry: Record<string, BlockDefinition<any, any>>
 }
 
 /**
- * Split a worker's declared tool names by where each one resolved.
- *
- * The worker's own registry is nearer than the app's catalog, so it answers first
- * — the worker → team → org precedence, with the first two already collapsed
- * onto the registry. What resolved there becomes a live block on
- * {@link WORKER_TOOLS_KEY}; what did not stays a NAME on `tools`, which is what
- * the worker flow checks its catalog against.
- *
- * A `tools:` that is not an array of strings is left exactly as the author
- * wrote it: the flow's own schema is what refuses a malformed setting, and
- * guessing here would refuse it twice, differently.
+ * Split a worker's declared tool names by where each one resolved. The worker's
+ * registry answers before the app's catalog: a name found there becomes a live
+ * block, and the rest stay names, which the worker flow checks against its catalog.
+ * A `tools:` that is not an array of strings is returned as written, for the
+ * flow's schema to refuse.
  */
 function resolveDeclaredTools(
   declared: unknown,
@@ -542,19 +414,12 @@ function resolveDeclaredTools(
 }
 
 /**
- * Build the configured flow copy each worker record runs as, ordered by id,
- * without registering any of them: what a worker's configuration is checked
- * against when it is saved and on every turn (`createWorkerInstallation`).
- * The installation's flows are registered once each, by `hireWorkforce`.
+ * Build the configured flow copy each worker record runs as, without registering
+ * any: what a worker's configuration is checked against when it is saved and on
+ * every turn (`createWorkerInstallation`).
  *
- * Every problem throws, but they are collected first, so one call names all
- * of them. Nothing is returned partially.
- *
- * @param manifests The roster — from the loader, or hand-built.
- * @param options   `workerFlows`: the worker flows the app defined.
- *                  Optional — the built-in `agent` flow is always available
- *                  underneath, and a flow passed under `agent` replaces it for
- *                  every worker.
+ * @param manifests The roster, from the loader or hand-built.
+ * @param options See {@link HireOptions}.
  * @returns One `FlowInstance` per record, ordered by id. Not for registering.
  * @throws If a worker flow misses the contract (naming every problem with
  *   every flow), or if any record cannot be hired (naming every bad worker).
@@ -563,25 +428,13 @@ export function mintWorkers(
   manifests: WorkerManifest[],
   options: HireOptions = {}
 ): FlowInstance[] {
-  // The built-in sits UNDERNEATH the caller's, so a caller who registers their
-  // own `agent` wins — for every worker, not just the ones that name it. This is
-  // precedence, not extension: configuring the built-in's tools or skills means
-  // replacing the worker flow (`defineAgentWorkerFlow({ ... })` registered here), never a
-  // second option on this function. A roster hired with `workerFlows: {}`
-  // therefore carries an empty tool catalog, because nothing ever merges into
-  // ours.
   const flows = resolveWorkerFlows(options.workerFlows);
 
-  // The flows before any record: a worker flow that misses the contract is
-  // the app's problem, not one worker's, so it refuses the call
-  // whatever the roster holds — an empty one included.
+  // Before any record: a flow that misses the contract refuses the call even for an empty roster.
   checkWorkerFlows(flows);
 
-  // One ref cannot be both a document and a reference. Checked here as well as
-  // at the loader, the same two-door reason every other refusal in this file
-  // has: a hand-built catalog never passes the loader. Thrown rather than
-  // collected — it is the app's wiring, not one worker's file, so there is no
-  // worker to report it against and no roster that hires correctly around it.
+  // Checked here as well as at the loader, which a hand-built catalog never
+  // passes. Thrown, not collected: it is the app's wiring, not one worker's file.
   const bothFlows = Object.keys(options.references ?? {}).filter((ref) =>
     Object.hasOwn(options.documents ?? {}, ref)
   );
@@ -600,9 +453,7 @@ export function mintWorkers(
   const ordered = [...manifests].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const workers: FlowInstance[] = [];
   const problems: string[] = [];
-  // Which WORKERS were refused, which is not `problems.length`: one worker can
-  // contribute several reasons — two unresolved grants, two malformed entries —
-  // and counting sentences is how `refused 2 of 1 worker` gets printed.
+  // Counted apart from `problems`: one worker can contribute several reasons.
   const refusedWorkers = new Set<string>();
   const seen = new Set<string>();
   const workerBlocks = options.workerBlocks ?? {};
@@ -614,8 +465,7 @@ export function mintWorkers(
       refusedWorkers.add(manifest.id);
     };
 
-    // Caught here as well as at the registry so it reads as a ROSTER problem,
-    // reported alongside the others rather than on its own later.
+    // Caught here as well as at the registry, so it is reported with the other roster problems.
     if (seen.has(manifest.id)) {
       refuse("declared twice in this roster; a worker's id is its address and must be unique");
       continue;
@@ -624,69 +474,42 @@ export function mintWorkers(
 
     const settings = settingsOf(manifest);
 
-    // The refused key, caught before anything else looks at the bag.
-    // Checked here as well as in the loader because a hand-built roster never
-    // passes the loader, and this is the key the factory itself imposes.
-    //
-    // Left to fall through, it reaches the flow as an ordinary setting. A flow
-    // whose schema has been renamed refuses it, but as `"persona" is not a
-    // declared setting` — which reads as a misspelt setting, not as a key the
-    // framework refuses. The case that has to be caught here is the other one: a
-    // flow whose `configSchema` has NOT been renamed still declares `persona`
-    // and so accepts it, and the worker hires configured the old way carrying no
-    // `instructions` at all, with nothing said anywhere.
+    // The keys this step imposes, and `persona`, are refused here as well as in the
+    // loader, which a hand-built roster never passes. Left alone, a flow whose
+    // `configSchema` declares the key would accept an authored value with no error.
     if (Object.hasOwn(settings, REFUSED_PERSONA_KEY)) {
       refuse(REFUSED_PERSONA_KEY_MESSAGE);
       continue;
     }
 
-    // The other imposed key, refused here for the same reason: a hand-built
-    // roster never passes the loader, and a flow whose `configSchema` declares
-    // `workerSkills` would accept an authored one and run with a skill set no
-    // folder backs.
     if (Object.hasOwn(settings, WORKER_SKILLS_KEY)) {
       refuse(REFUSED_WORKER_SKILLS_KEY_MESSAGE);
       continue;
     }
 
-    // The third contract key, refused for the sharper version of the same
-    // reason. Every hireable worker flow now DECLARES `teamInstructions` by composing
-    // the contract, so an authored one would not be caught by the closed
-    // schema the way an undeclared key is — it would be accepted, and the worker
-    // would run on team instructions its team never wrote. A team's
-    // instructions belong to its team.
     if (Object.hasOwn(settings, TEAM_INSTRUCTIONS_KEY)) {
       refuse(REFUSED_TEAM_INSTRUCTIONS_KEY_MESSAGE);
       continue;
     }
 
-    // The fourth contract key, refused for the reason the other two imposed
-    // keys are: a worker flow composing the contract declares it, so an authored one
-    // would be accepted and the worker would run carrying tools no folder of its
-    // backs — silently, and only for that worker.
     if (Object.hasOwn(settings, WORKER_TOOLS_KEY)) {
       refuse(REFUSED_WORKER_TOOLS_KEY_MESSAGE);
       continue;
     }
 
-    // The fifth, for the same reason: a worker carrying packages no folder of
-    // its holds.
     if (Object.hasOwn(settings, WORKER_PACKAGES_KEY)) {
       refuse(REFUSED_WORKER_PACKAGES_KEY_MESSAGE);
       continue;
     }
 
-    // The sixth, and the sharpest case: an authored `workerId` would be accepted
-    // by every composed worker flow, and the worker would sign what it files or posts
-    // as whichever worker the record named.
+    // An authored `workerId` would let a worker sign what it files or posts as another worker.
     if (Object.hasOwn(settings, WORKER_ID_KEY)) {
       refuse(REFUSED_WORKER_ID_KEY_MESSAGE);
       continue;
     }
 
-    // A body is instructions; whitespace is not. An empty string handed to a
-    // flow that declares `instructions` would be a worse lie than omitting it —
-    // and it would turn every thin worker into a failed hire.
+    // Whitespace is not instructions. Handing it over as an empty setting would
+    // refuse every worker with no body whose flow doesn't declare `instructions`.
     if (manifest.body.trim().length > 0) {
       if (Object.hasOwn(settings, INSTRUCTIONS_KEY)) {
         refuse(
@@ -696,35 +519,19 @@ export function mintWorkers(
         );
         continue;
       }
-      // Verbatim: the check is on the trimmed body, the value is the body.
       settings[INSTRUCTIONS_KEY] = manifest.body;
     }
 
-    // The refusal that stood here SPLITS; it does not disappear. One condition
-    // used to refuse an absent `flow:` and a whitespace-only one alike. Only
-    // an ABSENT key now resolves to the built-in.
-    //
-    // Which case the `flow:` is in is `readDeclaredFlow`'s call (its doc
-    // carries why a key holding `null` is present, not absent). The sentences
-    // stay here: they are this door's words.
     const declaredFlow = readDeclaredFlow(manifest.declared, AGENT_FLOW);
 
     if ("refused" in declaredFlow && declaredFlow.refused === "blank") {
-      // A whitespace-only value keeps refusing, because whitespace is a typo or a
-      // YAML artefact rather than an expression of intent, and reading it as "use
-      // the default" would paper over a mistake in the one step whose whole story
-      // is loud failure. C2 is explicit that adding an implicit default must not
-      // weaken an existing refusal, and this is the one place it could.
+      // Whitespace is a mistake, so it is refused rather than read as "use the default".
       refuse("declares an empty `flow:`, which names no worker flow. Remove the key to hire on the built-in `agent` worker flow, or name a worker flow you passed");
       continue;
     }
 
     if ("refused" in declaredFlow) {
-      // The same class of refusal as the empty-string case above, for a
-      // present `flow:` whose value isn't a string at all — `flow:`/`flow: ~`
-      // /`flow: null` from a file, or `{ flow: 42 }` from a hand-built
-      // manifest. Silently defaulting here is the weakened refusal C2
-      // forbids, worded for what was actually declared instead of a blank.
+      // `flow:`, `flow: null`, or a value that is no string: refused too, not defaulted.
       refuse(
         `declares \`flow:\` as ${JSON.stringify(declaredFlow.value)}, which names no worker flow. ` +
           "Remove the key to hire on the built-in `agent` worker flow, or name a worker flow you passed"
@@ -735,9 +542,7 @@ export function mintWorkers(
     // Absent (no `flow` key at all) has already resolved to the built-in.
     const flow = declaredFlow.kind;
 
-    // `hasOwn` rather than a bare lookup: a record's `flow` is author-supplied,
-    // and `flows["constructor"]` would otherwise resolve off the prototype and
-    // hand us something that is not a flow factory at all.
+    // `hasOwn`, because `flow` is author-supplied and `flows["constructor"]` would resolve off the prototype.
     const entry = Object.hasOwn(flows, flow) ? flows[flow] : undefined;
     if (entry === undefined) {
       refuse(missingFlowReason(flow, available));
@@ -746,69 +551,34 @@ export function mintWorkers(
 
     const factory = entry.flow;
 
-    // The worker's own skills, imposed on EVERY record — loaded or hand-built,
-    // non-empty or empty, whatever worker flow this is.
-    //
-    // No probe of what the worker flow declares. The probe's other arm was silence:
-    // a worker whose folders declared skills minted, ran, and held none, with
-    // nothing said anywhere. Handing the bag over unconditionally turns that
-    // into one loud refusal at boot, which an author can act on.
-    //
-    // `?? []` and not a conditional: present-and-empty is the answer for
-    // *nothing to give*, and the bag is handed over all the same. The record
-    // still distinguishes *never read for* (absent) from *read and empty*, and
-    // that distinction stays on the record, where it belongs.
+    // Imposed on every record, empty or not. Checking first whether the flow
+    // declares the key would hire a worker whose skills are silently dropped.
     settings[WORKER_SKILLS_KEY] = manifest.skills ?? [];
 
-    // The worker's own id, on EVERY record: the one per-worker fact a block inside
-    // the worker can read, since the flow's id is kept off the block context.
-    // Written here and nowhere else, so every mint path (files, the runtime
-    // `hire` tool, the boot reload) carries it. A hired record's `id` is its
-    // org-qualified address, so it brings the logical id on
-    // `manifest.workerId`; a file record's `id` is that id.
+    // Imposed on every record: the flow's id is kept off the block context, so
+    // this is how a block inside the worker knows which worker it runs in.
     settings[WORKER_ID_KEY] = manifest.id;
 
-    // The worker's TEAM-level instructions — and **only when the record carries
-    // them**, which is the opposite of the line above and deliberately so.
-    //
-    // `workerSkills` is imposed on every record because present-and-empty is a
-    // real answer for a worker's skills: the folders were read and held nothing.
-    // A team layer has no such answer. A team that wrote no instructions and a
-    // team with no file at all both mean *this worker is told nothing extra*, and
-    // handing `""` over would make them a value every worker flow's schema can see —
-    // a different bag for every team in every tree that has no file, and the
-    // trap the body rule above already names.
-    //
-    // Whitespace is not instructions here either. The loader will not produce
-    // such a record, but a hand-built roster never passes the loader, and this
-    // is the same one-line rule its neighbour applies to a body.
+    // Only when the record carries them: a team that wrote nothing and a team
+    // with no file both mean the worker is told nothing extra, and `""` would be
+    // a value the flow sees. Whitespace is checked for hand-built rosters.
     if (
       typeof manifest.teamInstructions === "string" &&
       manifest.teamInstructions.trim().length > 0
     ) {
-      // Verbatim: the check is on the trimmed value, the value is the value.
       settings[TEAM_INSTRUCTIONS_KEY] = manifest.teamInstructions;
     }
 
     // The worker's own block registry, and the names its file resolved out of it.
-    // Imposed on EVERY record for the reason `workerSkills` is: present-and-empty
-    // is the answer for *nothing registered*, and the bag is handed over all
-    // the same.
     const registry = workerBlocks[manifest.id] ?? {};
     const registryProblems = workerBlockProblems(registry);
     if (registryProblems.length > 0) {
       for (const problem of registryProblems) refuse(problem);
       continue;
     }
-    // The packages this worker holds: its own folder's, then the ones its
-    // `packages:` line takes from its team's or the org's library. Their
-    // blocks join the worker's registry for resolving a written `tools:` line —
-    // a package's blocks are the worker's own for that purpose — after every
-    // name among them has been shown to be one tool. This step cannot see a
-    // worker flow's catalog, so a named package block that is also a catalog key is
-    // refused by the flow at its mint (the built-in one does), not here.
-    // The worker id it was hired as, not a hired worker's org-qualified address:
-    // the same id the reference wall places the worker by.
+    // The packages this worker holds. Their blocks count as the worker's own when
+    // its `tools:` line is resolved. This step cannot see a worker flow's catalog,
+    // so a package block that is also a catalog key is refused by the flow at its mint.
     const { held, problems: heldProblems } = resolveHeldPackages(
       manifest.id,
       manifest.declared[PACKAGES_KEY],
@@ -824,20 +594,15 @@ export function mintWorkers(
     for (const { blocks } of held) Object.assign(withPackages, blocks);
 
     const { catalogNames, workerTools } = resolveDeclaredTools(settings["tools"], withPackages);
-    // Only a record that WROTE a `tools:` line carries the key onward, and it
-    // keeps carrying it after the split even when every name moved onto
-    // `workerTools` and the list emptied. The built-in worker flow reads an unset
-    // `tools` (omitted, or a hand-built key with no value) as "wrote no line"
-    // (grant what the file picked) and a set one as "wrote a line" (grant
-    // exactly that line), so an omitted `tools:` must never be filled in here
-    // or anywhere after.
+    // Only a record that wrote a `tools:` line carries the key onward, even when
+    // every name moved to `workerTools`. The built-in worker flow reads an unset
+    // `tools` as "grant what the file picked" and a set one as "grant exactly this
+    // line", so never fill in an omitted one.
     if (Object.hasOwn(settings, "tools")) settings["tools"] = catalogNames;
     settings[WORKER_TOOLS_KEY] = workerTools;
 
-    // Only for a worker that holds one, like the team's instructions: a worker
-    // holding nothing hands its worker flow exactly the bag it did before packages
-    // existed. The flow decides what a held package does; this step decides
-    // only which ones are held.
+    // Only for a worker that holds one, so a flow that has not declared the key
+    // still hires every worker that holds none.
     if (held.length > 0) {
       settings[WORKER_PACKAGES_KEY] = held.map(({ manifest: pkg, blocks }) => ({
         name: pkg.name,
@@ -847,22 +612,13 @@ export function mintWorkers(
       }));
     }
 
-    // The worker's document allowlist, resolved against what the app declared.
-    //
-    // **Only for a record that DECLARES the key**, and the map is passed only
-    // then. A minted worker's `resources` option REPLACES the definition's
-    // flow-level map, so a worker that restricted nothing must be minted with no
-    // map at all: passing an empty one locks every existing worker out of every
-    // document, and reconstructing "everything" diverges the moment the worker flow's
-    // map changes. Absent is not empty here, at either end.
+    // The worker's document allowlist. The map is passed only for a record that
+    // declares the key: a minted worker's `resources` option replaces the flow-level
+    // map, so an empty one would lock the worker out of everything.
     let workerResources: DeclaredResources | undefined;
     let workerGrants: readonly WorkerResourceGrant[] = [];
-    // Whether the worker NARROWED its documents, which is no longer the same
-    // question as whether it is minted with a map: the reference wall below
-    // gives a map to a worker that granted nothing. `verifyWorkerNarrowing` asks
-    // about the grant, so it has to read this and not the map — keyed on the
-    // map, a worker that declared no `resources:` would have every document on
-    // its worker flow reported as having escaped a narrowing nobody asked for.
+    // Whether the worker narrowed its documents, not whether it has a map: the
+    // reference wall below gives a map to workers that declared no `resources:`.
     const narrowedDocuments = Object.hasOwn(manifest.declared, WORKER_RESOURCES_KEY);
     if (narrowedDocuments) {
       const parsed = parseWorkerResources(manifest.declared[WORKER_RESOURCES_KEY]);
@@ -875,10 +631,8 @@ export function mintWorkers(
         grants: parsed.grants ?? [],
         catalog: options.documents,
         workerFlowResources,
-        // The worker flow's own flow-level keys, which is the subset a worker's map
-        // replaces. Falling back to every key would read the flow's BLOCK
-        // resources as flow-level ones and copy them onto the worker's map,
-        // where they would override the blocks that declared them.
+        // Only the flow-level keys: falling back to every key would copy the flow's
+        // block resources onto the worker's map, where they would override the blocks.
         flowLevelKeys: factory.flowLevelResourceKeys ?? new Set<string>(),
         kind: flow
       });
@@ -890,19 +644,9 @@ export function mintWorkers(
       workerGrants = parsed.grants ?? [];
     }
 
-    // The reference wall: derived from where this worker and each reference sit
-    // in the tree, and applied to whatever map the worker would otherwise get.
-    //
-    // **Unconditional, unlike the block above.** A `resources:` grant is a
-    // narrowing a worker asks for, so it runs only when the worker asks; the wall
-    // is a boundary, so it runs for every worker whether or not its file says
-    // anything. What keeps that from touching an app with no references is the
-    // wall itself: a flow holding none hands `base` straight back, including
-    // handing back `undefined` so the worker is minted with no map at all.
-    //
-    // Placed by the worker id, not the address: a runtime hire answers on an
-    // org-qualified address (`acme.engineering.ada`), and its place in the
-    // tree is the worker id it was hired as (`engineering.ada`).
+    // The reference wall. It is a boundary, so it runs for every worker, whether
+    // or not its file declares `references:`. When the flow holds none and the
+    // file declares none, `base` comes back unchanged, `undefined` included.
     const placedAs = manifest.id;
     const wall = applyReferenceWall({
       workerId: placedAs,
@@ -920,24 +664,15 @@ export function mintWorkers(
     workerResources = wall.resources;
 
     try {
-      // Always a bag, so always admitted. The branch that stood here passed no
-      // bag at all for a record that declared nothing — which is admission
-      // SKIPPED, not admission passed: a thin worker minted without its worker flow's
-      // schema ever seeing it. Every record meets the schema now, including the
-      // thinnest one there is.
       const worker = minter(factory)({
         id: manifest.id,
         config: settings,
         ...(workerResources !== undefined ? { resources: workerResources } : {})
       });
 
-      // The narrowing is checked on the worker that was BUILT, not on the map it
-      // was built from. `defineFlow` merges the blocks' own declarations on top
-      // of the instance's map, so a document a block also declares comes back
-      // after the worker's map has removed it — and nothing readable off the worker flow
-      // distinguishes that document from one no block mentions. Only the
-      // instance knows. Skipped when the worker narrowed nothing, which denies
-      // nothing.
+      // Checked on the built worker, not on the map it was built from: `defineFlow`
+      // merges the blocks' own declarations over the instance's map, so a document a
+      // block also declares comes back after the narrowing removed it.
       if (narrowedDocuments && options.documents !== undefined) {
         const escaped = verifyWorkerNarrowing({
           minted: worker.resources as DeclaredResources | undefined,
@@ -951,10 +686,7 @@ export function mintWorkers(
         }
       }
 
-      // The same check for the wall, and it exists for the same substrate
-      // reason: a reference a block ALSO declares comes back after the worker's
-      // map removed it, and only the built instance shows that. Read off the
-      // minted flow rather than predicted from the worker flow.
+      // The same check for the wall, for the same reason.
       const crossed = verifyWorkerReferenceWall({
         minted: worker.resources as DeclaredResources | undefined,
         allowed: wall.reachable,
@@ -969,25 +701,13 @@ export function mintWorkers(
 
       workers.push(worker);
     } catch (error) {
-      // The flow's own refusal, with the worker's id in front of it. The flow
-      // already met the contract, so this is about the worker's own settings.
       refuse(errorText(error));
     }
   }
 
-  // **An entry addressed to a worker this call is not hiring is not a problem.**
-  // A short roster is a supported mode — `readWorkforce` reports a folder that
-  // produced no worker and loads the rest, and a caller may hire what loaded —
-  // while `workerBlocks` is generated from the WHOLE tree. So the two sets
-  // legitimately differ, and refusing the difference broke the documented mode:
-  // one skipped worker turned every other worker's hire into a refusal, which is
-  // how `refused 2 of 1 worker` became a sentence this function could print.
-  //
-  // Nothing is lost by staying quiet. The generated map cannot address a worker
-  // the tree does not hold, because one walk produces both; a hand-built map is
-  // the caller's business in the same way a hand-built roster is. What is
-  // validated is every registry belonging to a manifest actually being hired,
-  // which happens in the loop above.
+  // A `workerBlocks` entry for a worker this call is not hiring is not a problem:
+  // the map is generated from the whole tree, while a caller may hire a short
+  // roster (`readWorkforce` skips a folder that produced no worker).
 
   if (problems.length > 0) {
     throw new Error(hireRefusalMessage(refusedWorkers.size, ordered.length, problems));
