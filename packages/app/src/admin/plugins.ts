@@ -24,12 +24,13 @@ import { installedPlugins } from "../host/plugins/add";
 import type { InstalledPlugin } from "../host/plugins/dependencies";
 import { shownPluginIcon } from "../host/plugins/icon";
 import { pluginKeysSchema, pluginNeeds } from "../host/plugins/manifest";
+import { offeredPlugins, offeredProblem, pluginStandings, type PluginUpdates } from "../host/plugins/offered";
 import { startSources } from "../host/plugins/sources";
 import { startWhere } from "../scopes";
 import { getAt, readSettingsFile } from "../settings";
-import { readBroken, readEnables } from "../trust";
+import { readEnables, readPluginRecords } from "../trust";
 import type { ReadFrom } from "../where";
-import type { ListedKey, ListedPlugin, PluginKey } from "./contract";
+import type { DiscoveredPlugin, ListedKey, ListedPlugin, PluginKey } from "./contract";
 import { removalOffer } from "./plugin-changes";
 
 /** A plugin's settings key in `settings.json` (epic ER-10). */
@@ -73,9 +74,10 @@ function readShown(pluginDir: string): { config: Record<string, unknown> | null;
 /**
  * Every plugin a start over `reader`'s folder reads, user scope first, each with where it stands
  * and, once `ready`, its `config` and saved value. A server for many reads no person's own folder,
- * so `reader`'s own isn't listed there: a plugin in it never loads.
+ * so `reader`'s own isn't listed there: a plugin in it never loads. With `updates`, each one the
+ * app's own checkout offers too says how it stands against it.
  */
-export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
+export async function listPlugins(reader: ReadFrom, updates?: PluginUpdates): Promise<ListedPlugin[]> {
   const from: ReadFrom = { ...reader, ...startWhere(reader.workingRoot, reader.principals) };
   const sources = startSources(from);
   const verdict = await pluginVerdicts(sources);
@@ -94,7 +96,7 @@ export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
     const refused = verdict.notEnabled.filter((root) => root.scope === scope);
     const unreadable = verdict.unreadable.filter((root) => root.scope === scope);
     if (passed.length === 0 && refused.length === 0 && unreadable.length === 0) continue;
-    const broken = await readBroken(scopePath);
+    const records = await readPluginRecords(scopePath);
     let file: Record<string, unknown> = {};
     let fileProblem: string | null = null;
     try {
@@ -104,8 +106,8 @@ export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
     }
     const scoped: ListedPlugin[] = [
       ...refused.map(({ name, reason }): ListedPlugin =>
-        Object.hasOwn(broken, name) && !Object.hasOwn(linked, name)
-          ? { ...entry(name), state: "refused", problem: `Turned off, because the app couldn't start with it: ${broken[name]}`, broken: true }
+        records[name]?.broken !== undefined && !Object.hasOwn(linked, name)
+          ? { ...entry(name), state: "refused", problem: `Turned off, because the app couldn't start with it: ${records[name].broken}`, broken: true }
           : { ...entry(name), state: "refused", problem: reason },
       ),
       // Enabled, but its files don't read: the start fails on it, with this problem.
@@ -128,6 +130,9 @@ export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
   // gives each row its version, the plugins it needs and its enable.
   let installed: InstalledPlugin[] | undefined;
   let byPlugin: Map<string, InstalledPlugin> | undefined;
+  const standings = updates === undefined ? undefined : await pluginStandings(from, reader.principals ?? "single", updates);
+  const sourceOf = new Map<string, string>();
+  for (const { path, scope } of sources.scopes) for (const [name, { source }] of Object.entries(await readPluginRecords(path))) if (source !== undefined) sourceOf.set(`${scope}/${name}`, source);
   for (const [at, plugin] of listed.entries()) {
     if (plugin.state === "untrusted") continue;
     installed ??= await installedPlugins(from, "folder");
@@ -136,6 +141,8 @@ export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
     const self = byPlugin.get(`${plugin.scope}/${plugin.name}`);
     const needs = self?.manifest === undefined ? [] : pluginNeeds(self.manifest).map((need) => need.name);
     const enabled = self?.enabled === undefined ? undefined : { hash: self.enabled.hash, ...(self.enabled.source === undefined ? {} : { source: self.enabled.source }) };
+    const standing = standings?.get(`${plugin.scope}/${plugin.name}`);
+    const source = sourceOf.get(`${plugin.scope}/${plugin.name}`) ?? self?.enabled?.source;
     listed[at] = {
       ...plugin,
       ...(stopsLoading.length === 0 ? {} : { stopsLoading }),
@@ -143,9 +150,33 @@ export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
       ...(self?.manifest === undefined ? {} : { version: self.manifest.version, ...(self.manifest.flowState.category === undefined ? {} : { category: self.manifest.flowState.category }) }),
       ...(needs.length === 0 ? {} : { needs }),
       ...(enabled === undefined ? {} : { enabled }),
+      ...(standing === undefined ? {} : { standing }),
+      ...(source === undefined ? {} : { source }),
     };
   }
   return listed;
+}
+
+/** The plugins the app's own checkout offers in `folder`, for an install into the folder `reader` opens: each manifest and icon, read now. */
+export async function discoverPlugins(reader: ReadFrom, folder: string): Promise<DiscoveredPlugin[]> {
+  const from: ReadFrom = { ...reader, ...startWhere(reader.workingRoot, reader.principals) };
+  const installed = new Set((await installedPlugins(from, "folder")).map((plugin) => plugin.name));
+  return Promise.all(
+    (await offeredPlugins(folder)).map(async (plugin) => {
+      const { name, dir, manifest } = plugin;
+      const icon = shownPluginIcon(dir, manifest?.flowState.icon);
+      const problem = await offeredProblem(plugin, from);
+      return {
+        name,
+        ...(manifest === undefined ? {} : { version: manifest.version }),
+        ...(manifest?.description === undefined ? {} : { description: manifest.description }),
+        ...(manifest?.flowState.category === undefined ? {} : { category: manifest.flowState.category }),
+        ...(icon === undefined ? {} : { icon }),
+        installed: installed.has(name),
+        ...(problem === undefined ? {} : { problem }),
+      };
+    }),
+  );
 }
 
 /** Each key the plugins a start over `reader`'s folder passes take, by its variable, with the plugins that take it. */

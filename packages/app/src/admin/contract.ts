@@ -22,6 +22,8 @@ export const APP_ADMIN_FLOW = "app-admin";
 export const APP_ADMIN_SETTINGS_VIEW = "settings";
 /** The view saying, for each key the app takes, whether it is set and where from: never its value. */
 export const APP_ADMIN_KEYS_VIEW = "keys";
+/** The view listing the plugins the app's own checkout offers, each with whether it is installed. Answers {@link discoverAnswer}. */
+export const APP_ADMIN_DISCOVER_VIEW = "discover";
 /**
  * The action that saves one settings key in one scope: input `{ plugin?, scope, value }`, a
  * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key. Both admin flows have it:
@@ -45,10 +47,13 @@ export const APP_ADMIN_RESTART = "restart";
  * (loopback, one principal, no trusted proxy; the settings view's `canStageGit`). Or `{ draft,
  * scope? }`, a plugin Plugin Builder wrote under `data/.plugin-drafts/<draft>/`: its kit is built
  * in the slot, confined to the draft, and its code read for what it can reach; code the check
- * can't read is refused, and a draft never replaces a staged pack or git plugin. Answers
- * {@link stagedAnswer}.
+ * can't read is refused, and a draft never replaces a staged pack or git plugin. Or `{ offered,
+ * scope? }`, a plugin of the app's own checkout, by its name on {@link APP_ADMIN_DISCOVER_VIEW}: the
+ * server finds its folder. Answers {@link stagedAnswer}.
  */
 export const APP_PLUGIN_STAGE = "stagePlugin";
+/** The start of a draft's source, as its preview shows it and its enable records it: `plugin-builder:<name>`. */
+export const PLUGIN_DRAFT_SOURCE_PREFIX = "plugin-builder:";
 /** The guarded action that shows what is staged: its files, hash and name, or why it can't be applied. Input `{}`. Answers {@link previewAnswer}. */
 export const APP_PLUGIN_PREVIEW = "previewPlugin";
 /**
@@ -66,6 +71,8 @@ export const APP_PLUGIN_APPLY = "applyPlugin";
  * while its tree still hashes to `hash`. Answers {@link turnOnAnswer}.
  */
 export const APP_PLUGIN_ON = "turnPluginOn";
+/** The guarded action that turns one plugin's automatic updates on or off: input `{ scope, name, on }`. It holds from the next start. Answers `{ ok: true }`. */
+export const APP_PLUGIN_UPDATES = "setPluginUpdates";
 /** The guarded action that drops a plugin's enable, keeping its files: input `{ scope, name }`. Answers `{ ok: true }`. */
 export const APP_PLUGIN_OFF = "turnPluginOff";
 /**
@@ -156,6 +163,60 @@ export function keyRequestLine({ name, title, sentTo }: PluginKey): string {
   return `asks for a key: ${name}${title === undefined ? "" : ` ("${title}")`}. ${keySentTo(sentTo)}`;
 }
 
+/** How an installed plugin stands against the one of its name the app's own checkout offers. */
+const pluginStanding = z.object({
+  /** It was installed from that folder, so its new versions go in when the app starts. */
+  follows: z.boolean(),
+  /** Whether its automatic updates are on: only one that `follows` gets any. */
+  autoUpdate: z.boolean(),
+  /** Plugin Builder or a person changed its files since it was installed. */
+  changed: z.boolean(),
+  /** The version it had before this start updated it. Absent: this start didn't. */
+  updatedFrom: z.string().optional(),
+  /** Why this start couldn't put its update in. Absent: it didn't try, or did. */
+  failure: z.string().optional(),
+  /**
+   * The folder's version, when it has one to offer, and why it isn't in: `next-start` (it goes in
+   * then), `asks` (it asks for what `asks` lists, so it waits for a yes), `changed` (it would replace
+   * the changes), `paused` (automatic updates are off), `off` (the plugin is), `undone` (the restart
+   * that put it in failed, so the plugin came back off), `file` (the copy came from a file or a git
+   * address) or `checkout` (from another checkout).
+   */
+  update: z
+    .object({
+      version: z.string(),
+      /** It is a lower version than the installed copy's, which only a copy from elsewhere is offered. */
+      older: z.boolean(),
+      why: z.enum(["next-start", "asks", "changed", "paused", "off", "undone", "file", "checkout"]),
+      asks: z.array(z.string()).optional(),
+      /** Why that version can't be installed here. */
+      problem: z.string().optional(),
+    })
+    .optional(),
+});
+
+/** How an installed plugin stands against the one of its name the app's own checkout offers. */
+export type PluginStanding = z.infer<typeof pluginStanding>;
+
+/** One plugin the app's own checkout offers. */
+const discoveredPlugin = z.object({
+  name: z.string(),
+  version: z.string().optional(),
+  description: z.string().optional(),
+  category: pluginCategory.optional(),
+  /** Its icon, as a `data:` address to draw in an `<img>`. Absent: it has none. */
+  icon: z.string().optional(),
+  installed: z.boolean(),
+  /** Why it can't be installed here. */
+  problem: z.string().optional(),
+});
+
+/** One plugin the app's own checkout offers. */
+export type DiscoveredPlugin = Readonly<z.infer<typeof discoveredPlugin>>;
+
+/** The discover view's answer: none on an app with no such folder. */
+export const discoverAnswer = z.object({ plugins: z.array(discoveredPlugin) });
+
 /**
  * Where a plugin is in the read, as the app's start answers it: `ready` (the
  * start's gate passes it; `config` is its `package.json` → `flowState.config`, `null`
@@ -202,6 +263,10 @@ const listedPlugin = z.object({
   needs: z.array(z.string()).optional(),
   /** Its enable: the tree hash it is held to, and where it came from when that was recorded. Absent: it is off. */
   enabled: z.object({ hash: z.string(), source: z.string().optional() }).optional(),
+  /** Against the plugin of its name the app's own checkout offers. Absent: there is none, or it is linked in developer mode. */
+  standing: pluginStanding.optional(),
+  /** Where its files came from, kept while it is off too. Absent: not recorded. */
+  source: z.string().optional(),
 });
 
 /** One plugin as the plugins view lists it. */
@@ -265,6 +330,8 @@ export const settingsAnswer = z.object({
   folderSettingsFile: z.string(),
   /** Whether a git address may be staged here: the server is this machine's own (loopback, one principal, no trusted proxy). */
   canStageGit: z.boolean(),
+  /** Whether the app runs from a checkout with plugins of its own, so a page offers {@link APP_ADMIN_DISCOVER_VIEW}. */
+  canDiscover: z.boolean(),
   /** Whether the folder is trusted, read per request: only then does a plugin install into its scope, so a page offers one. */
   folderTrusted: z.boolean(),
 });
@@ -421,6 +488,8 @@ export const previewAnswer = z.discriminatedUnion("ok", [
         reach: pluginReach,
       })
       .optional(),
+    /** For a plugin of the app's own checkout: the scope it lands in, and whether it replaces a copy someone changed. */
+    offered: z.object({ scope: z.enum(["user", "folder"]), replacesChanges: z.boolean() }).optional(),
   }),
   z.object({ ok: z.literal(false), reason: z.string() }),
 ]);

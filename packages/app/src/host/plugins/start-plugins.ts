@@ -1,7 +1,7 @@
 /**
  * An app's start with its plugins, where one that is broken is turned off instead of stopping
  * the app: {@link startPlugins} runs the start, and when it fails on an enabled plugin, drops
- * that plugin's enable with the reason kept (`trust.json`, `readBroken`) and runs it again. Its
+ * that plugin's enable with the reason kept (`trust.json`, `readPluginRecords`) and runs it again. Its
  * files, settings and data stay. A failure no enabled plugin is named in is the app's own: it is
  * thrown as it is, and nothing is turned off for it.
  *
