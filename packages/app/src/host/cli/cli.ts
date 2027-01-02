@@ -410,6 +410,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             gitSources: ownMachine,
             // With a sign-in, a loopback bind may still sit behind a proxy others reach.
             local: ownMachine && signIn === undefined,
+            recovering,
           });
           const flowState = await options.start(opened);
           let flowNames: string[];

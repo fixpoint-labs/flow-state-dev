@@ -68,7 +68,7 @@ function PluginChat(props: ChatProps) {
 }
 
 function Followed({
-  teammate, renderers, sessionId, draftId, reply, name, placeholder, empty, onSend, readSent, about, tools, prefill, onLines, onBusy, people, children, busy = false, onStop, notes,
+  teammate, renderers, sessionId, draftId, reply, name, placeholder, empty, onSend, readSent, about, tools, files, prefill, onLines, onBusy, people, children, busy = false, onStop, notes,
 }: ChatProps & { teammate: RosterEntry; renderers: RendererRegistry }) {
   const team = useContext(PageTeam);
   const links = useFillLinks();
@@ -85,8 +85,8 @@ function Followed({
     follow(early.current);
     early.current = undefined;
   }, [follow]);
-  const send = async (text: string, files: FileContent[]) => {
-    const response = await onSend!(text, files);
+  const send = async (text: string, files: FileContent[], originals: File[]) => {
+    const response = await onSend!(text, files, originals);
     if (!response) return;
     if (!response.ok) throw new Error("It wasn't taken. Try again in a moment.");
     take(response);
@@ -144,7 +144,7 @@ function Followed({
         onStop={onStop}
         onSend={onSend === undefined ? undefined : send}
         empty={loading || running || empty === undefined ? null : <div className="m-auto py-10 text-center text-sm text-text-3">{empty}</div>}
-        composer={{ draft: draftId, label: `Message to ${called}`, placeholder: placeholder ?? `Message ${called}…`, about, tools, notes, prefill }}
+        composer={{ draft: draftId, label: `Message to ${called}`, placeholder: placeholder ?? `Message ${called}…`, about, tools, files, notes, prefill }}
       >
         {children}
       </ConversationBody>

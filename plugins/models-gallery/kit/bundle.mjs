@@ -154,7 +154,7 @@ var modelSchema = z2.object({
 });
 var catalogSchema = z2.object({ at: z2.number(), vercelRead: z2.boolean(), models: z2.array(modelSchema) });
 var resources = {
-  modelsGalleryCatalog: defineResource({ scope: "user", flowIsolation: false, stateSchema: z2.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } })
+  modelsGalleryCatalog: defineResource({ ref: "models-gallery/catalog", scope: "user", flowIsolation: false, stateSchema: z2.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } })
 };
 var refOf = (ctx) => ctx.resources.modelsGalleryCatalog;
 var readKept = (ctx) => refOf(ctx).state.catalog;

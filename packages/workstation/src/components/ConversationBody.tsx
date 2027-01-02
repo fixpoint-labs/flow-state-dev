@@ -29,7 +29,7 @@ import { Chapters, chaptersOf } from "./Chapters";
 import { Composer } from "./Composer";
 import { Divider } from "./Divider";
 import { SaidAt } from "./LineTime";
-import { drawsLine, LaterMessages, Line, ToolCallsOf, useLinesNames, workstationRenderers } from "./lines";
+import { drawsLine, LaterMessages, Line, textOf, ToolCallsOf, useLinesNames, workstationRenderers } from "./lines";
 import { LoadEarlier } from "./LoadEarlier";
 import { answerIn } from "./Popups";
 import { ReplyButtonsProvider } from "./ReplyButtons";
@@ -74,6 +74,11 @@ export function stepsFirst(lines: readonly ItemLine[]): readonly ItemLine[] {
   return held.size === 0 ? lines : out;
 }
 const runsTool = (line: ItemLine | undefined) => line?.kind === "steps" && line.items.some((item) => item.type === "tool_output" && item.status === "in_progress");
+/** Whether the running turn's answer, drawn last, is being written. Its message is opened before the first tool runs, so one with no words yet hasn't begun. */
+export function writesAnswer(said: readonly ItemLine[]): boolean {
+  const last = stepsFirst(said).at(-1);
+  return last?.kind === "assistant" && !runsTool(said.at(-1)) && textOf(last.item) !== "";
+}
 
 /** What a plugin put before the user's words when it sent them, to be said over them instead. */
 export type ReadSent = (text: string) => { readonly about?: ReactNode; readonly words: string };
@@ -147,7 +152,7 @@ export function ConversationBody({
   /** Shown while nothing was said. */
   empty?: ReactNode;
   /** The message box's own. */
-  composer?: Partial<Pick<Box, "draft" | "seed" | "prefill" | "onPrefilled" | "codingOff" | "sessionMenu" | "label" | "placeholder" | "about" | "tools" | "notes">>;
+  composer?: Partial<Pick<Box, "draft" | "seed" | "prefill" | "onPrefilled" | "codingOff" | "sessionMenu" | "label" | "placeholder" | "about" | "tools" | "notes" | "files">>;
   /** Drawn after the last line. */
   children?: ReactNode;
   /** What the worker is called here, when that isn't its name. */
@@ -164,7 +169,7 @@ export function ConversationBody({
   renderers?: RendererRegistry;
   readSent?: ReadSent;
   /** Sends a line, in place of the plain send to the session. */
-  onSend?: (text: string, files: FileContent[]) => Promise<void>;
+  onSend?: (text: string, files: FileContent[], originals: File[]) => Promise<void>;
   /** Stops what `busy` says runs elsewhere. */
   onStop?: () => Promise<unknown>;
   /** Something answers that isn't a turn of this session. */
@@ -200,7 +205,7 @@ export function ConversationBody({
   const drawn = useMemo(() => lines.filter(drawsLine), [lines]);
   const last = drawn[drawn.length - 1];
   // An answer on screen, written or being written, is the sign it is answering; the line shows only before one starts.
-  const answering = running && people === undefined && (last?.kind !== "assistant" || (beside && runsTool(said.at(-1))));
+  const answering = running && people === undefined && !(beside ? writesAnswer(said.filter(drawsLine)) : last?.kind === "assistant");
   // What it is doing while it answers; a stale feed can't say, so the line falls back to "is answering".
   // A step's target is a roster name only: an id the roster doesn't know names no one.
   const rosterName = useCallback((id: string) => {
@@ -384,10 +389,10 @@ export function ConversationBody({
         armed={keys.armed}
         onStop={stop}
         uploader={calls}
-        onSend={async (text, attachments) => {
+        onSend={async (text, attachments, originals) => {
           // Your own line takes you to the end, wherever you had scrolled to.
           feed.sent();
-          if (onSend !== undefined) await onSend(text, attachments);
+          if (onSend !== undefined) await onSend(text, attachments, originals);
           else if (sessionId !== undefined) await calls.send(sessionId, text, attachments);
         }}
       />
