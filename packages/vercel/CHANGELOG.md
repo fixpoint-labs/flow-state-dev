@@ -1,5 +1,38 @@
 # @flow-state-dev/vercel
 
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [3786ce5]
+- Updated dependencies [de92161]
+- Updated dependencies [7c4df4c]
+- Updated dependencies [6f10f68]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [d68c099]
+- Updated dependencies [9a1b278]
+- Updated dependencies [853c6bc]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [6d7af91]
+- Updated dependencies [d724a93]
+- Updated dependencies [c57fced]
+- Updated dependencies [54f0930]
+- Updated dependencies [97d5158]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [c2f69fb]
+- Updated dependencies [7c58d74]
+- Updated dependencies [ddaf170]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [1f57d63]
+- Updated dependencies [244d8f9]
+  - @flow-state-dev/engine@0.9.0
+  - @flow-state-dev/store-postgres@0.7.0
+  - @flow-state-dev/scheduled@0.5.2
+
 ## 0.4.1
 
 ### Patch Changes

@@ -1,5 +1,483 @@
 # @flow-state-dev/teammates
 
+## 0.2.0
+
+### Minor Changes
+
+- a6bf6fe: A plugin Workstation can't start with is turned off, and everything else starts. Before, one such plugin, built against an older FSD for instance, stopped the app. Its files, settings and data are kept. The page says which plugins were turned off, and the Plugins screen says why, with **Review and turn on** to try again; installing an updated version turns it on too. A start that fails on anything else still fails, and turns nothing off. FIX-3515
+
+  `startPlugins(from, start)` (`@flow-state-dev/app/host`) gives any app on the app kit the same: wrap the start hook's build in it, and make each plugin's kit through the `instance` it hands over.
+
+- fa896c5: A coding task that changes no code can work in a temp folder (FIX-3506): file it with `workIn: "temp-folder"`. It gets an empty folder of its own in place of a worktree, so nothing is checked out, no setup command or check runs, and uncommitted changes don't stop it. It is told where the project is and reads it there. Claude Code and Codex are held to writing in the folder; Cursor can't be, so it is only told. The task's output names the folder in `path`. The folders are kept under `.temp` in the runs folder, and once there are more than 50 the oldest that nobody used for 30 days go, so a `taskSettled` hook copies what has to last. A run source can answer the same with `{ kind: "folder" }`.
+- 2189e5d: A coding task can work on a pull request that is already open: `input: { pullRequest: 6933 }` (FIX-3444). Its run's branch starts at that pull request's latest commit, and its accepted work is pushed there, never forced and never to a second pull request. A pull request that is merged, closed or from a fork refuses the task. Hosts implement `WorkspaceHost.pullRequestStart` and read `LandTarget.pullRequest`; a manager takes `pullRequestOf`. A coding task filed before this version and not yet started is refused as `task_outdated`: file it again. Docs: `packages/harness-manager/README.md`, `packages/workspace/README.md`.
+- a83d72e: A coding task says where it works and where its work goes when it is filed (FIX-2297, FIX-3109, FIX-3110). With the `harnesses` kit's `destination` set, a task's `workIn` is `"worktree"` or `"current-branch"`, and its `landOn` is `"pull-request"` or `"local-branch"`; `destination` holds the defaults. A pull request is opened when the run finishes, with nobody asked. In the current branch a run works in the repository's own checkout: one at a time, never over uncommitted changes, and stopped if the branch is switched under it. `localRepoWorkspaceHost({ live: { userId } })` allows it, for that user alone. In an app that sets `destination`, a task filed before this release and not yet started is refused as `task_outdated`: file it again. Without it, neither field is offered.
+
+  The host's commit of a contained run's changes leaves the coding tools' own folders (`.claude/`, `.codex/`, `.cursor/`) out.
+
+  Workstation sets both defaults under Settings → Coding: _Where a coding task works_ (`codingWorkIn`) and _When a task finishes_ (`codingLandOn`), which is hidden while tasks work in the current branch. They are a worktree and a new pull request until you change them, so a finished task opens its pull request without the review card's button.
+
+  Docs: `packages/harness-manager/README.md` (`destination`, `workIn`, `landOn`), `packages/workspace/README.md` (`live`, `commitTurn`'s `own`), `packages/workstation/README.md` (the two settings).
+
+- 5e7f3bf: Workstation puts merge conflicts first, and fixes them (FIX-3523). A task's pull request badge says _Merge conflicts_ ahead of failing checks and requested changes, and its panel says so too.
+
+  When GitHub says a pull request conflicts with its base branch, the task that opened it is woken to merge that branch in, resolve the conflicts and push, as it already is for a failed check. It hears of a conflict once for each commit. A pull request whose task was cancelled or failed shows its conflicts and is left alone, and so does one from a fork.
+
+  `@flow-state-dev/github` reports a conflict as a `check` event from GitHub named `merge conflicts`, to anyone who follows the pull request's checks. Only polling finds one: GitHub sends no webhook for it. A pull request's facts have `conflicts`.
+
+  Docs: the Workstation page (the pull request badge, and what wakes a coding task), the GitHub page (the `check` events a poll reports)
+
+- bd1d6dc: A connector can sign in with the browser instead of a key (FIX-3545). `defineConnector({ signIn: true, server })` is for an outside service whose MCP server takes OAuth. Its plugin's panel on the Plugins page has a _Sign in_ button that opens the service's own page, and the tools appear once the user is back. Each user signs in for themselves, teammates then work in the service as that user, and _Sign out_ forgets it. The sign-in renews by itself, is kept on the server, and is never shown to a model or a page.
+
+  For a connector's own screens, `serverOf(ctx)` is the service's client as the user asking. `server` stays as it was for a connector with a key. An MCP server's transport also takes an `authProvider` and a `fetch`.
+
+  Opened from another machine, Workstation needs its own web address for this: `address` in its settings, or `WORKSTATION_ADDRESS`, such as `https://team.example.com`. Another app says it with `connectors({ address })`. A sign-in comes back nowhere else. Signing in needs `@ai-sdk/mcp` 2.0.65 or later.
+
+  Docs: the connectors part of the plugins page (`signIn`), the Workstation page (signing in and out of a connector)
+
+- 373360c: Conversations in Workstation are quieter (FIX-3500).
+
+  - A task, or a message between teammates, is one line: who, what, and how it stands, with an icon and a colour. The arrow opens its details in place. The words, or the open icon beside a running one, open the task.
+  - A finished task is told once. Its own line turns to _done_ and opens to the result. A second, quiet line (_Researcher finished: …_) marks the moment only when something else came in between.
+  - A message and its answer are one line too. It turns to _answered_ or _replied_ and opens to both, in order, and a longer back and forth stays on it. An answer that comes later, after something else, also leaves a quiet line (_Researcher replied_) where it arrived.
+  - A message to the teammate on a task names the teammate, not the task's id, and opens in the popup like any other.
+  - **Settings → Conversations** chooses the size (a line, a small card, the full-width card, or one by kind) and where a line says how it stands. It is kept in the browser and applies at once.
+  - The working dots replace the juggling balls, and their move says what is happening: searching, reading, writing files, running a command, bringing in a teammate, or trying again after a failed step.
+
+  Docs: `packages/workstation/README.md` (the Conversations settings).
+
+- 70d36d9: A model turned on or added under **Enabled models** in Settings can be given to a teammate at once, with no restart (FIX-3440). A restart is still asked for when the same save changes anything else, when the settings file is edited by hand, or when the page wasn't opened from the address Workstation printed at start.
+
+  - `appAdmin` and `opened.admin` take `live: { settings, apply }`: the app's own settings that apply as soon as they are saved through the guarded admin flow (`app-admin-guarded`, action `saveSettings`), which needs the start secret as a restart does. `apply` gets the merged settings after a save that changed only those. A save through `app-admin` still waits for a restart.
+  - The workforce kit's `hire.models`, and `openWorkstation`'s `models`, take a function as well as a list, asked each time.
+
+- 864e0c3: A plugin can name the keys it needs. Under `flowState` in its `package.json`, `keys` lists each one as `{ "name": "NOTES_API_KEY", "title": "Notes", "sentTo": "https://api.notes.example" }`. The install view and `add` say which keys a plugin asks for and where it says it sends them, before anything is turned on. Once it is on, its page under Plugins and the Settings screen both have a place to add, replace and remove the key. The key is kept in the folder's `.flow-state/.env` with the app's other keys, never in `settings.json`, and the plugin reads it from `process.env` after a restart. A name must be in capitals and end in `_KEY`, `_TOKEN` or `_SECRET`, and can't be one the host uses for itself, such as `CRON_SECRET`. The variable is always shown; the title is shown beside it, as what the plugin calls the key. (FIX-3266)
+- 7d0806f: A plugin's tab, page or sheet no longer loads from nothing each time it is opened (FIX-3544). `useLive` from `@flow-state-dev/workstation/plugin-ui` keeps its last answer while the screen is closed, shows it at once when the screen is opened again, and reads anew behind it. Installed plugins that use it get this without a new file. The new `useAnswer` does the same for what a plugin reads with an action, such as a list another service holds: it shows the last answer and reads it again in the background once it is a minute old. A plugin that imports `useAnswer` needs this version of Workstation or later.
+
+  Docs: the plugins page lists `useAnswer` beside `useLive` and `useRun`, says a screen opened again starts from its last answer, and that `answered` says when `useLive` has read it anew.
+
+- aedd32e: A plugin's teammate that is on neither list (`userSession: none`) no longer goes unheard (FIX-3593). What waits on you with it is counted on its plugin's tab in the rail and in the browser tab's title, and _Notify me_ tells you about it. A link to it opens its plugin's page, where it did nothing. Every teammate a plugin came with has _Edit_ in the plugin's panel on the Plugins page, which is where one on no list gets its model and instructions changed.
+
+  For plugin authors: a tab with a `waiting` view shows the larger of its own count and Workstation's, so a question the plugin also counts is not counted twice.
+
+  Docs: the plugins page (`userSession`, `waiting`, `openTeammate`), the Workstation page (editing a plugin's teammate)
+
+- 7bc003b: Every GitHub pull request a coding task records gets one work item, shared by every task on it (FIX-3483). It says the pull request's title, state, latest commit and checks, and what each reviewer last said. It keeps up with GitHub after every task on it is cancelled, and closes only when GitHub says merged or closed. One that is closed and then reopened opens again at its next look.
+
+  The `github` kit now needs the `workItems()` kit from `@flow-state-dev/work-items`, and an app without it refuses to start and says so: add `workItems()` to `kits`, beside `workforce(…)` and `github(…)`. A provider you write yourself for `github({ provider })` also needs `call`, which reads GitHub for the running user, as `githubSubscriptionProvider` and `operatorGitHub` give it. `followPullRequest` opens the item after it follows the pull request for the task; when that fails, the run says so in a note and carries on.
+
+  A page reads one with `useView(workItemView<PullRequestFacts>(), { type: "pull-request", key })`; the `PullRequestFacts` and `PullRequestReviewer` types come from the new `@flow-state-dev/github/browser`. _Approved_ means that a reviewer said so, not that GitHub would let it be merged. A pull request recorded before this upgrade gets its item when a run records or follows it again.
+
+  Docs: `reference/harness-runs.md` (_Following a run's pull requests_: the item, and what it says), `reference/github.md` (the kit needs `workItems()`, and `call` on a provider), `reference/kits.md` (what `github` requires), `packages/github/README.md` (`workItems()` in the setup, `PullRequestFacts`), `packages/workstation/README.md` ("The host": the `workItems()` kit)
+
+- 216d15e: A task whose run stopped partway can be stopped or tried again (FIX-3340). A board's `retry` (and the `retryTask` action) now takes an open task no run works on, beside a failed or cancelled one; a queued, held or working task is still refused. `TaskActions` takes `stuck`, which draws **Try again**. In Workstation, a task's popup keeps **Stop** in view until the task ends, and a stuck one says so and offers **Try again**.
+
+  Docs: `apps/docs/docs/reference/ui-components.md` (`TaskActions`: `stuck`), and the reference for `retryTask`, which now also takes a stuck task.
+
+- 8be937e: A task's screen in Workstation says how its pull request stands on GitHub (FIX-3484). The badge has the number and what needs you first: _Merged_ or _Closed_, _Checks failing_, _Changes requested_, _Draft_, _Open_. Press it for a panel with the title, the checks, what each reviewer last said, how old that is, and _Refresh_. It keeps up by itself, says the same on every task that worked on that pull request, and stays after a task is cancelled. A pull request recorded before this upgrade keeps its link to GitHub until a run records it again.
+
+  A task that waits on its pull request now says _Waiting on PR_ where it said _PR open_. The _Pull Requests_ tab and the badges on cards still say what each task's run last saw. `@flow-state-dev/workforce/browser` exports `ageInWords`, the words a time ago is said in.
+
+  Docs: the Workstation page (a finished task's screen: the badge and its panel; _PR open_ is now _Waiting on PR_)
+
+- 0521a20: A coding task a teammate files for a wider place than the app's own waits for the user's yes before it starts (FIX-3462). Wider is the user's current branch, a pull request in an app that keeps work off GitHub, or an open pull request the app's own GitHub account didn't open, or that it can't tell. A No cancels the task. The default place and a local branch start as before, and so does any task the user files. This applies where the `harnesses` kit's `destination` is set, as Workstation sets it.
+
+  A worker flow can hold its own tasks the same way: `taskInputSchema`'s `confirm` returns what the user is asked before a task that a worker's turn files starts, or `undefined`. Each task a routine files is held the same way when a worker saved the routine, and starts as before when the user or the app did. A worker's edit that would need a yes the task wasn't filed with is refused as `needs_a_yes`.
+
+  `WorkspaceHost.openedPullRequest(repo, number)` says whether the account the host pushes as opened a pull request, and `readPullRequest` answers its `author`.
+
+  Docs: `packages/workforce/README.md` (`confirm`), `packages/harness-manager/README.md` (what waits for a yes under `destination`), `packages/workspace/README.md` (`openedPullRequest`, `author`), `packages/workstation/README.md` (a teammate's wider task waits).
+
+- 6aa1e8f: Codex and Cursor can be warned about malicious text they read themselves, as Claude Code is (FIX-3453). Pass the check from `utility.outsideTextCheck` as `outsideText` to `codexAgent`, `codexHarness`, `cursorAgent` or `cursorHarness`: what a command (`gh`, `curl`, `wget`) or an MCP tool brings from outside is checked, a flagged text reaches the agent with a warning beside it, and the conversation gets an `outside-text` line. Nothing checks their own web tools (Codex's web search, Cursor's web search and web fetch), and a run is told so at its start. A repository's hooks stay off, and hooks you trusted in Codex still run; a `PostToolUse` hook or `hooks.state` set in the Codex block's own `client` settings is replaced. An MCP answer that Cursor saves to a file for being long (over about 40 KB) always gets the warning, because Cursor gives the check nothing to read; so does one with an empty text. When the agent won't start the check, the run goes on and the conversation says nothing was checked. `cursorAgent` needs `env` and its sandbox off for this, and refuses it beside the `user` or `all` settings sources; write paths out in full there, since `~/` leads Cursor's own tools to another folder. Workstation turns it on for everyone. Docs: Outside text, the Codex and Cursor pages, the codex and cursor READMEs.
+- 67a8925: Codex coding runs are no longer sandboxed by default: they reach what your account can, as Claude Code runs do, so they commit their own work and reach services such as Linear. Set `workstation.codexSandbox` to `true` in the folder's `.flow-state/settings.json` (or `WORKSTATION_CODEX_SANDBOX=true`, or _Sandbox Codex_ under Settings → Coding) to have them write only their checkout, its git directories and temp folders, with the network open. Turning it on applies at the next restart; turning it off in a folder also needs `flow-state init` to confirm it (FIX-3443). Docs: `packages/workstation/README.md`.
+- 56bd242: Workstation runs your own Claude Code and Codex when they are newer than the ones it carries (FIX-3571), so Settings → Coding lists new models, and tasks can run on them, as soon as those apps update. It looks for `claude` and `codex` on your PATH and in `~/.local/bin`, and keeps its own copy when yours is older, is a prerelease, has another major version, or can't say its version. A version newer than ours is one we haven't tested. In an app of your own, turn it on with `claudeCodeHarness({ preferInstalled: true })` and `codexHarness({ preferInstalled: true })`; it is off by default.
+
+  Docs: `preferInstalled` on the Claude Code and Codex harness pages; which copy runs, on the Workstation settings page (Coding: Models).
+
+- efe16e3: ⌘K in Workstation is easier to read, can be narrowed, and sends a message (FIX-3587).
+
+  - A teammate's name is drawn in full, beside its picture; its description gives way instead. The window is wider.
+  - Teammates, Sessions and Pages each keep their own group. Tab, or a click, narrows the results to one of them and keeps what you typed. Sessions are listed latest first, with the closed ones last.
+  - Pages lists plugins' pages and now Plugins and Settings too.
+  - A search can name more than one thing: "writer notes" finds Writer's session Release Notes.
+  - Type `>` and a message to send the lead a line from wherever you are. Enter sends it and leaves you where you were, and ⌘Enter (Ctrl+Enter) sends it and opens the conversation. If it doesn't go, the words are kept.
+
+  Docs: `packages/workstation/README.md` (a new line on ⌘K, its Tab filter and `>`; the app lists its keys under `?`).
+
+- 3335c1d: A plugin can bring an outside service into the app as a connector, and you choose what teammates may do with each of its tools (FIX-3509). `defineConnector`, from the new `@flow-state-dev/tools/connectors`, turns a service's MCP server into tools for the worker that picks them. A tool that only reads runs by itself, and any other asks you first, showing everything it will send. The plugin's page under Plugins lists the tools, and sets each to _Use without asking_, _Ask me first_ or _Off_, from the next call, with no restart.
+
+  A task that waits on an approval can now be answered from its card and its sheet, with Approve or Don't. Before, both said Workstation couldn't answer this kind of wait yet.
+
+  `getCatalog()` in `@flow-state-dev/tools/mcp` also gives each tool's `title` and whether the server says it only reads (`readOnly`).
+
+- 631bb97: The sidebar now has two lists, each opened from the rail: _Direct Reports_, for the teammates you talk to all the time, and _Sessions_, for the ones you turn to for a piece of work. Each teammate is in the list its own `userSession` names (`ongoing` or `as-needed`), and _Hire_ and _Edit_ have a **List** field that sets it. This replaces _Team_ and _Experts_, which guessed from whether a teammate hands work on. A new hire starts under _Sessions_, and so do Researcher and Writer; the team's lead and Plugin Manager are under _Direct Reports_. Changing the list of a shipped or a plugin's teammate is an edit like any other: it saves your own copy, which _Reset_ removes (FIX-3460).
+
+  The rail always shows, with the team's lead pinned to it. Drag its items into the order you want, or move the focused one with Alt+Shift+↑/↓; pins and the other items are ordered separately.
+
+  For plugins: state `userSession` in each teammate's `WORKER.md`, or it goes under _Sessions_. The built-in `contributors` section is gone: `workstationSidebar().without(workstation.slots.sections, "contributors")` now names no section. A plugin's `sidebars` keys `direct-reports` and `sessions` are reserved; `team` no longer is.
+
+  Docs: Workstation plugins page (built-in sections and the sidebar's lists; `userSession` in a plugin's teammate) and the Workstation page (Direct Reports and Sessions, List in Hire and Edit, ordering the rail).
+
+- 0f62cc3: Choose the model each coding agent runs (FIX-3520). Settings → Coding → Models has a default for Claude Code, Codex and Cursor, and one each for simple and for complex tasks, picked from the models that agent lists on your machine; the settings file holds them as `workstation.codingModels`. A teammate files a task as `complexity: "simple"` or `"complex"` when it clearly is one. A model the task names still wins, a choice left out runs the default, a chosen model its agent no longer lists gives way to your default and then to the agent's own, and a follow-up keeps its session's model. In an app of your own, set `harnesses({ models: { codex: { default, simple, complex } } })`, and read what each harness offers with `useView(harnessModelsViewRef())`. What a coding task takes changed, so one filed before the update that hasn't started is refused by name: file it again.
+- a7b9384: Right-click a teammate in the left sidebar, in the list or pinned to the rail, and pick _Edit_ to open its form without leaving the conversation you are in. The header over a conversation now opens only when you click it, not when the pointer rests on it, so its Pin button stays where it is (FIX-3445).
+- 195771b: Workstation removes the worktrees of finished coding tasks by itself (FIX-3505). Each time a coding task ends, it takes back that user's worktrees whose tasks and follow-ups all ended at least a day ago, whose branch merged or has no commit of its own, and which hold nothing uncommitted. Files git ignores go with it only when they are output something makes again (`node_modules`, `dist`, `.next` and the like); a worktree holding any other ignored file, a design mockup say, is kept. Unmerged work and anything it can't tell is kept. The branch and the coding agent's conversation stay, so a retry, a follow-up or a message makes the worktree again in the same place and goes on, and a removed run's changes still open.
+
+  Another app turns it on with the `harnesses` kit's `removeWorktrees: { afterMs }`; without it, every worktree is kept, as before. `removeMergedWorktrees` takes `finished` (whether whoever a worktree was made for is done with it), `takeUnchanged` and `removal`, and a host's `remove` takes `confirm`, asked under its locks just before anything is removed, and `keepHarnessState`. `readRunCommits` takes `head`, a ref to read instead of the checkout's.
+
+  Docs: `packages/harness-manager/README.md` (`removeWorktrees`), `packages/workspace/README.md` (`removeMergedWorktrees`, `remove`), `packages/workstation/README.md` (finished worktrees).
+
+- 8fecf1a: GitHub is a package of its own, `@flow-state-dev/github`. An app that uses GitHub installs it and lists `github({ provider, … })` beside `workforce(…)` and `workItems()`; an app that doesn't gets no GitHub code. What an app has stored, its webhook address and its environment variables stay as they were. FIX-3482
+
+  `workforce({ github })` is refused, and the message names the package. To upgrade, move that object to `github(…)` in `kits`, add `workItems()` from `@flow-state-dev/work-items` beside it, and import these from `@flow-state-dev/github` instead of `@flow-state-dev/workforce`, under the same names: `normalizeGitHubEvent`, `GitHubEventInput`, `GitHubNormalizeOptions`, `githubSubscriptionProvider`, `GitHubSubscriptionProvider`, `GitHubSubscriptionProviderOptions`, `checkGitHubToken`, `operatorGitHub`, `operatorGitHubToken`, `readOperatorGitHubToken`, `GhRunner`, `OperatorGitHub`, `OperatorGitHubOptions`, `OperatorGitHubTokenRead`, `ReviewReplies`, `ReviewReplyDraft`, `ReviewReplyOutcome`, `ReviewReplyPullRequest`, `ReviewReplyTask`, `githubServiceFlow`, `GitHubServiceFlowOptions`, `followPullRequest`, `FollowPullRequestOptions`, `githubTrustedReviewers`, `githubTrustedReviewersScreen`, `GitHubTrustedReviewers`, `GitHubTrustedReviewersOptions`, `GitHubTrustedReviewersScreenOptions`, `GITHUB_REVIEWERS_DOC`, `githubLoginsListed`, `githubReviewersDocument`. `GitHubConfig` is new: what `github(…)` takes. The types a provider for any other service is written with stay in `@flow-state-dev/workforce`: `SubscriptionProvider`, `SubscriptionPollCursor`, `SubscriptionPollResult`, `SubscriptionScreens` and `CustomScreen`.
+
+  The Pull Request workstream is gone, with `pullRequestWorkstream`, `pullRequestWorkstreamKit`, `workstreamMessages`, `PullRequestWorkstreamOptions`, `followPullRequest`'s `workstream` option and Workstation's `pullRequestReview` option. Both options are refused by name. A coding task still hears the reviews, comments and checks on the pull request it opened.
+
+  Docs: new page `reference/github.md` (the GitHub part of `reference/workforce.md` moves to it); `reference/workforce.md`, `reference/webhooks.md`, `reference/kits.md`, `reference/harness-runs.md`, `reference/environment.md`, `reference/glossary.md`, `catalog/index.md`, `catalog/workforce/routines.md`, `build/webhooks/github-reviews.md` and `build/workstreams.md` (the page goes, with its sidebar entry, its links, the glossary's Workstreams table and `STILL_LINKED` in `apps/docs/scripts/api-reference/packages.mjs`; its Workgroups part moves to `catalog/workforce/messaging.md`) under `apps/docs/docs`; `packages/github/README.md`, `packages/workforce/README.md`, `packages/workstation/README.md`, `packages/workstreams/README.md` (the kit isn't published).
+
+- 97d5158: In every conversation in Workstation, an `@` now offers teammates and the things your plugins hold, such as notes (FIX-3580). Pick one, and its text goes to the teammate with your message, and the message keeps a link that opens it. ⌘K finds the same things by name. A plugin offers its items with the new `mentions` slot: a title, the page that opens one, and two views, one to find them and one to read one. Those views need a flow that holds only resources marked `userVisible`; otherwise Workstation turns the plugin off at its start and says why. `UseInConversation` from `@flow-state-dev/workstation/plugin-ui` puts _Use in a conversation_ on an item's own page.
+
+  A message's file can carry a `source` (`FileSource`: `page`, `item`, `title`) that says which of an app's own items it was made from. The DevTool marks a session's resources that aren't `userVisible` as internal.
+
+  Docs: apps/docs/docs/catalog/starters/teammates-plugins.md lists the `mentions` slot and `UseInConversation`, with one example of the two views in a flow of their own.
+
+- 6fceca2: A task's popup in Workstation is one sheet with one button (FIX-3461). It shows what was asked, where the work is, then what the last finished run came back with: its words, checks, screenshots and files, the same for a task on a pull request as for one on a branch. The one button says what a press does: _Send_, _Answer_, _Accept_, _View PR #n_, _Push to PR #n_, _Try again_ or _Let it start_, and _Ask for changes_ once you type. _Accept_ ends a task on a branch and leaves the branch as it is: **Merge locally** and **Open a PR** are gone from the popup.
+
+  harness-manager keeps each coding task's latest finished result in a `task-results/**` collection, and the coding board view answers it as `result` on the task `taskId` names. The words and checks stay. The screenshots are deleted when the task ends. With the `harnesses` kit that includes a task you stop; one a teammate cancels itself loses them when its board's next coding run finishes.
+
+  Plugins can add a section under a task's result with the new `resultSections` slot. It is handed the task's `sessionId` and `taskId`, and one that throws takes nothing else on the sheet with it.
+
+  Text that replaces other text of the same length in a card is now drawn. Before, a card could keep showing the old words until it was reopened.
+
+  Docs: the Workstation plugins page (its slot table, and a short _Result sections_ part), and the Workstation page's words on finishing a task; `packages/harness-manager/README.md` (`result` on the coding board view's named task).
+
+- 7c58d74: A comment, review or issue from someone the user hasn't listed as trusted can have the team read the project, file tasks, tell a teammate, ask the user and report progress, and nothing else (FIX-2686). Every other tool is off on the turn it wakes, web lookups and a plugin's tools included, by webhook or poll. The limit follows the work: a task it files, a teammate it tells, the turn that hears the task end, and a restart. The user's own reply is an ordinary turn, with every tool.
+
+  - **Coding tasks.** A task filed from such a turn for a worker whose tools nothing limits, such as a coding agent, waits for the user's yes, on an approval that shows the whole task. Such a turn can't message a coding agent.
+  - **Trusted reviewers.** On GitHub, a comment isn't limited when everyone who wrote or last edited it is on the trusted reviewers list. It arrives without the pull request's title, which someone else may have written. Hiring, firing and changing the list still wait for the user. A check result, or anything GitHub can't confirm, is limited.
+  - **Memory.** Nothing is remembered from a limited turn, then or on the user's next one.
+  - **Your own worker flows.** The limit comes with the shared worker tools (`workerTurnTools`). A flow whose model step doesn't use them runs no turn on such a message: it lands as a line in the conversation.
+
+  A provider passed to `defineSubscriptionServiceFlow` says whom the user trusts with the new `trusts(event, entry, ctx)`. Without it, everything it delivers is limited. `SubscriptionEvent` gains `words`, which names who wrote a text. The internal events provider trusts its own.
+
+  A generator's `disabledTools` also takes `{ except: [names] }`, which turns off every tool but those, and a mixin's preset can carry `disabledTools`.
+
+  A task filed on a turn a webhook started now runs. Before, it never did.
+
+  The `wakes` table of the SQLite and Postgres stores gains an `origin` column. A database made before this is refused at start, naming the column: start with a new one.
+
+  Docs: the _Outside text_ page (what a turn woken by outside text can do), the generator page (`disabledTools`' `except`), `packages/workforce/README.md` (`trusts`, the short list of tools), `packages/memory/README.md` (turns it leaves out).
+
+- 4cda6f5: Text from outside can be checked for attempts to misuse the agent that reads it (FIX-3452). Build one check with `utility.outsideTextCheck({ model: "typesafe-ai/jev" })` and pass it as `outsideText` to `operatorGitHub`, `fetch`, `search`, `crawl`, `createBashTool`, `createMcpManager`, `claudeCodeAgent` or `claudeCodeHarness`. A flagged text still arrives, with a warning beside it, and the conversation gets an `outside-text` line naming its source, author and score. When no model can answer, the text arrives marked as not checked. Without the option nothing is checked and nothing is said. Workstation turns it on for everyone. It is a warning, not a limit on what an agent may do: files in a checkout, output a command saved to a file, a command Claude Code leaves in the background or watches, and provider-run web search are not checked. Docs: new page `build/outside-text`, after Human in the loop; the fetch, search, crawl, bash and MCP tool pages; the Claude Code page; the core, tools and workforce READMEs.
+- 830d930: Every model in Settings is picked from a list instead of typed (FIX-3430). _Enabled models_ shows the models Workstation ships, each on until you turn it off, and _Add_ takes one the list doesn't have. The team's model, the models by type of work, the backup models, and _Hire_ and _Edit teammate_ all offer that list, each model with the account its calls go to.
+
+  A folder saves only its changes, in `modelsOff` and `modelsAdded`. To write the list yourself, set `models`, or `WORKSTATION_MODELS`: it takes the shipped list's place, and turning models on and off in Settings still works on top of it. A folder with neither now offers every shipped model, where it offered the team's model alone.
+
+- f0d0b4d: A plugin's `Chat` hands `onSend` the files as the user picked them, as a third argument beside the files the message carries (FIX-3575). A plugin that keeps the pictures it is sent, or passes them on at full size, can read them there before the message goes. `files={false}` leaves files out of a chat that takes none, and what is pointed at in the message box keeps Workstation's quiet color on a plugin's page. The chat also says the teammate is at work while it thinks on after a tool.
+
+  Docs: the plugins page's example of a chat says what `originals` and `files` are for.
+
+- 2694471: Plugin Manager can add a plugin that already exists, from its git address, and turn an installed one on. Ask it, and it puts a card in the conversation: _Show the change_ fetches the plugin or reads its files and lists them, and _Approve and restart_ adds it or turns it on by the hash shown. Nothing is fetched or changed before you press. A git plugin is added to the current folder, and only where the Plugins screen offers a git address too: a server on your own machine that serves you alone. A `.fsd-plugin` file is still added on the Plugins screen. `@flow-state-dev/app/host` exports `admittedRemote`, which judges a plugin's git address, and `usePluginChanges().stage` now resolves with the staged plugin's source. (FIX-3471)
+
+  Docs: `packages/workstation/README.md` (what Plugin Manager can do, and the card's two presses), `packages/app/README.md` (`admittedRemote`, what `stage` resolves with).
+
+- 58ee232: An app that runs from a checkout can offer the plugins in that checkout and keep installed ones up to date (FIX-3551). `opened.updatePlugins(folder)` puts the new versions in before the start loads any plugin, and `opened.admin({ pluginUpdates })` lists, installs and updates them on the page (`useDiscoveredPlugins`, each listed plugin's `standing`, and `setUpdates` and an `{ offered, scope }` source on `usePluginChanges`). Workstation does both: its Plugins page gains a _Discover_ tab, and a plugin installed from there is updated at the next start after a `git pull`, unless its new version asks for a key, a library change, another plugin or the project's files, it was changed on that machine, or its automatic updates are off.
+
+  A plugin that a start turned off is now recorded under `pluginRecords` in `trust.json`; the earlier `broken` list isn't read, so such a plugin shows as off without the reason until the next start that fails on it.
+
+  Docs: apps/docs/docs/reference/plugins.md, packages/workstation's starter page (catalog/starters/teammates.md)
+
+- 745d1ff: A plugin can say what kind it is, with `category` under `flowState` in its package.json: `connectors`, `productivity`, `creative`, `development` or `diagnostics` (FIX-3508). The Plugins page groups plugins by it, Connectors first, and a plugin that names none goes last under Other. Another value is refused. A plugin that names a category doesn't load on an older version, which refuses the key.
+- 3422f34: Plugins can put Workstation's own conversation in their screens (FIX-3575). `Chat` from `@flow-state-dev/workstation/plugin-ui` draws a conversation with a teammate with the lines, working dots, approvals, pictures and message box the user knows from the rest of Workstation. With `people` it holds several speakers: an `@` offers them, and `ChatSpeaker` draws what each says under their face and name. Each line says when it was sent where a minute or more passed since the one before, and any other once it is pointed at; `ChatTime` puts that in a plugin's own card. `Split` puts a plugin's content and a chat about it side by side, and shows one at a time where the window is narrow. A plugin that imports any of them needs this version of Workstation or later.
+
+  Docs: the plugins page lists `Chat`, `ChatSpeaker`, `ChatFace`, `ChatTime`, `Split`, `SplitToggle` and `useSplit`, with one example of a page with a chat beside it.
+
+- dbe28bf: Plugins no longer each carry a copy of the same buttons, notes and reads (FIX-3467). Workstation's page supplies `@flow-state-dev/workstation/plugin-ui` to every plugin's screen: the parts it draws with (`Screen`, `Button`, `Icon`, `Welcome`, `Loading`, `Problem`, `SampleNote`, `FullWindow`, `Announce`), its live reads and actions (`useLive`, `useRun`, `useTeam`, `messageTeammate`), and the types of what each slot hands a screen. A fix to one of them reaches every installed plugin without packing it again. A plugin that imports it needs this version of Workstation or later; on an older one its screens show an error in their place, and the rest of the app works. Plugin Builder writes new plugins with it.
+
+  Docs: the plugins page's part on UI fills lists the library, its parts and the `wsp-` class rule.
+
+- 933c200: Settings → Coding has _Keys for coding runs_ (FIX-3529): the names of the server's variables every coding run is handed, such as `LINEAR_API_KEY`, saved as `workstation.pass`. Below it, each name the server started with shows as set on the server or not. Names only: no key's value is shown or saved. None are handed unless you name them, a key for direct model calls is refused by name, and `WORKSTATION_PASS` pins the field as other variables pin theirs. Like the setup and checks, a saved change applies once `flow-state init` confirms it and the server restarts.
+
+  Docs: Workstation settings page (Coding: _Keys for coding runs_).
+
+- cf8632d: Settings shows each key under the one job it does (FIX-3430). _Direct API_ holds the keys model calls use, as a list in the order accounts are tried: drag one, use its arrows, or choose _Never ask_. _Harnesses_ holds Claude Code, Codex and Cursor, each with its own key or the sign-in it runs on. GitHub is under _Other services_.
+
+  **If coding ran on `ANTHROPIC_API_KEY`, act once:** sign in with `claude` on the machine, or add a Claude Code key under _Harnesses_ (`CLAUDE_CODE_API_KEY`). `WORKSTATION_PASS` and the `pass` setting refuse a direct key by name, and `FSD_CLAUDE_CODE_AUTH` is gone.
+
+  With `compose.yaml`, a key you don't set where Docker runs can now be added in Settings. It showed as set and couldn't be changed. If you copied the file, copy it again.
+
+  Docs: Workstation settings page (Direct API, Harnesses and Other services in place of Keys and When an account runs out); Workstation deploy page (`CLAUDE_CODE_API_KEY` in the environment).
+
+- c43b22d: Install several plugins before one restart. _Install plugin_ takes more than one `.fsd-plugin` file at a time, and what you pick waits with your other plugin changes, so you can add more or take one out first. Each plugin's files, libraries and keys are shown, one _Approve and restart_ installs them all, and a file that can't be read is named while the others stay. In `@flow-state-dev/app/react`, `usePluginChanges().stagedInstall` takes the file or git address to stage, and a batch passed to `approve` can hold several of those installs. (FIX-3522)
+
+  Docs: `packages/workstation/README.md` (installing several plugins at once), `apps/docs/docs/reference/plugins.md` (`stagedInstall(from)`).
+
+- 45a5539: You can keep several sessions with one teammate (FIX-3168). Each teammate under _Sessions_ lists its sessions, _Main_ first, and the **+** beside its name starts one. A session has its own history. A small model names it by its topic, such as "Trip Planning", once a line you write says one; a name you give stands. Pin the sessions you go back to, several of one teammate's if you like: _Pin_ over the conversation or in the list puts one on the rail with its initials. The composer names the session you are writing in, and its menu switches, starts, renames and closes. A closed session leaves the list and nothing in it is deleted: it stays under _Closed_, ⌘K finds it, and writing in it brings it back. _Main_ can't be renamed or closed. A direct report stays one conversation.
+
+  What waits on you is marked on the session it is in and on its teammate, whether or not that session is open, and a closed session that waits on you comes back to the list until you answer. A link to a task opens the session that filed it, and the address names the open session, so a reload returns to it. A teammate's memory is shared by all its sessions.
+
+  Docs: the Workstation page (Sessions: start, name, pin, close and find one; Small helper jobs names them; what a direct report does; the composer's session menu; ⌘K).
+
+- 3ae1058: Workstation asks your own key first, then OpenRouter, then Vercel, and moves to the next one for the same model when an account is out of budget; Settings holds the order and the backup models, and a reply says when another account answered (FIX-3430). Helper calls run on a small model from the first account in that order. Workforce's `hire` checks take the app's `routeOrder`.
+- 55ef53d: Give a teammate a picture of its own: _Upload a picture_ under _Look_, when you hire or edit it. A plugin's teammates now show the plugin's logo (`flowState.icon`) in place of a bot face, with nothing for the plugin to add; pick a face or a picture for one of them in _Edit_, and _plugin logo_ to go back. A worker file can say `avatar: bot` to keep its bot face. A plugin whose teammates run on a flow of its own lists `avatar` in the flow's settings and `showSettings`, with `icon` and `color`, to have _Edit_ offer the look. `@flow-state-dev/app/host` exports `pluginIcons`, each enabled plugin's icon by plugin name (FIX-3485).
+- 853c6bc: Only the _Enabled models_ in Settings run (FIX-3430). One that is off, or was never added, is refused by name wherever it is asked for: by a teammate, a plugin or as a backup. A type of work whose model is off runs on the team's model, which is always on. If you write the list yourself in `models` or `WORKSTATION_MODELS`, only those run, with what Settings turned on and off. Each model can also name the account to try first, saved in `routeFirst`; the rest of the order follows.
+
+  The list now holds 21 models. Names are written `maker/model`, with no account in front. A teammate saved with a model that isn't enabled can't answer until you turn that model on or pick another. A teammate saved with an `openrouter:…` or `vercel:…` model now runs on the team's model until you pick one in _Edit teammate_.
+
+  Docs: Workstation settings page (_Enabled models_: on and off, adding, try first, `models`); Workstation environment reference (`WORKSTATION_MODELS`).
+
+- 1f57d63: Settings in Workstation says beside each key how many tokens you used of it in the last 30 days (FIX-3430). Each call counts to the provider and key that served it, a failed call that reported tokens included, and so do calls no teammate made: a helper's, or a plugin's. A replaced key starts a count of its own. Only the last four characters of a key are stored. Tokens used before this version are shown as not placed on a key.
+
+  Workforce's `workerUsage` view now answers `accounts` beside `workers`: tokens per provider and key, and per harness. `readWorkerUsage` returns `{ workers, accounts }`, not the workers' list alone. With the workforce kit installed, the flows of every kit in the app count what they use; a flow you pass in the app's own `flows` is counted only when its session holds the hook, as before.
+
+  A model result and a stream's last chunk carry `account`, the provider and key ending that served them. A kit's installation can hold `everyFlow`, a change made to each flow the app's kits install. The admin kit's keys view gives each set key's `ending`.
+
+  Docs: Workstation settings page (tokens beside each key); workforce usage guide (`accounts`, `readWorkerUsage`'s new shape); kits guide (`everyFlow`); models guide (`account` on a result).
+
+- 88fc6ec: The Teammates app is now **Workstation**: the package is `@flow-state-dev/workstation` and its command is `flow-state` (FIX-3450). `flow-state init`, `start`, `serve` and the rest do what the old command did, and `flow-state` alone opens the app. "Teammates" is still the word for the agents on your team.
+
+  A setup made under the old name keeps working. The next `flow-state start` renames its settings section and its data folder to `workstation` and asks you to confirm nothing again; `~/Teammates` is still opened while you have no `~/Workstation`. Through 0.x a `TEAMMATES_*` variable is read as the `WORKSTATION_*` one, with a line at start naming it, and a plugin that fills `teammates.*` slots still loads. New plugins fill `workstation.*`.
+
+  - `createAppCli` takes `command`, the word a person types when it isn't the app's name, and `former`, the name an app had before; `openAppFolder` takes `former` too. `init`, `start` and `openAppFolder` rename what the old name left in the folder and in `~/.flow-state/`.
+
+  Docs: Workstation starter page, its plugins page and its deploy page (each now named for Teammates: package, command, variables, slot names, folder), the starters list and Run a starter; the app kit reference (`command`, `former`); redirects from the three old page addresses.
+
+### Patch Changes
+
+- 3786ce5: Workstation's chat opens a busy worker's conversation on its newest lines (FIX-3517). Records that draw nothing, such as a task board's, no longer fill the page, so _Load earlier_ adds lines each time. The item types a session read takes (`itemTypes`, `item_types`) can name one `dataType` as `data:<dataType>`, and react's `conversationItemTypes(renderers)` gives the types a conversation can draw, for `useSessionFeed`. Docs: `packages/react/README.md`.
+- da6920a: A coding run's pull request now stacks on the open pull request its work builds on, and says what it did (FIX-3541).
+
+  - **Stacked pull requests.** A run's branch may hold an open pull request's head commit that its base lacks, or a tip of that pull request's branch the run fetched before it moved on. Then the pull request opens into that pull request's branch, into whatever base that one asks for, and the nearest one wins when several are stacked. Its description adds "Stacked on #N: merge it after #N." When GitHub can't be asked which pull requests are open, it opens into the base, and its description says so.
+  - **Landing again.** A later landing pushes to the run's own stacked pull request (`LandTarget.ownPullRequests`) in preference to one into the base, even after the pull request below has closed. Just before opening one, a pull request already open from the run's branch, into any base, is used instead of opening a second.
+  - **Titles.** An accepted run's pull request is titled by the `Title:` line the run opens its last message with, else its one commit's subject, else the task's title, else the goal's first line. A title that has to be shortened is cut at a word and ends with `…`.
+  - **The task's issue.** The issue a task names (its checked `issue`) is kept at the end of the title, as `(ENG-142)`, when the title doesn't already name it, so a cut never drops it. The description refers to it as `Refs ENG-142` (`Refs #12` for a bare number), which links it without closing it. An issue the goal only mentions is never named.
+  - **The repository's format.** When the run's checkout has a pull request template (`pull_request_template.md` in `.github/`, the root or `docs/`), the run's report goes under the template's headings: what changed under a summary heading, the task under a why heading, its checks under a testing heading, and the issue under an issues heading. A section nothing answers keeps the template's text, and a checklist stays unticked. With no template, the report goes under plain headings. With no report, the description is the task as asked, as before. A template is never read through a link.
+  - **What a run is told.** A worktree run is told its commits are pushed for it: to the task's pull request while it is open, otherwise into a new one. Its report must say that, never that nothing is pushed. The note that wakes it with news on its pull request no longer tells it to push.
+  - **`pullRequestNumberOfKey(key)`** (`@flow-state-dev/core/harness`) reads the number back from a `pullRequestKey`, or `null` when the key ends in no positive whole number.
+  - **Workstation:** `WORKSTATION_GITHUB_REVIEWERS` stops the start, naming `GITHUB_REVIEWERS`. Nothing reads that name, so a reviewer listed only there was never heard on a coding run's pull request.
+
+- 1ccc610: A connector checks a call against the tool's input schema before it asks you to approve it (FIX-3563). A call the service would refuse goes back to the teammate to correct, and you are asked only about one that fits. An approval you answered now shows its first line as formatted text, and names a connector's tool in words, such as _Linear: Update issue_.
+- 226bb84: Workstation's chat shows a new reply from its first words (FIX-3512). While you're at the end, what fits in view moves nothing, and the view glides down only as far as a longer reply needs. A reply too tall for the view rests with its top in view, and _Jump to latest_ takes you to the rest. `useJumpToLatest`'s `follow` works this way now instead of staying at the end, and returns `line(key)`: spread it on each line of the feed, so it knows where one starts. Docs: `packages/react/README.md`.
+- f3f22c5: A plugin's setting that runs on this machine, saved in the folder, now applies once you confirm it with `flow-state init` (FIX-3490). Before, `init` didn't ask about it and the plugin kept its default. `init` now shows each such value and asks, and `doctor` says when one is waiting. A value that changes later is asked about again, and so is one that changes while `init` waits for your answer; that holds for the app's own settings too. An app that starts plugins itself reads their settings with the trust `resolveTrust` gives for `pluginTrustedKits`.
+- 203d94e: A reply's `<details>` and `<summary>` draw as a section you open, in Workstation's chat and in the UI registry's `message-response` (FIX-3552). What is inside is Markdown, whether or not the tags have blank lines around them, and a section you opened stays open while the reply streams. `MarkdownText` still shows every other HTML tag as text. `message-response` now installs a second file, `message-details`. Docs: `packages/ui/README.md`.
+- ccead79: Pointing at a reply in Workstation shows its toolbar above the reply's top right corner, as icons with their words in a tip, so it no longer covers what comes next or runs off the bottom. A plugin's `workstation.replyButtons` fill takes an `icon`, from the same names as a page's; without one the button shows its title's first letter (FIX-3548).
+- 54ece8e: Opening a coding task whose run used a sub-agent no longer makes its dialog flicker, or redraws the whole of Workstation (FIX-3475). A `container` item that names no `component` now draws nothing. Before, with renderers registered for named containers, drawing one threw. With none registered, it showed as JSON.
+- ee0f09a: A worker whose own model was turned off, or that no key reaches, now answers on its flow's default model instead of failing (FIX-3495). This happens when the app's resolver orders routes, which an `allow` list needs. The worker's saved setting stays as it is. In Workstation, the line under the reply names the model that was passed over and says where to change it: turn it on in Settings under _Enabled models_, or pick another model in _Edit teammate_.
+
+  A worker with the `hire` tool is told, on each turn, which models a hire can name now: the ones the app lists that a key or gateway reaches. A refused hire offers those, not the whole list. Workstation's lead teammate names a model on a hire only when the user asks for one.
+
+  `NOT_ALLOWED`, the reason a call for a model the app doesn't allow is passed over with, is exported from `@flow-state-dev/core/helpers`.
+
+- 6314ccd: A task's status note now lasts only while a run is on it, and the coding board says when work a task filed is running (FIX-3422).
+
+  - **`statusNote` is cleared when a task stops running.** A row that ends, is parked, is requeued for a retry, or has its lapsed lease reclaimed keeps no `statusNote`, so a reader (`listTasks`, `getTask`, a board view) never shows a stopped run's last line as current. The note is unchanged while the row is `running`.
+  - **The coding board view's rows gain `filedWork`.** A row parked on work it filed (a `children` hold) carries `{ leaseUntil, statusNote }` for the run holding the latest lease among that work, at any depth, or `null` when none does (the work is only queued or held). Other rows carry `null`. It is optional, so a client reading an older server guards with `== null`. Tell whether it still runs by the board's rule, `leaseLapsed`, at your own `now`.
+
+  - **Workstation: Running and Idle say what is actually working.** A task is under _Running_ while its own run, or a run on work it filed at any depth, holds a live lease; filed work that is only queued or held doesn't count. Every other open task is _Idle_, and an idle card shows only what it waits on ("Waiting on PR #6606", "Queued", "Waiting on work it filed"), with no clock, no activity note and no _Long-running_. A task stored under the older statuses reads as what they meant: `completed` is done, `errored` failed, and `in_progress` with nothing running is idle. The conversation's task card and the status line follow the same rule.
+
+  Docs: the coding board view's row reference gains `filedWork`; the task status note is described as a running row's.
+
+- b0f9d59: Turning a model off in Settings no longer stops work (FIX-3430). A type of work set to a model that is off runs on the team's model, where its calls failed. The team also keeps answering when you pick a new team model and turn the old one off before you restart.
+- 8f97866: Accepting, stopping or retrying a task no longer pushes the whole Workstation screen up, out of the window (FIX-3518).
+- 68ed3c1: A teammate's unread badge counts what it has for you to read in its main session since you last looked: finished replies, and turns that failed (FIX-3572). It counted every step, approval and filed task, so two replies could show as 23, and loading more of an old conversation could raise it with nothing new. Picking a teammate that has a badge now opens its main session, which clears it, even when another of its sessions was the one last open. Every badge starts from zero once after the update.
+
+  Docs: Workstation sidebar (what the unread badge counts, and what picking a teammate opens).
+
+- d0bb753: Settings → Coding lists each coding agent's current models again (FIX-3570). Claude Code and Codex list only the models their installed version knows, so both move up: `@flow-state-dev/claude-code` now needs `@anthropic-ai/claude-agent-sdk` `>=0.3.358 <0.4.0`, and `@flow-state-dev/codex` needs `@openai/codex-sdk` exactly `0.180.0`. An app that installs either itself must update it, or the block refuses to start and says which version to install. Cursor's whole list now shows: a list over 64 KB was cut short and lost, which left only Composer 2.5. A Codex run that takes several turns reports the tokens of all of them, not of the last alone. A Codex run still refuses a request to leave its sandbox unless the host sets `thread.approvalPolicy`: Codex 0.180 stopped refusing by itself, so the block now asks for it. The first choice in each menu reads "Its own default (Opus 5.6)", so it no longer looks like a second copy of that model.
+
+  Docs: the two version numbers in `packages/codex/README.md`, `apps/docs/docs/catalog/harnesses/codex.md` and `apps/docs/docs/reference/harness-runs.md`.
+
+- 445f911: `flow-state doctor` checks each coding agent with the keys `workstation.pass` (or `WORKSTATION_PASS`) names, as `flow-state start` runs them (FIX-3400). Claude Code reached through a gateway, with `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL` set where Workstation starts and named there, now reads as ready instead of having no credential. The **Team name** setting now says where the name shows: on the sign-in page.
+- 0b284da: Settings under Accounts has a _Web search_ section with a key for each search provider Researcher can use (Parallel, Tavily, Exa, Perplexity, Serper, Brave Search), so a provider can be set without editing `.flow-state/.env`. `flow-state doctor` has a _Web search_ row that says when no search key is set and where it goes. A `.env.local` is read by `fsdev`, not by Workstation (FIX-3503).
+- 3b92c7a: `doctor` checks what is ready with the keys saved in the folder's `.flow-state/.env`, as `start` runs with them (FIX-3400). A key saved on the Settings page used to read as missing: `flow-state doctor` said there was no `GITHUB_TOKEN` or `CURSOR_API_KEY`, and to set them in Settings, when they were already there. A folder you have not trusted still has its keys left unread.
+- ede486d: Hiring or editing a worker takes a listed Anthropic model with its version spelled either way (`5-6` or `5.6`), as model calls already do (FIX-3430). Other makers' ids, and ids that name a gateway, match only as listed.
+- cdd7af5: The button beside a preferred coder that can't run now opens what to do about it, and reads **How to fix**. It read **Sign in →** and only moved the focus to the list below. FIX-3430
+
+  Docs: none
+
+- 1cc5e5a: The _Jump to latest_ button stays at the bottom of a conversation (FIX-3575). After a message was sent, it could stand in the middle of the lines, raised by the space `useJumpToLatest` keeps under that message. The scrolling element now carries that space as `--feed-space`, which the registry's `ConversationScrollButton` reads.
+- e46a8a3: Settings → Coding → _Keys for coding runs_ shows each saved name as set on the server or not with coding off too (FIX-3532), and says no coding run is handed them while coding is off. It showed no state then. Names only, never a value.
+
+  Docs: Workstation settings page (Coding: _Keys for coding runs_ with coding off).
+
+- af3bba6: With Workstation open in two browser tabs, each tab keeps what the other remembered (FIX-3400). A tab used to save only its own marks, so after a reload the conversations you had read in the other tab counted as unread again, and the failed tasks you had cleared there came back. A sidebar section's button now tells a screen reader which content it opens, instead of naming itself.
+- 6fe9aa3: A run of MCP tool calls reads as one short line in a conversation (FIX-3558). The line names the server, _Used Linear 4 times_, not each tool's wire name, so calls to different tools of one server count together. When two turns work at once in one conversation, each keeps one line of steps instead of starting a new one every time they alternate.
+- 7d8628e: A plugin's tab in a teammate's right panel can have an icon: a `panelTabs` fill takes `icon`, one of the names a page's tab takes, and without one the tab is still its title's first letter (FIX-3434). `volume` is a new name on that list, for sound. An older Workstation refuses a plugin that names a panel tab icon and won't start with it installed, so update Workstation first.
+
+  Docs: Workstation plugins page (Slots table: `icon?` for `panelTabs`; Panel tabs: name an icon, and the letter only without one).
+
+- 0e6a3a8: Plugin Builder puts a new plugin's teammates in a team of the plugin's own, with its `TEAM.md`, so their ids are `<team>.<id>` (FIX-3429). Before, every plugin's teammates joined the built-in team as `teammates.<id>`, and two plugins with a teammate of the same name stopped Workstation from starting. A plugin made to extend another plugin's team, or made for a team you already have, still adds its teammates to that team. Plugins already written keep working as they are.
+- 9460366: Plugin Builder no longer writes plugins that this version refuses (FIX-3425). Its instructions showed a version range that ended before 0.8.0, so a plugin it wrote from them could be turned away with "runs on flow-state-dev >=0.7.0 <0.8.0, and this is 0.8.0". To fix a plugin or draft that already has that range, set `peerDependencies["@flow-state-dev/core"]` in its `package.json` to `>=0.0.0`.
+- d1145cb: Plugin Builder names what a plugin stores after the plugin, such as `my-plugin/notes`. Before, its example stored under a bare `notes`, and two plugins that both did so shared one record. A plugin you already use keeps its names: changing one makes it start empty. FIX-3584
+- 037e50b: Plugins have their own screen in Workstation, opened from the rail beside Settings (`?screen=plugins`) (FIX-3265). Each plugin shows its version, what it adds (rail tabs, pages, teammates), whether it is on, who needs it, and a plugin that won't load is marked with its reason. A switch, Remove or turn-on waits in one bar until _Review and restart_. Picking a plugin opens a panel with its own settings, the plugins it needs and the enable it is held to. _Install plugin_ opens a dialog where a pack or git address is shown in the same approval as the changes waiting, with its full hash, the plugins it pulls in, its libraries and its install-script switches, and one Approve makes them all. Settings is split into sections (Team, Models, Accounts, Coding, Developer), shown one at a time and named in the address (`&section=`), with one bar that counts unsaved changes and saves them together. The desktop's Plugins menu and a dropped pack open the new screen; `plugins=open` is gone.
+
+  The app kit's plugin list (`ListedPlugin`) now carries each plugin's `version`, `description`, `needs` (the plugins it depends on) and `enabled` (its tree hash and source), and `usePluginChanges` adds `exportPlugin`.
+
+- c339072: A plugin's own model call can run on the model the team uses (FIX-3418). In Workstation, a flow's `model: "intent/chat"` is the model chosen in Settings, or by `WORKSTATION_MODEL`, and `"intent/utility"` is the small model for helper calls. Settings can now choose the model for helper calls and for `"intent/plan"`, `"intent/synthesize"`, `"intent/code"` and `"intent/reason"`; one left empty uses the team's model. Before, both failed with "No model is configured", and so did a teammate reading another teammate's conversation. A Google key now reaches Google's models directly. When no key reaches a model, the error names the key that is not set.
+- 1349c61: A task's popup and its review link a pull request only when it is on github.com, as the panel already does; any other pull request, GitHub Enterprise's included, is named there as plain text (FIX-3400). Two pull requests with the same number in different repositories each link to their own page in the popup, instead of sharing one link.
+- 289ce82: A pull request that merged or closed while its close never reached its run session no longer reads open for good (FIX-3442). The `harnesses` flow has a `refreshPullRequests` action: it reads every pull request the caller's run sessions still record as open again from GitHub, and writes each one's state back to its own session's record. `refreshPullRequests(client)` from `@flow-state-dev/harness-manager/browser` sends it in a run of its own, and resolves `null` while another of the caller's passes is running.
+
+  Workstation sends it once as the page starts, and the _Pull requests_ tab has a _Refresh_ button that sends it again. The lists update by themselves as the records change.
+
+- a31e9ce: Shift Manager and the Claude Code-style starter are gone; Workstation is the app a Workforce team is worked through (FIX-3457). `@flow-state-dev/shift-manager` gets no further releases, and the versions already published keep working against the packages they were released with. `labs/claude-code-style` is no longer in the repository; a fork made from it keeps its own copy.
+
+  - `deriveSuspensions` leaves `@flow-state-dev/react/internal`, which only Shift Manager read it from. `useSuspensions` is unchanged.
+  - Unchanged, and now named in their READMEs because no app here shows them: `projectSourceMixin` (with `ProjectSourceMixinOptions`), which gives a worker read-only tools over its session's project; `CreateProjectOutput` and `createProjectOutputSchema`, what the projects flow's `createProject` action answers; and `listedRepository`, which maps a repository address to the local path a workspace host lists.
+
+  Docs: remove the Shift Manager and Claude Code-style starter pages, with redirects to the Workstation starter page; take both out of the starters list, Run a starter, the glossary (its Shift Manager section, its layer figure and the Shift Coordinator entry) and the pages that link them (Projects, Error reporter, Messaging, the Workforce and CLI references, the catalog index), and the generated API reference entry; `packages/projects/README.md` and `packages/workspace/README.md` name the exports above.
+
+- f609093: Workstation's right panel shows the Routines tab only on a teammate that can save routines of its own (FIX-3557). Each entry of `roster()` says so as `managesRoutines`: true when the worker's flow carries the routines mixin, which gives every worker on it the routine tools.
+- 81abf70: With no password set, another account on your computer can no longer change the settings or keys of an app that `start` or the desktop app runs (FIX-3246). **Breaking:** if your app has its own page, give its `FlowProvider` `fetcher={withStartSecret()}` from `@flow-state-dev/app/react`, or its saves answer 401; a script sends the text of `.flow-state/data/<app>/start-secret` as the `x-fsd-start-secret` header. Open the app from the address `start` opens or prints: a page opened from an old bookmark shows the settings but can't save them.
+
+  Docs: build/app-from-a-folder.md
+
+- 77f3802: On Settings and Plugins, the notices about a waiting restart, a restart that failed and the last failed start are each in a box of their own, with _Restart now_ and _Dismiss_ drawn as buttons (FIX-3527). They were plain text run together.
+- 5c436b1: The line at the bottom of a working task's dialog no longer flickers. A long command used to fade out and back about once a second, and the timer jumped from side to side as the words changed; now a narrow shimmer passes over the words and the timer stays at the right edge (FIX-3441).
+
+  Docs: none; the line says the same things as before.
+
+- 1d7042d: With `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY` set, a Workstation model written `anthropic/…`, `openai/…` or `google/…` runs on that key (FIX-3427). Installed with pnpm, or started with `pnpm flow-state start` in a checkout, it could run through the Vercel AI Gateway or OpenRouter instead, on that account's budget, while Settings said it was on your key. Anthropic models can be written with either spelling, `claude-sonnet-5.6` or `claude-sonnet-5-6`.
+- Workstation can show the DevTool (FIX-3449). Turn on _Show the DevTool_ under Settings, Developer (`workstation.devtool`, or `WORKSTATION_DEVTOOL`), and restart: it has a tab of its own on the left, and `openPage("devtool", sessionId)` opens it on one session. Off by default. Its Resources and Suspensions views read everything the server holds, so they work only on a loopback server with no sign-in and no proxy.
+
+  An app's `start` hook can read `opened.local`, true on such a server. `fsdev dev --watch` serves another `.html` page at an app's root, as built pages do. `DevToolPanel` takes `defaultTheme`, the theme it opens in until the viewer picks one, and opens with a narrower detail column where the page is too narrow for the full one.
+
+- 28eefef: Settings has a Sidebar section, where tasks in the sidebar on the right can be set to Compact. A compact task shows its title, its time, its pull requests and one icon for the work it is doing, such as thinking, running a command or editing. Its status, model and tokens show when you point at it or focus it. The choice is kept in your browser (FIX-3560).
+- 60cce13: When the lead says a task needs you, its card now comes into that reply with the buttons that answer it: Accept on a coding task's review, Approve, Let it start, or a reply box. (FIX-3574)
+- 92e412c: A task that waits on you in one of a teammate's other sessions, such as a group chat it works in, now shows its card at the end of that teammate's main conversation, and the sidebar counts it. (FIX-3576)
+- ad2ea49: Workstation's chat view follows new content while you're at the end, and stays where it is once you scroll up (FIX-3470). It's also more compact: steps are one quiet line that stays folded until you open it, your own lines are a neutral bubble with their time on hover, and reports and results are smaller. A small stack of ticks at the top left has one tick for each line you sent. Point at it for the list, and pick one to go there. `useJumpToLatest` takes `follow` (off by default, so other feeds still never move) and returns `show(key)`, which scrolls to an entry. Docs: `packages/react/README.md`, `packages/ui/README.md` (its `toolRunOpen` helper is gone).
+- Updated dependencies [7c8dbc3]
+- Updated dependencies [a6bf6fe]
+- Updated dependencies [3786ce5]
+- Updated dependencies [da6920a]
+- Updated dependencies [fa896c5]
+- Updated dependencies [2189e5d]
+- Updated dependencies [a83d72e]
+- Updated dependencies [5e7f3bf]
+- Updated dependencies [bd1d6dc]
+- Updated dependencies [1ccc610]
+- Updated dependencies [de92161]
+- Updated dependencies [1d2772e]
+- Updated dependencies [383b010]
+- Updated dependencies [7c4df4c]
+- Updated dependencies [f6c8a58]
+- Updated dependencies [71c47a9]
+- Updated dependencies [b382be6]
+- Updated dependencies [5d98eea]
+- Updated dependencies [70d36d9]
+- Updated dependencies [864e0c3]
+- Updated dependencies [f3f22c5]
+- Updated dependencies [aa6d125]
+- Updated dependencies [4a09c9a]
+- Updated dependencies [7bc003b]
+- Updated dependencies [eec6b94]
+- Updated dependencies [6f10f68]
+- Updated dependencies [d526240]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [98336be]
+- Updated dependencies [664355e]
+- Updated dependencies [216d15e]
+- Updated dependencies [ee0f09a]
+- Updated dependencies [42dfbfa]
+- Updated dependencies [da7293a]
+- Updated dependencies [d68c099]
+- Updated dependencies [6314ccd]
+- Updated dependencies [216d15e]
+- Updated dependencies [8be937e]
+- Updated dependencies [be4bbe3]
+- Updated dependencies [0521a20]
+- Updated dependencies [aa20a8e]
+- Updated dependencies [9a1b278]
+- Updated dependencies [3ac22ee]
+- Updated dependencies [41c8dc7]
+- Updated dependencies [853c6bc]
+- Updated dependencies [141389c]
+- Updated dependencies [9624bf3]
+- Updated dependencies [f18e0de]
+- Updated dependencies [14d24a2]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [6aa1e8f]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [d0bb753]
+- Updated dependencies [56bd242]
+- Updated dependencies [3335c1d]
+- Updated dependencies [6d7af91]
+- Updated dependencies [d724a93]
+- Updated dependencies [3b92c7a]
+- Updated dependencies [1119589]
+- Updated dependencies [0f62cc3]
+- Updated dependencies [c57fced]
+- Updated dependencies [7481281]
+- Updated dependencies [e3a18b6]
+- Updated dependencies [7f92d7c]
+- Updated dependencies [18e1868]
+- Updated dependencies [195771b]
+- Updated dependencies [af9dcfb]
+- Updated dependencies [54f0930]
+- Updated dependencies [8fecf1a]
+- Updated dependencies [d526240]
+- Updated dependencies [cf8632d]
+- Updated dependencies [ede486d]
+- Updated dependencies [d8a14f3]
+- Updated dependencies [acafb82]
+- Updated dependencies [51fadb2]
+- Updated dependencies [97d5158]
+- Updated dependencies [4714f6a]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [b9a53d7]
+- Updated dependencies [c2f69fb]
+- Updated dependencies [6f6579d]
+- Updated dependencies [6fceca2]
+- Updated dependencies [7c58d74]
+- Updated dependencies [4cda6f5]
+- Updated dependencies
+- Updated dependencies [bdf5ff0]
+- Updated dependencies [2694471]
+- Updated dependencies [58ee232]
+- Updated dependencies [037e50b]
+- Updated dependencies [745d1ff]
+- Updated dependencies [c339072]
+- Updated dependencies [31b8225]
+- Updated dependencies [ddaf170]
+- Updated dependencies [289ce82]
+- Updated dependencies [a31e9ce]
+- Updated dependencies [6d89606]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [f609093]
+- Updated dependencies [2d5b711]
+- Updated dependencies [81abf70]
+- Updated dependencies [f18e0de]
+- Updated dependencies [c43b22d]
+- Updated dependencies [3ae1058]
+- Updated dependencies [55ef53d]
+- Updated dependencies
+- Updated dependencies [ed7e95c]
+- Updated dependencies [3efc5a5]
+- Updated dependencies [1f57d63]
+- Updated dependencies [a006454]
+- Updated dependencies [244d8f9]
+- Updated dependencies [18b47f7]
+- Updated dependencies [88fc6ec]
+  - @flow-state-dev/app@0.2.0
+  - @flow-state-dev/engine@0.9.0
+  - @flow-state-dev/client@0.8.0
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/workspace@0.8.0
+  - @flow-state-dev/harness-manager@0.9.0
+  - @flow-state-dev/github@0.1.0
+  - @flow-state-dev/tools@0.6.0
+  - @flow-state-dev/projects@0.2.0
+  - @flow-state-dev/orchestration@0.10.0
+  - @flow-state-dev/workforce@0.7.0
+  - @flow-state-dev/work-items@0.1.0
+  - @flow-state-dev/claude-code@0.7.0
+  - @flow-state-dev/codex@0.6.0
+  - @flow-state-dev/cursor@0.6.0
+  - @flow-state-dev/store-sqlite@0.7.0
+  - @flow-state-dev/memory@0.5.0
+  - @flow-state-dev/node@0.5.1
+
 ## 0.1.0
 
 ### Minor Changes

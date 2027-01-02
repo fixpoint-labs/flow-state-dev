@@ -1,5 +1,124 @@
 # @flow-state-dev/orchestration
 
+## 0.10.0
+
+### Minor Changes
+
+- 216d15e: A task whose run stopped partway can be stopped or tried again (FIX-3340). A board's `retry` (and the `retryTask` action) now takes an open task no run works on, beside a failed or cancelled one; a queued, held or working task is still refused. `TaskActions` takes `stuck`, which draws **Try again**. In Workstation, a task's popup keeps **Stop** in view until the task ends, and a stuck one says so and offers **Try again**.
+
+  Docs: `apps/docs/docs/reference/ui-components.md` (`TaskActions`: `stuck`), and the reference for `retryTask`, which now also takes a stuck task.
+
+- 7c58d74: A comment, review or issue from someone the user hasn't listed as trusted can have the team read the project, file tasks, tell a teammate, ask the user and report progress, and nothing else (FIX-2686). Every other tool is off on the turn it wakes, web lookups and a plugin's tools included, by webhook or poll. The limit follows the work: a task it files, a teammate it tells, the turn that hears the task end, and a restart. The user's own reply is an ordinary turn, with every tool.
+
+  - **Coding tasks.** A task filed from such a turn for a worker whose tools nothing limits, such as a coding agent, waits for the user's yes, on an approval that shows the whole task. Such a turn can't message a coding agent.
+  - **Trusted reviewers.** On GitHub, a comment isn't limited when everyone who wrote or last edited it is on the trusted reviewers list. It arrives without the pull request's title, which someone else may have written. Hiring, firing and changing the list still wait for the user. A check result, or anything GitHub can't confirm, is limited.
+  - **Memory.** Nothing is remembered from a limited turn, then or on the user's next one.
+  - **Your own worker flows.** The limit comes with the shared worker tools (`workerTurnTools`). A flow whose model step doesn't use them runs no turn on such a message: it lands as a line in the conversation.
+
+  A provider passed to `defineSubscriptionServiceFlow` says whom the user trusts with the new `trusts(event, entry, ctx)`. Without it, everything it delivers is limited. `SubscriptionEvent` gains `words`, which names who wrote a text. The internal events provider trusts its own.
+
+  A generator's `disabledTools` also takes `{ except: [names] }`, which turns off every tool but those, and a mixin's preset can carry `disabledTools`.
+
+  A task filed on a turn a webhook started now runs. Before, it never did.
+
+  The `wakes` table of the SQLite and Postgres stores gains an `origin` column. A database made before this is refused at start, naming the column: start with a new one.
+
+  Docs: the _Outside text_ page (what a turn woken by outside text can do), the generator page (`disabledTools`' `except`), `packages/workforce/README.md` (`trusts`, the short list of tools), `packages/memory/README.md` (turns it leaves out).
+
+### Patch Changes
+
+- 5d98eea: A coding task's output now carries the run's whole final message (FIX-3511). It was cut to 8,000 characters, keeping the head and the report and dropping the middle, for every coding harness. `MAX_ANSWER_CHARS` is removed from `@flow-state-dev/harness-manager`.
+
+  `getTask` now reads an output of any length. An output past its 20,000-character cut comes back with `outputCut: true` and `outputLength`, its whole length, and the new `outputFrom` input reads on from a character, so a worker pages a long result to its end.
+
+  The coding board view still cuts an opened task's answer at 20,000 characters, and now keeps the run's report at the end of the cut answer, so a long answer's card still shows its report.
+
+  Docs: the task tools reference (`getTask`'s `outputFrom` and `outputLength`), the harness manager reference (the output's `answer`)
+
+- eec6b94: A question a worker asked can now end without an answer, and a finished task no longer makes a worker repeat itself (FIX-3459).
+
+  - A question asked with `askUser` outside a task has a Skip button. The worker is told it was skipped, and goes on without the answer. In your own blocks, `ctx.suspendForUser({ kind: "input", optional: true, ... })` does the same and returns `{ cancelled: false, skipped: true }` when the user skips.
+  - Tell a worker that its question is no longer needed and it withdraws it, with a new tool, `cancelQuestion`. The tool is offered only on a turn your own message started, while a question in that conversation waits, and reaches no other conversation's questions.
+  - When a task's ending starts a worker's turn, the result now says that you sent nothing new, so the worker reports the result instead of answering your earlier message again.
+
+- 6314ccd: A task's status note now lasts only while a run is on it, and the coding board says when work a task filed is running (FIX-3422).
+
+  - **`statusNote` is cleared when a task stops running.** A row that ends, is parked, is requeued for a retry, or has its lapsed lease reclaimed keeps no `statusNote`, so a reader (`listTasks`, `getTask`, a board view) never shows a stopped run's last line as current. The note is unchanged while the row is `running`.
+  - **The coding board view's rows gain `filedWork`.** A row parked on work it filed (a `children` hold) carries `{ leaseUntil, statusNote }` for the run holding the latest lease among that work, at any depth, or `null` when none does (the work is only queued or held). Other rows carry `null`. It is optional, so a client reading an older server guards with `== null`. Tell whether it still runs by the board's rule, `leaseLapsed`, at your own `now`.
+
+  - **Workstation: Running and Idle say what is actually working.** A task is under _Running_ while its own run, or a run on work it filed at any depth, holds a live lease; filed work that is only queued or held doesn't count. Every other open task is _Idle_, and an idle card shows only what it waits on ("Waiting on PR #6606", "Queued", "Waiting on work it filed"), with no clock, no activity note and no _Long-running_. A task stored under the older statuses reads as what they meant: `completed` is done, `errored` failed, and `in_progress` with nothing running is idle. The conversation's task card and the status line follow the same rule.
+
+  Docs: the coding board view's row reference gains `filedWork`; the task status note is described as a running row's.
+
+- be4bbe3: A task stored under a status word from before the rename (`in_progress`, `pending`, `blocked`, …) can now be cleared from its board without editing the store (FIX-3491). A cancel sent through the board's public `updateTask_<board>` action (a person's or an app's) discards such a row: it is removed, and the holds and wait slot kept on it go with it, so nothing claims it, retries it or wakes for it. The action answers `{ ok: true, discarded: true }`, and lists as `stranded` any open tasks that depend on the row or were filed under it: those are left as they are, to cancel or re-point. Only the caller who filed the row reaches it; anyone else gets `task_not_found`. Its old status is never read as a current one: status, claim, settings and hold writes still decline it `unknown-status`, as does a model's own `updateTask` cancel. A row under a current status is cancelled as before. `TaskCollectionRef` gains an optional `discard(id)` for the same thing; it declines `disallowed` on a row whose status the board knows.
+- 14d24a2: A failed call says what the server said (FIX-3400).
+
+  `ClientHttpError.message` is now the server's own words: the answer's `message`, else its `error`. It says "Request failed (409)" only when the answer has neither. Screens that show a failed read used to show the bare code, such as `not_readable`, even when the server also sent a sentence. `status` and `body` are unchanged, so code that branches on them keeps working; code that matches on the old message text should read `status` instead. A refused stream's `body` is now parsed JSON, like every other call's.
+
+- 18e1868: Filing a task that depends on a task stored under a status from before the rename (`in_progress`, `pending`, …) no longer throws on a durable board whose store checks writes against the task schema. The filing read that dependency by writing it back unchanged, and the store refused the old status. The old row is read as stored and left as stored: it is not migrated, and its status is never read as a current one (FIX-3502).
+- 195771b: Workstation removes the worktrees of finished coding tasks by itself (FIX-3505). Each time a coding task ends, it takes back that user's worktrees whose tasks and follow-ups all ended at least a day ago, whose branch merged or has no commit of its own, and which hold nothing uncommitted. Files git ignores go with it only when they are output something makes again (`node_modules`, `dist`, `.next` and the like); a worktree holding any other ignored file, a design mockup say, is kept. Unmerged work and anything it can't tell is kept. The branch and the coding agent's conversation stay, so a retry, a follow-up or a message makes the worktree again in the same place and goes on, and a removed run's changes still open.
+
+  Another app turns it on with the `harnesses` kit's `removeWorktrees: { afterMs }`; without it, every worktree is kept, as before. `removeMergedWorktrees` takes `finished` (whether whoever a worktree was made for is done with it), `takeUnchanged` and `removal`, and a host's `remove` takes `confirm`, asked under its locks just before anything is removed, and `keepHarnessState`. `readRunCommits` takes `head`, a ref to read instead of the checkout's.
+
+  Docs: `packages/harness-manager/README.md` (`removeWorktrees`), `packages/workspace/README.md` (`removeMergedWorktrees`, `remove`), `packages/workstation/README.md` (finished worktrees).
+
+- 4714f6a: FIX-3564, FIX-3565: A task request and a coding run's pull request say what really happened.
+
+  - `createTask` refuses a field it doesn't take (`unknown_field`), names it, and files nothing. Settings the worker takes, such as a coding task's `pullRequest`, go inside `input`. Before, a misplaced setting was dropped and the task was filed without it.
+  - A pull request opened for a coding task says a user reviewed and accepted the run only when one did. One opened with nobody asked says so.
+
+  Docs: add `unknown_field` to the `createTask` refusals in the task collections reference.
+
+- Updated dependencies [3786ce5]
+- Updated dependencies [da6920a]
+- Updated dependencies [de92161]
+- Updated dependencies [383b010]
+- Updated dependencies [f6c8a58]
+- Updated dependencies [71c47a9]
+- Updated dependencies [aa6d125]
+- Updated dependencies [eec6b94]
+- Updated dependencies [6f10f68]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [98336be]
+- Updated dependencies [664355e]
+- Updated dependencies [ee0f09a]
+- Updated dependencies [42dfbfa]
+- Updated dependencies [da7293a]
+- Updated dependencies [d68c099]
+- Updated dependencies [aa20a8e]
+- Updated dependencies [9a1b278]
+- Updated dependencies [3ac22ee]
+- Updated dependencies [41c8dc7]
+- Updated dependencies [853c6bc]
+- Updated dependencies [141389c]
+- Updated dependencies [9624bf3]
+- Updated dependencies [14d24a2]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [56bd242]
+- Updated dependencies [6d7af91]
+- Updated dependencies [c57fced]
+- Updated dependencies [af9dcfb]
+- Updated dependencies [54f0930]
+- Updated dependencies [cf8632d]
+- Updated dependencies [97d5158]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [7c58d74]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [c339072]
+- Updated dependencies [31b8225]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [f18e0de]
+- Updated dependencies [ed7e95c]
+- Updated dependencies [3efc5a5]
+- Updated dependencies [1f57d63]
+- Updated dependencies [a006454]
+- Updated dependencies [244d8f9]
+  - @flow-state-dev/client@0.8.0
+  - @flow-state-dev/core@0.9.0
+
 ## 0.9.0
 
 ### Minor Changes

@@ -1,5 +1,215 @@
 # @flow-state-dev/harness-manager
 
+## 0.9.0
+
+### Minor Changes
+
+- fa896c5: A coding task that changes no code can work in a temp folder (FIX-3506): file it with `workIn: "temp-folder"`. It gets an empty folder of its own in place of a worktree, so nothing is checked out, no setup command or check runs, and uncommitted changes don't stop it. It is told where the project is and reads it there. Claude Code and Codex are held to writing in the folder; Cursor can't be, so it is only told. The task's output names the folder in `path`. The folders are kept under `.temp` in the runs folder, and once there are more than 50 the oldest that nobody used for 30 days go, so a `taskSettled` hook copies what has to last. A run source can answer the same with `{ kind: "folder" }`.
+- 2189e5d: A coding task can work on a pull request that is already open: `input: { pullRequest: 6933 }` (FIX-3444). Its run's branch starts at that pull request's latest commit, and its accepted work is pushed there, never forced and never to a second pull request. A pull request that is merged, closed or from a fork refuses the task. Hosts implement `WorkspaceHost.pullRequestStart` and read `LandTarget.pullRequest`; a manager takes `pullRequestOf`. A coding task filed before this version and not yet started is refused as `task_outdated`: file it again. Docs: `packages/harness-manager/README.md`, `packages/workspace/README.md`.
+- a83d72e: A coding task says where it works and where its work goes when it is filed (FIX-2297, FIX-3109, FIX-3110). With the `harnesses` kit's `destination` set, a task's `workIn` is `"worktree"` or `"current-branch"`, and its `landOn` is `"pull-request"` or `"local-branch"`; `destination` holds the defaults. A pull request is opened when the run finishes, with nobody asked. In the current branch a run works in the repository's own checkout: one at a time, never over uncommitted changes, and stopped if the branch is switched under it. `localRepoWorkspaceHost({ live: { userId } })` allows it, for that user alone. In an app that sets `destination`, a task filed before this release and not yet started is refused as `task_outdated`: file it again. Without it, neither field is offered.
+
+  The host's commit of a contained run's changes leaves the coding tools' own folders (`.claude/`, `.codex/`, `.cursor/`) out.
+
+  Workstation sets both defaults under Settings → Coding: _Where a coding task works_ (`codingWorkIn`) and _When a task finishes_ (`codingLandOn`), which is hidden while tasks work in the current branch. They are a worktree and a new pull request until you change them, so a finished task opens its pull request without the review card's button.
+
+  Docs: `packages/harness-manager/README.md` (`destination`, `workIn`, `landOn`), `packages/workspace/README.md` (`live`, `commitTurn`'s `own`), `packages/workstation/README.md` (the two settings).
+
+- 0521a20: A coding task a teammate files for a wider place than the app's own waits for the user's yes before it starts (FIX-3462). Wider is the user's current branch, a pull request in an app that keeps work off GitHub, or an open pull request the app's own GitHub account didn't open, or that it can't tell. A No cancels the task. The default place and a local branch start as before, and so does any task the user files. This applies where the `harnesses` kit's `destination` is set, as Workstation sets it.
+
+  A worker flow can hold its own tasks the same way: `taskInputSchema`'s `confirm` returns what the user is asked before a task that a worker's turn files starts, or `undefined`. Each task a routine files is held the same way when a worker saved the routine, and starts as before when the user or the app did. A worker's edit that would need a yes the task wasn't filed with is refused as `needs_a_yes`.
+
+  `WorkspaceHost.openedPullRequest(repo, number)` says whether the account the host pushes as opened a pull request, and `readPullRequest` answers its `author`.
+
+  Docs: `packages/workforce/README.md` (`confirm`), `packages/harness-manager/README.md` (what waits for a yes under `destination`), `packages/workspace/README.md` (`openedPullRequest`, `author`), `packages/workstation/README.md` (a teammate's wider task waits).
+
+- 0f62cc3: Choose the model each coding agent runs (FIX-3520). Settings → Coding → Models has a default for Claude Code, Codex and Cursor, and one each for simple and for complex tasks, picked from the models that agent lists on your machine; the settings file holds them as `workstation.codingModels`. A teammate files a task as `complexity: "simple"` or `"complex"` when it clearly is one. A model the task names still wins, a choice left out runs the default, a chosen model its agent no longer lists gives way to your default and then to the agent's own, and a follow-up keeps its session's model. In an app of your own, set `harnesses({ models: { codex: { default, simple, complex } } })`, and read what each harness offers with `useView(harnessModelsViewRef())`. What a coding task takes changed, so one filed before the update that hasn't started is refused by name: file it again.
+- 195771b: Workstation removes the worktrees of finished coding tasks by itself (FIX-3505). Each time a coding task ends, it takes back that user's worktrees whose tasks and follow-ups all ended at least a day ago, whose branch merged or has no commit of its own, and which hold nothing uncommitted. Files git ignores go with it only when they are output something makes again (`node_modules`, `dist`, `.next` and the like); a worktree holding any other ignored file, a design mockup say, is kept. Unmerged work and anything it can't tell is kept. The branch and the coding agent's conversation stay, so a retry, a follow-up or a message makes the worktree again in the same place and goes on, and a removed run's changes still open.
+
+  Another app turns it on with the `harnesses` kit's `removeWorktrees: { afterMs }`; without it, every worktree is kept, as before. `removeMergedWorktrees` takes `finished` (whether whoever a worktree was made for is done with it), `takeUnchanged` and `removal`, and a host's `remove` takes `confirm`, asked under its locks just before anything is removed, and `keepHarnessState`. `readRunCommits` takes `head`, a ref to read instead of the checkout's.
+
+  Docs: `packages/harness-manager/README.md` (`removeWorktrees`), `packages/workspace/README.md` (`removeMergedWorktrees`, `remove`), `packages/workstation/README.md` (finished worktrees).
+
+- 6fceca2: A task's popup in Workstation is one sheet with one button (FIX-3461). It shows what was asked, where the work is, then what the last finished run came back with: its words, checks, screenshots and files, the same for a task on a pull request as for one on a branch. The one button says what a press does: _Send_, _Answer_, _Accept_, _View PR #n_, _Push to PR #n_, _Try again_ or _Let it start_, and _Ask for changes_ once you type. _Accept_ ends a task on a branch and leaves the branch as it is: **Merge locally** and **Open a PR** are gone from the popup.
+
+  harness-manager keeps each coding task's latest finished result in a `task-results/**` collection, and the coding board view answers it as `result` on the task `taskId` names. The words and checks stay. The screenshots are deleted when the task ends. With the `harnesses` kit that includes a task you stop; one a teammate cancels itself loses them when its board's next coding run finishes.
+
+  Plugins can add a section under a task's result with the new `resultSections` slot. It is handed the task's `sessionId` and `taskId`, and one that throws takes nothing else on the sheet with it.
+
+  Text that replaces other text of the same length in a card is now drawn. Before, a card could keep showing the old words until it was reopened.
+
+  Docs: the Workstation plugins page (its slot table, and a short _Result sections_ part), and the Workstation page's words on finishing a task; `packages/harness-manager/README.md` (`result` on the coding board view's named task).
+
+- 7c58d74: A comment, review or issue from someone the user hasn't listed as trusted can have the team read the project, file tasks, tell a teammate, ask the user and report progress, and nothing else (FIX-2686). Every other tool is off on the turn it wakes, web lookups and a plugin's tools included, by webhook or poll. The limit follows the work: a task it files, a teammate it tells, the turn that hears the task end, and a restart. The user's own reply is an ordinary turn, with every tool.
+
+  - **Coding tasks.** A task filed from such a turn for a worker whose tools nothing limits, such as a coding agent, waits for the user's yes, on an approval that shows the whole task. Such a turn can't message a coding agent.
+  - **Trusted reviewers.** On GitHub, a comment isn't limited when everyone who wrote or last edited it is on the trusted reviewers list. It arrives without the pull request's title, which someone else may have written. Hiring, firing and changing the list still wait for the user. A check result, or anything GitHub can't confirm, is limited.
+  - **Memory.** Nothing is remembered from a limited turn, then or on the user's next one.
+  - **Your own worker flows.** The limit comes with the shared worker tools (`workerTurnTools`). A flow whose model step doesn't use them runs no turn on such a message: it lands as a line in the conversation.
+
+  A provider passed to `defineSubscriptionServiceFlow` says whom the user trusts with the new `trusts(event, entry, ctx)`. Without it, everything it delivers is limited. `SubscriptionEvent` gains `words`, which names who wrote a text. The internal events provider trusts its own.
+
+  A generator's `disabledTools` also takes `{ except: [names] }`, which turns off every tool but those, and a mixin's preset can carry `disabledTools`.
+
+  A task filed on a turn a webhook started now runs. Before, it never did.
+
+  The `wakes` table of the SQLite and Postgres stores gains an `origin` column. A database made before this is refused at start, naming the column: start with a new one.
+
+  Docs: the _Outside text_ page (what a turn woken by outside text can do), the generator page (`disabledTools`' `except`), `packages/workforce/README.md` (`trusts`, the short list of tools), `packages/memory/README.md` (turns it leaves out).
+
+### Patch Changes
+
+- da6920a: A coding run's pull request now stacks on the open pull request its work builds on, and says what it did (FIX-3541).
+
+  - **Stacked pull requests.** A run's branch may hold an open pull request's head commit that its base lacks, or a tip of that pull request's branch the run fetched before it moved on. Then the pull request opens into that pull request's branch, into whatever base that one asks for, and the nearest one wins when several are stacked. Its description adds "Stacked on #N: merge it after #N." When GitHub can't be asked which pull requests are open, it opens into the base, and its description says so.
+  - **Landing again.** A later landing pushes to the run's own stacked pull request (`LandTarget.ownPullRequests`) in preference to one into the base, even after the pull request below has closed. Just before opening one, a pull request already open from the run's branch, into any base, is used instead of opening a second.
+  - **Titles.** An accepted run's pull request is titled by the `Title:` line the run opens its last message with, else its one commit's subject, else the task's title, else the goal's first line. A title that has to be shortened is cut at a word and ends with `…`.
+  - **The task's issue.** The issue a task names (its checked `issue`) is kept at the end of the title, as `(ENG-142)`, when the title doesn't already name it, so a cut never drops it. The description refers to it as `Refs ENG-142` (`Refs #12` for a bare number), which links it without closing it. An issue the goal only mentions is never named.
+  - **The repository's format.** When the run's checkout has a pull request template (`pull_request_template.md` in `.github/`, the root or `docs/`), the run's report goes under the template's headings: what changed under a summary heading, the task under a why heading, its checks under a testing heading, and the issue under an issues heading. A section nothing answers keeps the template's text, and a checklist stays unticked. With no template, the report goes under plain headings. With no report, the description is the task as asked, as before. A template is never read through a link.
+  - **What a run is told.** A worktree run is told its commits are pushed for it: to the task's pull request while it is open, otherwise into a new one. Its report must say that, never that nothing is pushed. The note that wakes it with news on its pull request no longer tells it to push.
+  - **`pullRequestNumberOfKey(key)`** (`@flow-state-dev/core/harness`) reads the number back from a `pullRequestKey`, or `null` when the key ends in no positive whole number.
+  - **Workstation:** `WORKSTATION_GITHUB_REVIEWERS` stops the start, naming `GITHUB_REVIEWERS`. Nothing reads that name, so a reviewer listed only there was never heard on a coding run's pull request.
+
+- 5d98eea: A coding task's output now carries the run's whole final message (FIX-3511). It was cut to 8,000 characters, keeping the head and the report and dropping the middle, for every coding harness. `MAX_ANSWER_CHARS` is removed from `@flow-state-dev/harness-manager`.
+
+  `getTask` now reads an output of any length. An output past its 20,000-character cut comes back with `outputCut: true` and `outputLength`, its whole length, and the new `outputFrom` input reads on from a character, so a worker pages a long result to its end.
+
+  The coding board view still cuts an opened task's answer at 20,000 characters, and now keeps the run's report at the end of the cut answer, so a long answer's card still shows its report.
+
+  Docs: the task tools reference (`getTask`'s `outputFrom` and `outputLength`), the harness manager reference (the output's `answer`)
+
+- 664355e: A coding run that stops because Claude Code refused one of its calls with no one to ask now waits for a go-ahead instead of showing as done (FIX-3531). Claude Code's refusal text tells the model "the user doesn't want to take this action" and to stop, though a permission mode decided. The run's handle lists such calls in `declined`, with what refused each, and a harness manager holds the task on a question that names the call and the decider. Answering resumes the same session. Permission rules are unchanged.
+- 216d15e: A coding run whose first `git worktree add` failed, or was killed right after it, can now finish on a retry (FIX-3428). Before, the retry found the branch with no recorded base, so its finished work was refused every time. A failed `worktree add` now says why, and a run refused for changing `.flow-state/` names the branch, folder and pull request its work is on.
+
+  Docs: none, a bug fix with no new surface.
+
+- 42dfbfa: A coding run stopped for silence now says what it was on, in the task's error and in the next attempt's "Why the last attempt stopped": its last step and the last thing it said, each when it has one, as in `No output from Claude Code for 20 mins; stopped. Its last step: Running gh pr checks 7229. It last said: Polling CI in the background…`. A session turn stopped for silence ends the same way (FIX-3569).
+
+  A coding run whose pull request's failed checks reach its task is told not to wait on CI: end its turn with GitHub's checks reported as pending. A follower says so with the new `PullRequestFollower.wakesOnFailedCheck`, which `githubTrustedReviewers().follow` sets, since its screen passes every failed check. A plain `followPullRequest` doesn't set it: its sender screen drops a check from a bot the service doesn't trust, such as `github-actions`, so its runs are promised nothing. `PromptRunContext.wakesOnFailedCheck` carries it to a mode's own instructions.
+
+  Docs: the harness runs reference, where it gives the silence stop's words; the kits and harness runs references on `onPullRequestRecorded`, for which follower turns the line on.
+
+- 6314ccd: A task's status note now lasts only while a run is on it, and the coding board says when work a task filed is running (FIX-3422).
+
+  - **`statusNote` is cleared when a task stops running.** A row that ends, is parked, is requeued for a retry, or has its lapsed lease reclaimed keeps no `statusNote`, so a reader (`listTasks`, `getTask`, a board view) never shows a stopped run's last line as current. The note is unchanged while the row is `running`.
+  - **The coding board view's rows gain `filedWork`.** A row parked on work it filed (a `children` hold) carries `{ leaseUntil, statusNote }` for the run holding the latest lease among that work, at any depth, or `null` when none does (the work is only queued or held). Other rows carry `null`. It is optional, so a client reading an older server guards with `== null`. Tell whether it still runs by the board's rule, `leaseLapsed`, at your own `now`.
+
+  - **Workstation: Running and Idle say what is actually working.** A task is under _Running_ while its own run, or a run on work it filed at any depth, holds a live lease; filed work that is only queued or held doesn't count. Every other open task is _Idle_, and an idle card shows only what it waits on ("Waiting on PR #6606", "Queued", "Waiting on work it filed"), with no clock, no activity note and no _Long-running_. A task stored under the older statuses reads as what they meant: `completed` is done, `errored` failed, and `in_progress` with nothing running is idle. The conversation's task card and the status line follow the same rule.
+
+  Docs: the coding board view's row reference gains `filedWork`; the task status note is described as a running row's.
+
+- 4cda6f5: A coding task on Codex or Cursor now starts with one line saying nothing checks what the run reads from outside by itself, such as a pull request comment read with `gh` (FIX-3452). A harness that can't warn its model beside such text lists what in `readsUnchecked` on its harness value (`["the web", "MCP tools"]`), and the harness manager adds the line. Docs: the Codex and Cursor pages.
+- af9dcfb: Removing finished worktrees in bulk no longer takes files you made by hand that git ignores (FIX-3505). Workstation's automatic removal and `fsdev worktrees --remove-merged` both keep a worktree that holds one, such as a design mockup in an ignored `ideas/` folder, and the sweep's report names the file. Only known rebuildable output (`node_modules`, `dist`, `build`, `.next`, `.turbo` and similar) goes with a worktree; an ignored file it can't place, or one it can't read, keeps it. This makes the released `--remove-merged` sweep more cautious: a worktree it used to remove with such a file in it is now kept. A deliberate `fsdev worktrees --remove <dir>` still takes the ignored files with the worktree.
+
+  `removeMergedWorktrees` takes `rebuildable`, folders your app writes and makes again that may go too (`--remove-merged` passes a run's own files, `.flow-state/data/harness-manager`, spelled by core's new `HARNESS_MANAGER_DIR`), and checks again under the host's locks just before removing, reporting the file it found as `hand-made-ignored`.
+
+  A host's `remove` now refuses a worktree `git worktree lock` holds, as `locked`, before it stops any process running in it. Before, the processes were stopped and then git refused the removal, on every sweep. `ListedWorktree` has a new `locked` field, and a dry run reports a locked worktree as kept.
+
+- 4714f6a: FIX-3564, FIX-3565: A task request and a coding run's pull request say what really happened.
+
+  - `createTask` refuses a field it doesn't take (`unknown_field`), names it, and files nothing. Settings the worker takes, such as a coding task's `pullRequest`, go inside `input`. Before, a misplaced setting was dropped and the task was filed without it.
+  - A pull request opened for a coding task says a user reviewed and accepted the run only when one did. One opened with nobody asked says so.
+
+  Docs: add `unknown_field` to the `createTask` refusals in the task collections reference.
+
+- b9a53d7: A coding task filed before what a coding task takes last changed keeps running (FIX-3543), including when an event about its pull request wakes it. Before, any change to the task input's declaration, even a reworded field description, refused every task filed earlier with `task_outdated` at its next claim, and each refusal spent the task's retries.
+
+  Today's rules decide whether a stored coding task still fits, whatever declaration it was filed under. Before its first run, a claim refuses a field a coding task doesn't take, an issue that isn't a tracker issue, or a place to work the app won't take. At every claim it refuses a mode the app no longer has or a mode whose required input is missing. A model its agent no longer lists runs on the agent's default, as before. A task that already started is never ended by a rule that changed after it started.
+
+  A task filed under an earlier declaration that names a wider place than the app's default (the user's current branch, or a pull request) starts only if it carries the user's yes to what the app asks today. Otherwise it is refused as `approval_needed`: file it again to be asked.
+
+  These refusals, and `task_outdated` for a task the coding flow never checked, now end the task on that attempt instead of spending its retries, and say how to carry the work on: file a follow-up with `createTask({ followUpOf })`, or file the task again. The same goes for any worker flow that declares its task input: a stored input that no longer parses ends its task on the first attempt, and the refusal says to file a follow-up. A refusal from the flow's own filler at claim is still an ordinary failure that a retry may clear.
+
+  `isCheckedCodingTask(task)` is now true for a task the coding flow's filing check wrote under an earlier declaration too, so a reader of stored coding tasks reads that task's `mode`, `issue` and `pullRequest` as filed. It says the fields were checked when filed, not that the task still fits today's rules: the claim decides that.
+
+  Docs: apps/docs/docs/reference/kits.md (the `task_outdated` and `isCheckedCodingTask` paragraphs under the harness kit's task input).
+
+- 289ce82: A pull request that merged or closed while its close never reached its run session no longer reads open for good (FIX-3442). The `harnesses` flow has a `refreshPullRequests` action: it reads every pull request the caller's run sessions still record as open again from GitHub, and writes each one's state back to its own session's record. `refreshPullRequests(client)` from `@flow-state-dev/harness-manager/browser` sends it in a run of its own, and resolves `null` while another of the caller's passes is running.
+
+  Workstation sends it once as the page starts, and the _Pull requests_ tab has a _Refresh_ button that sends it again. The lists update by themselves as the records change.
+
+- Updated dependencies [3786ce5]
+- Updated dependencies [da6920a]
+- Updated dependencies [fa896c5]
+- Updated dependencies [2189e5d]
+- Updated dependencies [a83d72e]
+- Updated dependencies [bd1d6dc]
+- Updated dependencies [de92161]
+- Updated dependencies [383b010]
+- Updated dependencies [f6c8a58]
+- Updated dependencies [71c47a9]
+- Updated dependencies [5d98eea]
+- Updated dependencies [70d36d9]
+- Updated dependencies [aa6d125]
+- Updated dependencies [4a09c9a]
+- Updated dependencies [7bc003b]
+- Updated dependencies [eec6b94]
+- Updated dependencies [6f10f68]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [98336be]
+- Updated dependencies [664355e]
+- Updated dependencies [216d15e]
+- Updated dependencies [ee0f09a]
+- Updated dependencies [42dfbfa]
+- Updated dependencies [da7293a]
+- Updated dependencies [d68c099]
+- Updated dependencies [6314ccd]
+- Updated dependencies [216d15e]
+- Updated dependencies [8be937e]
+- Updated dependencies [be4bbe3]
+- Updated dependencies [0521a20]
+- Updated dependencies [aa20a8e]
+- Updated dependencies [9a1b278]
+- Updated dependencies [3ac22ee]
+- Updated dependencies [41c8dc7]
+- Updated dependencies [853c6bc]
+- Updated dependencies [141389c]
+- Updated dependencies [9624bf3]
+- Updated dependencies [14d24a2]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [6aa1e8f]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [56bd242]
+- Updated dependencies [6d7af91]
+- Updated dependencies [c57fced]
+- Updated dependencies [7481281]
+- Updated dependencies [18e1868]
+- Updated dependencies [195771b]
+- Updated dependencies [af9dcfb]
+- Updated dependencies [54f0930]
+- Updated dependencies [8fecf1a]
+- Updated dependencies [cf8632d]
+- Updated dependencies [ede486d]
+- Updated dependencies [d8a14f3]
+- Updated dependencies [51fadb2]
+- Updated dependencies [97d5158]
+- Updated dependencies [4714f6a]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [b9a53d7]
+- Updated dependencies [6f6579d]
+- Updated dependencies [7c58d74]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [c339072]
+- Updated dependencies [31b8225]
+- Updated dependencies [a31e9ce]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [f609093]
+- Updated dependencies [f18e0de]
+- Updated dependencies [3ae1058]
+- Updated dependencies [ed7e95c]
+- Updated dependencies [3efc5a5]
+- Updated dependencies [1f57d63]
+- Updated dependencies [a006454]
+- Updated dependencies [244d8f9]
+- Updated dependencies [18b47f7]
+  - @flow-state-dev/client@0.8.0
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/workspace@0.8.0
+  - @flow-state-dev/projects@0.2.0
+  - @flow-state-dev/orchestration@0.10.0
+  - @flow-state-dev/workforce@0.7.0
+
 ## 0.8.0
 
 ### Minor Changes

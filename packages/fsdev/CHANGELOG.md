@@ -1,5 +1,116 @@
 # @flow-state-dev/fsdev
 
+## 0.6.1
+
+### Patch Changes
+
+- af9dcfb: Removing finished worktrees in bulk no longer takes files you made by hand that git ignores (FIX-3505). Workstation's automatic removal and `fsdev worktrees --remove-merged` both keep a worktree that holds one, such as a design mockup in an ignored `ideas/` folder, and the sweep's report names the file. Only known rebuildable output (`node_modules`, `dist`, `build`, `.next`, `.turbo` and similar) goes with a worktree; an ignored file it can't place, or one it can't read, keeps it. This makes the released `--remove-merged` sweep more cautious: a worktree it used to remove with such a file in it is now kept. A deliberate `fsdev worktrees --remove <dir>` still takes the ignored files with the worktree.
+
+  `removeMergedWorktrees` takes `rebuildable`, folders your app writes and makes again that may go too (`--remove-merged` passes a run's own files, `.flow-state/data/harness-manager`, spelled by core's new `HARNESS_MANAGER_DIR`), and checks again under the host's locks just before removing, reporting the file it found as `hand-made-ignored`.
+
+  A host's `remove` now refuses a worktree `git worktree lock` holds, as `locked`, before it stops any process running in it. Before, the processes were stopped and then git refused the removal, on every sweep. `ListedWorktree` has a new `locked` field, and a dry run reports a locked worktree as kept.
+
+- Updated dependencies [7c8dbc3]
+- Updated dependencies [a6bf6fe]
+- Updated dependencies [3786ce5]
+- Updated dependencies [da6920a]
+- Updated dependencies [fa896c5]
+- Updated dependencies [2189e5d]
+- Updated dependencies [a83d72e]
+- Updated dependencies [bd1d6dc]
+- Updated dependencies [de92161]
+- Updated dependencies [1d2772e]
+- Updated dependencies [383b010]
+- Updated dependencies [7c4df4c]
+- Updated dependencies [f6c8a58]
+- Updated dependencies [71c47a9]
+- Updated dependencies [b382be6]
+- Updated dependencies [70d36d9]
+- Updated dependencies [864e0c3]
+- Updated dependencies [f3f22c5]
+- Updated dependencies [aa6d125]
+- Updated dependencies [4a09c9a]
+- Updated dependencies [eec6b94]
+- Updated dependencies [6f10f68]
+- Updated dependencies [d526240]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [98336be]
+- Updated dependencies [664355e]
+- Updated dependencies [216d15e]
+- Updated dependencies [ee0f09a]
+- Updated dependencies [42dfbfa]
+- Updated dependencies [da7293a]
+- Updated dependencies [d68c099]
+- Updated dependencies [0521a20]
+- Updated dependencies [aa20a8e]
+- Updated dependencies [9a1b278]
+- Updated dependencies [3ac22ee]
+- Updated dependencies [41c8dc7]
+- Updated dependencies [853c6bc]
+- Updated dependencies [141389c]
+- Updated dependencies [9624bf3]
+- Updated dependencies [f18e0de]
+- Updated dependencies [14d24a2]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [6aa1e8f]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [d0bb753]
+- Updated dependencies [56bd242]
+- Updated dependencies [6d7af91]
+- Updated dependencies [d174e8d]
+- Updated dependencies [d724a93]
+- Updated dependencies [3b92c7a]
+- Updated dependencies [1119589]
+- Updated dependencies [c57fced]
+- Updated dependencies [195771b]
+- Updated dependencies [af9dcfb]
+- Updated dependencies [54f0930]
+- Updated dependencies [cf8632d]
+- Updated dependencies [acafb82]
+- Updated dependencies [51fadb2]
+- Updated dependencies [97d5158]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [c2f69fb]
+- Updated dependencies [7c58d74]
+- Updated dependencies [4cda6f5]
+- Updated dependencies
+- Updated dependencies [bdf5ff0]
+- Updated dependencies [2694471]
+- Updated dependencies [58ee232]
+- Updated dependencies [037e50b]
+- Updated dependencies [745d1ff]
+- Updated dependencies [c339072]
+- Updated dependencies [31b8225]
+- Updated dependencies [ddaf170]
+- Updated dependencies [a31e9ce]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [2d5b711]
+- Updated dependencies [81abf70]
+- Updated dependencies [f18e0de]
+- Updated dependencies [c43b22d]
+- Updated dependencies [55ef53d]
+- Updated dependencies
+- Updated dependencies [ed7e95c]
+- Updated dependencies [3efc5a5]
+- Updated dependencies [1f57d63]
+- Updated dependencies [a006454]
+- Updated dependencies [244d8f9]
+- Updated dependencies [88fc6ec]
+  - @flow-state-dev/app@0.2.0
+  - @flow-state-dev/engine@0.9.0
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/workspace@0.8.0
+  - @flow-state-dev/claude-code@0.7.0
+  - @flow-state-dev/devtool@0.6.0
+  - @flow-state-dev/cursor@0.6.0
+  - @flow-state-dev/store-sqlite@0.7.0
+  - @flow-state-dev/node@0.5.1
+  - @flow-state-dev/testing@0.4.3
+
 ## 0.6.0
 
 ### Minor Changes

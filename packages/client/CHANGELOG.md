@@ -1,5 +1,78 @@
 # @flow-state-dev/client
 
+## 0.8.0
+
+### Minor Changes
+
+- acb70ec: A resource's content can be a file (FIX-367). Save one with `ref.writeFile({ bytes, mediaType, filename })` and read it back with `ref.readFile()`; a page gets it as a `Blob` with `client.resources.getCollectionResourceFile(sessionId, ref, topic)` or `getResourceFile(sessionId, ref)`. Whoever can read the resource can read its file, and the file goes when the resource, its entry or its session is deleted. An agent's content tools say that a resource is a file, and refuse to write text over one.
+
+  `ResourceContentResponse.content` is typed `string | null`: it is `null` for a file, whose type, name and size are in `file`. An attachment that is not a PNG, JPEG, WebP or GIF now downloads instead of opening in the browser. On a host that loses its disk, a block that keeps a file on that disk is refused with `attachments_unavailable`, as an upload already was. Pass `resourceContentOf(stores)` from `@flow-state-dev/engine/host` to `clearShadowedReferences` in place of `stores.content`, so a reference stored as a file is deleted with its bytes. A run that outlives its session's delete can no longer change that session's resource content: the write is refused with `session_not_found`.
+
+  Docs: `concepts/resources.md`, `build/send-files-with-a-message.md`, `reference/resources.md`, `reference/client.md`, `reference/http-api.md`.
+
+- 6d7af91: The debug reads can list every user and org resource stored for the caller, across all flows, with no session (FIX-3447).
+
+  - `client.debug.listStored()` answers each resource and collection with the flows that declare it, how many records it holds and their size, and the records no running flow declares any more, by key and size. `client.debug.listStoredRecords(flow, ref, { limit, cursor, topic })` pages one's records by name and size, `client.debug.fetchStoredRecord(flow, ref, storageKey)` reads one record, and `client.debug.fetchStoredContent(flow, ref, storageKey)` reads its text.
+  - They answer only where the debug endpoints are on (`debugEndpointsEnabled`). `secret` fields and other users' rows are left out.
+  - The listings read no record's value on SQLite and Postgres: `ContentStore` and `ResourceStateStore` gain an optional `sizes(scopeType, scopeId, keyPrefix)`, the stored keys with their sizes. A store without it is measured by reading the values.
+
+### Patch Changes
+
+- 3786ce5: Workstation's chat opens a busy worker's conversation on its newest lines (FIX-3517). Records that draw nothing, such as a task board's, no longer fill the page, so _Load earlier_ adds lines each time. The item types a session read takes (`itemTypes`, `item_types`) can name one `dataType` as `data:<dataType>`, and react's `conversationItemTypes(renderers)` gives the types a conversation can draw, for `useSessionFeed`. Docs: `packages/react/README.md`.
+- 14d24a2: A failed call says what the server said (FIX-3400).
+
+  `ClientHttpError.message` is now the server's own words: the answer's `message`, else its `error`. It says "Request failed (409)" only when the answer has neither. Screens that show a failed read used to show the bare code, such as `not_readable`, even when the server also sent a sentence. `status` and `body` are unchanged, so code that branches on them keeps working; code that matches on the old message text should read `status` instead. A refused stream's `body` is now parsed JSON, like every other call's.
+
+- c57fced: A speech request that passes its 15-second limit is now stopped (FIX-3463). The signal given to a voice provider's `speak()` aborts at the limit, where the engine only stopped waiting and the request ran on. The debug listing of a session's collection finds a name in any case, as the listing of stored records does.
+- 2e1b3ec: `defineResource`, `defineResourceCollection` and `defineProjectedResourceCollection` take `userVisible: true`, which says that users may be offered the resource in a list or a search (FIX-3580). Without it a resource is internal, such as memory or an index. It changes no permission. The debug list of stored resources reports it as `userVisible`. Docs: the resources reference.
+- Updated dependencies [3786ce5]
+- Updated dependencies [da6920a]
+- Updated dependencies [de92161]
+- Updated dependencies [383b010]
+- Updated dependencies [f6c8a58]
+- Updated dependencies [71c47a9]
+- Updated dependencies [aa6d125]
+- Updated dependencies [eec6b94]
+- Updated dependencies [6f10f68]
+- Updated dependencies [af4fbf4]
+- Updated dependencies [acb70ec]
+- Updated dependencies [98336be]
+- Updated dependencies [664355e]
+- Updated dependencies [ee0f09a]
+- Updated dependencies [42dfbfa]
+- Updated dependencies [da7293a]
+- Updated dependencies [d68c099]
+- Updated dependencies [aa20a8e]
+- Updated dependencies [9a1b278]
+- Updated dependencies [3ac22ee]
+- Updated dependencies [41c8dc7]
+- Updated dependencies [853c6bc]
+- Updated dependencies [141389c]
+- Updated dependencies [9624bf3]
+- Updated dependencies [36f1eb1]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [56bd242]
+- Updated dependencies [6d7af91]
+- Updated dependencies [af9dcfb]
+- Updated dependencies [54f0930]
+- Updated dependencies [cf8632d]
+- Updated dependencies [97d5158]
+- Updated dependencies [354c6ec]
+- Updated dependencies [e2af370]
+- Updated dependencies [7c58d74]
+- Updated dependencies [4cda6f5]
+- Updated dependencies [c339072]
+- Updated dependencies [31b8225]
+- Updated dependencies [2e1b3ec]
+- Updated dependencies [f18e0de]
+- Updated dependencies [ed7e95c]
+- Updated dependencies [3efc5a5]
+- Updated dependencies [1f57d63]
+- Updated dependencies [a006454]
+- Updated dependencies [244d8f9]
+  - @flow-state-dev/contracts@0.7.0
+  - @flow-state-dev/core@0.9.0
+
 ## 0.7.1
 
 ### Patch Changes

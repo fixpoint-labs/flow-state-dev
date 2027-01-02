@@ -1,6 +1,6 @@
 {
   "name": "@flow-state-dev/github",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "GitHub for an app built on workforce: its events delivered to the conversations that follow them, by webhook or poll, and the reviewers who may steer a coding run.",
   "keywords": [
     "ai",
