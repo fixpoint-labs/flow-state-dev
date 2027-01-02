@@ -49,7 +49,7 @@ describe("music-studio screens", () => {
     const plan = { style: "happy ukulele", avoid: "", vocals: "a small choir", tempo: 120, beats: 4, key: "A minor", sections: [section] };
     const { resolver, calls } = scriptedModel([callTool("writeSongPlan", { title: "Good Day", edition: 1, plan }), say("A tiny choir sells bread.")]);
     await open(await openPlugin(SLUG, { model: resolver }));
-    fireEvent.change(await screen.findByLabelText("What should the song be?"), { target: { value: "A jingle for a bakery" } });
+    fireEvent.change(await screen.findByLabelText("What do you want to hear?"), { target: { value: "A jingle for a bakery" } });
     fireEvent.click(await button("Plan it with Producer"));
     expect(await screen.findByDisplayValue("happy ukulele", {}, { timeout: 8_000 })).toBeTruthy();
     expect(await screen.findByText("A tiny choir sells bread.", {}, { timeout: 5_000 })).toBeTruthy();
@@ -73,6 +73,30 @@ describe("music-studio screens", () => {
     fireEvent.click(await button("Undo last change"));
     expect(await screen.findByText("The whole song, 0:16")).toBeTruthy();
   }, 30_000);
+
+  it("starts a song from an idea, with its kind, and never cuts off what is typed", async () => {
+    const { resolver, calls } = scriptedModel([say("On it.")]);
+    await open(await openPlugin(SLUG, { model: resolver }));
+    fireEvent.click(await button("Music to work to"));
+    expect(screen.getByRole("button", { name: "Instrumental" }).getAttribute("aria-pressed")).toBe("true");
+    const box = screen.getByLabelText("What do you want to hear?") as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(box);
+    const idea = box.value;
+    fireEvent.change(box, { target: { value: "la ".repeat(4_000) } });
+    // All of it stays to be shortened, and it says by how much.
+    expect(box.value).toHaveLength(12_000);
+    expect(screen.getByText(/characters too long/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Plan it with Producer" })).toHaveProperty("disabled", true);
+    fireEvent.change(box, { target: { value: idea } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByText("On it.", {}, { timeout: 8_000 })).toBeTruthy();
+    expect(calls[0]!.prompt).toContain("piano and soft drums");
+    expect(calls[0]!.prompt).toContain("Make it an instrumental: nobody sings.");
+    fireEvent.click(await button("‹ All songs"));
+    expect(await button(/^Calm music for working/)).toBeTruthy();
+    // Nothing to play yet.
+    expect(screen.queryByRole("button", { name: /^Play / })).toBeNull();
+  }, 20_000);
 
   it("offers only what can be made, and says why not", async () => {
     await open(await openPlugin(SLUG));
