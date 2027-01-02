@@ -58,6 +58,12 @@ export function matches(resource: Resource, search: string): boolean {
   return [resource.key, resource.ref, ...resource.declaredBy].some((text) => text.toLowerCase().includes(wanted));
 }
 
+/** Which resources the list shows. */
+export type Kind = "all" | "internal" | "visible";
+
+/** Whether `resource` is of `kind`. Without `userVisible` it is neither: an older Workstation doesn't say. */
+export const isOfKind = (resource: Resource, kind: Kind): boolean => kind === "all" || resource.userVisible === (kind === "visible");
+
 /** By name, and a flow's own copy after the shared one. */
 export const byName = (a: Resource, b: Resource): number => nameOf(a.key).localeCompare(nameOf(b.key)) || Number(a.isolated) - Number(b.isolated) || a.flow.localeCompare(b.flow);
 

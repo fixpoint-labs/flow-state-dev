@@ -93,7 +93,8 @@ describe("resource-explorer screens", () => {
     // A record with text and no fields opens on its text.
     fireEvent.click(main.getByRole("button", { name: /^two/ }));
     expect(await main.findByText("<b>the text</b>")).toBeTruthy();
-    expect(asked.filter((one) => !one.startsWith("GET "))).toEqual([]);
+    // A view is a read too, sent as a POST: the page around a plugin asks a few.
+    expect(asked.filter((one) => !one.startsWith("GET ") && !one.includes("/views/"))).toEqual([]);
   });
 
   it("says which fields are secret, and lists what is left behind by name only", async () => {
@@ -111,6 +112,33 @@ describe("resource-explorer screens", () => {
     fireEvent.change(list.getByLabelText("Search resources"), { target: { value: "SKI" } });
     expect(await list.findByRole("button", { name: /^skills/ })).toBeTruthy();
     expect(list.queryByRole("button", { name: /^runs/ })).toBeNull();
+  });
+
+  it("marks what is internal, filters by it, and says nothing where the server doesn't", async () => {
+    const before = STORED.resources;
+    STORED.resources = [resource("runs/**", "user", 2, { userVisible: false }), resource("notes/*", "user", 3, { userVisible: true }), resource("skills/*", "user", 0, { userVisible: true })];
+    try {
+      const { main, list } = await show(answers);
+      expect((await main.findByRole("button", { name: "runs" })).closest("td")!.textContent).toContain("internal");
+      expect(main.getByRole("button", { name: "notes" }).closest("td")!.textContent).not.toContain("internal");
+      fireEvent.change(list.getByLabelText("Which resources"), { target: { value: "visible" } });
+      expect(list.queryByRole("button", { name: /^runs/ })).toBeNull();
+      // The empty one stays hidden, and is still counted.
+      expect(list.getByRole("button", { name: "Show 1 empty" })).toBeTruthy();
+      // Nothing says whether a record left behind was internal.
+      expect(list.queryByRole("button", { name: /^No longer used/ })).toBeNull();
+      fireEvent.change(list.getByLabelText("Which resources"), { target: { value: "internal" } });
+      expect(list.queryByRole("button", { name: /^notes/ })).toBeNull();
+      fireEvent.click(list.getByRole("button", { name: /^runs/ }));
+      expect(await main.findByText(/· internal/)).toBeTruthy();
+    } finally {
+      STORED.resources = before;
+    }
+    cleanup();
+    const old = await show(answers);
+    await old.list.findByRole("button", { name: /^runs/ });
+    expect(old.list.queryByLabelText("Which resources")).toBeNull();
+    expect(old.main.queryByText(/internal/)).toBeNull();
   });
 
   it("says so when a record is gone", async () => {

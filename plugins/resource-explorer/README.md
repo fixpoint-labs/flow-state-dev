@@ -19,6 +19,7 @@ See what Workstation keeps under the hood: every record your teammates and plugi
 ## What you see
 
 - **Yours** and **Your organization** list each resource by name. Empty ones stay hidden until you press **Show empty** or search.
+- **internal** marks a resource its author hasn't marked as visible to users, so no app offers it to them. Most are. The menu under the search shows only those, or only the visible ones.
 - **Left behind** names records nothing running uses, such as a removed plugin's. You see their names and sizes only, because nothing says any more which parts are secret.
 - A list holds names and sizes only. A record is read when you open it, so a large store opens as fast as a small one.
 - Numbers update every 15 seconds while the window is in view, less often when Workstation is slow to answer.

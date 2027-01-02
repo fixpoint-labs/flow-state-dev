@@ -50,6 +50,9 @@ function Back({ onBack }: { onBack: () => void }) {
 
 const whose = (scope: "user" | "org") => (scope === "user" ? "Yours" : "Your organization’s");
 
+/** Quiet, because most are. The DevTool says it in the same words. */
+const Internal = ({ resource }: { resource: Resource }) => (resource.userVisible === false ? <span title="userVisible isn’t set, so an app doesn’t offer this to users to mention"> · internal</span> : null);
+
 function Overview({ stored, busy, onRefresh, onOpen }: { stored: Stored; busy: boolean; onRefresh: () => void; onOpen: (item?: string) => void }) {
   const { value: storage } = useStorage();
   const held = stored.resources.filter((one) => one.recordCount > 0);
@@ -104,7 +107,10 @@ function Overview({ stored, busy, onRefresh, onOpen }: { stored: Stored; busy: b
                   >
                     {nameOf(one.key)}
                   </button>
-                  {one.isolated ? <small> {one.flow}’s own copy</small> : null}
+                  <small>
+                    {one.isolated ? ` · ${one.flow}’s own copy` : null}
+                    <Internal resource={one} />
+                  </small>
                 </td>
                 <td className="rx-only-wide">{one.scope === "user" ? "Yours" : "Organization"}</td>
                 <td className="rx-num">{one.recordCount.toLocaleString("en-US")}</td>
@@ -183,6 +189,7 @@ function OneResource({ resource, recordKey, onOpen }: { resource: Resource; reco
             {whose(resource.scope)}
             {resource.projected ? null : ` · ${countText(resource.recordCount, "record")} · ${sizeText(resource.bytes)}`}
             {resource.isCollection ? <> · kept as <code>{resource.key}</code></> : null}
+            <Internal resource={resource} />
           </p>
           <p className="rx-quiet">
             {resource.isolated ? `Only ${resource.flow} uses this copy.` : `Used by ${resource.declaredBy.slice(0, 6).join(", ")}${others > 6 ? ` and ${others - 6} more` : ""}.`}
