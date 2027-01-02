@@ -429,7 +429,7 @@ describe("ux-studio screens", () => {
     };
     await show({ app: { ...app, fetcher } });
     fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
-    const box = async () => (await screen.findByRole("textbox", { name: "Message to UX Studio" }, { timeout: 10_000 })) as HTMLTextAreaElement;
+    const box = async () => (await screen.findByLabelText("Message to UX Studio", {}, { timeout: 10_000 })) as HTMLTextAreaElement;
     const send = async (words: string) => {
       fireEvent.change(await box(), { target: { value: words } });
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -509,7 +509,7 @@ describe("ux-studio screens", () => {
     await show({ app });
     fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
     const send = async (words: string) => {
-      fireEvent.change(await screen.findByRole("textbox", { name: "Message to UX Studio" }, { timeout: 10_000 }), { target: { value: words } });
+      fireEvent.change(await screen.findByLabelText("Message to UX Studio", {}, { timeout: 10_000 }), { target: { value: words } });
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       expect(await screen.findByText(/waiting for a teammate's answer/, {}, { timeout: 15_000 })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
