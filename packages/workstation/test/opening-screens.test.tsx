@@ -11,6 +11,7 @@ import { App } from "../src/components/App";
 import { PopupView } from "../src/components/Popups";
 import { workerMessagesViewRef } from "@flow-state-dev/workforce/browser";
 import { lookOf } from "../src/lib/looks";
+import { setUiFills } from "./ui-fills";
 import { scriptedServer } from "./scripted-server";
 import { codingTask, hold, stubServer, TestProvider, POPUP_READ } from "./stub-server";
 
@@ -92,6 +93,24 @@ describe("the app's first load", () => {
     team.open();
     await waitFor(() => expect(document.querySelector('[data-worker="Lead"]')).not.toBeNull(), POPUP_READ);
     expect(screen.queryByRole("status", { name: "Loading the team" })).toBeNull();
+  });
+});
+
+describe("a plugin's page named by the address", () => {
+  afterEach(() => setUiFills());
+
+  it("opens while the team is still being read, and stays as it is once the team is in", async () => {
+    setUiFills([{ slot: "pages", key: "notes", title: "Notes", component: ({ item }: { item?: string }) => <input aria-label={`Note ${item}`} /> }]);
+    const { team, draw } = page("/?page=notes&item=first");
+    team.shut();
+    draw();
+    const note = (await screen.findByRole("textbox", { name: "Note first" }, POPUP_READ)) as HTMLInputElement;
+    expect(screen.queryByRole("status", { name: "Loading the conversation" })).toBeNull();
+    fireEvent.change(note, { target: { value: "typed early" } });
+    team.open();
+    await waitFor(() => expect(document.querySelector('[data-worker="Lead"]')).not.toBeNull(), POPUP_READ);
+    // The same field, not one drawn afresh: what was typed is still there.
+    expect((screen.getByRole("textbox", { name: "Note first" }) as HTMLInputElement).value).toBe("typed early");
   });
 });
 

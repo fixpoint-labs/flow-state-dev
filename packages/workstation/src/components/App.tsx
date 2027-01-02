@@ -135,7 +135,9 @@ export function App() {
   openNow.current = open;
   const selected = open.worker;
   // A screen open in the conversation's place: Settings, or a plugin's page.
-  const [screen, setScreen] = useState<Screen>();
+  // What the address names opens before the team is read: a page, Settings and Plugins need none of it.
+  const [firstScreen] = useState(() => screenOf(readAddress()));
+  const [screen, setScreen] = useState(firstScreen);
   // Per teammate, the tab last open over its conversation, and what each of its tabs was opened on; without one, its first tab.
   const [places, setPlaces] = useState<Readonly<Record<string, Place>>>({});
   // A task or a message, open in a popup over the conversation.
@@ -229,7 +231,8 @@ export function App() {
         setOpen((had) => (had.worker === undefined ? at.open : had));
         setPlaces((had) => placesAt(had, at.open.worker, named));
         setPopup((had) => had ?? at.popup);
-        setScreen((had) => had ?? screenOf(named));
+        // One opened meanwhile stays; the address's own follows a Back pressed before this.
+        setScreen((had) => (had === firstScreen ? screenOf(named) : had));
         setReady(true);
       }, failed);
     }, { onError: failed });
