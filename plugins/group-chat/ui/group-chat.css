@@ -1,0 +1,460 @@
+/* Group Chat's own styles. Every class starts with "gc-"; colours are Workstation's variables. */
+.gc-page {
+  height: 100%;
+  min-height: 0;
+  padding: 20px 24px;
+}
+.gc-page:has(.gc-chat, .gc-start) {
+  gap: 0;
+  padding: 0;
+}
+.gc-quiet {
+  color: var(--ink3);
+  font-size: 13px;
+}
+
+/* Faces */
+.gc-faces {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+}
+
+/* The chat fills the page: bar, what was said, message box. */
+.gc-chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.gc-bar {
+  flex: none;
+  border-bottom: 1px solid var(--line);
+}
+.gc-bar-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 48px;
+  padding: 6px 24px;
+}
+.gc-bar h2 {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.gc-bar h2 button {
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.gc-bar h2 button:hover {
+  background: var(--wash2);
+}
+.gc-bar-row > .wsp-field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.gc-bar-row > .wsp-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.gc-names {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gc-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  max-height: 60vh;
+  padding: var(--s3) 24px var(--s4);
+  border-top: 1px solid var(--line);
+  background: var(--wash);
+  overflow: auto;
+}
+.gc-panel-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.gc-panel-foot > :nth-child(2) {
+  flex: 1;
+}
+
+/* Lines */
+.gc-asked {
+  color: var(--ink3);
+  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  padding-left: 30px;
+}
+p.gc-asked {
+  display: block;
+}
+.gc-asked b {
+  color: var(--ink2);
+  font-weight: 500;
+}
+.gc-asked[data-problem] > p:first-child {
+  color: var(--red);
+}
+.gc-asked[data-problem] b {
+  color: inherit;
+}
+.gc-asked .wsp-btn,
+.gc-act .wsp-btn {
+  min-height: 26px;
+  padding: 0 8px;
+  border-color: var(--line2);
+  color: var(--ink2);
+}
+
+/* The tasks a turn started */
+.gc-tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.gc-tasks li {
+  min-width: 0;
+  max-width: 100%;
+}
+.gc-tasks button {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  max-width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.gc-tasks button:hover {
+  background: var(--wash2);
+}
+.gc-tasks b {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-tasks small {
+  flex: none;
+  color: var(--ink3);
+  font-size: 12px;
+}
+.gc-act {
+  margin: 4px 0 0;
+}
+
+.gc-held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  font-size: 13px;
+}
+.gc-held > span {
+  flex: 1 1 220px;
+}
+.gc-held mark {
+  margin-right: var(--s2);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--hl);
+  color: var(--onhl);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* A new chat */
+.gc-start {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--card);
+}
+.gc-about {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s5);
+  min-height: 0;
+  padding: var(--s5) max(24px, (100% - var(--thread-width, 720px)) / 2) var(--s4);
+  overflow-y: auto;
+}
+.gc-first {
+  flex: none;
+}
+.gc-about > header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.gc-about > header h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.gc-about > header p {
+  max-width: 60ch;
+  color: var(--ink3);
+  text-wrap: pretty;
+}
+.gc-about > section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.gc-about h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.gc-sample > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: var(--s4);
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-xl);
+}
+/* The sample draws the user's line itself. */
+.gc-mine {
+  align-self: flex-end;
+  max-width: min(85%, 60ch);
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: var(--mine);
+  color: var(--on-mine);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.gc-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s4);
+  padding: var(--s6) var(--s4);
+  color: var(--ink3);
+}
+
+/* Who is in it */
+.gc-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.gc-people {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+  gap: var(--s2);
+  max-height: 324px;
+  margin: 0 -4px;
+  padding: 4px;
+  list-style: none;
+  overflow-y: auto;
+}
+.gc-people button {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  height: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--quick), background var(--quick);
+}
+.gc-people button:hover:not(:disabled) {
+  border-color: var(--line3);
+}
+.gc-people button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.gc-people button[aria-pressed="true"] {
+  border-color: var(--blue);
+  background: var(--bluebg);
+}
+.gc-people button > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.gc-people strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.gc-people small {
+  display: -webkit-box;
+  color: var(--ink3);
+  font-size: 12px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.gc-seats {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  list-style: none;
+}
+.gc-seats > li + li {
+  border-top: 1px solid var(--line);
+}
+.gc-seat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  padding: 6px 6px 6px 10px;
+}
+.gc-seat > span:nth-child(2) {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: baseline;
+  gap: var(--s2);
+  min-width: 0;
+}
+.gc-seat strong {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-seat small {
+  overflow: hidden;
+  color: var(--ink3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: 4px 10px 12px;
+}
+.gc-setup label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--ink3);
+  font-size: 12px;
+}
+.gc-setup textarea {
+  resize: vertical;
+}
+
+/* The list beside the page */
+.gc-side {
+  gap: var(--s3);
+}
+.gc-side ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gc-side li button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gc-side li button:hover {
+  background: var(--wash2);
+}
+.gc-side li button[aria-current="page"] {
+  background: var(--selected, var(--wash2));
+}
+.gc-side li strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.gc-side li button[data-new] strong {
+  font-weight: 600;
+}
+.gc-side li small {
+  color: var(--ink3);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-new {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+@media (max-width: 640px) {
+  .gc-page {
+    padding: 16px;
+  }
+  .gc-bar-row,
+  .gc-panel {
+    padding-inline: 16px;
+  }
+  .gc-names {
+    display: none;
+  }
+}
