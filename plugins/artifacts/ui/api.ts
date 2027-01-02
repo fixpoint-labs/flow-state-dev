@@ -21,10 +21,10 @@ export function useOne(id: string) {
   return { artifact: value?.artifact, failed, refresh };
 }
 
-/** The user's templates, newest first. */
+/** The user's templates, newest first. They may be from before the screen opened until `answered`. */
 export function useTemplates() {
-  const { value, failed, refresh } = useLive<{ templates: readonly Template[] }>(FLOW, "templates");
-  return { templates: value?.templates, failed, refresh };
+  const { value, answered, failed, refresh } = useLive<{ templates: readonly Template[] }>(FLOW, "templates");
+  return { templates: value?.templates, answered, failed, refresh };
 }
 
 /** The models that are turned on, and why one of them can't be used. */
@@ -250,9 +250,9 @@ export const forget = (order: Order) => setOrders((now) => now.filter((one) => o
 type Row = { id: string; status: string; error: string | null; asks: readonly { ask: { prompt: string } }[]; run?: { sessionId: string } | null; detail: { answer: string | null } | null };
 /** How `order` stands now, or nothing until it was read. */
 export function useStanding(order: Order | undefined): Standing | undefined {
-  const { value } = useLive<readonly Row[]>("harnesses", "codingBoard", { sessionId: order?.sessionId ?? "", taskId: order?.taskId }, { enabled: order !== undefined });
+  const { value, answered } = useLive<readonly Row[]>("harnesses", "codingBoard", { sessionId: order?.sessionId ?? "", taskId: order?.taskId }, { enabled: order !== undefined });
   return useMemo(() => {
-    if (order === undefined || value === undefined) return undefined;
+    if (order === undefined || value === undefined || !answered) return undefined;
     const row = value.find((one) => one.id === order.taskId);
     if (row === undefined) return { state: "failed", said: "Its task isn’t there any more." };
     const ran = row.run?.sessionId;
@@ -261,7 +261,7 @@ export function useStanding(order: Order | undefined): Standing | undefined {
     if (row.status === "failed") return { state: "failed", said: row.error ?? "It doesn’t say why.", ran };
     const asks = row.asks[0]?.ask.prompt;
     return asks === undefined ? { state: "working", said: "", ran } : { state: "waiting", said: asks, ran };
-  }, [order, value]);
+  }, [order, value, answered]);
 }
 
 type Listing = { id: string; ownerSessionId: string; title: string; status: string; assignee: string | null; labels: readonly string[]; error: string | null; run: { sessionId: string } | null; createdAt: number | null; updatedAt: number | null };
@@ -279,11 +279,11 @@ export interface Work extends Where {
 }
 /** A failed task is listed this long, in milliseconds. */
 const RECENT = 7 * 24 * 60 * 60_000;
-/** Every task Maker has open, and those that failed lately: what waits for the user first, then the newest. */
-export function useWork(): readonly Work[] {
+/** Every task Maker has open, and those that failed lately: what waits for the user first, then the newest. They may be from before the screen opened until `answered`. */
+export function useWork(): { readonly work: readonly Work[]; readonly answered: boolean } {
   // Without the finished ones, which can be many.
-  const { value } = useLive<Inbox>(ROSTER, "inbox");
-  return useMemo(() => {
+  const { value, answered } = useLive<Inbox>(ROSTER, "inbox");
+  const work = useMemo(() => {
     const asked = new Map((value?.items ?? []).flatMap((item) => (item.task === null ? [] : [[item.task.board + item.task.taskId, item.holds[0]?.ask.prompt ?? ""] as const])));
     const work = (value?.tasks ?? [])
       .filter((task) => task.assignee === MAKER)
@@ -295,10 +295,11 @@ export function useWork(): readonly Work[] {
       });
     return work.filter((one) => one.state !== "failed" || Date.now() - one.at < RECENT).sort((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting") || b.at - a.at);
   }, [value]);
+  return { work, answered };
 }
 /** The artifacts Maker is changing now. */
 export function useWorking(): ReadonlySet<string> {
-  const work = useWork();
+  const { work } = useWork();
   return useMemo(() => new Set(work.flatMap((one) => (one.state === "failed" || !one.about ? [] : [one.about]))), [work]);
 }
 

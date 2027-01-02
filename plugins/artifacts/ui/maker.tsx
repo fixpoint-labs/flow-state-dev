@@ -164,7 +164,8 @@ const says = (one: Work) =>
 /** Every task Maker has going, and those that failed lately, whoever gave them. Each opens as every task in Workstation does: what Maker did, its question, and a way to try again. */
 export function Tasks({ openTask }: { openTask: WorkstationLinks["openTask"] }) {
   const [hidden, hide] = useHidden();
-  const work = useWork().filter((one) => !hidden.has(one.taskId));
+  const { work: all, answered } = useWork();
+  const work = all.filter((one) => !hidden.has(one.taskId));
   const id = useId();
   if (work.length === 0) return null;
   return (
@@ -186,7 +187,7 @@ export function Tasks({ openTask }: { openTask: WorkstationLinks["openTask"] }) 
               </time>
             </button>
             {one.state === "failed" ? (
-              <Button look="quiet" aria-label={`Dismiss ${one.title}`} onClick={() => hide(one.taskId)}>
+              <Button look="quiet" aria-label={`Dismiss ${one.title}`} disabled={!answered} onClick={() => hide(one.taskId)}>
                 Dismiss
               </Button>
             ) : null}

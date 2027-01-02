@@ -463,6 +463,29 @@ describe("artifacts screens", () => {
     expect((box as HTMLTextAreaElement).value).toBe("");
   });
 
+  it("never says that a template made since the list was last read was deleted", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string; openPage: () => void }>(SLUG, "main-page.tsx")]);
+    const { id } = await saved(app, { title: "Tea map", content: "# Tea" });
+    const save = async (name: string) => {
+      const sent = await app.client().flow(SLUG).send("saveTemplate", { artifact: id, version: 1, name, use: "Parts", guide: "", model: "" }, { sessionId: `test-${name}` });
+      return ((await sent.result({ pollMs: 50 })).output as { id: string }).id;
+    };
+    const older = await save("Older");
+    const page = (item: string) => over(app, <Page key={item} item={item} openPage={() => undefined} />);
+    const { rerender } = render(page(older));
+    await screen.findByRole("heading", { name: "Older" });
+    const newer = await save("Newer");
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => seen.push(document.body.textContent ?? ""));
+    watch.observe(document.body, { childList: true, subtree: true, characterData: true });
+    rerender(page(newer));
+    await screen.findByRole("heading", { name: "Newer" });
+    watch.disconnect();
+    expect(seen.join(" ")).not.toContain("deleted");
+    rerender(page("t-gone"));
+    expect(await screen.findByText("This template was deleted.")).toBeTruthy();
+  });
+
   it("saves an artifact as a template, and makes a new one from it on the model the user chooses", async () => {
     const heard: string[] = [];
     const words = { name: "Interactive diagram", use: "Showing how parts fit together", guide: "Boxes in lanes." };
