@@ -364,7 +364,7 @@ describe("living-spec screens", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Have Spec Checker check it" }, later));
     expect(await beside.findByText("One proven.", {}, { timeout: 10_000 })).toBeTruthy();
-    const box = beside.getByRole("textbox");
+    const box = beside.getByLabelText("Message to Spec Checker");
     fireEvent.change(box, { target: { value: "Where is that?" } });
     fireEvent.keyDown(box, { key: "Enter" });
     expect(await beside.findByText("In limits.ts.", {}, { timeout: 10_000 })).toBeTruthy();
