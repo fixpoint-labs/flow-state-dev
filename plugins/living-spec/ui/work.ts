@@ -98,7 +98,7 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
       if (["going", "waiting", "merging"].includes(job?.status ?? "")) going.current.add(job!.task);
       else if (job?.status === "done" && going.current.delete(job.task)) ended.current.add(job.task);
     }
-    if (sending || starting || asking.current || ended.current.size === 0) return;
+    if (held.early || sending || starting || asking.current || ended.current.size === 0) return;
     const over = [...ended.current];
     ended.current.clear();
     asking.current = true;

@@ -273,6 +273,40 @@ describe("living-spec screens", () => {
     expect(screen.queryByRole("button", { name: "Start 2 tasks" })).toBeNull();
   }, 20_000);
 
+  it("starts no work from what it showed before it was closed, since a coder may have the line by now", async () => {
+    const { app } = await open();
+    const Page = (await loadScreen(SLUG, "main-page.tsx")) as ComponentType<Record<string, unknown>>;
+    await seed(app);
+    await edit(app, [{ do: "reword", id: "a", text: "Holds 50,000 rows.", from: "Holds 10,000 rows." }]);
+    let hold: Promise<void> | undefined;
+    const fetcher: typeof app.fetcher = async (input, init) => {
+      if (String(input instanceof Request ? input.url : input).includes("/inbox")) await hold;
+      return app.fetcher(input, init);
+    };
+    // One page of the app, which keeps its answers while the plugin's screen is closed.
+    const at = (shown: boolean) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        {shown ? <Page openTeammate={() => {}} openTask={() => {}} openPage={() => {}} /> : null}
+      </FlowProvider>
+    );
+    const start = () => screen.getByRole<HTMLButtonElement>("button", { name: "Start 2 tasks" });
+    const view = render(at(true));
+    await waitFor(() => expect(start().disabled).toBe(false), later);
+    view.rerender(at(false));
+    let release = () => {};
+    hold = new Promise((done) => (release = done));
+    view.rerender(at(true));
+    // At once, and with nothing to press until the tasks were read again. Who can code is read anew, so that button comes second.
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Have Spec Checker check 2 lines" }).disabled).toBe(true);
+    await screen.findByRole("button", { name: "Start 2 tasks" }, later);
+    expect(start().disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Only check" }).disabled).toBe(true);
+    await new Promise((done) => setTimeout(done, 500));
+    expect(start().disabled).toBe(true);
+    release();
+    await waitFor(() => expect(start().disabled).toBe(false), later);
+  }, 20_000);
+
   it("has Spec Checker check the lines when a coder's task ends, since Spec Checker isn't told", async () => {
     const { resolver, calls } = scriptedModel([]);
     const { app, show } = await open({ model: resolver });

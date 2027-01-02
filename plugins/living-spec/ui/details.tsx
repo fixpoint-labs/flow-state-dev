@@ -104,8 +104,8 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, onStar
               Add proof
             </button>
           )}
-          {onStart === undefined ? null : <Button onClick={onStart}>Have a coder change the project</Button>}
-          {onCheck === undefined ? null : <Button onClick={onCheck}>Have Spec Checker check it</Button>}
+          {onStart === undefined ? null : <Button disabled={held.early} onClick={onStart}>Have a coder change the project</Button>}
+          {onCheck === undefined ? null : <Button disabled={held.early} onClick={onCheck}>Have Spec Checker check it</Button>}
           <Button look="quiet" className={sample && onCheck === undefined ? "ls-inline" : undefined} onClick={onRemove}>
             Remove line
           </Button>

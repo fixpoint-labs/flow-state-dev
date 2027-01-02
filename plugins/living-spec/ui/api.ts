@@ -29,12 +29,14 @@ export interface Held {
   /** Stop offering the way back. */
   readonly forget: () => void;
   readonly problem: string | undefined;
+  /** The screen was opened again and still shows what it knew before. The spec and its tasks may have moved on, so no work starts from it yet. */
+  readonly early: boolean;
 }
 
 type Commit = (edits: readonly Edit[], lost: () => void) => void;
 const maker = (seen: Seen) => ({ by: "You", at: Date.now(), seen });
 
-function useHeld(spec: Spec, seen: Seen, tasks: Tasks, commit: Commit, send: Held["send"], problem: string | undefined, setProblem: (said: string | undefined) => void): Held {
+function useHeld(spec: Spec, seen: Seen, tasks: Tasks, commit: Commit, send: Held["send"], problem: string | undefined, setProblem: (said: string | undefined) => void): Omit<Held, "early"> {
   const [undo, setUndo] = useState<Undo>();
   const [undone, setUndone] = useState<Undo>();
   const offered = useRef(undo);
@@ -81,7 +83,7 @@ export function useSampleSpec(sample: { spec: Spec; seen: Seen; tasks: Tasks }):
   const [problem, setProblem] = useState<string>();
   const commit = useCallback<Commit>((edits) => setSpec((now) => apply(now, edits, maker(sample.seen))), [sample]);
   const send = useCallback(async () => "This is the sample. Start your own spec to do that.", []);
-  return useHeld(spec, sample.seen, sample.tasks, commit, send, problem, setProblem);
+  return { ...useHeld(spec, sample.seen, sample.tasks, commit, send, problem, setProblem), early: false };
 }
 
 type Shown = { readonly spec: Spec; readonly seen: Seen };
@@ -98,9 +100,9 @@ const over = (spec: Spec, seen: Seen, waiting: readonly Waiting[]): Spec =>
   }, spec);
 
 const useTasks = () => {
-  const { value, failed, refresh } = useLive<{ tasks: ({ id: string } & NonNullable<Tasks[string]>)[] }>("workforce-roster", "inbox", { done: true });
+  const { value, failed, answered, refresh } = useLive<{ tasks: ({ id: string } & NonNullable<Tasks[string]>)[] }>("workforce-roster", "inbox", { done: true });
   const tasks = useMemo((): Tasks => Object.fromEntries((value?.tasks ?? []).map((task) => [task.id, task])), [value]);
-  return { tasks, known: value !== undefined || failed !== undefined, refresh };
+  return { tasks, known: value !== undefined || failed !== undefined, answered, refresh };
 };
 
 /** The spec and what the files say about it. Workstation tells the page when the spec changes, but not when a file does, so this looks again every `everyMs` while the window is in view. */
@@ -116,8 +118,8 @@ export function useShown(everyMs: number) {
 
 /** The user's stored spec. Edits are sent one after the other, in the order they were made. */
 export function useStoredSpec(): Held & { readonly loaded: boolean; readonly failed: string | undefined; readonly refresh: () => void; /** Read the tasks again until `ids` are among them, for a moment at most. */ readonly tasksSeen: (ids: readonly string[]) => Promise<void> } {
-  const { value, failed, refresh } = useShown(2_000);
-  const { tasks, known, refresh: readTasks } = useTasks();
+  const { value, failed, answered: looked, refresh } = useShown(2_000);
+  const { tasks, known, answered: tasksRead, refresh: readTasks } = useTasks();
   const latest = useRef(tasks);
   latest.current = tasks;
   const tasksSeen = useCallback(
@@ -175,7 +177,7 @@ export function useStoredSpec(): Held & { readonly loaded: boolean; readonly fai
     [store],
   );
   const held = useHeld(spec, seen, tasks, commit, store, problem, setProblem);
-  return { ...held, loaded: base !== undefined && known, failed, refresh, tasksSeen };
+  return { ...held, loaded: base !== undefined && known, early: !looked || !tasksRead, failed, refresh, tasksSeen };
 }
 
 /** `value`, kept in this browser under `key`. */

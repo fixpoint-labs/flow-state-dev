@@ -371,15 +371,15 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
           <div className="ls-acts">
             {changes.length > 0 && able ? (
               <>
-                <Button look="primary" disabled={work.starting || work.busy} onClick={() => work.start(shown)}>
+                <Button look="primary" disabled={held.early || work.starting || work.busy} onClick={() => work.start(shown)}>
                   {work.starting ? "Starting" : shown.length === 1 ? "Start this task" : `Start ${shown.length} tasks`}
                 </Button>
-                <Button className="ls-more-ways" disabled={work.busy || work.starting} onClick={() => work.check(shown.map((offer) => offer.line))}>
+                <Button className="ls-more-ways" disabled={held.early || work.busy || work.starting} onClick={() => work.check(shown.map((offer) => offer.line))}>
                   Only check
                 </Button>
               </>
             ) : (
-              <Button look="primary" disabled={work.busy} onClick={() => work.check(shown.map((offer) => offer.line))}>
+              <Button look="primary" disabled={held.early || work.busy} onClick={() => work.check(shown.map((offer) => offer.line))}>
                 Have Spec Checker check {shown.length === 1 ? "it" : lines(shown.length)}
               </Button>
             )}
