@@ -78,6 +78,25 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     vi.unstubAllEnvs();
   });
 
+  // The gateways list `claude-sonnet-5.6`, and Anthropic answers only `claude-sonnet-5-6`.
+  // A model name copied from a gateway's list must work whether or not the app sets an order.
+  it("asks Anthropic for a version in Anthropic's spelling, with an order or without one", async () => {
+    for (const routeOrder of [["direct", "openrouter", "vercel"], undefined]) {
+      const { calls, options } = accounts();
+      await createModelResolver({ ...options, routeOrder })(dotted(SONNET)).generate({ messages });
+      expect(calls).toEqual(["anthropic claude-sonnet-5-6"]);
+    }
+  });
+
+  it("leaves the other dots in a model id alone, such as Bedrock's", async () => {
+    const id = "us.anthropic.claude-sonnet-4-5-20250929-v1";
+    for (const routeOrder of [["direct"], undefined]) {
+      const { calls, options } = accounts();
+      await createModelResolver({ ...options, routeOrder })(`anthropic/${id}`).generate({ messages });
+      expect(calls).toEqual([`anthropic ${id}`]);
+    }
+  });
+
   it("asks the maker's own key first, and says nothing when it answers", async () => {
     const { calls, options } = accounts();
     const result = await createModelResolver(options)(SONNET).generate({ messages });
@@ -189,6 +208,34 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     const { options } = accounts();
     const result = await createModelResolver({ ...options, routeOrder: ["direct"], providers: { openai: options.providers!.openai }, backupModels: ["openai/gpt-6.1-sol"] })(SONNET).generate({ messages });
     expect(result.resolvedIdentity?.fellBackFrom).toEqual([{ model: SONNET, reason: "no key" }]);
+  });
+
+  // OpenRouter alone has these versions. Another account would get the prompt only to say it has no such model.
+  it("asks only OpenRouter for its own version of a model, also when it is busy or not in the order", async () => {
+    for (const routeOrder of [["direct", "openrouter", "vercel"], ["direct", "vercel"]]) {
+      const { calls, down, options } = accounts();
+      down.set("openrouter", { statusCode: 429 });
+      await expect((async () => createModelResolver({ ...options, routeOrder })("openai/gpt-oss-20b:free").generate({ messages }))()).rejects.toThrow();
+      expect(new Set(calls)).toEqual(new Set(routeOrder.includes("openrouter") ? ["openrouter openai/gpt-oss-20b:free"] : []));
+    }
+  });
+
+  it("asks only OpenRouter for an id that puts several of its versions together, a refused call included", async () => {
+    for (const model of ["openai/gpt-oss-20b:free:nitro", "openai/gpt-oss-20b:nitro:exacto"]) {
+      const { calls, down, options } = accounts();
+      down.set("openrouter", { statusCode: 429 });
+      await expect(createModelResolver({ ...options, routeOrder: ["direct", "openrouter", "vercel"] })(model).generate({ messages })).rejects.toThrow();
+      expect(new Set(calls)).toEqual(new Set([`openrouter ${model}`]));
+    }
+  });
+
+  it("still asks the maker for an id that has a colon of its own, and an app's own provider for any id", async () => {
+    const { calls, options } = accounts();
+    const own = { ...options.providers, house: options.providers!.openai! };
+    const resolver = createModelResolver({ ...options, providers: own });
+    await resolver("openai/ft:gpt-6-luna:acme::abc123").generate({ messages });
+    await resolver("house/small:free").generate({ messages });
+    expect(calls).toEqual(["openai ft:gpt-6-luna:acme::abc123", "openai small:free"]);
   });
 
   it("sends a refused request to nobody else", async () => {

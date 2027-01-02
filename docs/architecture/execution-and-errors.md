@@ -117,7 +117,7 @@ type RetryPolicy = {
 - Non-retryable: validation errors, schema failures, deterministic input failures
 - Retryable: network/timeout/rate limit/transient model failures
 
-**A queued turn.** A BullMQ job whose run ends in a retryable error runs again from its start, up to the queue's `attempts`. Not once the run called a tool: nothing it did is replayed, so the tool would run twice. The job then fails at once, with the same error, still marked `retryable`. That holds for a tool the AI SDK or the provider runs too, read off the items the run emitted. Two things do run again: a tool the provider ran in a generator that shows no items, which leaves nothing to read, and work a step does outside a tool. `ctx.runOnce` guards the second.
+**A queued turn.** A BullMQ job whose run ends in a retryable error runs again from its start, up to the queue's `attempts`. Not once the run called a tool: nothing it did is replayed, so the tool would run twice. The job then fails at once, with the same error, still marked `retryable`. A block's `tool_output` item says so as the tool starts. A `providerTools` entry the AI SDK runs has no item yet at that point, so it calls `onProviderToolStart` instead. Two things do run again: a tool the provider runs, unless its result came back in a generator that shows its items, and work a step does outside a tool. `ctx.runOnce` guards the second. An answer that is cut off runs no tool it called, except the provider's own: the AI SDK starts its tools only once the answer ends.
 
 ### Moving to the next account or model
 
@@ -132,7 +132,7 @@ A list of models (an array, an intent, or the routes and `backupModels` of a res
 
 A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with ordered routing on, which setting any of `routeOrder`, `routeFirst`, `backupModels` or `allow` does. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves. An evaluator's failed call isn't moved; it rests what failed for the next call, and one that ran past its `timeout` rests its model there, not the account.
 
-`routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked.
+`routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked. A version only OpenRouter names (`google/gemma-4-31b-it:free`, `:nitro`) is asked of OpenRouter alone.
 
 `allow` is the only place a model is refused for not being allowed, before a call is made: a direct string, an `openrouter:` string, an evaluator's model and a backup all pass through it. A list or an intent passes over a model that isn't allowed and fails when no other is left; an intent with only refused models doesn't fall back to the default. `MODEL_LIST` in `core/src/models/model-list.ts` is the list the framework ships. An app that sets no `allow` calls any model.
 

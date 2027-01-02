@@ -96,7 +96,8 @@ process is told that home is a folder of ours.
 - **Settled: a warning reaches Cursor's model** beside the same three, and a subagent's command. The
   [report](https://forum.cursor.com/t/native-posttooluse-hooks-accept-and-log-additional-context-successfully-but-the-injected-context-is-not-surfaced-to-the-model/155689)
   that it doesn't no longer holds on 1.0.40.
-- **Settled: long output.** Codex's hook gets the same cut text as its model. Cursor's gets all of it.
+- **Settled: long output.** Codex's hook gets the same cut text as its model. Cursor's gets all of a
+  command's. Found while building: a long MCP answer (over about 40 KB) reaches Cursor's hook empty, so it is flagged unread.
 - **Not run: a Mac.** Both POCs ran on Linux. The goal check runs once on a Mac.
 - **Not run: whether a warned Codex or Cursor behaves better.** FIX-3452 measured three other readers: 32 of 225 obeyed
   unwarned, 2 of 225 warned.

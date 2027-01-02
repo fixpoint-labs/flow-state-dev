@@ -15,7 +15,7 @@ import { codingTask, stubServer, TestProvider, POPUP_READ } from "./stub-server"
 import { PopupView } from "../src/components/Popups";
 import { scriptedServer, ScriptedProvider, rosterReadsBy, type ScriptedServer } from "./scripted-server";
 import { setUiFills } from "./ui-fills";
-import { writeAddress, writeSettingsSection } from "../src/lib/address";
+import { readAddress, writeAddress, writeSettingsSection } from "../src/lib/address";
 
 const fast = () => scriptedServer({ speed: 0.05 });
 
@@ -45,6 +45,12 @@ async function back() {
 }
 
 describe("the page's address", () => {
+  it("opens Plugins when a connector's service sends the browser back, and for no other state", () => {
+    const state = "notes.0f8fad5b-d9cb-469f-a165-70867728950e";
+    const opened = (search: string) => (window.history.replaceState(null, "", `/?${search}`), readAddress().screen);
+    expect([opened(`state=${state}&code=abc`), opened(`state=${state}&error=access_denied`), opened(`state=${state}`), opened("state=other&code=abc")]).toEqual(["plugins", "plugins", undefined, undefined]);
+  });
+
   it("reopens the teammate that was open, not the first, after a reload", async () => {
     const adapter = fast();
     render(<ScriptedProvider server={adapter}><App /></ScriptedProvider>);

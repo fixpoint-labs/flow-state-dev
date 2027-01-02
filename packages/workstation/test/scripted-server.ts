@@ -533,6 +533,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       forkedFrom: null,
       edited: teammate.edited === true,
       userSession: teammate.takesTasks ? "none" : (options.userSessions?.[teammate.id] ?? teammate.userSession ?? "as-needed"),
+      managesRoutines: teammate.takesTasks !== true,
       settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.avatar === undefined ? {} : { avatar: teammate.avatar }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
       shownSettings: options.shownSettings?.[teammate.id] ?? (teammate.takesTasks ? ["harness"] : ["icon", "color", "avatar", "model", "suggestions", "preferredCoder"]),
     }));
@@ -972,5 +973,5 @@ export function rosterReadsBy(server: ScriptedServer, answer: (call: number, rea
 
 /** A roster entry as workforce's roster view answers it, for a screen drawn without the stand-in: a standard teammate on the agent flow unless `fields` say otherwise. */
 export const rosterEntry = (fields: Partial<RosterEntry> & { id: string }): RosterEntry => ({
-  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", settings: {}, shownSettings: [], ...fields,
+  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", managesRoutines: true, settings: {}, shownSettings: [], ...fields,
 });

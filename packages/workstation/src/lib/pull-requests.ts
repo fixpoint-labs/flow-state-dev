@@ -9,6 +9,8 @@
  * close to that record when it hears it, and the board's read hears that
  * write, so nothing here reads on a timer.
  */
+import { pullRequestKey, pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
+import type { PullRequestFacts } from "@flow-state-dev/github/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 
 /** One pull request a teammate's task opened, with the task. */
@@ -62,6 +64,48 @@ export function pullRequestsOf(task: CodingBoardTask): { number: number; url: st
   const numbers = [...new Set(task.pullRequests.filter((number): number is number => number !== null))];
   const recorded = teammatePullRequests([task]).filter((pr) => numbers.includes(pr.number));
   return [...recorded, ...numbers.filter((number) => !recorded.some((pr) => pr.number === number)).map((number) => ({ number, url: null }))];
+}
+
+/**
+ * The pull requests `task` worked on, for its sheet's badges: the ones it still waits on, then the
+ * open ones, then the rest. They come from what its run recorded, so a cancelled task keeps them;
+ * the one its work landed on is listed even where the run recorded none.
+ */
+export function workedOnBy(task: CodingBoardTask): { number: number; url: string | null }[] {
+  const waited = pullRequestsOf(task);
+  const landedUrl = task.landed?.kind === "pull-request" ? safePullRequestUrl(task.landed.url) : null;
+  const landed = task.landed?.kind === "pull-request" && landedUrl !== null ? [{ number: task.landed.number, url: landedUrl }] : [];
+  const found: { number: number; url: string | null }[] = [];
+  for (const { number, url } of [...waited, ...teammatePullRequests([task]), ...landed]) {
+    // One address can be spelled in two cases, and a wait can know the number before the link.
+    const same = found.find((pr) => pr.number === number && (pr.url === null || url === null || (recordKeyOf(pr.url) ?? pr.url) === (recordKeyOf(url) ?? url)));
+    if (same !== undefined) {
+      same.url ??= url;
+      continue;
+    }
+    found.push({ number, url });
+  }
+  return found;
+}
+
+/** The key of the one shared record of the pull request at `url`; `undefined` when it isn't one on github.com. */
+export function recordKeyOf(url: string | null): string | undefined {
+  const ref = url === null || safePullRequestUrl(url) === null ? null : pullRequestRefFromUrl(url);
+  return ref === null ? undefined : pullRequestKey(ref);
+}
+
+/** How a pull request stands, as its badge says it. */
+export type PullRequestStanding = PullRequestFacts["state"] | "conflicts" | "checks-failing" | "changes-requested";
+
+/**
+ * What a pull request's badge says: the one thing that needs you first, so a failing check hides that it's a draft.
+ * Conflicts come before everything: nothing merges past them.
+ */
+export function pullRequestStanding({ state, checks, conflicts, reviews }: Pick<PullRequestFacts, "state" | "checks" | "conflicts" | "reviews">): PullRequestStanding {
+  if (state === "merged" || state === "closed") return state;
+  if (conflicts === true) return "conflicts";
+  if (checks === "red") return "checks-failing";
+  return reviews.said === "changes-requested" ? "changes-requested" : state;
 }
 
 /** A state that ended the pull request. */

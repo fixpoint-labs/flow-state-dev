@@ -27,6 +27,7 @@ import { ownerKeyAdmits } from "../resources/owner-private";
 import { isSameSession, resolveSessionStorageKey, tenantMatches } from "../stores/scope-keys";
 import { isJsonObject } from "../utils/json-helpers";
 import { isJsonMediaType } from "@flow-state-dev/contracts/helpers";
+import { isNamedItemType } from "@flow-state-dev/contracts/items/item-type-filter";
 import { isCollectionConfig } from "../resources/is-collection-config";
 import { resourceStorageKeys } from "../resources/storage-keys";
 import { normalizeResourceState } from "../resources/normalize-resource-state";
@@ -614,7 +615,7 @@ export async function buildResourceSnapshot(options: {
  * reload show the same set.
  *
  * @param items One request record's `items`, as the store returned them.
- * @param itemTypes The snapshot's `item_types` filter, when the caller passed one.
+ * @param itemTypes The snapshot's `item_types` filter, when the caller passed one (`isNamedItemType`).
  * @returns The items a snapshot would show from that request, in log order.
  */
 export function snapshotItemsOf(
@@ -628,7 +629,7 @@ export function snapshotItemsOf(
   let hiddenAllowed: boolean | undefined;
   return collapseToCanonicalLog(items).filter((item) => {
     if (itemTypes === undefined) return resolveItemVisibility(item).client;
-    if (!itemTypes.has(item.type)) return false;
+    if (!isNamedItemType(item, itemTypes)) return false;
     return resolveItemVisibility(item).client || (hiddenAllowed ??= traceRequestAllowed());
   }) as OutputItem[];
 }

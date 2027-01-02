@@ -1,12 +1,13 @@
 /**
  * What a teammate is told of its coders, the workers on its delegate list that run coding tasks,
  * each on its own coding agent: which there are, the one it prefers (`preferredCoder`), the
- * order it chooses in, and where a task works and lands when it doesn't say. Advice, read each turn: the list is what the board enforces. A teammate with
+ * order it chooses in, where a task works and lands when it doesn't say, and whether to say how much a
+ * task takes. Advice, read each turn: the list is what the board enforces. A teammate with
  * no coder on its list is told nothing.
  */
 import { defineMixin } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { CODER_FLOW, type LandOn, type WorkDestination } from "@flow-state-dev/harness-manager/kit";
+import { CODER_FLOW, type LandOn, type ModelsByHarness, type WorkDestination } from "@flow-state-dev/harness-manager/kit";
 import { turnDelegates, workerConfigOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { harnessName } from "../src/lib/harness-name.ts";
 
@@ -16,7 +17,7 @@ export const OLD_CODER = "teammates.coder";
 export const BUILT_IN_CODERS: readonly string[] = ["teammates.claude-code", "teammates.codex", "teammates.cursor"];
 
 /** The line on every teammate's prompt, the team's and the ones the user hires, reading the roster off `installation`. */
-export function codersMixin(installation: () => WorkerInstallation | undefined, destination: WorkDestination) {
+export function codersMixin(installation: () => WorkerInstallation | undefined, destination: WorkDestination, models: ModelsByHarness = {}) {
   const coders = async (_input: unknown, ctx: BlockContext): Promise<Record<string, string>> => {
     const on = installation();
     if (on === undefined) return {};
@@ -26,19 +27,25 @@ export function codersMixin(installation: () => WorkerInstallation | undefined, 
     const gone = listed.some(({ worker, entry }) => worker === OLD_CODER && entry === undefined);
     const lines = [
       ...(gone ? [`${OLD_CODER} is gone from the roster: file nothing for it. Each coding agent is its own coder now: ${BUILT_IN_CODERS.join(", ")}. The user ticks the ones you may use in Edit teammate.`] : []),
-      ...(mine.length === 0 ? [] : [`Your coders, each running coding tasks on its own coding agent:`, ...mine.map((worker) => `- ${worker.name ?? worker.id} (${worker.id}), on ${harnessName(String(worker.settings.harness))}`), orderOf(mine.map((worker) => worker.id), workerConfigOf(ctx).preferredCoder), destinationOf(destination)]),
+      ...(mine.length === 0 ? [] : [`Your coders, each running coding tasks on its own coding agent:`, ...mine.map((worker) => `- ${worker.name ?? worker.id} (${worker.id}), on ${harnessName(String(worker.settings.harness))}`), orderOf(mine.map((worker) => worker.id), workerConfigOf(ctx).preferredCoder), destinationOf(destination), ...(mine.some((worker) => choosesByComplexity(models[String(worker.settings.harness)])) ? [COMPLEXITY] : [])]),
     ];
     return lines.length === 0 ? {} : { coders: lines.join("\n") };
   };
   return defineMixin({ name: "workstation:coders", presets: { context: { context: [coders] }, default: ["context"] } });
 }
 
-/** Where a coding task works and lands when it doesn't say, as the host is given it. */
+const choosesByComplexity = (chosen: ModelsByHarness[string]) => chosen?.simple !== undefined || chosen?.complex !== undefined;
+/** Said only where the user chose a model for simple or for complex tasks: elsewhere it would change nothing. */
+const COMPLEXITY = `The user chose which models simple and complex coding tasks run on. Set input.complexity to "simple" for a small change you can describe in full, in a place or two, and to "complex" for one that takes design, reaches across many files, or is hard to get right. Leave it out when neither clearly fits: the task runs on its coder's default model.`;
+
+/** Where a coding task works and lands, and the model it runs on, when it doesn't say, as the host is given it. */
 export interface CodingPlaceOptions {
   /** Where it works (`workstation.codingWorkIn`). Default `worktree`. */
   codingWorkIn?: WorkDestination["workIn"];
   /** Where a worktree task's commits go (`workstation.codingLandOn`). Default `pull-request`. */
   codingLandOn?: LandOn;
+  /** The models each coding agent runs tasks on (`workstation.codingModels`). Default each agent's own. */
+  codingModels?: ModelsByHarness;
 }
 
 /** The place `options` names, with the defaults for what it leaves out. */

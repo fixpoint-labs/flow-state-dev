@@ -59,14 +59,14 @@ The table tracks `packages/core/src/utility/index.ts` — thirteen factories. Pe
 | generator | `contextReducer`, `memoryExtractor`, `decomposer`, `summarizer`, `analyzer`, `intentClassifier` | One model call, structured output |
 | handler | `combiner`, `upsertResource` | Deterministic work, no model |
 | sequencer | `intentRouter`, `cascadingRouter`, `sessionTitleGenerator` | Compose other blocks |
-| handler over the evaluator's call | `outsideTextCheck` | One yes/no question to an evaluation model, a piece of the text at a time. Its `read` and `warn` run the same check where there is no block to run in, such as a Claude Code callback |
+| handler over the evaluator's call | `outsideTextCheck` | One yes/no question to an evaluation model, a piece of the text at a time. Its `read` and `warn` run the same check where there is no block to run in, such as a Claude Code callback or the hook Codex and Cursor start |
 | router | `keyedRouter` | Dispatch by string key, no model |
 
 `intentRouter` is the load-bearing composition example: it compiles to a sequencer that runs `intentClassifier` and then a `router`. Use the classifier alone when the classification itself is a value the next step needs to inspect or transform.
 
 `cascadingRouter` compiles each level of its tree into an evaluator step, a gate step and a `router` whose selector only reads the gate's verdict, so resume replays the recorded answer instead of asking the model again.
 
-`outsideTextCheck` never holds a text. A host builds it once and passes it as `outsideText` to whatever reads from outside: `operatorGitHub`, `fetch`, `search`, `crawl`, `createBashTool`, `createMcpManager`, `claudeCodeAgent` and `claudeCodeHarness`. A new way for outside text to reach a model takes the same option.
+`outsideTextCheck` never holds a text. A host builds it once and passes it as `outsideText` to whatever reads from outside: `operatorGitHub`, `fetch`, `search`, `crawl`, `createBashTool`, `createMcpManager`, `claudeCodeAgent`, `codexAgent`, `cursorAgent` and their harnesses. A new way for outside text to reach a model takes the same option.
 
 | The check found | The reader gets | The user sees |
 |---|---|---|

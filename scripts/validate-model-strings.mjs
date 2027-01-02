@@ -329,10 +329,10 @@ const RULES = [
     rule: "dotted-anthropic-id",
     heading: (n) => `${n} direct Anthropic model id(s) spelled with a dot`,
     fix:
-      `  A direct "anthropic/…" id reaches Anthropic as written, and Anthropic` +
-      `\n  spells its ids with hyphens: "anthropic/claude-haiku-4-5", not` +
-      `\n  "anthropic/claude-haiku-4.5". The dotted spelling belongs behind a` +
-      `\n  gateway prefix: "vercel:anthropic/claude-haiku-4.5".`,
+      `  Spell a direct Anthropic id the way Anthropic does, with hyphens:` +
+      `\n  "anthropic/claude-haiku-4-5", not "anthropic/claude-haiku-4.5".` +
+      `\n  A pinned "anthropic:…" id is sent as written. The dotted spelling` +
+      `\n  belongs behind a gateway prefix: "vercel:anthropic/claude-haiku-4.5".`,
   },
   {
     rule: "slash-multi-hop",

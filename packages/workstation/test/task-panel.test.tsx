@@ -389,7 +389,7 @@ describe("a task's line in the conversation", () => {
       [byId("r-asks"), "waiting on you", "bg-attention"],
       [byId("f-new"), "failed", "text-destructive"],
       [byId("r-old"), "running", "text-brand"],
-      [byId("i-pr"), "PR open", "border-dashed"],
+      [byId("i-pr"), "Waiting on PR", "border-dashed"],
     ];
     for (const [t, text, pill] of cases) {
       // On a line it is coloured text, the same tone, and only the one that waits on you is filled.

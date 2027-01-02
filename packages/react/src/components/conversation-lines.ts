@@ -9,7 +9,9 @@
  * Every line kind is decided here, once: what the user said, what the agent
  * said (still being written, or cut off when its turn failed or was stopped;
  * a reply that ended saying nothing is no line),
- * one turn's steps (its tool calls and the thinking between them), a failed
+ * one turn's steps (its tool calls and the thinking between them; when two
+ * turns work at once, each keeps one line of them, not a new one at every
+ * alternation), a failed
  * turn (with Retry when the engine runs it again), a stopped turn (after its
  * last line), a suspension (with its answer), and any `data` item. A renderer
  * decides how a kind looks, never whether an item is one. Given the registry
@@ -73,7 +75,7 @@ export type ItemLine =
   | { kind: "user"; id: string; requestId: string; item: MessageItem }
   /** What the agent said: `streaming` while it is still being written, `incomplete` when its turn failed or was stopped first. */
   | { kind: "assistant"; id: string; requestId: string; item: MessageItem; streaming?: true; incomplete?: true }
-  /** One turn's tool calls and the thinking between them, one after another. `ended` once its turn is over: a call still running there never finished. */
+  /** One turn's tool calls and the thinking between them, with nothing but another turn's steps in between. `ended` once its turn is over: a call still running there never finished. */
   | { kind: "steps"; id: string; requestId: string; items: ActivityItem[]; ended?: true }
   /** A turn that failed, from its `error` item. `retryable` when Retry is offered: it is the newest turn that drew a line, and one the engine runs again. */
   | { kind: "failed"; id: string; requestId: string; item: ErrorItem; retryable: boolean }
@@ -105,6 +107,41 @@ const CUT_OFF = new Set(["failed", "aborted"]);
 
 /** Item types that draw nothing: a record for the log or the model, never a line. */
 const NO_LINE = new Set(["state_change", "resource_change", "suspension_resume", "continuation"]);
+
+/** Whether {@link conversationLines} reads each item type at all: every type is named, so a new one can't be left out. `data` goes by `dataType`. */
+const READS: Record<OutputItem["type"], boolean> = {
+  message: true,
+  reasoning: true,
+  tool_output: true,
+  container: true,
+  status: true,
+  source: true,
+  error: true,
+  suspension: true,
+  // Draws nothing itself, but says how its suspension was answered.
+  suspension_resume: true,
+  data: false,
+  state_change: false,
+  resource_change: false,
+  continuation: false
+};
+
+// FIX-3517.
+/**
+ * The item types {@link conversationLines} reads with `renderers`, for a
+ * session feed's `itemTypes`: what it can draw, and no record that draws
+ * nothing. A feed counts its history in items, so one that reads them all
+ * can open a busy conversation on a page with hardly a line in it.
+ *
+ *     const feed = useSessionFeed(sessionId, { itemTypes: conversationItemTypes(renderers) });
+ */
+export function conversationItemTypes(renderers: RendererRegistry): string[] {
+  return [
+    ...Object.entries(READS).flatMap(([type, reads]) => (reads && !((type === "status" || type === "source") && renderers[type] === false) ? [type] : [])),
+    // One turned off is read too: it can still stand for the tool call that wrote it.
+    ...Object.keys(renderers.data ?? {}).map((dataType) => `data:${dataType}`).sort()
+  ];
+}
 
 /**
  * Item types that a container renderer manages internally: plan state
@@ -206,6 +243,18 @@ function drawsData(item: DataItem, renderers: RendererRegistry | undefined): boo
   return renderer !== undefined && renderer !== false;
 }
 
+/**
+ * Where a step of turn `requestId` goes: its turn's steps line, when nothing but
+ * other turns' steps came after it. Turns that work at once take turns writing
+ * steps, and each line of them is still one turn's. -1 starts a new line.
+ */
+function openSteps(lines: readonly ItemLine[], requestId: string): number {
+  for (let i = lines.length - 1; i >= 0 && lines[i]!.kind === "steps"; i--) {
+    if (lines[i]!.requestId === requestId) return i;
+  }
+  return -1;
+}
+
 /** Whether a message says anything: a text part with words, or any part that isn't text. */
 function saysSomething(item: MessageItem): boolean {
   return item.content.some((part) => {
@@ -248,13 +297,16 @@ export function conversationLines(
   const stoppedAt = new Map<string, number>();
   for (const item of shown) {
     if (NO_LINE.has(item.type)) continue;
-    const at = lines.length;
-    const last = lines[at - 1];
     const { requestId } = item;
+    /** The line this item went to. */
+    let at = lines.length;
     if (item.type === "tool_output" || item.type === "reasoning") {
       if (item.type === "tool_output" && wroteLine(item as ToolOutputItem)) continue;
-      if (last?.kind === "steps" && last.requestId === requestId) {
-        lines[at - 1] = { ...last, items: [...last.items, item as ActivityItem] };
+      const open = openSteps(lines, requestId);
+      const steps = lines[open];
+      if (steps?.kind === "steps") {
+        at = open;
+        lines[at] = { ...steps, items: [...steps.items, item as ActivityItem] };
       } else {
         lines.push({ kind: "steps", id: item.id, requestId, items: [item as ActivityItem], ...(ended(requestId) ? { ended: true as const } : {}) });
       }
@@ -282,7 +334,7 @@ export function conversationLines(
     } else {
       lines.push({ kind: "item", id: item.id, requestId, item });
     }
-    if (turnOf.get(requestId)?.status === "aborted") stoppedAt.set(requestId, lines.length);
+    if (turnOf.get(requestId)?.status === "aborted") stoppedAt.set(requestId, at + 1);
   }
 
   // Retry is offered on the newest turn that drew a line only, and only when the engine runs it again.
