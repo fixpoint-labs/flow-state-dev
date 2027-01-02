@@ -2,10 +2,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, ClientHttpError, viewRef } from "@flow-state-dev/client";
 import type { FileContent } from "@flow-state-dev/core/items";
-import { createWorkforceClient, type InboxBoardTask, inboxViewRef, type InboxViewValue, sessionTurnsViewRef, type WorkforceClient } from "@flow-state-dev/workforce/browser";
+import { createWorkforceClient, type InboxBoardTask, inboxViewRef, type InboxViewValue, type WorkforceClient } from "@flow-state-dev/workforce/browser";
 import { errorText, messageTeammate, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
-import type { Image } from "./image";
-import { useClient, useView } from "@flow-state-dev/react";
+import { readImage } from "./image";
+import { useClient } from "@flow-state-dev/react";
 import { apply, type Brainstorm, type Build, buildMessage, type Change, DRAWN_IN, type Filed, type Line, Refused, type Round, type Size } from "./rules";
 
 export const FLOW = "ux-studio";
@@ -225,8 +225,8 @@ export interface Held {
   readonly rename: (title: string) => Promise<boolean>;
   readonly archive: (on: boolean) => Promise<boolean>;
   readonly addPictures: (source: Source) => Promise<boolean>;
-  /** Send the designer a message in the brainstorm's conversation, with its pictures. Throws what went wrong. Answers the reply as it comes. */
-  readonly say: (text: string, files: readonly FileContent[], images: readonly Image[]) => Promise<Response>;
+  /** Send the designer a message in the brainstorm's conversation, with its files. The brainstorm keeps those `given`. Throws what went wrong. Answers the reply as it comes. */
+  readonly say: (text: string, files: readonly FileContent[], given: readonly File[]) => Promise<Response>;
   readonly askForSet: (by: NextSet) => Promise<boolean>;
   readonly stopSet: (round: Round, task: Task | undefined) => Promise<boolean>;
   readonly build: (by: { ideas: readonly string[]; note: string; coder: string }) => Promise<boolean>;
@@ -240,10 +240,9 @@ export function useWorkforce(): WorkforceClient {
   const client = useClient();
   return useMemo(() => createWorkforceClient(client), [client]);
 }
-const turnsView = sessionTurnsViewRef();
-/** The turns of a conversation, oldest first. Read every other second where the server can't push them. */
-export const useTurns = (session: string | null) => useView(turnsView, { sessionId: session ?? "" }, { client: useClient(), pollIntervalMs: 2_000, enabled: session !== null }).value;
 
+/** As many pictures as `give` takes at once. A message can have more. */
+const A_GIVE = 4;
 /** One brainstorm, live, and what can be done to it. */
 export function useBrainstorm(id: string): { readonly held: Held | undefined; readonly gone: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
   const client = useClient();
@@ -256,7 +255,7 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
   const [busy, setBusy] = useState<string>();
   const workforce = useWorkforce();
   /** Pictures from the conversation that the brainstorm has. */
-  const given = useRef(new WeakSet<Image>());
+  const given = useRef(new WeakSet<File>());
   const read = value?.one ?? undefined;
   // The newer of the last read and the last answer: a read that began before a change can land after it.
   // An answer kept from before doesn't say so: the sample comes back under the same id.
@@ -332,11 +331,14 @@ export function useBrainstorm(id: string): { readonly held: Held | undefined; re
         if (one.chat !== null) await client.sessions.updateMetadata(one.chat, { title: shown.current!.title }).catch(() => undefined);
       }),
     archive: (on: boolean) => during("archive", () => edit({ do: "archive", on })),
-    say: async (text: string, files: readonly FileContent[], images: readonly Image[]) => {
+    say: async (text: string, files: readonly FileContent[], from: readonly File[]) => {
       // Before the message: the designer is told of them as its turn begins. A second try sends the message alone.
-      const fresh = images.filter((image) => !given.current.has(image));
-      if (fresh.length > 0) take((await studio("give", { id, source: { from: "images", images: fresh } })).one);
-      for (const image of fresh) given.current.add(image);
+      const fresh = from.filter((file) => !given.current.has(file));
+      for (let at = 0; at < fresh.length; at += A_GIVE) {
+        const some = fresh.slice(at, at + A_GIVE);
+        take((await studio("give", { id, source: { from: "images", images: await Promise.all(some.map((file) => readImage(file))) } })).one);
+        for (const file of some) given.current.add(file);
+      }
       const send = (session: string) => workforce.send(session, text, { stream: true, attachments: files });
       const open = async () => send(await openChat(client, studio, one, take));
       if (one.chat === null) return open();

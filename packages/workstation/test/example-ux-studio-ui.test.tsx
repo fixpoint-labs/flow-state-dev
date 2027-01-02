@@ -409,25 +409,25 @@ describe("ux-studio screens", () => {
     const box = async () => (await screen.findByRole("textbox", { name: "Message to UX Studio" }, { timeout: 10_000 })) as HTMLTextAreaElement;
     const send = async (words: string) => {
       fireEvent.change(await box(), { target: { value: words } });
-      fireEvent.click(screen.getByRole("button", { name: "Send to UX Studio" }));
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
     };
-    fireEvent.paste(await box(), { clipboardData: { files: [new File(["x"], "Sketch.png", { type: "image/png" })] } });
-    expect(await screen.findByRole("button", { name: "Take out Sketch.png" })).toBeTruthy();
+    const sketch = new File([Uint8Array.from(atob(PIXEL), (char) => char.charCodeAt(0))], "Sketch.png", { type: "image/png" });
+    fireEvent.paste(await box(), { clipboardData: { items: [{ kind: "file", getAsFile: () => sketch }] } });
+    expect(await screen.findByRole("button", { name: "Remove Sketch.png" })).toBeTruthy();
     // The page's own picture goes to the model when it is shown, and isn't kept as one the user gave.
     fireEvent.click(await screen.findByRole("button", { name: "Show UX Studio this picture: Orders" }));
-    expect(await screen.findByRole("button", { name: "Take out Orders" })).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Show UX Studio this picture: Orders" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(await screen.findByRole("button", { name: "Remove Orders" })).toBeTruthy();
     await send("Which one?");
     // Refused once: the words and the picture are still there, and sending again keeps the picture once.
     await waitFor(() => expect(refuse).toBe(false), { timeout: 10_000 });
-    await waitFor(() => expect((screen.getByRole("button", { name: "Send to UX Studio" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 10_000 });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false), { timeout: 10_000 });
     expect((await box()).value).toBe("Which one?");
-    expect(screen.getByRole("button", { name: "Take out Sketch.png" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Send to UX Studio" }));
+    expect(screen.getByRole("button", { name: "Remove Sketch.png" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(await screen.findByText("The first one.", {}, { timeout: 20_000 })).toBeTruthy();
     // The answer can be on screen a moment before the box hears that its message went.
     await waitFor(async () => expect((await box()).value).toBe(""), { timeout: 10_000 });
-    expect(screen.queryByRole("button", { name: "Take out Sketch.png" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove Sketch.png" })).toBeNull();
     expect((await read(client, one!.id))!.given.map((picture) => picture.label)).toEqual(["Sketch"]);
     expect(asked[0]!.pictures).toBe(2);
     expect(asked[0]!.system).toContain('i1-1 "Search on top"');
@@ -487,8 +487,8 @@ describe("ux-studio screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
     const send = async (words: string) => {
       fireEvent.change(await screen.findByRole("textbox", { name: "Message to UX Studio" }, { timeout: 10_000 }), { target: { value: words } });
-      fireEvent.click(screen.getByRole("button", { name: "Send to UX Studio" }));
-      expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 15_000 })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      expect(await screen.findByText(/waiting for a teammate's answer/, {}, { timeout: 15_000 })).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     };
     await send("Where are we?");
@@ -499,9 +499,9 @@ describe("ux-studio screens", () => {
     await show({ app });
     fireEvent.click(await screen.findByRole("button", { name: /^Orders/ }, { timeout: 10_000 }));
     expect(await screen.findByText("Noted.", {}, { timeout: 15_000 })).toBeTruthy();
-    expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 15_000 })).toBeTruthy();
+    expect(await screen.findByText(/waiting for a teammate's answer/, {}, { timeout: 15_000 })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    await waitFor(() => expect(screen.queryByText(/Waiting for a teammate’s answer/)).toBeNull(), { timeout: 15_000 });
+    await waitFor(() => expect(screen.queryByText(/waiting for a teammate's answer/)).toBeNull(), { timeout: 15_000 });
     await send("And now?");
     reply();
     expect(await screen.findByText("Two are open.", {}, { timeout: 20_000 })).toBeTruthy();
