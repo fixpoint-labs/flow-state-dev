@@ -67,7 +67,7 @@ describe("artifacts screens", () => {
 
     steps.splice(0, 1, callTool("saveArtifact", { artifact: opened!, newest: 1, kind: "document", title: "", note: "Moved the launch", content: "# Launch plan\n\nWe launch on 21 April." }), say("Moved it by a week."));
     render(over(app, <Page item={opened} />));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "A week later" } });
+    fireEvent.change(await screen.findByRole("combobox", { name: "Message to Maker" }), { target: { value: "A week later" } });
     await press("Send");
     expect(await screen.findByText("Moved it by a week.", {}, { timeout: 10_000 })).toBeTruthy();
     // The version stands where it was made, and what changed is one press from there.
@@ -91,7 +91,7 @@ describe("artifacts screens", () => {
     execFileSync("git", ["-C", project, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "-m", "Start"]);
     const { id } = await saved(app, { title: "Tea plan", content: "# Tea" });
     render(over(app, <Page item={id} />));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "Rewrite it" } });
+    fireEvent.change(await screen.findByRole("combobox", { name: "Message to Maker" }), { target: { value: "Rewrite it" } });
     await press("Send");
     expect(await screen.findByText("Claude Code is on it.", {}, { timeout: 10_000 })).toBeTruthy();
     const beside = screen.getByRole("log", { name: "Conversation with Maker" });
@@ -128,7 +128,7 @@ describe("artifacts screens", () => {
       await press("Full window");
       const full = screen.getByRole<HTMLDialogElement>("dialog", { name: `My ${kind}` });
       expect(full.open).toBe(true);
-      expect(within(full).queryByRole("textbox", { name: "Message to Maker" })).toBeNull();
+      expect(within(full).queryByRole("combobox", { name: "Message to Maker" })).toBeNull();
       expect(document.querySelector("iframe")).toBe(frame);
       if (frame !== null) expect(full.contains(frame)).toBe(true);
       if (kind === "app") fireEvent.keyDown(document.body, { key: "Escape" });
@@ -316,7 +316,7 @@ describe("artifacts screens", () => {
     await saved(app, { artifact: id, content: "# Two" });
     const { unmount } = render(over(app, <Page item={id} />));
     const ask = async (text: string) => {
-      fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: text } });
+      fireEvent.change(await screen.findByRole("combobox", { name: "Message to Maker" }), { target: { value: text } });
       await press("Send");
     };
     await ask("Move it");
@@ -370,7 +370,7 @@ describe("artifacts screens", () => {
     expect(frame.srcdoc).toContain("default-src 'none'");
     expect(frame.srcdoc).not.toMatch(/<script|href|example\.com/);
     await press("Change this screen");
-    expect((screen.getByRole("textbox", { name: "Message to Maker" }) as HTMLTextAreaElement).value).toBe("In the screen “Sign in”: ");
+    expect((screen.getByRole("combobox", { name: "Message to Maker" }) as HTMLTextAreaElement).value).toBe("In the screen “Sign in”: ");
     await press("Compare");
     expect(await screen.findByText("1 changed. The same: Home")).toBeTruthy();
   });
@@ -394,7 +394,7 @@ describe("artifacts screens", () => {
     const { id } = await saved(app, { content: "# One" });
     render(over(app, <Page item={id} />));
     const ask = async (text: string) => {
-      fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: text } });
+      fireEvent.change(await screen.findByRole("combobox", { name: "Message to Maker" }), { target: { value: text } });
       await press("Send");
     };
     await ask("Where are we?");
@@ -429,7 +429,7 @@ describe("artifacts screens", () => {
     const { id } = await saved(app, { content: "# One" });
     render(over(app, <Page item={id} />));
     const ask = async (text: string) => {
-      fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: text } });
+      fireEvent.change(await screen.findByRole("combobox", { name: "Message to Maker" }), { target: { value: text } });
       await press("Send");
     };
     await ask("Where are we?");
@@ -468,7 +468,7 @@ describe("artifacts screens", () => {
       return response;
     };
     render(over({ ...app, fetcher }, <Page item={id} />));
-    fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "Shorter" } });
+    fireEvent.change(await screen.findByRole("combobox", { name: "Message to Maker" }), { target: { value: "Shorter" } });
     await press("Send");
     await press("Stop");
     expect(await screen.findByText("Interrupted by you", {}, { timeout: 10_000 })).toBeTruthy();

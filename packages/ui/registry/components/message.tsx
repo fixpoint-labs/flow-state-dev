@@ -1,6 +1,7 @@
 "use client";
 
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
+import type { FileSource } from "@flow-state-dev/core/attachments";
 import type { FileContent, MessageItem } from "@flow-state-dev/core/items";
 
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { AttachmentPreview, attachmentReadUrl } from "./attachments";
+import { AttachmentPreview, attachmentReadUrl, sourcePreview } from "./attachments";
 import { MessageResponse } from "./message-response";
 
 export { MessageResponse, type MessageResponseProps } from "./message-response";
@@ -386,8 +387,10 @@ function ReadThumbnail({ file, url, readFile }: { file: FileContent; url: string
  * the server's read route, and a chip for anything else. `readBase` is where
  * the server's API is mounted when it isn't this page's origin. `readFile`
  * reads a thumbnail's bytes when a plain `<img>` request can't authenticate.
+ * A file made from one of the app's own items shows that item's title, and
+ * `onOpenSource` opens it.
  */
-export function MessageFiles({ files, readBase, readFile }: { files: FileContent[]; readBase?: string; readFile?: ReadMessageFile }) {
+export function MessageFiles({ files, readBase, readFile, onOpenSource }: { files: FileContent[]; readBase?: string; readFile?: ReadMessageFile; onOpenSource?: (source: FileSource) => void }) {
   if (files.length === 0) return null;
   return (
     <ul aria-label="Attached files" className="flex flex-wrap justify-end gap-2">
@@ -398,7 +401,7 @@ export function MessageFiles({ files, readBase, readFile }: { files: FileContent
             {readFile !== undefined && url !== undefined && file.mediaType.startsWith("image/") ? (
               <ReadThumbnail file={file} url={url} readFile={readFile} />
             ) : (
-              <AttachmentPreview filename={file.filename ?? "file"} mediaType={file.mediaType} src={url} />
+              <AttachmentPreview filename={file.filename ?? "file"} mediaType={file.mediaType} src={url} {...sourcePreview(file.source, onOpenSource)} />
             )}
           </li>
         );

@@ -164,6 +164,7 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
     const known = entries.get(at);
     if (known !== undefined) {
       if (!known.declaredBy.includes(one.flow.id)) known.declaredBy.push(one.flow.id);
+      if (one.config.userVisible !== true) known.userVisible = false;
       continue;
     }
     const cell = cellKey(one.scope, one.cellId);
@@ -181,6 +182,7 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
       recordCount: stored.length,
       bytes: stored.reduce((sum, [, bytes]) => sum + bytes, 0),
       secret: [...(one.config.secret ?? [])],
+      userVisible: one.config.userVisible === true,
       ...describePermissions(one.config)
     });
   }

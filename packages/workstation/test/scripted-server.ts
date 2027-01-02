@@ -880,7 +880,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     const path = new URL(url, "http://x").pathname;
     // The UI slots' fills view: the sidebar's tabs, items and sheets, as `ui-fills.ts` stands them in.
     if (path.endsWith("/app-ui/views/fills")) return json({ output: listedFills((JSON.parse(String(init?.body)) as { input: { slot: string } }).input.slot), topics: [] });
-    const plugin = pluginViewAt(path);
+    const plugin = await pluginViewAt(path, () => (JSON.parse(String(init?.body)) as { input: unknown }).input);
     if (plugin !== undefined) return json({ output: plugin, topics: [] });
     const blob = /\/api\/flows\/blobs\/([^/]+)$/.exec(path);
     if (blob !== null) {

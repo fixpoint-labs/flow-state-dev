@@ -33,7 +33,7 @@ describe("keys", () => {
   it("⌘K finds a teammate by its role and opens it with the cursor in its composer", async () => {
     await openApp();
     press("k", { metaKey: true });
-    const input = await screen.findByRole("combobox");
+    const input = await screen.findByRole("combobox", { name: "Switch to a teammate" });
     fireEvent.change(input, { target: { value: "drafts and tightens" } });
     press("Enter", {}, input);
     await screen.findByLabelText("Message Writer");
@@ -44,7 +44,7 @@ describe("keys", () => {
   it("⌘K's Hire a teammate opens the hire form with the cursor in its name", async () => {
     await openApp();
     press("k", { ctrlKey: true });
-    const input = await screen.findByRole("combobox");
+    const input = await screen.findByRole("combobox", { name: "Switch to a teammate" });
     fireEvent.change(input, { target: { value: "hire" } });
     press("Enter", {}, input);
     await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Teammate name")));
@@ -95,9 +95,9 @@ describe("keys", () => {
     document.addEventListener("keydown", listen);
     try {
       press("k", { metaKey: true });
-      const input = await screen.findByRole("combobox");
+      const input = await screen.findByRole("combobox", { name: "Switch to a teammate" });
       press("Escape", {}, input);
-      await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+      await waitFor(() => expect(screen.queryByRole("combobox", { name: "Switch to a teammate" })).toBeNull());
       expect(under).not.toContain("Escape");
     } finally {
       document.removeEventListener("keydown", listen);
@@ -108,7 +108,7 @@ describe("keys", () => {
     press("?");
     await screen.findByRole("dialog", { name: "Keys" });
     press("k", { metaKey: true });
-    const input = await screen.findByRole("combobox");
+    const input = await screen.findByRole("combobox", { name: "Switch to a teammate" });
     fireEvent.change(input, { target: { value: "hire" } });
     press("Enter", {}, input);
     // The hire form is a dialog of its own: the only one left open.

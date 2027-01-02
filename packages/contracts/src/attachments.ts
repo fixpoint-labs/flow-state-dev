@@ -9,6 +9,8 @@
  * reads `data` as bytes (the engine's resolver turns a reference into bytes).
  */
 
+import type { FileContent } from "./items/content";
+
 /** The scheme a stored file's reference starts with. Module-private: use the helpers. */
 const BLOB_REF_SCHEME = "fsd-blob:";
 
@@ -234,4 +236,38 @@ export function isAttachmentMediaType(mediaType: string): mediaType is Attachmen
 /** `image/PNG; charset=…` → `image/png`. */
 export function normalizeMediaType(mediaType: string): string {
   return (mediaType.split(";")[0] ?? "").trim().toLowerCase();
+}
+
+/**
+ * The thing in an app a file's content was copied from: the page that shows it,
+ * its id there, and its title. Whoever sends the file writes this, so it names
+ * a place in the app and grants nothing. The framework carries it and never
+ * reads it, and no model is sent it.
+ */
+export type FileSource = {
+  page: string;
+  item: string;
+  title: string;
+};
+
+/**
+ * `value` as a file, with the fields a file carries along and nothing else, or
+ * `undefined` when it isn't one. Every step that hands a message's file on
+ * copies it here, so a field is kept by all of them or by none. `ephemeral`
+ * is left behind: a sender's would drop the file from the stored message. So is
+ * a `source` that isn't one.
+ */
+export function fileContentFrom(value: unknown): FileContent | undefined {
+  const file = value as Partial<FileContent> | null | undefined;
+  if (file?.type !== "file" || typeof file.mediaType !== "string" || typeof file.data !== "string") return undefined;
+  const source = file.source as Partial<FileSource> | null | undefined;
+  return {
+    type: "file",
+    mediaType: file.mediaType,
+    data: file.data,
+    ...(typeof file.filename === "string" ? { filename: file.filename } : {}),
+    ...(typeof source?.page === "string" && typeof source.item === "string" && typeof source.title === "string"
+      ? { source: { page: source.page, item: source.item, title: source.title } }
+      : {})
+  };
 }
