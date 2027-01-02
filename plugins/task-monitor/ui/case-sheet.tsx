@@ -5,12 +5,13 @@ import { FindingView } from "./finding";
 import "./task-monitor.css";
 
 export default function CaseSheet({ item, openPage, openTask, openTeammate }: WorkstationSheetProps) {
-  const { value: state, failed, refresh } = useShown();
+  const { value: state, answered, failed, refresh } = useShown();
   const names = useNames();
   const one = state?.cases.find((each) => each.id === item);
   return (
     <Screen accent="coral" className="tkm-root">
-      {state === undefined ? (
+      {/* The list can be from before this was written, so only a fresh one says that it's gone. */}
+      {state === undefined || (one === undefined && (!answered || failed !== undefined)) ? (
         failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>
       ) : one === undefined ? (
         <p className="tkm-quiet">This one was deleted.</p>

@@ -110,6 +110,31 @@ describe("task-monitor screens", () => {
     const ANALYST = "task-monitor.analyst";
     const play: ReturnType<typeof say>[] = [];
     afterEach(() => void play.splice(0));
+
+    it.each([["the card", "case-card.tsx", (id: string) => ({ item: { value: { id } } })], ["the sheet", "case-sheet.tsx", (id: string) => ({ item: id })]])("doesn't call a finding deleted on %s before the list was read again", async (_what, file, props) => {
+      const [app, Part] = await Promise.all([openPlugin(SLUG, { model: scriptedModel(play).resolver }), loadScreen<Record<string, unknown>>(SLUG, file)]);
+      const { id } = await found(app);
+      let hold: Promise<void> | undefined;
+      const fetcher: typeof app.fetcher = async (...args) => {
+        await hold;
+        return app.fetcher(...args);
+      };
+      // One provider throughout, so the second screen starts from what the first one read.
+      const at = (one: string) => (
+        <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+          <Part key={one} {...links()} {...props(one)} />
+        </FlowProvider>
+      );
+      const view = render(at(id));
+      await screen.findByText("It filed research for an opinion.", {}, slow);
+      let release = () => {};
+      hold = new Promise((resolve) => (release = resolve));
+      view.rerender(at("look-newer"));
+      expect(screen.queryByText(/deleted/)).toBeNull();
+      expect(screen.getByRole("status", { name: "Loading" })).toBeTruthy();
+      release();
+      expect(await screen.findByText(/deleted/, {}, slow)).toBeTruthy();
+    }, 30_000);
     const state = async (app: OpenedPlugin) => (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as State;
     /** The same host, with a connector installed that has these tools, and `teammates.writer` for its teammate. */
     const connected = (app: OpenedPlugin, tools: object[], ...statuses: string[]): OpenedPlugin => ({
