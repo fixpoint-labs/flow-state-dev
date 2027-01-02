@@ -82,6 +82,17 @@ describe("artifacts screens", () => {
     expect(await screen.findByText(/14 April/)).toBeTruthy();
   });
 
+  it("has the button to use an artifact in a conversation at its newest version only, which is the one that goes", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    await saved(app, { content: "# Two", artifact: id });
+    render(over(app, <Page item={id} />));
+    expect(await screen.findByRole("button", { name: "Use in a conversation" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: "Version" }), { target: { value: "1" } });
+    expect(await screen.findByRole("heading", { name: "One" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Use in a conversation" })).toBeNull();
+  });
+
   it("shows beside the artifact what a coding agent was given, and that it ended", async () => {
     const steps = [callTool("createTask", { title: "Make Tea plan", goal: "Make a tea plan. [artifacts:o-1]", assignee: "teammates.claude-code", input: { workIn: "temp-folder" } }), say("Claude Code is on it.")];
     const { resolver } = scriptedModel(steps);
@@ -614,6 +625,13 @@ describe("artifacts screens", () => {
     render(over(app, <Card item={{ value: { id, version: 1 } }} />));
     await press("Open");
     expect(await screen.findByRole("heading", { name: "First words" })).toBeTruthy();
+    cleanup();
+    // Over the conversation it was made in, there is nowhere to take it.
+    render(over(app, <Card item={{ value: { id, version: 2 } }} />));
+    await press("Open");
+    expect(await screen.findByRole("heading", { name: "Later words" })).toBeTruthy();
+    await act(() => new Promise((done) => setTimeout(done, 300)));
+    expect(screen.queryByRole("button", { name: "Use in a conversation" })).toBeNull();
     cleanup();
     const went: unknown[] = [];
     render(over(app, <Tab sessionId="s-2" openPage={(...to) => void went.push(to)} />));
