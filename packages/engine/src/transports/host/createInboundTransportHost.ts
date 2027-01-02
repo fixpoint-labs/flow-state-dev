@@ -673,8 +673,8 @@ export function createInboundTransportHost(
     // failure must give it back, or its key is held until the process restarts.
     let held: ConcurrencyAdmission | undefined =
       upFront === undefined || isPendingAdmission(upFront) ? undefined : upFront;
-    // The incarnation of the request this dispatch claimed. Terminal writes
-    // below are fenced to it, since another request may take the id.
+    // The incarnation of the request this dispatch claimed. Fences the settling
+    // writes below when no run started, since another request may take the id.
     let claimedIncarnation: string | undefined;
     /**
      * Take the admission, unless it was taken up front, and continue with it.
