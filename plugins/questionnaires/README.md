@@ -29,10 +29,13 @@ For your own: add your security policy under **Documents**, load a finished ques
 
 A teammate's reply can be an answer too: while a question is open, the clipboard above each reply is **Use as an answer**. It arrives as a draft.
 
+Your team can ask too. Ask Chief of Staff "Do we encrypt backups?" and it gets the answer you approved, in your words, from this plugin's own teammate. When you never answered that question, it gets the closest ones to compare, or hears that there is none. The teammate isn't on your list, and it can't change or approve anything.
+
 ## Good to know
 
 - Looking for answers sends the questions, your library and your documents to the model your team runs on, the one chosen in **Settings**.
 - Documents can be Word, PDF, Markdown or text. Scanned PDFs have no text to read. A questionnaire that is a Word or PDF file has to be pasted, one question a line.
 - An Excel file over 4 MB can be read but not written into. When a filled-in file has formulas, Excel works them out again as it opens.
+- When a teammate asks for an answer, no model looks it up, but the answer goes to the model that teammate runs on.
 - It doesn't fill in web portals or send anything.
 - The library is yours alone. Colleagues' names on answers are only words.
