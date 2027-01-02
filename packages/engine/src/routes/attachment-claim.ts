@@ -8,7 +8,7 @@
  * claimed.
  */
 import { randomUUID } from "node:crypto";
-import { attachmentLimitRefusal } from "@flow-state-dev/core/attachments";
+import { attachmentLimitRefusal, fileContentFrom } from "@flow-state-dev/core/attachments";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { claimAttachments, confirmAttachments, releaseAttachments, sessionBlobOwner } from "../blobs/attachments";
 import type { BlobUploader } from "../blobs/types";
@@ -24,7 +24,7 @@ import { jsonResponse, loadTenantSession, unknownSessionResponse } from "./route
 export type RequestAttachmentClaim =
   | { refused: Response }
   | {
-      /** The files the request carries, as the run gets them: each the reference and its name, nothing else. */
+      /** The files the request carries, as the run gets them: as `fileContentFrom` reads each. */
       attachments: FileContent[];
       confirm: () => Promise<void>;
       release: () => Promise<void>;
@@ -67,19 +67,12 @@ export async function claimRequestAttachments(
     return { refused: jsonResponse(400, { error: "attachment_invalid", message: "`attachments` must be a list of files." }) };
   }
   if (field.length === 0) return NOTHING_CLAIMED;
+  const attachments: FileContent[] = [];
   for (const [index, entry] of field.entries()) {
-    if (!isFileContent(entry)) return { refused: invalid(index) };
+    const file = fileContentFrom(entry);
+    if (file === undefined) return { refused: invalid(index) };
+    attachments.push(file);
   }
-  // Only what names the file: a caller's `ephemeral`, say, would drop it from
-  // the stored line.
-  const attachments = (field as FileContent[]).map(
-    (file): FileContent => ({
-      type: "file",
-      mediaType: file.mediaType,
-      data: file.data,
-      ...(typeof file.filename === "string" ? { filename: file.filename } : {})
-    })
-  );
 
   if (!options.takesFiles) {
     return {
@@ -160,10 +153,4 @@ function invalid(index: number): Response {
     index,
     message: "An attachment must be a file uploaded to this server, sent as its `fsd-blob` reference."
   });
-}
-
-function isFileContent(value: unknown): value is FileContent {
-  if (typeof value !== "object" || value === null) return false;
-  const file = value as Record<string, unknown>;
-  return file.type === "file" && typeof file.mediaType === "string" && typeof file.data === "string";
 }
