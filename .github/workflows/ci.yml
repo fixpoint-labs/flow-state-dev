@@ -313,7 +313,7 @@ jobs:
           fetch-depth: 2
 
       # The base the apps' inventory ratchet (`labs/test-support/inventory.mts`)
-      # compares with, picked per event and passed in, so the test never guesses
+      # and the plugin version check (`packages/app/test/plugins-folder.test.ts`) compare with, picked per event and passed in, so the test never guesses
       # it: a merge group's base sha; on a push, main as it was before the push
       # (`before`, fetched when the push is deeper than the checkout), so an
       # earlier commit of the same push can't become the base; else `HEAD^1` (on

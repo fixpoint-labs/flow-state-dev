@@ -101,8 +101,7 @@ describe("ux-studio screens", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "← All brainstorms" }));
-    fireEvent.click(await screen.findByRole("button", { name: "New brainstorm" }));
-    fireEvent.click(screen.getByRole("button", { name: "A new screen" }));
+    fireEvent.click(await screen.findByRole("button", { name: "A new screen" }));
     expect((screen.getByRole("checkbox", { name: "Ideas I can try" }) as HTMLInputElement).checked).toBe(true);
     const draw = screen.getByRole("button", { name: /Draw ideas|Start/ }) as HTMLButtonElement;
     expect(draw.disabled).toBe(true);
@@ -168,14 +167,38 @@ describe("ux-studio screens", () => {
 
   it("says why an app couldn't be photographed, and keeps what was typed", { timeout: 30_000 }, async () => {
     await show();
-    fireEvent.click(await screen.findByRole("button", { name: "New brainstorm" }, { timeout: 10_000 }));
-    fireEvent.change(screen.getByLabelText("Address of the running app or page"), { target: { value: "ftp://files" } });
+    fireEvent.change(await screen.findByLabelText("Address of the running app or page", {}, { timeout: 10_000 }), { target: { value: "ftp://files" } });
     fireEvent.change(screen.getByLabelText(/What should be better/), { target: { value: "Everything" } });
     const draw = (await screen.findByRole("button", { name: "Draw ideas" })) as HTMLButtonElement;
     await waitFor(() => expect(draw.disabled).toBe(false), { timeout: 10_000 });
     fireEvent.click(draw);
     expect((await screen.findByRole("alert", {}, { timeout: 10_000 })).textContent).toMatch(/Only http and https/);
     expect((screen.getByLabelText(/What should be better/) as HTMLTextAreaElement).value).toBe("Everything");
+  });
+
+  it("takes a wish of several paragraphs whole, and says so when a pasted file is too long", { timeout: 30_000 }, async () => {
+    const wish = `Everything should look related.\n\n${"Each page has its own idea of a header. ".repeat(60)}\n\nThe end of it.`;
+    const app = await open();
+    await act(app.client(), "start", { wish, source: image });
+    await show({ app });
+    const wait = { timeout: 10_000 };
+    fireEvent.click(await screen.findByRole("button", { name: /^Everything should look related/ }, wait));
+    const shown = await screen.findByText(/The end of it\./, {}, wait);
+    expect(shown.textContent).toBe(wish);
+    expect(shown.dataset.cut).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Show all of it" }));
+    expect(shown.dataset.cut).toBeUndefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /All brainstorms/ }));
+    const box = (await screen.findByLabelText("What should be better?", {}, wait)) as HTMLTextAreaElement;
+    // The browser stops typing at a `maxlength` without a word.
+    expect(box.maxLength).toBe(-1);
+    fireEvent.change(box, { target: { value: "a".repeat(20_005) } });
+    expect(screen.getByRole("alert").textContent).toBe("This is 5 characters too long.");
+    expect(box.checkValidity()).toBe(false);
+    fireEvent.change(box, { target: { value: wish } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(box.checkValidity()).toBe(true);
   });
 
   it("lists the brainstorms beside the page, and marks the open one on its ideas too", { timeout: 30_000 }, async () => {
@@ -189,7 +212,7 @@ describe("ux-studio screens", () => {
     await screen.findByRole("slider");
     expect((await line()).getAttribute("aria-current")).toBe("page");
     fireEvent.click(side.getByRole("button", { name: "New brainstorm" }));
-    expect(await screen.findByLabelText("Address of the running app or page")).toBeTruthy();
+    expect(document.activeElement).toBe(await screen.findByLabelText("What should be better?"));
     expect((await line()).getAttribute("aria-current")).toBeNull();
     fireEvent.click(await line());
     expect(await screen.findByRole("button", { name: "Remove sample" }, { timeout: 10_000 })).toBeTruthy();

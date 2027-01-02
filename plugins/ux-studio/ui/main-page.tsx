@@ -1,6 +1,6 @@
 /**
  * UX Studio's page (`workstation.pages`). Workstation draws the bar above it, with the title. `item` says what is open:
- * nothing for every brainstorm, `new`, `archived`, a brainstorm's id, or `<brainstorm>.<idea>`.
+ * nothing for the front page, `new` for it with the keyboard in its box, `archived`, a brainstorm's id, or `<brainstorm>.<idea>`.
  */
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Loading, Problem, Screen, Split, SplitToggle, useSplit, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
@@ -9,7 +9,6 @@ import { useBrainstorm } from "./api";
 import { BrainstormScreen } from "./brainstorm";
 import { Chat } from "./chat";
 import { IdeaScreen } from "./idea";
-import { New } from "./new";
 import { ideaOf } from "./rules";
 import "./ux-studio.css";
 
@@ -18,7 +17,7 @@ export default function MainPage({ item, ...links }: WorkstationLinks & { item?:
   return (
     <div className="ux-page">
       <Screen accent="iris" className="ux-root">
-        {brainstorm === undefined || brainstorm === "" || brainstorm === "archived" ? <All key={brainstorm} archived={brainstorm === "archived"} {...links} /> : brainstorm === "new" ? <New {...links} /> : <One key={brainstorm} id={brainstorm} idea={idea} {...links} />}
+        {brainstorm === undefined || ["", "new", "archived"].includes(brainstorm) ? <All key={String(brainstorm === "archived")} archived={brainstorm === "archived"} asked={brainstorm === "new"} {...links} /> : <One key={brainstorm} id={brainstorm} idea={idea} {...links} />}
       </Screen>
     </div>
   );

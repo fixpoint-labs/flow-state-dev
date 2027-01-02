@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Button, Problem, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { buildOf, type Held, left, over, useBuilds, useCoders } from "./api";
 import { BuildMark } from "./builds";
+import { Said } from "./long";
 import { Compare } from "./pictures";
 import { drawing, type Idea, roundOf } from "./rules";
 
@@ -74,7 +75,7 @@ export function IdeaScreen({ held, idea, toggle, onTalk, openPage }: { held: Hel
           {screen.fresh ? (
             <>
               <h3>What you asked for</h3>
-              <p className="ux-asked">{one.wish}</p>
+              <p><Said>{one.wish}</Said></p>
             </>
           ) : null}
         </div>

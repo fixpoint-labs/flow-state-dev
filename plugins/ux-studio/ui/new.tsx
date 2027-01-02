@@ -1,24 +1,26 @@
-/** Starting a brainstorm: what to look at, and what should be better. */
-import { useState } from "react";
+/** Starting a brainstorm, at the top of the front page: what should be better, and what to look at. */
+import { useEffect, useRef, useState } from "react";
 import { Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
 import { askForSet, type Start, useCoders, useKept, useStudio } from "./api";
 import { CoderPicker, NoCoder } from "./coder";
-import { MOST, type Size } from "./rules";
-import { SizeTabs, SourcePicker } from "./source";
+import { Words } from "./long";
+import { MOST } from "./rules";
+import { Running, SizeTabs, SourceBox, useSource } from "./source";
 import { Working } from "./working";
 
-export function New({ openPage }: Pick<WorkstationLinks, "openPage">) {
+/** `asked`: the user pressed New brainstorm, so the keyboard goes to the box. */
+export function New({ asked, openPage }: { asked: boolean } & Pick<WorkstationLinks, "openPage">) {
   const client = useClient();
   const studio = useStudio();
   const { coders, coder, choose } = useCoders();
   const [wish, setWish] = useKept("ux-studio.wish");
   const [problem, setProblem] = useState<string>();
   const [doing, setDoing] = useState<string>();
+  const given = useSource(MOST.screens, setProblem);
 
   // For a screen that doesn't exist yet, trying is how you find out. One that does is mostly looked at.
   const [fresh, setFresh] = useState(false);
-  const [size, setSize] = useState<Size>("desktop");
   const [works, setWorks] = useState(false);
   const about = (next: boolean) => {
     setFresh(next);
@@ -43,64 +45,66 @@ export function New({ openPage }: Pick<WorkstationLinks, "openPage">) {
       setDoing(undefined);
     }
   };
-  const form = (source: Start | undefined) => (
-    <form
-      className="ux-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (source !== undefined && doing === undefined) void start(source);
-      }}
-    >
-      <label className="ux-label" htmlFor="ux-wish">
-        {fresh ? "What is it for, and what must it do?" : <>What should be better? <span className="ux-soft">You can leave this empty.</span></>}
-      </label>
-      <textarea
-        id="ux-wish"
-        className="wsp-field"
-        rows={fresh ? 5 : 3}
-        maxLength={MOST.wish}
-        value={wish}
-        placeholder={fresh ? "Approve expenses once a week. Show what is over the limit at a glance, approve several at once, and give a reason when declining." : "It takes too long to see who is arriving today"}
-        onChange={(event) => setWish(event.target.value)}
-      />
-      <Working on={works} onChange={setWorks} />
-      {problem === undefined ? null : <Problem>{problem}</Problem>}
-      {coders?.length === 0 ? <NoCoder /> : null}
-      <div className="ux-actions">
-        <Button look="primary" type="submit" disabled={source === undefined || doing !== undefined || coders === undefined}>
-          {doing ?? (coder === undefined ? "Start" : "Draw ideas")}
-        </Button>
-        <CoderPicker coders={coders} coder={coder} onChoose={choose} label="Drawn by" />
-      </div>
-      {coder === undefined ? null : <p className="ux-soft">It takes some minutes. You can leave this page, and the tab shows when the ideas are here.</p>}
-    </form>
-  );
+  const source: Start | undefined = !fresh ? given.source : wish.trim() === "" ? undefined : { from: "new", size: given.size };
+  const ready = source !== undefined && doing === undefined && coders !== undefined;
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!asked) return;
+    form.current!.scrollIntoView({ block: "center" });
+    form.current!.querySelector("textarea")!.focus({ preventScroll: true });
+  }, [asked]);
   return (
-    <div className="ux-new">
-      <Button look="quiet" className="ux-back" onClick={() => openPage("ux-studio")}>
-        ← All brainstorms
-      </Button>
-      <h2>New brainstorm</h2>
-      <div className="ux-tabs" role="group" aria-label="What is it about?">
-        <button type="button" className="ux-tab" aria-pressed={!fresh} onClick={() => about(false)}>
-          A screen you have
-        </button>
-        <button type="button" className="ux-tab" aria-pressed={fresh} onClick={() => about(true)}>
-          A new screen
-        </button>
-      </div>
-      {fresh ? (
-        <>
-          <div className="ux-line">
-            <SizeTabs size={size} onSize={setSize} />
-          </div>
-          {form(wish.trim() === "" ? undefined : { from: "new", size })}
-        </>
-      ) : (
-        <SourcePicker most={MOST.screens} onProblem={setProblem}>
-          {form}
-        </SourcePicker>
-      )}
+    <div className="ux-start">
+      <form
+        ref={form}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready) void start(source);
+        }}
+      >
+        <label htmlFor="ux-wish">{fresh ? "What is it for, and what must it do?" : "What should be better?"}</label>
+        <div className="ux-tabs" role="group" aria-label="What is it about?">
+          <button type="button" className="ux-tab" aria-pressed={!fresh} onClick={() => about(false)}>
+            A screen you have
+          </button>
+          <button type="button" className="ux-tab" aria-pressed={fresh} onClick={() => about(true)}>
+            A new screen
+          </button>
+        </div>
+        <SourceBox
+          given={given}
+          instead={
+            fresh ? (
+              <>
+                <span>Nothing to look at yet, only your words.</span>
+                <SizeTabs size={given.size} onSize={given.setSize} />
+              </>
+            ) : undefined
+          }
+          foot={
+            <>
+              <Working on={works} onChange={setWorks} />
+              <CoderPicker coders={coders} coder={coder} onChoose={choose} label="Drawn by" />
+              <Button look="primary" type="submit" disabled={!ready}>
+                {doing ?? (coder === undefined ? "Start" : "Draw ideas")}
+              </Button>
+            </>
+          }
+        >
+          <Words
+            id="ux-wish"
+            value={wish}
+            placeholder={fresh ? "Approve expenses once a week. Show what is over the limit at a glance, approve several at once, and give a reason when declining." : "It takes too long to see who is arriving today. Or leave this empty, and it looks for what to improve."}
+            onText={setWish}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) event.currentTarget.form!.requestSubmit();
+            }}
+          />
+        </SourceBox>
+        {problem === undefined ? null : <Problem>{problem}</Problem>}
+        {coders?.length === 0 ? <NoCoder /> : null}
+      </form>
+      {fresh ? null : <Running given={given} />}
     </div>
   );
 }
