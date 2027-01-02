@@ -102,6 +102,11 @@ it("is refused when it can't be read whole", async () => {
   expect(gone.after.failed).toContain("couldn't read");
 });
 
+it("is refused when all of it together is too long", async () => {
+  const many = Object.fromEntries(Array.from({ length: 6 }, (_, n) => [`part-${n}.txt`, "a line of text\n".repeat(3_700)]));
+  expect((await changesOf(many)).before.failed).toBe("What it changed is too long to be read whole.");
+});
+
 it("is nothing for a task that isn't a coding task", async () => {
   const { read } = await changesOf({});
   expect(await read("A written answer.")).toEqual({ changes: null });

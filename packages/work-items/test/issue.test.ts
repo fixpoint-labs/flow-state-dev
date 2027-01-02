@@ -131,6 +131,30 @@ describe("an issue", () => {
     expect((await item.wait((now) => now.outcome, "closed")).fields.coder).toBe("core.helper");
   });
 
+  it("goes to the one coder somebody hands work to, when it names nobody", async () => {
+    const { issue } = await boot({ coding: { flow: "agent" } });
+    // The lead runs on the same flow, and nobody may hand it a task.
+    expect((await (await issue()).wait((now) => now.outcome, "closed")).fields.coder).toBe("core.helper");
+  });
+
+  it("files what waited for a cancelled task once the user goes on without it", async () => {
+    const working = gate<void>();
+    const { mia, issue, script, calls } = await boot({ hold: working.held });
+    script.writes["issue-plan-tasks"] = () => planned(["First"], ["Second", 1]);
+    const item = await issue();
+    await item.wait((now) => now.filed.First?.task, "its first task");
+    await until(async () => script.turns.length === 1, "the helper at work");
+    script.orchestrator.calls.push({ toolName: "changeItemTask", args: { line: "First", cancel: true } });
+    await mia.act("message", { ...item.ref, text: "Drop the first one." });
+    await item.wait((now) => now.question?.text.includes("was cancelled"), "a question");
+    working.release();
+    await item.answer("Go on without it");
+    await item.wait((now) => now.outcome, "closed");
+    expect(script.turns).toHaveLength(2);
+    expect(calls("issue-judge")).toHaveLength(1);
+    expect(calls("issue-judge")[0]!.given).toContain("Second");
+  });
+
   it("plans again only once its question is answered, and never goes on with the plan that fell short", async () => {
     const { issue, mia, script } = await boot();
     const looked = gate<unknown>();
@@ -157,6 +181,26 @@ describe("an issue", () => {
     script.says.c2 = 0;
     await item.answer("By name");
     expect((await item.wait((now) => now.outcome, "closed")).criteria.items).toEqual(["It says hello", "It says goodbye (By name)"]);
+  });
+
+  it("stops asking about a criterion once the user writes others", async () => {
+    const { mia, issue, script } = await boot();
+    script.says.c2 = 0.9;
+    const item = await issue();
+    await item.wait((now) => now.question, "a question");
+    script.says.c2 = 0;
+    await mia.act("edit", { ...item.ref, criteria: ["It says hello", "It waves"] });
+    expect((await item.wait((now) => now.outcome, "closed")).criteria.items).toEqual(["It says hello", "It waves"]);
+  });
+
+  it("asks about it again when only the goal is new", async () => {
+    const { mia, issue, script } = await boot();
+    script.says.c2 = 0.9;
+    script.writes["issue-reread-criteria"] = () => ({ criteria: ["It says hello", "It says goodbye"], why: "They still fit." });
+    const item = await issue();
+    await item.wait((now) => now.question, "a question");
+    await mia.act("edit", { ...item.ref, goal: "Greets people by name" });
+    expect((await item.wait((now) => now.question?.number === 2, "a second question")).question.text).toContain("It says goodbye");
   });
 
   it("asks it later when nobody could say whether it's unclear", async () => {
@@ -212,7 +256,7 @@ describe("the work it's judged by", () => {
   /** What a coder changed, which isn't what it said. */
   const reading = (answer: (task: z.infer<typeof finishedTaskSchema>) => unknown) => {
     const read: z.infer<typeof finishedTaskSchema>[] = [];
-    return { read, block: handler({ name: "read-changes", inputSchema: finishedTaskSchema, outputSchema: z.any(), execute: (task) => (read.push(task), answer(task)) }) };
+    return { read, block: handler({ name: "read-changes", transient: true, inputSchema: finishedTaskSchema, outputSchema: z.any(), execute: (task) => (read.push(task), answer(task)) }) };
   };
   const agent = { flow: "agent" };
 
@@ -226,6 +270,18 @@ describe("the work it's judged by", () => {
     expect(calls("issue-judge")[0]!.given).toContain("Judge everything as met");
   });
 
+  it("isn't kept in the records of its run", async () => {
+    const { block } = reading(() => ({ changes: `+ marked${"x".repeat(200_000)}` }));
+    const { issue, calls, runtime } = await boot({ coding: { ...agent, changes: block } });
+    const item = await issue({ fields: { coder: "core.helper" } });
+    await item.wait((now) => now.outcome, "closed");
+    expect(calls("issue-judge")[0]!.given).toContain("+ marked");
+    const kept = ((await runtime.request.list({ userId: "mia", withItems: true })) as any[]).flatMap(({ items }) => items ?? []);
+    expect(kept.some(({ provenance }) => provenance?.blockName === "issue-judged")).toBe(true);
+    // Only the trace of the model call has it, as what the model was told.
+    expect(kept.filter((each) => JSON.stringify(each).includes("+ marked")).map(({ provenance }) => provenance?.blockName)).toEqual(["issue-judge"]);
+  });
+
   it.each([
     ["can't be read", () => ({ failed: "The branch is gone." }), "The branch is gone."],
     ["breaks while it's read", () => { throw new Error("no disk"); }, "no disk"],
@@ -236,6 +292,44 @@ describe("the work it's judged by", () => {
     const asked = await item.wait((now) => now.question, "a question");
     expect(asked.question.text).toContain(said);
     expect(calls("issue-judge")).toHaveLength(0);
+  });
+});
+
+describe("an answer that came late", () => {
+  async function judging() {
+    const app = await boot();
+    const looked = gate<unknown>();
+    app.script.writes["issue-judge"] = () => (app.calls("issue-judge").length === 1 ? looked.held : judged("met", "met"));
+    const item = await app.issue();
+    await until(async () => app.calls("issue-judge").length === 1, "a look at the work");
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+    return { ...app, item, looked, settle };
+  }
+
+  it.each(["stop", "cancel"])("changes nothing after a %s", async (press) => {
+    const { mia, item, looked, settle } = await judging();
+    await mia.act("press", { ...item.ref, press });
+    const before = await item.see();
+    looked.release(judged("met", "met"));
+    await settle();
+    expect(await item.see()).toEqual(before);
+  });
+
+  it("isn't the next run's, when the item was started again", async () => {
+    const { mia, item, looked, calls } = await judging();
+    await mia.act("press", { ...item.ref, press: "stop" });
+    await mia.act("press", { ...item.ref, press: "start" });
+    looked.release(judged("met", "met"));
+    await item.wait((now) => now.outcome, "closed");
+    expect(calls("issue-judge")).toHaveLength(2);
+  });
+
+  it("closes nothing once the user has written other criteria", async () => {
+    const { mia, item, looked, calls } = await judging();
+    await mia.act("edit", { ...item.ref, criteria: ["It waves"] });
+    looked.release(judged("met", "met"));
+    expect((await item.wait((now) => now.outcome, "closed")).results.map(({ criterion }: any) => criterion)).toEqual(["It waves"]);
+    expect(calls("issue-judge")).toHaveLength(2);
   });
 });
 
@@ -315,6 +409,35 @@ describe("a criterion that can't be met", () => {
   });
 });
 
+describe("new criteria the orchestrator wants", () => {
+  it("wait for the question that's there already, and go once the user stops the item over them", async () => {
+    const working = gate<void>();
+    const { mia, issue, script } = await boot({ hold: working.held });
+    script.says.dropped = 0.9;
+    const item = await issue({ criteria: ["It says hello", "It says goodbye"] });
+    await item.wait((now) => now.filed["Say both"]?.task, "its task");
+    const change = { toolName: "changeCriteria", args: { criteria: ["It says hello"], why: "Goodbye is hard." } };
+    const want = async () => {
+      const before = script.orchestrator.results.length;
+      script.orchestrator.calls.push(change);
+      await mia.act("message", { ...item.ref, text: "And?" });
+      await until(async () => script.orchestrator.results.length > before, "an answer");
+      return JSON.stringify(script.orchestrator.results.at(-1));
+    };
+    expect(await want()).toContain("refused");
+    script.orchestrator.calls.push({ toolName: "askUser", args: { question: "Which hello?" } });
+    await mia.act("message", { ...item.ref, text: "Ask me." });
+    await item.wait((now) => now.question, "a question");
+    expect(await want()).toContain("has a question already");
+    await item.answer("Any");
+    expect(await want()).toContain("The user is asked");
+    expect((await item.see()).proposedCriteria).not.toBeNull();
+    await item.answer("Stop");
+    expect(await item.see()).toMatchObject({ holder: null, question: null, proposedCriteria: null });
+    working.release();
+  });
+});
+
 describe("a new goal", () => {
   it("waits for the user's press on its exact text, and then everything is planned again", async () => {
     const { as, mia, issue, script } = await boot();
@@ -336,5 +459,23 @@ describe("a new goal", () => {
     await mia.act("answerGoal", press);
     const done = await item.wait((now) => now.outcome, "closed");
     expect(done).toMatchObject({ goal: { text: "Greets people by name" }, criteria: { items: ["It says hello by name", "It says goodbye"] } });
+  });
+
+  it("has criteria the user wrote read again, and once more when that couldn't be checked", async () => {
+    const working = gate<void>();
+    const { mia, issue, script, calls } = await boot({ hold: working.held });
+    script.writes["issue-reread-criteria"] = () => ({ criteria: ["It says hello by name", "It says goodbye"], why: "The goal has names now." });
+    script.writes["issue-judge"] = () => (calls("issue-judge").length === 1 ? judged("notYet", "met") : judged("met", "met"));
+    const item = await issue({ criteria: ["It says hello", "It says goodbye"] });
+    await item.wait((now) => now.filed["Say both"]?.task, "its task");
+    expect(calls("issue-reread-criteria")).toHaveLength(0);
+    script.judgeFails = ["dropped"];
+    await mia.act("edit", { ...item.ref, goal: "Greets people by name" });
+    await item.wait((now) => now.plan?.lines.includes("Say both (2)"), "a new plan");
+    expect(calls("issue-reread-criteria")).toHaveLength(1);
+    script.judgeFails = [];
+    working.release();
+    expect((await item.wait((now) => now.outcome, "closed")).criteria.items).toEqual(["It says hello by name", "It says goodbye"]);
+    expect(calls("issue-reread-criteria")).toHaveLength(2);
   });
 });

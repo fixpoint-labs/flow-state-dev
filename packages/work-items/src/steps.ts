@@ -145,27 +145,31 @@ const whereItWent = ({ filed, forUser }: WorkItemRecord, line: string): string =
   return filing !== undefined && "task" in filing && filing.by !== forUser ? `The task for "${line}" is ${filing.by}'s, and nobody else can see how it went.` : `The task for "${line}" is gone, maybe with the conversation it was in.`;
 };
 
+/** With criteria the user has just seen: they aren't read for unclear ones. */
+const seen = (record: WorkItemRecord): WorkItemRecord => ({ ...record, looked: { ...record.looked, criteria: record.criteria.length } });
+
 /** Do what the user answered, for a question the flow asked. */
 function answered(type: DefinedWorkItemType | undefined, record: WorkItemRecord, about: NonNullable<WorkItemRecord["about"]>, answer: string, by: string, now: string): WorkItemRecord | { readonly refused: string } {
   const { milestone, line } = about;
-  if (answer === STOP) return { ...record, holder: null };
+  if (answer === STOP) return { ...record, holder: null, proposedCriteria: null };
   if (type === undefined) return { refused: `This app has no work item type "${record.type}".` };
   if (about.why === "milestone") return at(record, answer);
   if (about.why === "worker") return answer === AGAIN ? record : { ...record, fields: { ...record.fields, [line!]: answer } };
   if (about.why === "unclear") {
     if (answer === AS_WRITTEN) return record;
     const items = record.criteria.at(-1)!.items.map((each) => (each === line ? `${each} (${answer})` : each));
-    return withCriteria(record, items, { by, at: now, from: "user", why: null });
+    return seen(withCriteria(record, items, { by, at: now, from: "user", why: null }));
   }
   if (about.why === "criteria") {
     const { proposedCriteria: wanted, ...rest } = record;
     const open = { ...rest, proposedCriteria: null };
-    if (answer === USE_NEW) return withCriteria(open, wanted!.items, { by, at: now, from: "user", why: wanted!.why });
+    if (answer === USE_NEW) return seen(withCriteria(open, wanted!.items, { by, at: now, from: "user", why: wanted!.why }));
     return open.finished ? { ...sentBack(type, open, `The criteria stay as they are. ${open.judged?.reason ?? wanted!.why}`, now), returns: open.returns + 1 } : open;
   }
   if (about.why === "cancelled") {
     if (answer === PLAN_IT_AGAIN) return sentBack(type, record, `The task for "${line}" was cancelled, and you said to plan it again.`, now);
-    return { ...record, filed: { ...record.filed, [line!]: { refused: "You cancelled it, and said to go on without it.", left: true } } };
+    // Back to its milestone: what waited for this one can be filed now.
+    return { ...record, finished: false, filed: { ...record.filed, [line!]: { refused: "You cancelled it, and said to go on without it.", left: true } } };
   }
   if (about.why === "returned") return { ...replan(type, record), returns: 0 };
   if (about.why === "lost") {

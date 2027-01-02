@@ -41,6 +41,9 @@ export const runInputSchema = workItemRefSchema.extend({
 /** {@link runInputSchema}'s type. */
 type RunInput = z.infer<typeof runInputSchema>;
 
+/** What the running orchestrator has: its item, and the start every write of its run names. Undefined in any other session. */
+export const runHere = (ctx: BlockContext): { item: WorkItemRef; start: number } | undefined => z.object({ item: workItemRefSchema, start: z.number().int() }).safeParse(ctx.session.state).data;
+
 /** The running user's board. */
 export const runsOf = async (ctx: BlockContext): Promise<TaskCollectionRef> =>
   getOrCreateTaskCollection({ ctx, backing: "resource", collectionId: RUNS, collection: resolveResourceCollection(ctx, RUNS)! });

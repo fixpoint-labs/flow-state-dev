@@ -130,6 +130,7 @@ export async function addItem(ctx: BlockContext, types: WorkItemTypes, writer: W
     spokenTitle: input.title,
     goals: input.goal === undefined ? [] : [{ text: input.goal, by, at }],
     criteria: input.criteria === undefined ? [] : [{ items: [...input.criteria], by, at, from: writer.user ? "user" : "orchestrator", why: null }],
+    looked: { goal: input.goal === undefined ? 0 : 1 } as never,
     priority: input.priority ?? type.priority ?? null,
     fields: checked.fields,
     added: { by, at, item: own, task: null },
@@ -162,15 +163,17 @@ const requested = (type: DefinedWorkItemType | undefined, record: WorkItemRecord
 /** A goal a user wrote or confirmed. What's under way starts over for it. */
 const withGoal = (type: DefinedWorkItemType | undefined, record: WorkItemRecord, goal: WorkItemRecord["goals"][number]): WorkItemRecord =>
   startsOver(type, { ...record, goals: [...record.goals, goal], proposedGoal: null });
-/** A new version of the criteria, which was already read for unclear ones. */
+/** A new version of the criteria. */
 export const withCriteria = (record: WorkItemRecord, items: readonly string[], written: Omit<WorkItemRecord["criteria"][number], "items">): WorkItemRecord => ({
   ...record,
   criteria: [...record.criteria, { ...written, items: [...items] }],
-  looked: { ...record.looked, criteria: record.criteria.length + 1 },
 });
-/** Without a question that a new goal, a request or new criteria already answers. */
-const withoutOldQuestion = (record: WorkItemRecord): WorkItemRecord =>
-  record.about !== null && ["step", "returned", "criteria"].includes(record.about.why) ? { ...record, question: null, about: null, proposedCriteria: null } : record;
+/** Without a question that a new goal, a request or new criteria already answers. An unclear criterion is asked about again, if it's still there. */
+const withoutOldQuestion = (record: WorkItemRecord): WorkItemRecord => {
+  const { about } = record;
+  if (about === null || !["step", "returned", "criteria", "unclear"].includes(about.why)) return record;
+  return { ...record, question: null, about: null, proposedCriteria: null, unclear: about.why === "unclear" ? [about.line!, ...record.unclear] : record.unclear };
+};
 const startsOver = (type: DefinedWorkItemType | undefined, record: WorkItemRecord): WorkItemRecord => ({
   ...withoutOldQuestion(type === undefined || record.status === "proposed" || record.status === "defined" ? record : { ...replan(type, record), judged: null }),
   ...ROUNDS_AGAIN,
@@ -217,7 +220,8 @@ export async function editItem(ctx: BlockContext, types: WorkItemTypes, writer: 
     if (edit.criteria !== undefined) {
       if (record.forUser === null) return refuse("It's for nobody yet. Whoever starts it writes its criteria.");
       if (!writer.user || !theirs) return refuse(`Only ${record.forUser} can change its criteria. Ask them to.`);
-      return { next: withoutOldQuestion({ ...record, criteria: [...record.criteria, { items: [...edit.criteria], by, at, from: "user", why: null }], unclear: [], refusedCriteria: [] }), what: "wrote the criteria" };
+      const written = withCriteria(withoutOldQuestion(record), edit.criteria, { by, at, from: "user", why: null });
+      return { next: { ...written, unclear: [], refusedCriteria: [], looked: { ...record.looked, goal: record.goals.length } }, what: "wrote the criteria" };
     }
     if (edit.request !== undefined) {
       if (!writer.user && (said === undefined || !plain(said).includes(plain(edit.request)))) {
@@ -361,6 +365,7 @@ export const withQuestion = (record: WorkItemRecord, text: string, options: read
   questions: record.questions + 1,
   question: { number: record.questions + 1, text, options: [...options], at },
   about,
+  proposedCriteria: null,
 });
 
 /** Save a run's progress. */
@@ -385,7 +390,7 @@ export async function saveProgress(ctx: BlockContext, types: WorkItemTypes, item
       rounds: progress.rounds === undefined ? record.rounds : { ...record.rounds, [milestone!]: progress.rounds },
       note: progress.note === undefined ? record.note : { text: progress.note, at },
     };
-    const next = progress.question === undefined ? kept : progress.question === null ? { ...kept, question: null, about: null } : withQuestion(kept, progress.question.text, progress.question.options, at);
+    const next = progress.question === undefined ? kept : progress.question === null ? { ...kept, question: null, about: null, proposedCriteria: null } : withQuestion(kept, progress.question.text, progress.question.options, at);
     const what = [
       next.status === record.status ? "" : next.status,
       progress.plan === undefined ? "" : "wrote the plan",

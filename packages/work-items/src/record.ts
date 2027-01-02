@@ -329,6 +329,10 @@ export const closedRecords = (ctx: BlockContext): Promise<WorkItemRecord[]> => f
 /** The items directly under one. */
 export const itemsUnder = async (ctx: BlockContext, item: WorkItemRef): Promise<WorkItemRecord[]> => (await foundBy(ctx, "linksTo", itemId(item))).filter((other) => parentOf(other) === itemId(item));
 
+/** The items that wait on one. */
+export const itemsWaitingOn = async (ctx: BlockContext, item: WorkItemRef): Promise<WorkItemRecord[]> =>
+  (await foundBy(ctx, "linksTo", itemId(item))).filter((other) => linksOf(other).some(({ link, to }) => link === "blockedBy" && to === itemId(item)));
+
 /** A change inside a write: the next record and a line for its history, null for nothing to change, or why it's refused. */
 export type Change = { readonly next: WorkItemRecord; readonly what: string } | { readonly refused: string } | null;
 
@@ -358,7 +362,7 @@ export async function writeRecord(ctx: BlockContext, item: WorkItemRef, by: stri
 export type LookResult = { readonly facts: JsonValue; readonly outcome: string | null } | { readonly failed: string };
 
 /** What an item drops as it closes: its holder, so a run left over is refused at once, and a question nobody has to answer now. */
-export const LET_GO = { holder: null, question: null, about: null } as const;
+export const LET_GO = { holder: null, question: null, about: null, proposedCriteria: null } as const;
 /** What starts over when a user changes what the work is for: every count, so the change is looked at like the first of it. */
 export const ROUNDS_AGAIN = { rounds: {}, extraRounds: {}, returns: 0 } as const;
 /** What an item that opens again starts over with. Its history stays. */

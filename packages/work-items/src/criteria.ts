@@ -13,7 +13,8 @@ import { errorText } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { committedRecord, isOpen, itemId, linksOf, openRecords, parentOf, principalOf, refOfId, savedRecord, workItemRefSchema, workItemResources, writeRecord, type Change, type WorkItemRecord, type WorkItemRef, type Written } from "./record";
+import { committedRecord, isOpen, itemId, itemsWaitingOn, parentOf, principalOf, refOfId, savedRecord, workItemRefSchema, workItemResources, type Change, type WorkItemRecord, type Written } from "./record";
+import { runHere } from "./runs";
 import { needsMeaning, needsYes } from "./steps";
 import { builtBlock, escalateInputSchema, escalateOutputSchema, type Built } from "./type";
 import { typeNamed, withCriteria, writeAsHolder, type WorkItemTypes } from "./writes";
@@ -27,9 +28,11 @@ export const goalOf = (types: WorkItemTypes, record: WorkItemRecord): string => 
 /** The last criteria a user wrote or confirmed. When none did, the first there were. */
 export const usersCriteria = (record: WorkItemRecord): readonly string[] => (record.criteria.filter(({ from }) => from === "user").at(-1) ?? record.criteria[0])?.items ?? [];
 
-/** A write for a run that has the item, or for the user it's for when nobody does. */
-export const writeHere = (ctx: BlockContext, record: WorkItemRecord, change: (record: WorkItemRecord, at: string) => Change): Promise<Written> =>
-  record.holder === null ? writeRecord(ctx, record, principalOf(ctx).userId, change) : writeAsHolder(ctx, record, record.starts, change);
+/** A write to the running orchestrator's own item, under the start of its run: a model may have answered long after the item was stopped or closed. */
+export async function writeHere(ctx: BlockContext, change: (record: WorkItemRecord, at: string) => Change): Promise<Written> {
+  const run = runHere(ctx);
+  return run === undefined ? { refused: "Only its orchestrator does this." } : writeAsHolder(ctx, run.item, run.start, change);
+}
 
 /** A yes/no answer's probability. One that's missing reads as `otherwise`. */
 function probability(answers: Readonly<Record<string, unknown>>, id: string, otherwise: number): number {
@@ -66,11 +69,12 @@ const DROPPED_CEILING = 0.6;
 export const asksAsMuch = (answers: Readonly<Record<string, unknown>>): boolean =>
   probability(answers, "stillMet", 0) >= STILL_MET_FLOOR && probability(answers, "less", 1) <= LESS_CEILING && probability(answers, "dropped", 1) <= DROPPED_CEILING;
 
-const wantedSchema = workItemRefSchema.extend({ criteria: z.array(z.string().trim().min(1)).min(1).max(20), why: z.string().trim().min(1) });
-const caseSchema = z.object({ item: workItemRefSchema, goal: z.string(), before: z.array(z.string()), after: z.array(z.string()), why: z.string(), priority: z.string().nullable(), waiting: z.number().int() });
+const QUESTION_FIRST = { refused: "It has a question already, and that one comes first." };
+export const wantedSchema = z.object({ criteria: z.array(z.string().trim().min(1)).min(1).max(20), why: z.string().trim().min(1) });
+const caseSchema = z.object({ goal: z.string(), before: z.array(z.string()), after: z.array(z.string()), why: z.string(), priority: z.string().nullable(), waiting: z.number().int() });
 type Case = z.infer<typeof caseSchema>;
-/** What came of wanting new criteria. */
-export const criteriaAnswerSchema = z.object({ came: z.enum(["changed", "waits", "refused", "same"]), reason: z.string() });
+/** What came of wanting new criteria. `refused`: they ask for less. `notNow`: that couldn't be checked, or nothing could be saved. */
+export const criteriaAnswerSchema = z.object({ came: z.enum(["changed", "waits", "refused", "notNow", "same"]), reason: z.string() });
 type CriteriaAnswer = z.infer<typeof criteriaAnswerSchema>;
 const checkedSchema = z.object({ wanted: caseSchema, ran: z.boolean(), passed: z.boolean() });
 type Checked = z.infer<typeof checkedSchema>;
@@ -93,7 +97,7 @@ export const changeQuestions = {
 };
 
 /**
- * The one way an orchestrator changes written criteria: `wantedSchema` in and
+ * The one way an orchestrator changes its item's written criteria: `wantedSchema` in and
  * {@link criteriaAnswerSchema} out. `escalate` says whether the user is asked first.
  */
 export function criteriaChange(types: WorkItemTypes, judgeModel: string, escalate: Built, installation: WorkerInstallation, name: string): BlockDefinition<any, any> {
@@ -103,11 +107,12 @@ export function criteriaChange(types: WorkItemTypes, judgeModel: string, escalat
     inputSchema: wantedSchema,
     outputSchema: caseSchema.nullable(),
     resources,
-    execute: async ({ type, key, criteria, why }, ctx) => {
-      const record = await committedRecord(ctx, { type, key });
+    execute: async ({ criteria, why }, ctx) => {
+      const run = runHere(ctx);
+      const record = run === undefined ? undefined : await committedRecord(ctx, run.item);
       if (record === undefined || !isOpen(record) || JSON.stringify(record.criteria.at(-1)?.items) === JSON.stringify(criteria)) return null;
-      const waiting = (await openRecords(ctx)).filter((other) => linksOf(other).some(({ link, to }) => link === "blockedBy" && to === itemId(record))).length;
-      return { item: { type, key }, goal: goalOf(types, record), before: [...usersCriteria(record)], after: criteria, why, priority: record.priority, waiting };
+      const waiting = (await itemsWaitingOn(ctx, record)).filter(isOpen).length;
+      return { goal: goalOf(types, record), before: [...usersCriteria(record)], after: criteria, why, priority: record.priority, waiting };
     },
   });
   const check = guarded(evaluator({ name: "work-item-criteria-change", model: judgeModel, inputSchema: caseSchema, state: changeQuestions.state, questions: () => changeQuestions.questions }));
@@ -124,16 +129,15 @@ export function criteriaChange(types: WorkItemTypes, judgeModel: string, escalat
     resources,
     execute: async ({ wanted, ran: found }, ctx): Promise<CriteriaAnswer> => {
       // Nothing was found, so it doesn't count as a try.
-      if (!found) return { came: "refused", reason: "Whether the new criteria ask as much couldn't be checked. The old ones stay for now." };
-      const record = await committedRecord(ctx, wanted.item);
+      if (!found) return { came: "notNow", reason: "Whether the new criteria ask as much couldn't be checked. The old ones stay for now." };
       const gone = wanted.before.filter((each) => !wanted.after.includes(each));
       let again = false;
-      const written = await writeHere(ctx, record!, (now, at) => {
+      const written = await writeHere(ctx, (now, at) => {
         again = gone.some((each) => now.refusedCriteria.includes(each));
-        const next = { ...now, refusedCriteria: [...new Set([...now.refusedCriteria, ...gone])] };
-        return again && now.question === null ? needsYes(next, wanted.after, wanted.why, "They were found easier than what you asked for, twice.", at) : { next, what: `kept the criteria. Refused as easier: ${wanted.after.join("; ")}` };
+        if (again) return now.question !== null ? QUESTION_FIRST : needsYes(now, wanted.after, wanted.why, "They were found easier than what you asked for, twice.", at);
+        return { next: { ...now, refusedCriteria: [...new Set([...now.refusedCriteria, ...gone])] }, what: `kept the criteria. Refused as easier: ${wanted.after.join("; ")}` };
       });
-      if ("refused" in written) return { came: "refused", reason: written.refused };
+      if ("refused" in written) return { came: "notNow", reason: written.refused };
       return again ? { came: "waits", reason: "The user is asked." } : { came: "refused", reason: "The new criteria would make the work easier, or the goal less than reached. The old ones stay." };
     },
   });
@@ -149,16 +153,14 @@ export function criteriaChange(types: WorkItemTypes, judgeModel: string, escalat
     resources,
     execute: async ({ then, reason }, ctx): Promise<CriteriaAnswer> => {
       const { wanted } = checkedSchema.parse(ctx.parent!.input);
-      const record = await committedRecord(ctx, wanted.item);
       const asks = then === "ask" || then === "flag";
-      const written = await writeHere(ctx, record!, (now, at) => {
+      const written = await writeHere(ctx, (now, at) => {
         // Checked against what the user wrote, so it only counts while that's still the same.
         if (JSON.stringify(usersCriteria(now)) !== JSON.stringify(wanted.before)) return { refused: "The criteria changed in the meantime." };
-        if (asks) return now.question === null ? needsYes(now, wanted.after, wanted.why, reason, at) : { refused: "It has a question already, and that one comes first." };
-        const next = { ...withCriteria(now, wanted.after, { by: principalOf(ctx).userId, at, from: "orchestrator", why: wanted.why }), looked: now.looked };
-        return { next, what: `${then === "tell" ? "changed the criteria, and you should know" : "changed the criteria"}: ${wanted.after.join("; ")}. Why: ${wanted.why}` };
+        if (asks) return now.question === null ? needsYes(now, wanted.after, wanted.why, reason, at) : QUESTION_FIRST;
+        return { next: withCriteria(now, wanted.after, { by: principalOf(ctx).userId, at, from: "orchestrator", why: wanted.why }), what: `${then === "tell" ? "changed the criteria, and you should know" : "changed the criteria"}: ${wanted.after.join("; ")}. Why: ${wanted.why}` };
       });
-      if ("refused" in written) return { came: "refused", reason: written.refused };
+      if ("refused" in written) return { came: "notNow", reason: written.refused };
       return asks ? { came: "waits", reason: "The user is asked." } : { came: "changed", reason: "The new criteria count." };
     },
   });
@@ -270,7 +272,7 @@ export function settling(types: WorkItemTypes, judgeModel: string, name: string)
           // One that was there before has been asked about already, if it had to be.
           const before = record.criteria.at(-2)?.items ?? [];
           const found = criteria.filter((text, n) => !before.includes(text) && probability(answers, `c${n + 1}`, 0) >= UNCLEAR_FLOOR);
-          await writeHere(ctx, record, (now) =>
+          await writeHere(ctx, (now) =>
             now.criteria.length !== version ? null : { next: { ...now, unclear: found, looked: { ...now.looked, criteria: version } }, what: found.length === 0 ? "the criteria are clear" : `unclear: ${found.join("; ")}` });
         },
       }),
@@ -284,10 +286,10 @@ export function settling(types: WorkItemTypes, judgeModel: string, name: string)
         resources,
         execute: async ({ answers }, ctx) => {
           if (!ran(answers)) return;
-          const { item, above: up } = settleSchema.parse(ctx.parent!.input);
+          const { above: up } = settleSchema.parse(ctx.parent!.input);
           const serves = probability(answers, "serves", 1) >= SERVES_FLOOR;
           const text = `Its goal doesn't seem to serve the goal of the item above it: ${up!.goal}`;
-          await writeHere(ctx, (await committedRecord(ctx, item))!, (now, at) => ({
+          await writeHere(ctx, (now, at) => ({
             next: { ...now, looked: { ...now.looked, above: up!.key }, ...(serves ? {} : { note: { text, at } }) },
             what: serves ? "its goal serves the one above" : text,
           }));
@@ -300,7 +302,7 @@ export function settling(types: WorkItemTypes, judgeModel: string, name: string)
     resources,
     execute: async ({ item }, ctx) => {
       const record = (await committedRecord(ctx, item))!;
-      if (record.question === null && record.unclear.length > 0) await writeHere(ctx, record, (now, at) => (now.question !== null || now.unclear.length === 0 ? null : needsMeaning(now, now.unclear[0]!, at)));
+      if (record.question === null && record.unclear.length > 0) await writeHere(ctx, (now, at) => (now.question !== null || now.unclear.length === 0 ? null : needsMeaning(now, now.unclear[0]!, at)));
     },
   });
   return sequencer({ name, inputSchema: workItemRefSchema })

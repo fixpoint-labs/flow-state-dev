@@ -1,8 +1,8 @@
 ---
 "@flow-state-dev/work-items": minor
-"@flow-state-dev/harness-manager": minor
+"@flow-state-dev/harness-manager": patch
 "@flow-state-dev/workspace": patch
-"@flow-state-dev/workstation": minor
+"@flow-state-dev/workstation": patch
 ---
 
 An issue can be handed over with a goal and a coder, and it's worked until its criteria are met (FIX-3537). `workItems({ judgeModel })` installs the type `issue`. Once started, it writes criteria where the user wrote none, plans its tasks, files them with the hired worker in its `coder` field, and judges the finished work against each criterion on a model that never saw it done. Work that falls short goes back to the plan with what's missing. It asks the user when nobody is there to do the work, when a criterion is unclear, and when a try doesn't help three times over. An app's own type named `issue` takes its place.

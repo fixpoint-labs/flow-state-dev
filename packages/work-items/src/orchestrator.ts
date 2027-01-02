@@ -24,7 +24,7 @@ import { z } from "zod";
 import { acceptedOf, acceptRouter } from "./accept";
 import { itemTaskResources, lostLines } from "./filing";
 import { actOutputSchema, afterRoundsSchema, judgementSchema, milestoneInputSchema, planOutputSchema, type AfterRounds, type Judgement, type MilestoneInput } from "./milestone";
-import { committedRecord, isOpen, itemId, itemOf, principalOf, workItemRefSchema, type Change, type WorkItemRecord, type Written } from "./record";
+import { committedRecord, isOpen, itemId, itemOf, LET_GO, principalOf, workItemRefSchema, type Change, type WorkItemRecord, type Written } from "./record";
 import { ITEM_SENDER, NEWS, ORCHESTRATOR_FLOW, RUN_ENTRY, runInputSchema, runsOf, runsResources } from "./runs";
 import { atTheEnd, closes, enter, goOn, lostItsPlace, lostItsTask, nextOf, oneMore, returned, roundsOf, stuck } from "./steps";
 import { talker, type TalkOptions } from "./talk";
@@ -176,7 +176,7 @@ export function orchestratorFlow(options: OrchestratorOptions): FlowInstance<any
       const record = await committedRecord(ctx, turn);
       if (record === undefined) return { ...turn, stop: "over" };
       if (closes(type, answer)) {
-        const closed = await write(ctx, turn, (now) => ({ next: { ...now, holder: null, question: null, about: null, outcome: answer }, what: `closed: ${answer}` }));
+        const closed = await write(ctx, turn, (now) => ({ next: { ...now, ...LET_GO, outcome: answer }, what: `closed: ${answer}` }));
         if (!("refused" in closed)) await tellAbove(ctx, closed.record);
         return after(turn, closed);
       }
