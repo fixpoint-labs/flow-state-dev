@@ -482,6 +482,23 @@ describe("a connector the user signs in to", () => {
     expect((await start(unset, "https://team.example/")).status).toBe("failed");
   });
 
+  it("asks for a sign-in that can be renewed, where the service gives one only to who asks", async () => {
+    const real = globalThis.fetch;
+    let offers: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const answer = await real(input, init);
+      const scopes = /oauth-protected-resource/.test(String(input)) ? ["openid"] : offers;
+      return /well-known/.test(String(input)) ? Response.json({ ...((await answer.json()) as object), scopes_supported: scopes }) : answer;
+    });
+    cleanups.push(() => vi.restoreAllMocks());
+    const host = await open([], { signIn: service.url });
+    const asked = async () => new URL(((await start(host)).output as { page: string }).page).searchParams.get("scope");
+    expect(await asked()).toBe("openid");
+    offers = ["openid", "email", "offline_access"];
+    expect(await asked()).toBe("openid offline_access");
+    expect(service.clients.size).toBe(2);
+  });
+
   it("signs in at another host the service names, reached only at a public address", async () => {
     const at = "https://signin.example";
     service.auth.at = at;
