@@ -55,8 +55,9 @@ async function start(message: string) {
   await press(/^Writer/);
   await press(/^Researcher/);
   type(message);
-  await press("Start chat");
-  await screen.findByRole("log", {}, SLOW);
+  await press("Send");
+  // The start screen's box has lines of its own, which stay empty.
+  await waitFor(() => expect(screen.getByRole("log").getAttribute("aria-label")).not.toBe("Conversation with New group chat"), SLOW);
 }
 const said = async (who: string, text: string) => {
   const lines = await waitFor(() => {
@@ -75,7 +76,7 @@ describe("group-chat screens", () => {
     await start("What should we call it?");
     await said("Researcher", "The view of Researcher.");
     await said("Writer", "The view of Writer.");
-    await waitFor(() => expect(screen.queryByText("is answering")).toBeNull(), SLOW);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull(), SLOW);
     saved();
   }, 60_000);
 
@@ -88,7 +89,7 @@ describe("group-chat screens", () => {
     await said("Writer", "Counting now.");
     // Its answer is done, and the chat waits for the end of its request, which brings the task.
     await new Promise((resolve) => setTimeout(resolve, 1_500));
-    expect(screen.getByText("is answering")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
     saved();
     fireEvent.click(await within(await screen.findByRole("list", { name: "Tasks started" }, SLOW)).findByRole("button", { name: /^Count the requests/ }));
   }, 60_000);
@@ -101,7 +102,7 @@ describe("group-chat screens", () => {
       await draw({ choose: once(WRITER), answer: () => "Noted." });
       await start("Is it ready?");
       await said("Writer", "Noted.");
-      const timed = () => [...screen.getByRole("log").querySelectorAll("time[data-timed]")].map((time) => time.parentElement!.textContent);
+      const timed = () => [...screen.getByRole("log").querySelectorAll("[data-timed]")].map((line) => line.textContent);
       // The day starts with the first line, so that one has its time. The answer came right after it.
       expect(screen.getByRole("separator", { name: "Today" })).toBeTruthy();
       expect(timed()).toEqual([expect.stringContaining("Is it ready?")]);
@@ -122,8 +123,9 @@ describe("group-chat screens", () => {
     type("What should we call it?");
     await press(/^Writer/);
     expect(screen.getByText("Pick at least 2 teammates")).toBeTruthy();
-    expect(((await button("Start chat")) as HTMLButtonElement).disabled).toBe(true);
     enter();
+    expect((await screen.findByRole("alert")).textContent).toContain("Not sent: Pick at least 2 teammates");
+    expect(box().value).toBe("What should we call it?");
     await press(/^Writer/); // Off again.
     await start("What should we call it?");
 
@@ -142,9 +144,9 @@ describe("group-chat screens", () => {
     await start("Hello");
     await screen.findByText("Nobody needed to answer this.", {}, SLOW);
     type("Thanks @");
-    expect(within(screen.getByRole("listbox")).getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["WWriter", "RResearcher", "@everyone"]);
+    expect(within(screen.getByRole("listbox")).getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["Writer", "Researcher", "everyone"]);
     fireEvent.keyDown(box(), { key: "ArrowDown" });
-    expect(screen.getByRole("option", { selected: true }).textContent).toBe("RResearcher");
+    expect(screen.getByRole("option", { selected: true }).textContent).toBe("Researcher");
     enter();
     await waitFor(() => expect(box().value).toBe("Thanks @Researcher "));
     // The list is closed, so the next Enter sends.
@@ -230,9 +232,9 @@ describe("group-chat screens", () => {
       },
     });
     await start("How many asked for the import?");
-    const line = (await screen.findByText("is waiting for Researcher", { selector: "small" }, SLOW)).closest("article")!;
+    const line = (await screen.findByText("waiting for Researcher", {}, SLOW)).closest("article")!;
     expect(line.getAttribute("aria-label")).toBe("Writer");
-    expect(line.querySelector(".gc-dots")).toBeTruthy();
+    expect(line.querySelector("[data-working]")).toBeTruthy();
     expect(within(line).queryByRole("button")).toBeNull();
     expect(line.textContent).not.toMatch(/msg_|approv|reject/i);
 
@@ -247,7 +249,7 @@ describe("group-chat screens", () => {
     await press("Ask again");
     await said("Writer", "It is eight.");
     // Once it was answered, the wait is over without a word from the user.
-    expect(screen.queryByText("is waiting for Researcher")).toBeNull();
+    expect(screen.queryByText("waiting for Researcher")).toBeNull();
   }, 60_000);
 
   it("shows that someone is at it until there are words to read", async () => {
@@ -260,13 +262,13 @@ describe("group-chat screens", () => {
       // The answer has begun, and its words aren't here yet.
       const line = await screen.findByRole("article", { name: "Writer" }, SLOW);
       await new Promise((done) => setTimeout(done, 700));
-      expect(within(line).getByText("is answering")).toBeTruthy();
-      expect(line.querySelector(".gc-dots")).toBeTruthy();
+      expect(within(line).getByRole("status").textContent).toBe("thinking");
+      expect(line.querySelector("[data-working]")).toBeTruthy();
     } finally {
       write();
     }
     await said("Writer", "Writer says hello.");
-    await vi.waitFor(() => expect(document.querySelector(".gc-dots")).toBeNull(), SLOW);
+    await vi.waitFor(() => expect(document.querySelector("[data-working]")).toBeNull(), SLOW);
   }, 60_000);
 
   it("puts a second copy of a teammate in, with its own name and instructions, and takes it out again", async () => {
@@ -279,15 +281,16 @@ describe("group-chat screens", () => {
     const name = await screen.findByLabelText("Name in this chat") as HTMLInputElement;
     expect(name.value).toBe("Researcher 2");
     type("What would the move take?");
-    expect(((await button("Start chat")) as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.queryByText(/^Pick at least/)).toBeNull();
     fireEvent.change(name, { target: { value: "researcher" } });
     expect(screen.getByText("Two in this chat are called researcher. Give one another name.")).toBeTruthy();
-    expect(((await button("Start chat")) as HTMLButtonElement).disabled).toBe(true);
+    enter();
+    expect((await screen.findByRole("alert")).textContent).toContain("Not sent: Two in this chat are called researcher.");
     fireEvent.change(name, { target: { value: "Costs" } });
     fireEvent.change(screen.getByLabelText("Instructions for this chat"), { target: { value: "Look only at money." } });
     await press("Instructions for Researcher");
     fireEvent.change(screen.getByLabelText("Name in this chat"), { target: { value: "Risks" } });
-    await press("Start chat");
+    await press("Send");
 
     await said("Risks", "Risks here.");
     const [line] = await said("Costs", "Costs here.");
@@ -296,7 +299,7 @@ describe("group-chat screens", () => {
     expect((await button(/^Price the move/)).textContent).toBe("Price the moveResearcher");
     expect(calls.find(({ read }) => as(read) === "Costs")!.read.at(-1)).toContain("the user told you:\n\nLook only at money.");
     type("@co");
-    expect(within(screen.getByRole("listbox")).getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["CCosts"]);
+    expect(within(screen.getByRole("listbox")).getAllByRole("option").map(({ textContent }) => textContent)).toEqual(["Costs"]);
 
     await press("People: Risks and Costs");
     const inIt = within(screen.getByRole("list", { name: "In this chat" }));
@@ -328,7 +331,7 @@ describe("group-chat screens", () => {
     let end = (_: Error) => {};
     await draw({ choose: once(WRITER, RESEARCHER), answer: (who) => (who === "Writer" ? new Promise<string>((_, failed) => (end = failed)) : `${who} here.`) });
     await start("Both of you?");
-    expect(await screen.findByText("is answering", { selector: "small" }, SLOW)).toBeTruthy();
+    expect(await screen.findByText("thinking", {}, SLOW)).toBeTruthy();
     const real = Date.now;
     const later = vi.spyOn(Date, "now").mockImplementation(() => real() + 31 * 60_000);
     try {

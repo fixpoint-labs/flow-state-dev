@@ -10,7 +10,6 @@ export const HOST = "group-chat.host";
 
 export const useChats = () => useLive<{ chats: readonly Chat[] }>(FLOW, "chats");
 
-const COLORS = ["coral", "amber", "mint", "teal", "iris", "orchid", "rose", "slate"];
 /** A teammate as a chat draws it. */
 export interface Person {
   readonly id: string;
@@ -18,18 +17,10 @@ export interface Person {
   /** What it is called everywhere, when that isn't its name in this chat. */
   readonly usual?: string;
   readonly about: string;
-  readonly color: string;
   /** The flow it runs on, which its turns are read and stopped through. Empty for one who has left the team. */
   readonly flow: string;
   /** Offered when someone is picked for a chat. */
   readonly offered: boolean;
-}
-/** The color a teammate has everywhere in Workstation: its own, else the one its id picks. */
-function colorOf(id: string, color: unknown): string {
-  if (typeof color === "string" && COLORS.includes(color)) return color;
-  let hash = 0;
-  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return COLORS[hash % COLORS.length]!;
 }
 const lastPart = (id: string) => id.slice(id.lastIndexOf(".") + 1);
 
@@ -44,8 +35,8 @@ export function useTeammates(): Team {
   return useMemo(() => {
     const all = (roster ?? [])
       .filter(({ id }) => id !== HOST)
-      .map((one): Person => ({ id: one.id, name: one.name ?? lastPart(one.id), about: one.description ?? "", color: colorOf(one.id, one.settings.color), flow: one.flow, offered: one.userSession !== "none" }));
-    return { ready: roster !== undefined, all, of: (id) => all.find((one) => one.id === id) ?? { id, name: lastPart(id), about: "", color: colorOf(id, undefined), flow: "", offered: false } };
+      .map((one): Person => ({ id: one.id, name: one.name ?? lastPart(one.id), about: one.description ?? "", flow: one.flow, offered: one.userSession !== "none" }));
+    return { ready: roster !== undefined, all, of: (id) => all.find((one) => one.id === id) ?? { id, name: lastPart(id), about: "", flow: "", offered: false } };
   }, [roster]);
 }
 

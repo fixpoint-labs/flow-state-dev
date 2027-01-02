@@ -118,7 +118,9 @@ export function checkGroup({ people, setup }: Group, own: (teammate: string) => 
   }
   return { people: each, setup: kept };
 }
-const checkText = (text: string): string => {
+/** The user's words for a group, or why they can't be sent. */
+export const checkText = (text: string, files = 0): string => {
+  if (files > 0) throw new Refused("A group chat can't take files yet. Take them out to send your words.");
   const said = text.trim();
   if (said === "") throw new Refused("Write something first.");
   if (said.length > LONGEST) throw new Refused(`A message holds at most ${LONGEST.toLocaleString("en-US")} characters. This one has ${said.length.toLocaleString("en-US")}.`);

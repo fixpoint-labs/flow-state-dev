@@ -1,23 +1,19 @@
 /** One chat: its people, what was said, who is answering, and the message box. */
-import { useClient, useJumpToLatest, useSessionFeed } from "@flow-state-dev/react";
-import { Announce, Button, errorText, Loading, Problem, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
-import { deleteChat, FLOW, inChat, type Team, useAct } from "./api";
-import { Composer } from "./composer";
-import { entriesOf, type Entry, Line } from "./lines";
-import { Dots, Faces, listed } from "./parts";
+import { type ItemLine, useClient } from "@flow-state-dev/react";
+import { Announce, Button, Chat, errorText, Problem, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { deleteChat, FLOW, HOST, inChat, type Team, useAct } from "./api";
+import { CARDS, entriesOf, GroupContext } from "./lines";
+import { Faces, listed, member } from "./parts";
 import { PeoplePicker, wrongWith } from "./people";
-import { answering, type Chat, type Group, isNew, tagOf, type Turn, whoAt } from "./rules";
+import { answering, type Chat as ChatRecord, checkText, type Group, isNew, tagOf, type Turn, whoAt } from "./rules";
 import { Speaker } from "./speaker";
-import { whens } from "./when";
 
-export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Chat; team: Team; refresh: () => void; onGone: () => void; openTask: WorkstationPageProps["openTask"] }) {
+export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: ChatRecord; team: Team; refresh: () => void; onGone: () => void; openTask: WorkstationPageProps["openTask"] }) {
   const client = useClient();
   const act = useAct(chat.id);
-  const feed = useSessionFeed(chat.id);
-  const entries = useMemo(() => entriesOf(feed?.items ?? []), [feed?.items]);
-  const when = useMemo(() => whens(entries.map(({ at }) => at!)), [entries]);
-  const scroll = useJumpToLatest({ resetKey: chat.id, follow: true });
+  const [lines, setLines] = useState<readonly ItemLine[]>([]);
+  const entries = useMemo(() => entriesOf(lines), [lines]);
   const [problem, setProblem] = useState<string>();
   const [panel, setPanel] = useState(false);
   const doing = useCallback(
@@ -45,24 +41,25 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
     return () => document.removeEventListener("visibilitychange", look);
   }, [fresh, chat.lastAt, act]);
 
-  const of = inChat(team, chat);
-  const people = chat.people.map(of);
+  const of = useMemo(() => inChat(team, chat), [team, chat]);
+  const people = useMemo(() => chat.people.map(of), [chat.people, of]);
+  const members = useMemo(() => people.map(member), [people]);
   const { round } = chat;
   const now = answering(chat);
   // An answer lands in the conversation a moment before the chat's record says so: it is drawn once.
   const speaking = chat.turns.filter((turn) => !entries.some((entry) => entry.kind === "reply" && entry.value.message === turn.message));
   const quiet = round.state === "done" && speaking.length === 0;
   // Someone can be asked since the user's last line, and beside the latest they said to the chat: earlier lines of theirs are settled.
-  const asking = entries.findLastIndex(({ kind }) => kind === "user");
-  const latest = new Map(entries.flatMap((entry, i) => (entry.kind === "reply" && entry.value.to === undefined ? [[entry.value.by, i] as const] : [])));
-  const askable = (entry: Entry, i: number) => quiet && i > asking && (entry.kind !== "reply" || latest.get(entry.value.by) === i);
-  const send = async (message: string) => {
+  const askable = useMemo(() => {
+    const since = quiet ? entries.slice(entries.findLastIndex(({ kind }) => kind === "user") + 1) : [];
+    const latest = new Map(since.flatMap((entry) => (entry.kind === "reply" && entry.value.to === undefined ? [[entry.value.by, entry.id] as const] : [])));
+    return new Set([...latest.values(), ...(since.at(-1)?.kind === "picked" ? [since.at(-1)!.id] : [])]);
+  }, [entries, quiet]);
+  const send = async (text: string, files: readonly unknown[]) => {
     setProblem(undefined);
-    scroll.sent();
-    const response = await client.flow(FLOW).send("respond", { message }, { sessionId: chat.id, stream: true });
-    if (!response.ok) throw new Error("Try again in a moment.");
-    feed?.followResponse(response);
+    const response = await client.flow(FLOW).send("respond", { message: checkText(text, files.length) }, { sessionId: chat.id, stream: true });
     refresh();
+    return response;
   };
   /** Its words are finished: the next one may speak. Where that fails, the end of its request does the same. */
   const over = (message: string) => void act("over", { message }).then(refresh).catch(() => undefined);
@@ -72,6 +69,7 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
     await Promise.all(chat.turns.map((turn: Turn) => (turn.request === "" || of(turn.worker).flow === "" ? undefined : client.flow(of(turn.worker).flow).request(turn.request).abort().catch(() => undefined))));
   };
 
+  const said = useMemo(() => ({ of, people, quiet, askable, ask: (worker: string) => void doing("ask", { worker }), openTask }), [of, people, quiet, askable, doing, openTask]);
   return (
     <div className="gc-chat">
       <ChatBar chat={chat} team={team} open={panel} onOpen={setPanel} doing={doing} onDelete={async () => {
@@ -83,56 +81,43 @@ export function ChatScreen({ chat, team, refresh, onGone, openTask }: { chat: Ch
           setProblem(errorText(error));
         }
       }} />
-      <div className="gc-feed" ref={scroll.ref} tabIndex={0} role="log" aria-label="What was said">
-        <div className="gc-column">
-          {feed?.hasEarlier ? <Button look="quiet" onClick={() => void feed.loadEarlier()}>Show earlier messages</Button> : null}
-          {feed?.error ? <Problem onRetry={feed.retry}>This chat couldn't be read.</Problem> : feed?.items === undefined ? <Loading label="Loading this chat" /> : null}
-          {entries.map((entry, i) => (
-            <Fragment key={entry.id}>
-              {when[i]!.day === undefined ? null : <div className="gc-day" role="separator" aria-label={when[i]!.day}>{when[i]!.day}</div>}
-              <Line entry={entry} timed={when[i]!.timed} of={of} people={people} mine={scroll.mine(entry.id)} last={i === entries.length - 1} onAsk={askable(entry, i) ? (worker) => void doing("ask", { worker }) : undefined} onTask={openTask} />
-            </Fragment>
-          ))}
+      {problem === undefined ? null : <Problem onClose={() => setProblem(undefined)}>{problem}</Problem>}
+      <GroupContext.Provider value={said}>
+        <Chat
+          worker={HOST}
+          name={chat.title || "Group chat"}
+          sessionId={chat.id}
+          people={members}
+          cards={CARDS}
+          onLines={setLines}
+          onSend={send}
+          busy={speaking.length > 0 || round.state === "choosing" || round.state === "answering"}
+          onStop={stop}
+          placeholder="Message the group, or @ someone"
+          empty={quiet ? "Nothing was said yet." : null}
+          notes={round.state === "choosing" ? "Choosing who answers" : round.state === "answering" && round.queue.length > 0 ? `Then ${listed(round.queue.map((id) => of(id).name))}` : undefined}
+        >
           {speaking.map((turn) => (
             <Speaker key={turn.message} turn={turn} who={of(turn.worker)} named={(teammate) => of(whoAt(chat.people, teammate, tagOf(turn.worker))).name} onSaid={over} />
           ))}
-          {feed?.items !== undefined && entries.length === 0 && quiet ? <p className="gc-quiet">Nothing was said yet.</p> : null}
-        </div>
-      </div>
-      <div className="gc-foot">
-        {scroll.atEnd ? null : (
-          <Button className="gc-latest" onClick={scroll.jump}>
-            Latest
-          </Button>
-        )}
-        {problem === undefined ? null : <Problem onClose={() => setProblem(undefined)}>{problem}</Problem>}
-        {round.state === "held" ? (
-          <div className="gc-held" role="status">
-            <span>
-              <mark>Your call</mark>
-              They have taken {round.given} turns on this.{round.queue.length === 0 ? "" : ` ${listed(round.queue.map((id) => of(id).name))} would go next.`}
-            </span>
-            <Button onClick={() => void doing("carryOn")}>Keep going</Button>
-            <Button look="quiet" onClick={() => void doing("stop")}>That's enough</Button>
-          </div>
-        ) : null}
-        <Composer key={chat.id} draft={chat.id} people={people} placeholder="Message the group, or @ someone" sendWord="Send" onSend={send}>
-          {round.state === "choosing" || round.state === "answering" ? (
-            <>
-              <span className="gc-state">
-                {round.state === "choosing" ? <><Dots /> Choosing who answers</> : round.queue.length > 0 ? `Then ${listed(round.queue.map((id) => of(id).name))}` : ""}
+          {round.state === "held" ? (
+            <div className="gc-held" role="status">
+              <span>
+                <mark>Your call</mark>
+                They have taken {round.given} turns on this.{round.queue.length === 0 ? "" : ` ${listed(round.queue.map((id) => of(id).name))} would go next.`}
               </span>
-              <Button onClick={() => void stop()}>Stop</Button>
-            </>
+              <Button onClick={() => void doing("carryOn")}>Keep going</Button>
+              <Button look="quiet" onClick={() => void doing("stop")}>That's enough</Button>
+            </div>
           ) : null}
-        </Composer>
-        <Announce>{now !== undefined ? `${of(now.worker).name} is answering` : round.state === "held" ? "The group is waiting for you to say whether it goes on" : ""}</Announce>
-      </div>
+        </Chat>
+      </GroupContext.Provider>
+      <Announce>{now !== undefined ? `${of(now.worker).name} is answering` : round.state === "held" ? "The group is waiting for you to say whether it goes on" : ""}</Announce>
     </div>
   );
 }
 
-function ChatBar({ chat, team, open, onOpen, doing, onDelete }: { chat: Chat; team: Team; open: boolean; onOpen: (open: boolean) => void; doing: (action: string, input?: Record<string, unknown>) => Promise<boolean>; onDelete: () => Promise<void> }) {
+function ChatBar({ chat, team, open, onOpen, doing, onDelete }: { chat: ChatRecord; team: Team; open: boolean; onOpen: (open: boolean) => void; doing: (action: string, input?: Record<string, unknown>) => Promise<boolean>; onDelete: () => Promise<void> }) {
   const [title, setTitle] = useState<string>();
   const [chosen, setChosen] = useState<Group>();
   const [sure, setSure] = useState(false);

@@ -109,7 +109,7 @@ function Seat({ who, setup, open, busy, onOpen, onSetup, onCopy, onRemove }: {
   return (
     <li>
       <div className="gc-seat">
-        <Face who={who} small />
+        <Face who={who} />
         <span>
           <strong>{who.name}</strong>
           {who.usual === undefined ? null : <small>{who.usual}</small>}

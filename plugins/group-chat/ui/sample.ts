@@ -2,8 +2,8 @@
 import type { Person } from "./api";
 import type { Entry } from "./lines";
 
-const one = (key: string, name: string, color: string): Person => ({ id: `sample.${key}`, name, about: "", color, flow: "", offered: false });
-const PEOPLE = [one("writer", "Writer", "rose"), one("researcher", "Researcher", "iris"), one("release", "Release Lead", "amber")];
+const one = (key: string, name: string): Person => ({ id: `sample.${key}`, name, about: "", flow: "", offered: false });
+const PEOPLE = [one("writer", "Writer"), one("researcher", "Researcher"), one("release", "Release Lead")];
 export const sampleOf = (id: string): Person => PEOPLE.find((person) => person.id === id)!;
 export const SAMPLE: readonly Entry[] = [
   { id: "s1", kind: "user", text: "Can we announce the new import on Thursday?" },

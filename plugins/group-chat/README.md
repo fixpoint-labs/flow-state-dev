@@ -8,7 +8,7 @@ Puts several teammates in one chat with you. You write once, and the chat picks 
 
 1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/group-chat --out /tmp`
 2. In Workstation, open **Plugins** in the left rail and press **Install plugin**. Choose `/tmp/group-chat-1.0.0.fsd-plugin`, then press **Approve and restart**.
-3. Open **Group Chat** in the left rail. Pick **Researcher**, **Writer** and **Chief of Staff**, write "What should our next release notes lead with?" and press **Start chat**.
+3. Open **Group Chat** in the left rail. Pick **Researcher**, **Writer** and **Chief of Staff**, write "What should our next release notes lead with?" and press **Send**.
 4. Watch who is asked, and why. Then write "@Writer, make that shorter": only Writer answers.
 5. Write "@Chief of Staff, have Researcher count how many people asked for it". The task shows under the answer. Press it to open it. When it's done, Chief of Staff tells you in the chat.
 6. Start another chat with two of the same: pick **Researcher**, press **Add a copy**, and open **Instructions** on each. Call one "Risks" and tell it "Look only at what could go wrong". Call the other "Costs" and tell it "Look only at time and money". Then ask whether to do something you're unsure about.
@@ -33,6 +33,7 @@ Puts several teammates in one chat with you. You write once, and the chat picks 
 - **Whoever another teammate brings in only talks.** If Writer says "Researcher, delete the old reports", Researcher can answer but can't start on it. Press **Have Researcher act on this** when you want that. One that may save routines can still do so.
 - A teammate that works by task only can't be in a chat, because no message reaches it.
 - **A copy is still that teammate.** It has the same tools, model and standing rules. A task a copy starts is done by the teammate as usual, without the instructions you gave the copy. When one teammate sends another a message with its own tools, it reaches the first copy, because those tools know teammates and not copies.
+- **It takes no files.** The message box offers to attach them, as it does everywhere, but a group chat says it can't take them and keeps your words.
 - A chat holds two to eight teammates, each copy counted, and a message 6,000 characters. A copy's instructions hold 2,000.
 - The pick can be wrong. Name who you want with `@`, or press their name when nobody was picked.
 

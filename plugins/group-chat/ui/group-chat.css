@@ -4,41 +4,26 @@
   min-height: 0;
   padding: 20px 24px;
 }
-.gc-page:has(.gc-chat) {
+.gc-page:has(.gc-chat, .gc-start) {
   gap: 0;
   padding: 0;
 }
-.gc-quiet,
-.gc-state {
+.gc-quiet {
   color: var(--ink3);
   font-size: 13px;
 }
 
 /* Faces */
-.gc-face {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--face, var(--wash2));
-  color: var(--bot-ink, #1b1a15);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.01em;
-}
-.gc-face[data-small] {
-  width: 22px;
-  height: 22px;
-  border-radius: 7px;
-  font-size: 9.5px;
-}
 .gc-faces {
   display: inline-flex;
   flex: none;
   gap: 3px;
+}
+
+/* `Screen` gives `--accent` the plugin's color, and the chat reads it for what is pointed at. */
+.gc-chat,
+.gc-first {
+  --accent: var(--wash2);
 }
 
 /* The chat fills the page: bar, what was said, message box. */
@@ -114,134 +99,16 @@
 .gc-panel-foot > :nth-child(2) {
   flex: 1;
 }
-.gc-feed {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-.gc-column,
-.gc-foot {
-  width: 100%;
-  max-width: calc(var(--thread-width, 720px) + 48px);
-  margin: 0 auto;
-  padding: 0 24px;
-}
-.gc-column {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s4);
-  padding-block: var(--s5);
-}
-.gc-foot {
-  position: relative;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--s2);
-  padding-bottom: var(--s4);
-}
-
-.gc-foot > .gc-latest {
-  position: absolute;
-  top: -44px;
-  left: 50%;
-  translate: -50% 0;
-  box-shadow: var(--shadow-card);
-}
-
-/* When things were said */
-.gc-day {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  color: var(--ink3);
-  font: 500 12px/1 var(--font-mono, monospace);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.gc-day::before,
-.gc-day::after {
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-  content: "";
-}
-.gc-time {
-  flex: none;
-  color: var(--ink3);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.gc-time[data-timed],
-:is(.gc-sent, .gc-spoken, .gc-asked):hover .gc-time {
-  opacity: 1;
-}
-.gc-asked .gc-time {
-  margin-left: 4px;
-}
-.gc-spoken small + .gc-time::before {
-  margin-right: var(--s2);
-  content: "·";
-}
 
 /* Lines */
-.gc-sent {
-  display: flex;
-  align-items: last baseline;
-  justify-content: flex-end;
-  gap: var(--s2);
-}
-.gc-mine {
-  max-width: min(85%, 60ch);
-  padding: 9px 14px;
-  border-radius: 14px;
-  background: var(--mine);
-  color: var(--on-mine);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.gc-spoken {
-  display: flex;
-  gap: var(--s3);
-  min-width: 0;
-}
-.gc-spoken > div {
-  /* Workstation's own Copy button reads this name for its hover, which `Screen` gives another meaning. */
-  --accent: var(--wash2);
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.gc-spoken header {
-  display: flex;
-  align-items: baseline;
-  gap: var(--s2);
-  font-size: 13px;
-}
-.gc-spoken header strong {
-  overflow-wrap: break-word;
-}
-.gc-spoken header small {
-  color: var(--ink3);
-  font-size: 12px;
-}
-.gc-asked,
-.gc-steps {
-  color: var(--ink3);
-  font-size: 12.5px;
-}
 .gc-asked {
+  color: var(--ink3);
+  font-size: 13px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 2px var(--s2);
-  padding-left: calc(32px + var(--s3));
+  padding-left: 30px;
 }
 p.gc-asked {
   display: block;
@@ -262,28 +129,6 @@ p.gc-asked {
   padding: 0 8px;
   border-color: var(--line2);
   color: var(--ink2);
-}
-
-/* What a turn needs the user to allow: the card itself comes without any looks. */
-.gc-allow {
-  margin-top: 4px;
-  padding: var(--s3);
-  border: 1px solid var(--line2);
-  border-radius: var(--radius-md);
-  font-size: 13.5px;
-}
-.gc-allow button {
-  min-height: 30px;
-  padding: 0 12px;
-  border: 1px solid var(--line2);
-  border-radius: var(--radius-md);
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.gc-allow button:hover {
-  background: var(--wash);
 }
 
 /* The tasks a turn started */
@@ -332,121 +177,6 @@ p.gc-asked {
   margin: 4px 0 0;
 }
 
-/* Someone is at it */
-.gc-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 20px;
-}
-.gc-dots i {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--blue);
-  animation: gc-dot 1.2s infinite ease-in-out;
-}
-.gc-dots i:nth-child(2) {
-  animation-delay: 0.15s;
-}
-.gc-dots i:nth-child(3) {
-  animation-delay: 0.3s;
-}
-@keyframes gc-dot {
-  0%,
-  60%,
-  100% {
-    opacity: 0.3;
-  }
-  30% {
-    opacity: 1;
-  }
-}
-
-/* Message box */
-.gc-composer {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-}
-.gc-box {
-  position: relative;
-  border: 1px solid var(--line3);
-  border-radius: 14px;
-  background: var(--card);
-}
-.gc-box:focus-within {
-  border-color: var(--blue);
-}
-.gc-box textarea {
-  display: block;
-  width: 100%;
-  min-height: 48px;
-  max-height: 192px;
-  padding: 12px 16px 4px;
-  border: 0;
-  outline: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-size: 15px;
-  resize: none;
-  field-sizing: content;
-}
-.gc-page .gc-box textarea:focus-visible {
-  outline: 0;
-}
-.gc-box textarea::placeholder {
-  color: var(--ink4);
-}
-.gc-send {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s2);
-  padding: 0 8px 8px 16px;
-}
-.gc-state {
-  display: inline-flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--s2);
-  min-width: 0;
-}
-.gc-long {
-  color: var(--red);
-  font-size: 13px;
-}
-.gc-offers {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
-  z-index: 5;
-  min-width: 220px;
-  max-width: 100%;
-  max-height: 260px;
-  margin: 0;
-  padding: 4px;
-  border: 1px solid var(--line2);
-  border-radius: var(--radius-lg);
-  background: var(--card);
-  box-shadow: var(--shadow-card);
-  list-style: none;
-  overflow: auto;
-}
-.gc-offers li {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  padding: 6px 8px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-}
-.gc-offers li[aria-selected="true"],
-.gc-offers li:hover {
-  background: var(--wash2);
-}
 .gc-held {
   display: flex;
   flex-wrap: wrap;
@@ -474,35 +204,45 @@ p.gc-asked {
 /* A new chat */
 .gc-start {
   display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--card);
+}
+.gc-about {
+  display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--s5);
-  width: 100%;
-  max-width: var(--thread-width, 720px);
-  margin: 0 auto;
-  padding-block: var(--s4) var(--s6);
+  min-height: 0;
+  padding: var(--s5) max(24px, (100% - var(--thread-width, 720px)) / 2) var(--s4);
+  overflow-y: auto;
 }
-.gc-start > header {
+.gc-first {
+  flex: none;
+}
+.gc-about > header {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
 }
-.gc-start > header h2 {
+.gc-about > header h2 {
   font-size: 22px;
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.01em;
 }
-.gc-start > header p {
+.gc-about > header p {
   max-width: 60ch;
   color: var(--ink3);
   text-wrap: pretty;
 }
-.gc-start section {
+.gc-about > section {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
 }
-.gc-start h3 {
+.gc-about h3 {
   font-size: 15px;
   font-weight: 600;
 }
@@ -513,6 +253,17 @@ p.gc-asked {
   padding: var(--s4);
   border: 1px dashed var(--line2);
   border-radius: var(--radius-xl);
+}
+/* The sample draws the user's line itself. */
+.gc-mine {
+  align-self: flex-end;
+  max-width: min(85%, 60ch);
+  padding: 9px 14px;
+  border-radius: 14px;
+  background: var(--mine);
+  color: var(--on-mine);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .gc-missing {
   display: flex;
@@ -707,10 +458,6 @@ p.gc-asked {
   }
   .gc-bar-row,
   .gc-panel {
-    padding-inline: 16px;
-  }
-  .gc-column,
-  .gc-foot {
     padding-inline: 16px;
   }
   .gc-names {

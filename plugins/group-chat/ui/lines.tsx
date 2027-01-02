@@ -1,63 +1,50 @@
 /** A chat's lines: what the user wrote, who was asked to answer, and what they said. */
-import type { ReactNode } from "react";
-import { Button, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
+import { createContext, useContext } from "react";
+import type { ItemLine } from "@flow-state-dev/react";
+import { Button, ChatSpeaker, ChatTime, type WorkstationPageProps } from "@flow-state-dev/workstation/plugin-ui";
 import type { Person } from "./api";
-import { Face, listed, Said } from "./parts";
+import { listed, member } from "./parts";
 import type { Opened, Picked, Reply, Started } from "./words";
 import { OPENED, PICKED, REPLY } from "./words";
 
-/** One entry of the chat's conversation, as this screen draws it. `at` is when it was said; the made-up chat has none. */
-export type Entry = { readonly id: string; readonly at?: number } & (
-  | { readonly kind: "user"; readonly text: string }
-  | { readonly kind: "opened"; readonly value: Opened }
-  | { readonly kind: "picked"; readonly value: Picked }
-  | { readonly kind: "reply"; readonly value: Reply }
-);
+/** One entry of the chat's conversation, as this screen draws it. */
+export type Entry =
+  | { readonly id: string; readonly kind: "user"; readonly text: string }
+  | { readonly id: string; readonly kind: "opened"; readonly value: Opened }
+  | { readonly id: string; readonly kind: "picked"; readonly value: Picked }
+  | { readonly id: string; readonly kind: "reply"; readonly value: Reply };
 
-type Item = { readonly id: string; readonly ts: number; readonly type: string; readonly role?: string; readonly dataType?: string; readonly value?: unknown; readonly content?: readonly { readonly text?: string }[] };
 const KINDS: Record<string, "opened" | "picked" | "reply"> = { [OPENED]: "opened", [PICKED]: "picked", [REPLY]: "reply" };
-export function entriesOf(items: readonly unknown[]): readonly Entry[] {
-  return (items as readonly Item[]).flatMap((item): Entry[] => {
-    if (item.type === "message" && item.role === "user") return [{ id: item.id, at: item.ts, kind: "user", text: (item.content ?? []).map(({ text }) => text ?? "").join("") }];
-    const kind = item.type === "data" ? KINDS[item.dataType ?? ""] : undefined;
-    return kind === undefined ? [] : [{ id: item.id, at: item.ts, kind, value: item.value } as Entry];
+export function entriesOf(lines: readonly ItemLine[]): readonly Entry[] {
+  return lines.flatMap((line): Entry[] => {
+    if (line.kind === "user") return [{ id: line.id, kind: "user", text: "" }];
+    const kind = line.kind === "data" ? KINDS[line.item.dataType] : undefined;
+    return kind === undefined ? [] : [{ id: line.id, kind, value: (line as { item: { value: unknown } }).item.value } as Entry];
   });
 }
 
-/** When a line was said. Out of sight where the line before came just ahead of it, until the line is pointed at. */
-function Time({ at, timed }: { at?: number; timed?: boolean }) {
-  return at === undefined ? null : (
-    <time className="gc-time" data-timed={timed || undefined} dateTime={new Date(at).toISOString()}>
-      {new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-    </time>
-  );
+/** What the chat's own entries need of the screen they are on. */
+export const GroupContext = createContext<{
+  of: (id: string) => Person;
+  people: readonly Person[];
+  /** The entries beside which someone can be asked. */
+  askable: ReadonlySet<string>;
+  ask: (id: string) => void;
+  openTask?: OpenTask;
+}>({ of: (id) => { throw new Error(id); }, people: [], askable: new Set(), ask: () => {} });
+function Card({ item }: { item: { id: string; dataType: string; value: unknown } }) {
+  const { of, people, askable, ask, openTask } = useContext(GroupContext);
+  return <Line entry={{ id: item.id, kind: KINDS[item.dataType], value: item.value } as Entry} of={of} people={people} onAsk={askable.has(item.id) ? ask : undefined} onTask={openTask} />;
 }
-
-/** Someone's line, under their name. */
-export function Spoken({ who, note, time, children }: { who: Person; note?: string; time?: ReactNode; children: ReactNode }) {
-  return (
-    <article className="gc-spoken" aria-label={who.name}>
-      <Face who={who} />
-      <div>
-        <header>
-          <strong>{who.name}</strong>
-          {who.usual === undefined ? null : <small>{who.usual}</small>}
-          {note === undefined ? null : <small>{note}</small>}
-          {time}
-        </header>
-        {children}
-      </div>
-    </article>
-  );
-}
+export const CARDS = { [OPENED]: Card, [PICKED]: Card, [REPLY]: Card };
 
 const lower = (words: string) => (/^[A-Z][a-z ]/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : words).replace(/[.\s]+$/, "");
 
 /** Who was asked to answer. When nobody was and it is the last thing that happened, the user can ask someone. */
-function Asked({ value, time, of, people, onAsk }: { value: Picked; time: ReactNode; of: (id: string) => Person; people: readonly Person[]; onAsk?: (id: string) => void }) {
+function Asked({ value, of, people, onAsk }: { value: Picked; of: (id: string) => Person; people: readonly Person[]; onAsk?: (id: string) => void }) {
   const names = value.people.map(({ id }) => of(id).name);
   if (names.length > 0) {
-    if (value.named) return <p className="gc-asked">You asked {listed(names)}. {time}</p>;
+    if (value.named) return <p className="gc-asked">You asked {listed(names)}. <ChatTime /></p>;
     return (
       <p className="gc-asked">
         Asked{" "}
@@ -68,13 +55,13 @@ function Asked({ value, time, of, people, onAsk }: { value: Picked; time: ReactN
             {why === "" ? "" : ` (${lower(why)})`}
           </span>
         ))}
-        . {time}
+        . <ChatTime />
       </p>
     );
   }
   return (
     <div className="gc-asked" data-problem={value.problem === undefined ? undefined : true}>
-      <p>{value.problem === undefined ? "Nobody needed to answer this." : `Who answers couldn't be chosen: ${lower(value.problem)}.`} {time}</p>
+      <p>{value.problem === undefined ? "Nobody needed to answer this." : `Who answers couldn't be chosen: ${lower(value.problem)}.`} <ChatTime /></p>
       {onAsk === undefined ? null : (
         <p>
           Ask{" "}
@@ -106,46 +93,34 @@ function Tasks({ tasks, of, onTask }: { tasks: readonly Started[]; of: (id: stri
 }
 type OpenTask = WorkstationPageProps["openTask"];
 
-export function Line({ entry, timed, of, people, last, onAsk, onTask, mine }: {
+export function Line({ entry, of, people, onAsk, onTask }: {
   entry: Entry;
-  /** Whether its time is in sight. */
-  timed?: boolean;
   of: (id: string) => Person;
   people: readonly Person[];
-  /** Whether it is the chat's last line. */
-  last?: boolean;
   /** Given since the user's own last line, while nobody has the word. */
   onAsk?: (id: string) => void;
   onTask?: OpenTask;
-  mine?: Record<string, string>;
 }) {
-  const time = <Time at={entry.at} timed={timed} />;
   if (entry.kind === "user") {
     return (
-      <div className="gc-sent" {...mine}>
-        {time}
-        <div className="gc-mine">
-          <span className="wsp-hidden">You: </span>
-          {entry.text}
-        </div>
+      <div className="gc-mine">
+        <span className="wsp-hidden">You: </span>
+        {entry.text}
       </div>
     );
   }
-  if (entry.kind === "picked") return <Asked value={entry.value} time={time} of={of} people={people} onAsk={last ? onAsk : undefined} />;
+  if (entry.kind === "picked") return <Asked value={entry.value} of={of} people={people} onAsk={onAsk} />;
   const who = of(entry.value.by);
   if (entry.kind === "opened") {
     return (
-      <Spoken who={who} note="opened this chat" time={time}>
-        <Said id={entry.id} text={entry.value.text} />
-      </Spoken>
+      <ChatSpeaker who={member(who)} note="opened this chat" text={entry.value.text} />
     );
   }
   const { text, problem, to, after, tasks = [], talked } = entry.value;
   const ask = onAsk !== undefined && people.some(({ id }) => id === who.id) ? () => onAsk(who.id) : undefined;
   if (problem === undefined) {
     return (
-      <Spoken who={who} note={to !== undefined ? `to ${of(to).name}` : after !== undefined ? `after “${after}”` : undefined} time={time}>
-        {text === "" ? null : <Said id={entry.id} text={text} />}
+      <ChatSpeaker who={member(who)} note={[who.usual, to !== undefined ? `to ${of(to).name}` : after !== undefined ? `after “${after}”` : undefined].filter((word) => word !== undefined).join(" · ") || undefined} text={text}>
         {tasks.length === 0 ? null : <Tasks tasks={tasks} of={of} onTask={onTask} />}
         {talked && ask !== undefined ? (
           <p className="gc-act">
@@ -154,13 +129,13 @@ export function Line({ entry, timed, of, people, last, onAsk, onTask, mine }: {
             </Button>
           </p>
         ) : null}
-      </Spoken>
+      </ChatSpeaker>
     );
   }
   return (
     <div className="gc-asked" data-problem>
       <p>
-        <b>{who.name}</b> didn't answer: {lower(problem)}. {time}
+        <b>{who.name}</b> didn't answer: {lower(problem)}. <ChatTime />
       </p>
       {ask === undefined ? null : (
         <p>
