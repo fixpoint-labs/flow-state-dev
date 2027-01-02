@@ -1,12 +1,13 @@
-/** Every brainstorm, newest first, or those in the archive. */
+/** The front page: starting a brainstorm, and every one there is, newest first. Or those in the archive. */
 import { useState } from "react";
-import { Button, Loading, Problem, Welcome, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { Button, Loading, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { useList, useStudio } from "./api";
-import { PluginIcon } from "./icon";
+import { New } from "./new";
 import { Picture } from "./pictures";
 import { newest, standing } from "./words";
 
-export function All({ archived, openPage }: { archived: boolean } & Pick<WorkstationLinks, "openPage">) {
+/** `asked`: New brainstorm was pressed. */
+export function All({ archived, asked, openPage }: { archived: boolean; asked: boolean } & Pick<WorkstationLinks, "openPage">) {
   const { value, answered, failed, refresh } = useList();
   const studio = useStudio();
   const [problem, setProblem] = useState<string>();
@@ -38,27 +39,18 @@ export function All({ archived, openPage }: { archived: boolean } & Pick<Worksta
   const away = known && newest(known, true).length;
   return (
     <>
+      {archived ? null : <New asked={asked} openPage={openPage} />}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your brainstorms didn't load." : "This may be out of date."}</Problem>}
       {lines === undefined ? (
         failed === undefined ? <Loading /> : null
       ) : !archived && lines.length === 0 && away === 0 ? (
-        <Welcome
-          icon={<PluginIcon size={64} />}
-          title="See your app improved before anyone builds it"
-          actions={
-            <>
-              <Button look="primary" onClick={() => openPage("ux-studio", "new")}>
-                New brainstorm
-              </Button>
-              <Button look="quiet" disabled={busy} onClick={() => void sample()}>
-                Show me a sample
-              </Button>
-            </>
-          }
-        >
-          UX Studio takes a picture of your running app and brings back ideas drawn as finished screens. Pick the ones to build, or ask for a new set.
-        </Welcome>
+        <div className="ux-nothing">
+          <p>UX Studio takes a picture of your running app and brings back ideas drawn as finished screens. Pick the ones to build, or ask for a new set.</p>
+          <Button look="quiet" disabled={busy} onClick={() => void sample()}>
+            Show me a sample
+          </Button>
+        </div>
       ) : (
         <>
           <header className="ux-head">
@@ -71,15 +63,12 @@ export function All({ archived, openPage }: { archived: boolean } & Pick<Worksta
               </>
             ) : (
               <>
-                <h2>Brainstorms</h2>
+                <h3>Recent</h3>
                 {away === 0 ? null : (
                   <Button look="quiet" onClick={() => openPage("ux-studio", "archived")}>
                     Archived ({away})
                   </Button>
                 )}
-                <Button look="primary" onClick={() => openPage("ux-studio", "new")}>
-                  New brainstorm
-                </Button>
               </>
             )}
           </header>

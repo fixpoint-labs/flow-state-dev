@@ -9,8 +9,9 @@ export const MOST = {
   rounds: 20,
   ideas: 4,
   builds: 20,
-  wish: 600,
-  note: 600,
+  /** Far past what anyone types: only a pasted file gets there. */
+  wish: 20_000,
+  note: 20_000,
   title: 70,
   why: 280,
   change: 200,
@@ -161,7 +162,8 @@ export const drawing = (one: Brainstorm): Round | undefined => one.rounds.find((
 /** `text` on one line, cut at `most`. */
 export function line(text: string, most: number): string {
   const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length <= most ? flat : `${flat.slice(0, most - 1).trimEnd()}…`;
+  // After a whole word, unless the last one is most of it.
+  return flat.length <= most ? flat : `${flat.slice(0, most - 1).replace(/(?<=.{20})\s\S*$/, "")}…`;
 }
 
 const LOCAL = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)$/i;
@@ -184,7 +186,7 @@ export function addressOf(text: string, localOnly = false): string {
 }
 
 /** The brainstorm's name, until the user gives it one: what they asked for, else what it is of. */
-export const titleFor = (wish: string, page: string, url: string | null): string => line(wish === "" ? page || (url === null ? "New ideas" : new URL(url).host) : wish, MOST.title);
+export const titleFor = (wish: string, page: string, url: string | null): string => line(wish === "" ? page || (url === null ? "New ideas" : new URL(url).host) : wish.split("\n")[0]!, MOST.title);
 
 export type Change =
   | { readonly do: "rename"; readonly title: string }

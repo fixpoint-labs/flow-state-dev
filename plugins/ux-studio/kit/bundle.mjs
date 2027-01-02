@@ -18,8 +18,9 @@ var MOST = {
   rounds: 20,
   ideas: 4,
   builds: 20,
-  wish: 600,
-  note: 600,
+  /** Far past what anyone types: only a pasted file gets there. */
+  wish: 2e4,
+  note: 2e4,
   title: 70,
   why: 280,
   change: 200,
@@ -58,7 +59,7 @@ var ideaOf = (one2, id2) => ideasOf(one2).find((idea2) => idea2.id === id2);
 var drawing = (one2) => one2.rounds.find((round2) => round2.endedAt === null);
 function line(text, most) {
   const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length <= most ? flat : `${flat.slice(0, most - 1).trimEnd()}\u2026`;
+  return flat.length <= most ? flat : `${flat.slice(0, most - 1).replace(/(?<=.{20})\s\S*$/, "")}\u2026`;
 }
 var LOCAL = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)$/i;
 function addressOf(text, localOnly = false) {
@@ -74,7 +75,7 @@ function addressOf(text, localOnly = false) {
   if (localOnly && !LOCAL.test(url.hostname)) throw new Refused("A teammate can only photograph an app running on this computer. The user can type any other address in UX Studio.");
   return url.href;
 }
-var titleFor = (wish, page, url) => line(wish === "" ? page || (url === null ? "New ideas" : new URL(url).host) : wish, MOST.title);
+var titleFor = (wish, page, url) => line(wish === "" ? page || (url === null ? "New ideas" : new URL(url).host) : wish.split("\n")[0], MOST.title);
 function apply(one2, change2) {
   const next = made(one2, change2);
   return next === one2 ? one2 : { ...next, rev: one2.rev + 1 };

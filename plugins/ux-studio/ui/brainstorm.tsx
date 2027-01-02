@@ -5,10 +5,11 @@ import { buildOf, coderName, type Held, left, over, type RoundState, roundState,
 import { BuildMark, Builds } from "./builds";
 import { CoderPicker, NoCoder } from "./coder";
 import { EFFORT } from "./idea";
+import { Note, Said } from "./long";
 import { CopyPicture, Picture } from "./pictures";
 import { type Brainstorm, current, drawing, type Idea, ideaOf, MOST, type Round } from "./rules";
 import { since, time } from "./words";
-import { SourcePicker } from "./source";
+import { Running, SourceBox, useSource } from "./source";
 
 /** The user's own doing, so no alarm. */
 const STOPPED = /stopped/;
@@ -88,7 +89,7 @@ export function BrainstormScreen({ held, toggle, onTalk, openPage, openTask, ope
         )}
         {toggle}
       </header>
-      {one.wish !== "" && one.wish !== one.title ? <p className="ux-wish">{one.wish}</p> : null}
+      {one.wish !== "" && one.wish !== one.title ? <p className="ux-wish"><Said>{one.wish}</Said></p> : null}
       {one.sample ? <SampleNote onRemove={() => void remove()}>A made-up hotel app, with a set of ideas for it.</SampleNote> : null}
       {one.archived ? (
         <div className="wsp-note">
@@ -216,23 +217,25 @@ function Name({ one, onName }: { one: Brainstorm; onName: (title: string) => Pro
 
 function AddPictures({ held, onDone }: { held: Held; onDone: () => void }) {
   const [problem, setProblem] = useState<string>();
+  const given = useSource(MOST.screens - held.one.screens.length, setProblem);
+  const { source } = given;
   return (
     <div className="ux-panel">
-      <SourcePicker most={MOST.screens - held.one.screens.length} onProblem={setProblem}>
-        {(source) => (
+      <SourceBox
+        given={given}
+        foot={
           <>
-            {problem === undefined ? null : <Problem>{problem}</Problem>}
-            <div className="ux-actions">
-              <Button disabled={source === undefined || held.busy !== undefined} onClick={() => void held.addPictures(source!).then((added) => added && onDone())}>
-                {held.busy === "pictures" ? "Adding…" : "Add"}
-              </Button>
-              <Button look="quiet" onClick={onDone}>
-                Never mind
-              </Button>
-            </div>
+            <Button look="quiet" onClick={onDone}>
+              Never mind
+            </Button>
+            <Button disabled={source === undefined || held.busy !== undefined} onClick={() => void held.addPictures(source!).then((added) => added && onDone())}>
+              {held.busy === "pictures" ? "Adding…" : "Add"}
+            </Button>
           </>
-        )}
-      </SourcePicker>
+        }
+      />
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
+      <Running given={given} names />
     </div>
   );
 }
@@ -256,7 +259,7 @@ function NextSet({ held, onTalk, coders, coder, onChoose }: { held: Held; onTalk
       }}
     >
       {first ? (
-        <input className="wsp-field" aria-label="Anything to say about the first set?" placeholder="Anything it should know?" maxLength={MOST.note} value={note} onChange={(event) => setNote(event.target.value)} />
+        <Note aria-label="Anything to say about the first set?" placeholder="Anything it should know?" value={note} onText={setNote} />
       ) : (
         <button type="button" className="ux-link" onClick={onTalk}>
           Say what should be different
@@ -277,7 +280,7 @@ function Wanted({ one, round }: { one: Brainstorm; round: Round }) {
   return (
     <p className="ux-wanted">
       {from === undefined ? null : <>From “{from.title}”. </>}
-      {round.note === "" ? null : <>You said: {round.note}</>}
+      {round.note === "" ? null : <Said before="You said: ">{round.note}</Said>}
     </p>
   );
 }
@@ -379,7 +382,7 @@ function Chosen({ held, coders, coder, onChoose, onBuilt }: { held: Held; onBuil
       }}
     >
       <strong>{many === 1 ? "1 idea chosen" : `${many} ideas chosen`}</strong>
-      <input className="wsp-field" aria-label="Anything to add for the build?" placeholder="Anything to add?" maxLength={MOST.note} value={note} onChange={(event) => setNote(event.target.value)} />
+      <Note aria-label="Anything to add for the build?" placeholder="Anything to add?" value={note} onText={setNote} />
       <CoderPicker coders={coders} coder={coder} onChoose={onChoose} label="Built by" />
       <Button type="submit" look="primary" disabled={busy !== undefined || coder === undefined}>
         {busy === "build" ? "Handing it over…" : many === 1 ? "Build it" : `Build ${many} ideas`}
