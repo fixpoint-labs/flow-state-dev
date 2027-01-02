@@ -42,6 +42,7 @@ export function openWorkstationFolder(workingRoot: string = process.cwd()) {
 /** The variable each setting is pinned by. */
 const SETTING_VARIABLES = {
   name: "WORKSTATION_NAME",
+  address: "WORKSTATION_ADDRESS",
   model: "WORKSTATION_MODEL",
   models: "WORKSTATION_MODELS",
   coding: "WORKSTATION_CODING",
@@ -50,6 +51,7 @@ const SETTING_VARIABLES = {
   pass: "WORKSTATION_PASS",
   claudeUserSettings: "WORKSTATION_CLAUDE_USER_SETTINGS",
   codexSandbox: "WORKSTATION_CODEX_SANDBOX",
+  githubReads: "WORKSTATION_GITHUB_READS",
   codingWorkIn: "WORKSTATION_CODING_WORK_IN",
   codingLandOn: "WORKSTATION_CODING_LAND_ON",
   runTimeoutMs: "WORKSTATION_RUN_TIMEOUT_MS",
@@ -68,6 +70,8 @@ export interface PinnedSetting {
 /** The settings the server is built from: the kit's, the variables over them, the defaults under both. */
 export interface ResolvedSettings {
   readonly name: string;
+  /** The app's own web address, when it is opened from another machine. */
+  readonly address: string | undefined;
   readonly model: string;
   /** The only models Workstation calls (`enabledModels`). */
   readonly models: readonly string[];
@@ -89,6 +93,8 @@ export interface ResolvedSettings {
   readonly claudeUserSettings: boolean;
   /** Whether Codex runs are sandboxed to their checkout. */
   readonly codexSandbox: boolean;
+  /** Whether Claude Code's read-only runs can read GitHub through a GET-only tool. */
+  readonly githubReads: boolean;
   /** Where a coding task works, and where its commits go, when it doesn't say. */
   readonly codingWorkIn: WorkDestination["workIn"];
   readonly codingLandOn: LandOn;
@@ -146,6 +152,7 @@ export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly
   const model = s.model ?? DEFAULT_MODEL;
   return {
     name: s.name ?? "Workstation",
+    address: s.address,
     model,
     models: enabledModels({ model, models: s.models, off: s.modelsOff, added: s.modelsAdded }),
     routeFirst: s.routeFirst ?? {},
@@ -163,6 +170,7 @@ export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly
     pass: s.pass ?? [],
     claudeUserSettings: s.claudeUserSettings ?? false,
     codexSandbox: s.codexSandbox ?? false,
+    githubReads: s.githubReads ?? false,
     codingWorkIn: s.codingWorkIn ?? "worktree",
     codingLandOn: s.codingLandOn ?? "pull-request",
     codingModels: s.codingModels ?? {},
@@ -188,6 +196,7 @@ function variableValue(setting: keyof WorkstationConfig, value: string): unknown
     case "coding":
     case "claudeUserSettings":
     case "codexSandbox":
+    case "githubReads":
     case "devtool":
       return value === "true" ? true : value === "false" ? false : value;
     default:

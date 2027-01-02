@@ -14,16 +14,17 @@
 import { DropdownMenu } from "radix-ui";
 import { AlertTriangleIcon, DownloadIcon, EllipsisIcon, PlusIcon, PuzzleIcon, SearchIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useView } from "@flow-state-dev/react";
+import { useAction, useView } from "@flow-state-dev/react";
 import { PLUGIN_CATEGORIES, PluginApproval, PluginSettingsPage, SettingsStatus, useAppSettings, usePluginChanges, type KeysAnswer, type PluginChange } from "@flow-state-dev/app/react";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { appContextView } from "../../flows/lab-context-ref.mts";
+import { CONNECTORS_FLOW } from "../../server/connectors-ref.ts";
 import { adminKeysView } from "../../server/admin-ref.ts";
 import type { PluginAdd } from "../../server/plugin-adds.ts";
 import { pluginAddsView } from "../../server/plugin-adds-ref.ts";
 import { useAppClient } from "../app";
-import { clearPluginsRequest, pluginsRequest } from "../lib/address";
+import { clearPluginsRequest, pluginsRequest, takeSignInAnswer } from "../lib/address";
 import type { Look } from "../lib/looks";
 import { titleOf } from "../lib/roster";
 import { cn } from "../lib/utils";
@@ -107,6 +108,22 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   const [query, setQuery] = useState("");
 
   const plugins = settings.plugins ?? [];
+  /** The connector whose service sent the browser back from its sign-in page: its plugin opens. */
+  const [signedInTo, setSignedInTo] = useState<string>();
+  const finishSignIn = useAction({ flowKind: CONNECTORS_FLOW, action: "finishSignIn", result: true });
+  useEffect(() => {
+    // Taken off the address in the same step, so a second run of this effect finds none.
+    const answer = takeSignInAnswer();
+    if (answer === undefined) return;
+    const { code, ...rest } = answer;
+    setSignedInTo(answer.connector);
+    void busyWhile(async () => {
+      if (code === undefined) throw new Error("The sign-in was stopped, so nothing changed.");
+      const ended = await finishSignIn.execute({ ...rest, code }, oneOffSessionId());
+      if (ended.status !== "completed") throw new Error(ended.error?.message ?? "The sign-in didn't finish.");
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only what the page loaded with.
+  }, []);
   /** The teammates each plugin came with, by plugin name. */
   const teammatesOf = useMemo(() => {
     const by: Record<string, string[]> = {};
@@ -169,7 +186,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
   const matches = (listed: Listed) =>
     (filter === "all" || standingOf(listed) === filter) && (words === "" || [listed.name, titleOf(listed.name), listed.description ?? ""].some((text) => text.toLowerCase().includes(words)));
   const groups = groupsOf(plugins.filter(matches));
-  const open = plugins.find((listed) => idOf(listed) === selected);
+  const open = plugins.find((listed) => (selected === undefined ? signedInTo !== undefined && addsOf(listed.name).some((add) => add.kind === "connector" && add.key === signedInTo) : idOf(listed) === selected));
   const status = <SettingsStatus changed={settings.changed} lastFailure={settings.lastFailure} onCleared={settings.refresh} onRestart={restart} />;
 
   return (
@@ -246,7 +263,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
                     ) : (
                       <ul className="flex flex-col gap-0.5">
                         {rows.map((listed) => (
-                          <CompactRow key={idOf(listed)} listed={listed} waiting={queuedFor(listed)} on={idOf(listed) === selected} onOpen={() => setSelected(idOf(listed))} />
+                          <CompactRow key={idOf(listed)} listed={listed} waiting={queuedFor(listed)} on={listed === open} onOpen={() => setSelected(idOf(listed))} />
                         ))}
                       </ul>
                     )}
@@ -267,7 +284,7 @@ export function PluginsScreen({ nameOf, lookOf }: PluginsScreenProps) {
               lookOf={lookOf}
               waiting={queuedFor(open)}
               busy={busy}
-              onClose={() => setSelected(undefined)}
+              onClose={() => (setSelected(undefined), setSignedInTo(undefined))}
               onFlip={() => flip(open)}
               onTurnOn={() => void turnOn(open, true)}
               onRemove={(withOthers) => remove(open, withOthers)}

@@ -7,11 +7,11 @@
  * subscriber before it is delivered, and a poll reads only what its user can.
  */
 import type { BlockContext, SubscriptionEvent } from "@flow-state-dev/core/types";
-import { redact, type SubscriptionProvider, type SubscriptionScreens } from "@flow-state-dev/workforce";
+import type { SubscriptionProvider, SubscriptionScreens } from "@flow-state-dev/workforce";
 import { GITHUB_REVIEWERS_SCREEN } from "@flow-state-dev/workforce/internal";
 import { GITHUB_PROVIDER, cutEventText, githubLoginId, obj } from "./normalize";
 import { pollGitHubThread, type GitHubCall } from "./poll";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { githubRequest } from "./request";
 
 /** What {@link githubSubscriptionProvider} is built with. */
 export interface GitHubSubscriptionProviderOptions {
@@ -35,9 +35,6 @@ export type GitHubSubscriptionProvider = SubscriptionProvider & {
   readonly call: GitHubCall;
 };
 
-/** How long one request to GitHub may take, its body included, so a GitHub that never answers holds nobody. */
-const GITHUB_TIMEOUT_MS = 20_000;
-
 /** `owner/repo` from a GitHub thread key (`github:owner/repo` or `…#412`), or `undefined`. */
 export function githubRepositoryOf(thread: string): string | undefined {
   const match = /^github:([^/#\s]+)\/([^/#\s]+)(?:#\d+)?$/.exec(thread);
@@ -55,23 +52,7 @@ export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOp
   const ask = async (ctx: BlockContext, url: string, headers: Record<string, string>, body?: unknown): Promise<Response | undefined> => {
     const token = await options.token(ctx);
     if (token === undefined || token.length === 0) return undefined;
-    try {
-      return await (options.fetch ?? fetch)(url, {
-        headers: {
-          authorization: `Bearer ${token}`,
-          accept: "application/vnd.github+json",
-          "x-github-api-version": "2022-11-28",
-          ...headers
-        },
-        signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
-        ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) })
-      });
-    } catch (error) {
-      // Fetch failures may carry request headers; neither poll diagnostics nor stored errors may keep the bearer.
-      const safe = new Error(redact(errorText(error), [token]));
-      safe.name = error instanceof Error ? error.name : "Error";
-      throw safe;
-    }
+    return githubRequest({ url, token, headers, ...(body === undefined ? {} : { body }), ...(options.fetch === undefined ? {} : { fetch: options.fetch }) });
   };
   const call: GitHubCall = (ctx, path, etag) => ask(ctx, `${api}${path}`, etag === undefined ? {} : { "if-none-match": etag });
 

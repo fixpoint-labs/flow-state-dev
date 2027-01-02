@@ -132,7 +132,7 @@ A list of models (an array, an intent, or the routes and `backupModels` of a res
 
 A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with ordered routing on, which setting any of `routeOrder`, `routeFirst`, `backupModels` or `allow` does. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves. An evaluator's failed call isn't moved; it rests what failed for the next call, and one that ran past its `timeout` rests its model there, not the account.
 
-`routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked.
+`routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked. A version only OpenRouter names (`google/gemma-4-31b-it:free`, `:nitro`) is asked of OpenRouter alone.
 
 `allow` is the only place a model is refused for not being allowed, before a call is made: a direct string, an `openrouter:` string, an evaluator's model and a backup all pass through it. A list or an intent passes over a model that isn't allowed and fails when no other is left; an intent with only refused models doesn't fall back to the default. `MODEL_LIST` in `core/src/models/model-list.ts` is the list the framework ships. An app that sets no `allow` calls any model.
 

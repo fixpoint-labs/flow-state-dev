@@ -67,7 +67,7 @@ describe("artifacts screens", () => {
     steps.splice(0, 1, callTool("saveArtifact", { artifact: opened!, newest: 1, kind: "document", title: "", note: "Moved the launch", content: "# Launch plan\n\nWe launch on 21 April." }), say("Moved it by a week."));
     render(over(app, <Page item={opened} />));
     fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "A week later" } });
-    await press("Send to Maker");
+    await press("Send");
     expect(await screen.findByText("Moved it by a week.", {}, { timeout: 10_000 })).toBeTruthy();
     // The version stands where it was made, and what changed is one press from there.
     await press("See what changed in version 2");
@@ -82,7 +82,7 @@ describe("artifacts screens", () => {
     expect(await screen.findByText(/14 April/)).toBeTruthy();
   });
 
-  it("draws what a coding agent was given in one line, from beginning to end", async () => {
+  it("shows beside the artifact what a coding agent was given, and that it ended", async () => {
     const steps = [callTool("createTask", { title: "Make Tea plan", goal: "Make a tea plan. [artifacts:o-1]", assignee: "teammates.claude-code", input: { workIn: "temp-folder" } }), say("Claude Code is on it.")];
     const { resolver } = scriptedModel(steps);
     const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
@@ -91,11 +91,10 @@ describe("artifacts screens", () => {
     const { id } = await saved(app, { title: "Tea plan", content: "# Tea" });
     render(over(app, <Page item={id} />));
     fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "Rewrite it" } });
-    await press("Send to Maker");
+    await press("Send");
     expect(await screen.findByText("Claude Code is on it.", {}, { timeout: 10_000 })).toBeTruthy();
-    expect(await screen.findByText("Finished", {}, { timeout: 10_000 })).toBeTruthy();
-    // Its filing and its end aren't a card each.
-    expect(screen.getAllByText("Claude Code")).toHaveLength(1);
+    const beside = screen.getByRole("log", { name: "Conversation with Maker" });
+    await waitFor(() => expect(beside.textContent).toMatch(/Claude Code · Make Tea plan.*done/), { timeout: 10_000 });
   });
 
   it("opens what the address names on its page, with every version beside it", async () => {
@@ -258,10 +257,10 @@ describe("artifacts screens", () => {
     const facts = await screen.findByRole("tab", { name: "Facts" }, { timeout: 5_000 });
     await screen.findByText("The fact", {}, { timeout: 5_000 });
     expect(facts.getAttribute("aria-selected")).toBe("false");
-    await press("Hide the conversation");
+    await press("Hide Maker");
     fireEvent.click(screen.getByRole("heading", { name: "Two facts", level: 1 }));
     expect(facts.getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("button", { name: "Hide the conversation" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hide Maker" })).toBeTruthy();
   });
 
   it("shows what Maker has going, in conversations here and in tasks from teammates, and why one failed", async () => {
@@ -317,7 +316,7 @@ describe("artifacts screens", () => {
     const { unmount } = render(over(app, <Page item={id} />));
     const ask = async (text: string) => {
       fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: text } });
-      await press("Send to Maker");
+      await press("Send");
     };
     await ask("Move it");
     expect(await screen.findByText("Which week do you mean?", {}, { timeout: 10_000 })).toBeTruthy();
@@ -333,7 +332,8 @@ describe("artifacts screens", () => {
     expect(await screen.findByText("Then nothing changes.", {}, { timeout: 10_000 })).toBeTruthy();
     expect(calls[1]!.prompt).toContain("Which week do you mean?");
     expect(calls[1]!.prompt).toContain("From version 1, which is on my screen:");
-    expect(screen.getByText("Version 1: The second")).toBeTruthy();
+    expect(screen.getByText("About version 1")).toBeTruthy();
+    expect(screen.getByText("The second")).toBeTruthy();
     // Nothing was saved, so there is nothing to compare.
     expect(screen.queryByRole("button", { name: /^See what changed/ })).toBeNull();
   });
@@ -394,10 +394,10 @@ describe("artifacts screens", () => {
     render(over(app, <Page item={id} />));
     const ask = async (text: string) => {
       fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: text } });
-      await press("Send to Maker");
+      await press("Send");
     };
     await ask("Where are we?");
-    expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 10_000 })).toBeTruthy();
+    expect(await screen.findByText(/waiting for a teammate's answer/, {}, { timeout: 10_000 })).toBeTruthy();
     const nothingToAnswer = () => {
       expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
       expect(screen.queryByText(/Waiting on the reply/)).toBeNull();
@@ -429,20 +429,20 @@ describe("artifacts screens", () => {
     render(over(app, <Page item={id} />));
     const ask = async (text: string) => {
       fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: text } });
-      await press("Send to Maker");
+      await press("Send");
     };
     await ask("Where are we?");
-    await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 10_000 });
+    await screen.findByText(/waiting for a teammate's answer/, {}, { timeout: 10_000 });
     // A later turn ends, and the one before it still waits.
     await ask("One more thing");
     expect(await screen.findByText("Noted.", {}, { timeout: 10_000 })).toBeTruthy();
     await press(/All artifacts/);
     fireEvent.click(await screen.findByRole("button", { name: /Weekly update.*Waiting/ }, { timeout: 5_000 }));
     expect(await screen.findByText("Noted.", {}, { timeout: 10_000 })).toBeTruthy();
-    expect(await screen.findByText(/Waiting for a teammate’s answer/, {}, { timeout: 10_000 })).toBeTruthy();
+    expect(await screen.findByText(/waiting for a teammate's answer/, {}, { timeout: 10_000 })).toBeTruthy();
     await press("Stop");
-    expect(await screen.findByText(/You stopped it\./, {}, { timeout: 10_000 })).toBeTruthy();
-    expect(screen.queryByText(/Waiting for a teammate’s answer/)).toBeNull();
+    expect(await screen.findByText("Interrupted by you", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(screen.queryByText(/waiting for a teammate's answer/)).toBeNull();
     reply();
   });
 
@@ -468,9 +468,9 @@ describe("artifacts screens", () => {
     };
     render(over({ ...app, fetcher }, <Page item={id} />));
     fireEvent.change(await screen.findByRole("textbox", { name: "Message to Maker" }), { target: { value: "Shorter" } });
-    await press("Send to Maker");
+    await press("Send");
     await press("Stop");
-    expect(await screen.findByText(/You stopped it\./, {}, { timeout: 10_000 })).toBeTruthy();
+    expect(await screen.findByText("Interrupted by you", {}, { timeout: 10_000 })).toBeTruthy();
     const { artifact } = (await app.client().view(viewRef(SLUG, "one"), { id } as never)).value as { artifact: { versions: unknown[] } };
     expect(artifact.versions).toHaveLength(1);
   });

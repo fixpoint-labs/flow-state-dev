@@ -1,0 +1,13 @@
+{
+  "name": "try-it",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Runs the app from a finished coding task's branch, so you can use the change before you accept it.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": {
+    "icon": "icon.svg"
+  }
+}

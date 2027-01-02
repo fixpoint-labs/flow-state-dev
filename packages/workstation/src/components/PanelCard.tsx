@@ -6,9 +6,10 @@
  */
 import type { ReactNode } from "react";
 import { cn } from "../lib/utils";
+import { RailTip } from "./RailTip";
 
 /** The card's frame: the button, its ring and mark when it is the open one, and its anchor. */
-export function PanelCard({ open, label, onClick, anchor, className, data, children }: {
+export function PanelCard({ open, label, onClick, anchor, className, data, tip, children }: {
   /** It is the one open in the sheet. */
   open: boolean;
   /** Its accessible name, when its text isn't one. */
@@ -19,9 +20,11 @@ export function PanelCard({ open, label, onClick, anchor, className, data, child
   className?: string;
   /** `data-*` attributes for the button. */
   data?: Readonly<Record<`data-${string}`, string>>;
+  /** What pointing at it, or focusing it, shows beside the panel; inside `RailTips`. */
+  tip?: { label: string; hint?: string; note?: string };
   children: ReactNode;
 }) {
-  return (
+  const card = (
     <button
       type="button"
       aria-current={open ? "true" : undefined}
@@ -40,4 +43,5 @@ export function PanelCard({ open, label, onClick, anchor, className, data, child
       {children}
     </button>
   );
+  return tip === undefined ? card : <RailTip side="left" {...tip}>{card}</RailTip>;
 }

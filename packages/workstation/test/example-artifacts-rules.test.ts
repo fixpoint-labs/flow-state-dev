@@ -7,7 +7,7 @@ import { addTemplate, changeTemplate, isSameModel, modelOf, worded } from "../..
 import { standalone, wordParts, zipped } from "../../../plugins/artifacts/ui/files";
 import { inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
 import { requestFor } from "../../../plugins/artifacts/ui/comments";
-import { did, doing, fromVersion, inOrder, lasting, readFrom } from "../../../plugins/artifacts/ui/steps";
+import { fromVersion, readSent } from "../../../plugins/artifacts/ui/sent";
 import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, makeIn, moveInto, partCalled, readable, around, talkAbout, titled, whichOf, without, worthKeeping, type NewVersion } from "../../../plugins/artifacts/ui/rules";
 
 const version = (key: string): NewVersion => ({ key, at: 1, by: "", note: "", size: 1, session: "", reply: "" });
@@ -66,28 +66,14 @@ describe("a conversation about one artifact", () => {
     expect(moveInto(two, "a-1", "a-2").artifacts[0]!.chat).toBe("s-1");
   });
   it("names the older version the words are about, and shows the words alone", () => {
-    expect(readFrom(fromVersion("Shorter", 2))).toEqual({ older: 2, words: "Shorter" });
-    expect(readFrom(fromVersion("Shorter", undefined))).toEqual({ words: "Shorter" });
+    expect(readSent(fromVersion("Shorter", 2))).toEqual({ about: "About version 2", words: "Shorter" });
+    expect(readSent(fromVersion("Shorter", undefined))).toEqual({ words: "Shorter" });
     // Sent comments show what each is about, in the words Maker gets.
     const one = { id: "c", on: "v", quote: "In 2026. 2: maybe later", text: "Add visuals", state: "sent" } as const;
-    expect(readFrom(requestFor("a-1", 3, [one])).words).toBe("In the part “In 2026. 2: maybe later”:\nAdd visuals");
-    expect(readFrom(requestFor("a-1", 3, [{ ...one, text: "Two steps:\n1. this\n\n2. that" }, { ...one, quote: "", text: "Shorter" }])).words).toBe(
+    expect(readSent(requestFor("a-1", 3, [one])).words).toBe("In the part “In 2026. 2: maybe later”:\nAdd visuals");
+    expect(readSent(requestFor("a-1", 3, [{ ...one, text: "Two steps:\n1. this\n\n2. that" }, { ...one, quote: "", text: "Shorter" }])).words).toBe(
       "1. In the part “In 2026. 2: maybe later”:\nTwo steps:\n1. this\n2. that\n\n2. On the whole document:\nShorter",
     );
-  });
-  it("says what Maker does and did in a few words, each thing once", () => {
-    const used = (blockName: string, status = "completed") => ({ type: "tool_output", blockName, status });
-    expect(did([used("readArtifact"), used("searchArtifact"), used("editArtifact")])).toBe("Read it and made the change");
-    expect([doing([used("editArtifact", "in_progress")]), doing([used("editArtifact")])]).toEqual(["Making the change", "Thinking"]);
-    expect([lasting(8_400), lasting(100_000)]).toEqual(["8s", "1m 40s"]);
-  });
-  it("puts what an answer took over it, and no answer before its first word", () => {
-    const line = (kind: string, id: string, more = {}) => ({ kind, id, requestId: "r-1", ...more });
-    const said = (text: string) => ({ item: { content: [{ text }] } });
-    const lines = [line("user", "u"), line("assistant", "m", said("Done.")), line("steps", "s1", { items: [1] }), line("data", "v2"), line("steps", "s2", { items: [2] })];
-    expect(inOrder(lines).map((one) => one.id)).toEqual(["u", "s1", "m", "v2"]);
-    expect(inOrder(lines)[1]!).toMatchObject({ items: [1, 2] });
-    expect(inOrder([line("assistant", "m", said(""))])).toEqual([]);
   });
 });
 
