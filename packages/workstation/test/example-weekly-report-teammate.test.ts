@@ -1,4 +1,4 @@
-/** The `weekly-report` plugin's own teammate: which week a question means, what it answers, and the packed one put to work by Chief of Staff. */
+/** The `weekly-report` plugin's own teammate: which week a question means, what it answers, and the packed one asked in a conversation. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel } from "@flow-state-dev/core/types";
