@@ -67,6 +67,7 @@ export const deskSchema = z.object({
   team: z.array(mateSchema),
   listen: z.boolean().default(true),
   tell: z.boolean().default(true),
+  chat: z.string().nullable().default(null),
   looked: z.object({ day: z.string(), seen: z.number(), kept: z.number() }).default(EMPTY_DESK.looked),
 }) satisfies z.ZodType<Desk, z.ZodTypeDef, unknown>;
 

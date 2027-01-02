@@ -6,6 +6,7 @@ import { errorText, newId, useLive, useRun, useTeam } from "@flow-state-dev/work
 import type { Capture, Chart, Desk, Head, Mate, Note, Work } from "./rules";
 
 export const PAGE = "knowledge-hub";
+export const LIBRARIAN = "knowledge-hub.librarian";
 export interface Hub {
   readonly desk: Omit<Desk, "team">;
   readonly team: readonly Mate[];
@@ -143,7 +144,7 @@ export function useHands(): readonly Mate[] | undefined {
   return useMemo(
     () =>
       team
-        ?.filter((one) => one.flow !== "coder" && one.id !== LEAD && one.id !== "knowledge-hub.librarian")
+        ?.filter((one) => one.flow !== "coder" && one.id !== LEAD && one.id !== LIBRARIAN)
         .map((one) => ({ id: one.id.slice(0, 200), name: (one.name ?? one.id.split(".").at(-1)!).slice(0, 200), description: (one.description ?? "").slice(0, 1_000) }))
         .slice(0, 200),
     [team],

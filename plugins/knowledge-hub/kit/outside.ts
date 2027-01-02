@@ -88,8 +88,9 @@ const searchNotes = handler({
     };
   },
 });
-const readNote = handler({
+export const readNote = handler({
   name: "readNote",
+  description: "Read one note whole, by its exact title.",
   inputSchema: z.object({ title: z.string().min(1).max(LONGEST.title) }),
   outputSchema: z.object({ note: z.object({ title: z.string(), type: z.string(), tags: z.array(z.string()), body: z.string(), changedAt: z.string() }).nullable() }),
   resources,

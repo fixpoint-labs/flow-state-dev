@@ -1,7 +1,7 @@
 /**
  * How teammates use the hub: this plugin's own teammate runs on this plugin's own flow. What one tells
  * it, or gives it as a task, is kept in the inbox word for word. A question a teammate waits on is
- * answered with the notes that fit, by code. It has no tool, and gives nobody one.
+ * answered with the notes that fit, by code. It gives nobody a tool. Only the user talks with a model here (`talk.ts`).
  */
 import { handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -9,6 +9,7 @@ import { taskInputSchema, workerConfigSchema, workerFlow, workerMessagesResource
 import { z } from "zod";
 import { LONGEST } from "../ui/rules";
 import { keep, type Keeping, keyOf, kindSchema, resources } from "./store";
+import { respond } from "./talk";
 import { answered } from "./words";
 
 /** Said in this teammate's own conversation too, where the user can see what the team was told. */
@@ -58,9 +59,6 @@ const takeMessage = handler({
     return say(ctx, row.deadlineAt === undefined ? await kept(ctx, { id: keyOf("m", id), text: row.text, by: "teammate", name: "Your team", turn }) : await answered(ctx, row.text));
   },
 });
-const line = z.object({ message: z.string() });
-/** The user, in this teammate's own conversation, looks something up. */
-const respond = handler({ name: "askHub", inputSchema: line, outputSchema: z.string(), resources, execute: async ({ message }, ctx) => say(ctx, await answered(ctx, message)) });
 
 export const LIBRARIAN = "knowledge-hub-librarian";
 
@@ -70,7 +68,7 @@ export const librarian = workerFlow((installation) => ({
   configSchema: workerConfigSchema().extend({ icon: z.string().optional(), color: z.string().optional() }),
   session: installation.session(),
   resources: { ...installation.resources, ...resources },
-  actions: { respond: { inputSchema: line.passthrough(), block: respond, userMessage: (sent: { message: string }) => sent.message } },
+  actions: { respond },
   onTaskReceived: workerTaskEntry({ name: "knowledge-hub-task", block: takeTask, inputSchema: taskInputSchema(input) }),
   onMessageReceived: takeMessage,
 }));

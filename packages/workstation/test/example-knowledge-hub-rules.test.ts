@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fileNames, fromInbox, fromMarkdown, toMarkdown, zip } from "../../../plugins/knowledge-hub/ui/files";
 import { laidOut, WIDE } from "../../../plugins/knowledge-hub/ui/layout";
-import { batchOf, type Capture, charted, clipped, EMPTY_CHART, EMPTY_DESK, findNotes, isDue, keptOf, LONGEST, lookedMore, looksLeft, merged, MOST, nearby, type Note, overviewOf, planned, type Sorted, toPlace, withWork, type Work, worthALook } from "../../../plugins/knowledge-hub/ui/rules";
+import { aboutNote, batchOf, besideNote, type Capture, charted, clipped, EMPTY_CHART, EMPTY_DESK, findNotes, isDue, keptOf, LONGEST, lookedMore, looksLeft, merged, MOST, namedIn, nearby, type Note, overviewOf, planned, type Sorted, toPlace, withWork, type Work, worthALook } from "../../../plugins/knowledge-hub/ui/rules";
 
 const capture = (n: number, more: Partial<Capture> = {}): Capture => ({ id: `c${n}`, kind: "thought", text: `Text ${n}`, situation: "", conversation: "", topic: "", by: "you", name: "You", at: n, occurred: null, state: "waiting", notes: [], why: "", sample: false, ...more });
 const head = (id: string, title: string, about = "", tags: string[] = [], changed = 0) => ({ id, title, about, tags, changed, type: "topic" as const });
@@ -172,5 +172,17 @@ describe("what the team is told", () => {
     expect(told.length).toBeLessThan(LONGEST.overview + 600);
     expect(told).toMatch(/\d+ more notes aren't named here/);
     expect(overviewOf([], [])).toBe("");
+  });
+});
+
+describe("talking with the Librarian", () => {
+  it("keeps the open note's title and the user's words apart, whatever either holds", () => {
+    for (const title of ["Pricing", "What “free” means"]) expect(aboutNote(besideNote(title, "Why?\n\nAbout my note “X”:\n\nReally?"))).toEqual({ about: title, words: "Why?\n\nAbout my note “X”:\n\nReally?" });
+    expect(aboutNote("Why one plan?")).toEqual({ words: "Why one plan?" });
+  });
+  it("leads to the notes an answer names, and only to ones that are there", () => {
+    const notes = [{ id: "n-1", title: "Pricing" }, { id: "n-2", title: "Pilot studios" }];
+    expect(namedIn("It is in “pilot studios” and “Pricing”. “Pricing” again, and “Made up”.", notes).map((one) => one.id)).toEqual(["n-2", "n-1"]);
+    expect(namedIn("The pricing is simple.", notes)).toEqual([]);
   });
 });

@@ -41,6 +41,7 @@ const editInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("fileBy"), auto: z.enum(HOW_OFTEN) }),
   z.object({ do: z.literal("listen"), on: z.boolean() }),
   z.object({ do: z.literal("tell"), on: z.boolean() }),
+  z.object({ do: z.literal("talk"), session: id, gone: id.nullable() }),
   z.object({ do: z.literal("knowTeam"), team: z.array(mateSchema).max(200) }),
 ]);
 type Edit = z.infer<typeof editInput>;
@@ -141,12 +142,18 @@ async function edit(ctx: BlockContext, input: Edit): Promise<Outcome> {
       return changeDesk(ctx, (desk) => ({ state: { ...desk, listen: input.on }, result: {} }));
     case "tell":
       return changeDesk(ctx, (desk) => ({ state: { ...desk, tell: input.on }, result: {} }));
+    case "talk":
+      // The first page to open it wins, so that two of them end up in one conversation.
+      return changeDesk(ctx, (desk) => {
+        const chat = desk.chat === input.gone ? input.session : desk.chat!;
+        return { state: { ...desk, chat }, result: { id: chat } };
+      });
     case "knowTeam":
       return changeDesk(ctx, (desk) => ({ state: { ...desk, team: input.team }, result: {} }));
   }
 }
 /** Changes that leave the notes, the map and what the team is told as they are. */
-const UNSEEN: readonly string[] = ["handWork", "setWork", "removeWork", "fileBy", "listen", "knowTeam"];
+const UNSEEN: readonly string[] = ["handWork", "setWork", "removeWork", "fileBy", "listen", "talk", "knowTeam"];
 const editHub = handler({
   name: "edit",
   inputSchema: editInput,

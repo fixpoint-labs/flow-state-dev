@@ -6,13 +6,36 @@
   margin: 0 auto;
   padding: 20px 24px 64px;
 }
-.kh-page h3,
+/* Beside the conversation, what the page itself holds keeps that width. */
+.kh-page .wsp-split-main > * {
+  max-width: 812px;
+  margin-inline: auto;
+}
+.kh-top {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.kh-top > strong {
+  flex: 1;
+  color: var(--ink2);
+  font-size: 15px;
+  font-weight: 600;
+}
+.kh-top > .kh-tabs {
+  flex: 1;
+  min-width: 0;
+}
+.kh-top > .wsp-btn {
+  flex: none;
+}
+.kh-page :where(.wsp-split-main) h3,
 .kh-side h3 {
   color: var(--ink3);
   font-size: 12.5px;
   font-weight: 500;
 }
-.kh-page section > h3 {
+.kh-page :where(.wsp-split-main) section > h3 {
   margin-bottom: var(--s2);
 }
 .kh-quiet {
@@ -33,13 +56,13 @@
 .kh-link:hover {
   text-decoration: underline;
 }
-.kh-page summary {
+.kh-page :where(.wsp-split-main) summary {
   width: fit-content;
   color: var(--ink2);
   font-size: 13px;
   cursor: pointer;
 }
-.kh-page details[open] > summary {
+.kh-page :where(.wsp-split-main) details[open] > summary {
   margin-bottom: var(--s3);
 }
 
@@ -417,6 +440,66 @@
   font-weight: 600;
 }
 
+/* The conversation */
+.kh-named {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.kh-named button {
+  max-width: 100%;
+  padding: 4px 10px;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: 99px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.kh-named button:hover {
+  background: var(--wash2);
+}
+.kh-beside {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.kh-beside > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kh-beside > button {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  cursor: pointer;
+}
+.kh-beside > button:hover {
+  background: var(--wash2);
+  color: var(--ink);
+}
+.kh-hello {
+  max-width: 34ch;
+}
+.kh-hello strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.kh-hello p {
+  margin-top: var(--s2);
+}
+
 /* Settings */
 .kh-switch {
   display: flex;
@@ -593,6 +676,9 @@
   .kh-tabs {
     display: flex;
   }
+  .kh-top > strong {
+    display: none;
+  }
 }
 @media (max-width: 560px) {
   .kh-page {
@@ -611,7 +697,8 @@
 }
 @media (pointer: coarse) {
   :is(.kh-side, .kh-finder) li button,
-  .kh-tabs button {
+  .kh-tabs button,
+  .kh-named button {
     min-height: 44px;
   }
   .kh-page select.wsp-field,

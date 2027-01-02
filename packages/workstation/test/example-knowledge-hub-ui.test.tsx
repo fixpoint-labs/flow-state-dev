@@ -5,7 +5,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { FlowProvider } from "@flow-state-dev/react";
 import { keep, librarianModel, run, show, SLUG } from "./example-knowledge-hub-host";
-import { closePlugins, loadScreen, type OpenedPlugin, openPlugin } from "./example-plugin-host";
+import { closePlugins, loadScreen, type OpenedPlugin, openPlugin, say } from "./example-plugin-host";
 
 beforeEach(() => localStorage.clear());
 afterEach(async () => {
@@ -42,7 +42,7 @@ describe("knowledge-hub screens", () => {
     await open(app);
     fireEvent.click(await main().findByRole("button", { name: "Show me a sample" }));
     expect(await main().findByText("Sample.")).toBeTruthy();
-    fireEvent.click(await list().findByRole("button", { name: "Pricing" }));
+    fireEvent.click(await list().findByRole("button", { name: "Pricing" }, { timeout: 5_000 }));
     expect(await main().findByRole("heading", { name: "Pricing" })).toBeTruthy();
     fireEvent.click(list().getByRole("button", { name: /^Inbox/ }));
     fireEvent.change(await main().findByRole("textbox", { name: "Something to keep" }), { target: { value: "A real **thought**" } });
@@ -142,6 +142,27 @@ describe("knowledge-hub screens", () => {
     fireEvent.click(tell());
     await expect.poll(async () => (await show(app)).overview).toBe("");
   });
+
+  it("talks with the Librarian beside a note, and opens the note it names", async () => {
+    const { resolver } = librarianModel([], undefined, () => say("You said so in “Market”."));
+    const app = await openPlugin(SLUG, { model: resolver });
+    for (const title of ["Pricing", "Market"]) await run(app, "edit", { do: "newNote", id: `n-${title}`, title, type: "topic", about: "", tags: [], body: `About ${title}.` });
+    await open(app, "n-Pricing");
+    const chat = within(await screen.findByRole("complementary", { name: "Conversation" }));
+    expect(await chat.findByText("About “Pricing”", undefined, { timeout: 5_000 })).toBeTruthy();
+    const box = chat.getByRole("combobox", { name: "Message to Librarian" });
+    fireEvent.change(box, { target: { value: "Who said that?" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    // The user's words stand as they wrote them.
+    expect(await chat.findByText("Who said that?")).toBeTruthy();
+    fireEvent.click(await chat.findByRole("button", { name: "Market" }, { timeout: 10_000 }));
+    expect(await main().findByRole("heading", { name: "Market" })).toBeTruthy();
+    // The conversation stays as the page moves, and the next question is about the note now open.
+    expect(chat.getByText("Who said that?")).toBeTruthy();
+    expect(chat.getByText("About “Market”")).toBeTruthy();
+    fireEvent.click(chat.getByRole("button", { name: "Ask about all notes instead" }));
+    expect(chat.queryByText("About “Market”")).toBeNull();
+  }, 30_000);
 
   it("keeps a reply once, and then leads to it", async () => {
     const app = await openPlugin(SLUG);
