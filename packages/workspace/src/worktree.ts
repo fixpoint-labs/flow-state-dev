@@ -218,8 +218,9 @@ export function isStrictlyInside(candidate: string, root: string): boolean {
  * Give a run its checkout on its own branch, or hand back the one the last attempt left.
  *
  * @throws when the existing checkout can't be reused without risking work: its branch was
- * deleted, or it is a worktree of another repository. One on another branch is moved back
- * instead; see `moveBack`.
+ * deleted, or it is a worktree of another repository. One on another branch is moved back,
+ * returned as it is with `offBranch`, or refused with a {@link WorkspaceRefusedError}; see
+ * `moveBack`.
  */
 export async function provisionWorktree(request: WorktreeRequest): Promise<Worktree> {
   const { repo, repoLabel, checkout, marker, branch, now } = request;

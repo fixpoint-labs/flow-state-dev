@@ -214,8 +214,9 @@ export type UseSessionHookOptions = {
    * resources) are re-read too.
    *
    * Each announced change costs one short read, so leave it off for a view only one
-   * person writes to. A server that refuses the read leaves the view as it is without
-   * `live`, with no error. Default: false.
+   * person writes to. A server that refuses the first read leaves the view as it is
+   * without `live`, with no error; losing the follow later keeps the rows and raises
+   * `childSessionsStale`. Default: false.
    */
   live?: boolean;
   /**
@@ -295,7 +296,8 @@ export type SessionView = {
   /**
    * True when the last attempt to re-read `childSessions` failed; the rows already read
    * are kept. Cleared by the next successful read. With `live: true`, also true once the
-   * follow has named the runs and then lost the session, until a read names them again.
+   * follow has named the runs and then lost the session, until the follow reads again. A
+   * follow that is refused or whose session is gone never does, and `refresh()` won't clear it.
    */
   readonly childSessionsStale: boolean;
   /** Returns items owned by a container scope (items where `ownedBy === blockInstanceId`). */

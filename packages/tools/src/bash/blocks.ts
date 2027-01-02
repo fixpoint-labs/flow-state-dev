@@ -70,7 +70,10 @@ export interface CreateBashBlocksOptions {
    */
   provider?: SandboxProvider;
 
-  /** Workspace root the model sees. Default `"/workspace"`, or `"/vercel/sandbox/workspace"` on Vercel. */
+  /**
+   * Workspace root the model sees. Default `"/workspace"`, or `"/vercel/sandbox/workspace"` on
+   * Vercel, where a root outside `/vercel/sandbox` can't be written.
+   */
   destination?: string;
 
   /**
