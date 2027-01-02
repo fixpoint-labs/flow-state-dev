@@ -61,3 +61,4 @@
 | 2027-01-02 | 0ad85b448 (main at 0306b02a7) + Workstation's own chat in the sheet | scripted | PASS (legs a to e) | with the sheet's own stop keys taken out, `b:keys` failed alone: Ctrl+. also stopped the main answer |
 | 2027-01-02 | same | scripted | FAIL (expected) | `no-quote`: a:quoted · `tasks-on`: a:untasked · `own-words`: d:theirs, each alone |
 | 2027-01-02 | f8bcb32a9 + a long title cut short in the tab | scripted | PASS (legs a to e) | `b:width` is new, and failed before the change: the row ran 327px past the tab |
+| 2027-01-02 | 36c57c5eb + main at 3cd027999 + the box says who it writes to | scripted | PASS (legs a to e) | main made the message box a combobox, so the check finds it by its own mark |

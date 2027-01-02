@@ -147,7 +147,9 @@ it("takes one reply into a thread, sends it along, and finds the thread again fr
   // Plugin Manager runs on a flow the plugin can't brief, so its replies offer nothing.
   expect(reply("manager").queryByRole("button")).toBeNull();
 
-  const box = await screen.findByRole("textbox", { name: "Message to The lead" });
+  const box = await screen.findByRole("combobox", { name: "Message to The lead" });
+  // As every conversation says it, and the sheet's title names nobody.
+  expect(box).toHaveProperty("placeholder", "Message The lead…");
   fireEvent.change(box, { target: { value: "Why not two plans?" } });
   fireEvent.keyDown(box, { key: "Enter" });
 
@@ -183,7 +185,7 @@ it("keeps the reply when the first message is refused, however the thread is ope
   const { sent, down } = await boot();
   const reply = within(screen.getByRole("region", { name: "older" }));
   const type = async (message: string) => {
-    const box = await screen.findByRole("textbox", { name: "Message to The lead" });
+    const box = await screen.findByRole("combobox", { name: "Message to The lead" });
     fireEvent.change(box, { target: { value: message } });
     fireEvent.keyDown(box, { key: "Enter" });
   };
@@ -207,7 +209,7 @@ it("keeps a thread the server saved when its answer is lost, and the next send g
   const reply = within(screen.getByRole("region", { name: "older" }));
   lost.now = true;
   fireEvent.click(await reply.findByRole("button", { name: "Start thread" }));
-  const box = await screen.findByRole("textbox", { name: "Message to The lead" });
+  const box = await screen.findByRole("combobox", { name: "Message to The lead" });
   fireEvent.change(box, { target: { value: "Why not two plans?" } });
   fireEvent.keyDown(box, { key: "Enter" });
   await screen.findByRole("alert", {}, { timeout: 4_000 });
@@ -231,7 +233,7 @@ it("starts a thread on a page served over plain HTTP, where the browser has no c
     else Object.defineProperty(crypto, "randomUUID", randomUUID);
   });
   fireEvent.click(await within(screen.getByRole("region", { name: "older" })).findByRole("button", { name: "Start thread" }));
-  const box = await screen.findByRole("textbox", { name: "Message to The lead" });
+  const box = await screen.findByRole("combobox", { name: "Message to The lead" });
   fireEvent.change(box, { target: { value: "Why not two plans?" } });
   fireEvent.keyDown(box, { key: "Enter" });
   await waitFor(() => expect(sent).toHaveLength(1), { timeout: 4_000 });
@@ -240,7 +242,7 @@ it("starts a thread on a page served over plain HTTP, where the browser has no c
 it("names the main conversation and other teammates in what a thread passes on, never their ids", async () => {
   await boot();
   fireEvent.click(await within(screen.getByRole("region", { name: "older" })).findByRole("button", { name: "Start thread" }));
-  const box = await screen.findByRole("textbox", { name: "Message to The lead" });
+  const box = await screen.findByRole("combobox", { name: "Message to The lead" });
   fireEvent.change(box, { target: { value: "Draft it" } });
   fireEvent.keyDown(box, { key: "Enter" });
   const sheet = within(screen.getByRole("dialog"));

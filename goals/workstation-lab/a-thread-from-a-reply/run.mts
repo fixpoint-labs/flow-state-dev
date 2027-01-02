@@ -59,7 +59,7 @@ const PATCHES: Record<string, { file: string; from: string; to: string }[]> = {
 };
 
 const sheetOf = (page: Page) => page.getByRole("dialog", { name: "Thread" });
-const composer = (page: Page) => sheetOf(page).getByPlaceholder("Message in this thread…");
+const composer = (page: Page) => sheetOf(page).locator("textarea[data-composer]");
 const main = (page: Page) => page.locator('main[aria-label="Conversation"]');
 const replies = (page: Page) => main(page).locator('[data-entry="assistant"]');
 /** The words of each main reply's buttons, in order. */
@@ -171,7 +171,7 @@ await goal("workstation-lab › a thread from a reply", { model: "openai/gpt-6-l
   .leg("a", "a thread on the older of two replies", async ({ lab, visit, sent, mainId, asides, wordsOf, shared, until, check, equal, evidence }) => {
     const { page, again } = await visit((await lab()).origin);
     for (const n of [1, 2]) {
-      await main(page).getByRole("textbox").fill(`Where are we on the launch? (${n})`);
+      await main(page).locator("textarea[data-composer]").fill(`Where are we on the launch? (${n})`);
       await page.keyboard.press("Enter");
       await until(() => labels(page), (all) => all.length === n && all.every((each) => each === START), { ms: 30_000 });
     }
@@ -256,7 +256,7 @@ await goal("workstation-lab › a thread from a reply", { model: "openai/gpt-6-l
     await closeSheet(page);
 
     // Both answer at once; the stop keys, with focus outside the sheet's composer, stop the thread's.
-    await main(page).getByRole("textbox").fill("The long version, please [slow] (3)");
+    await main(page).locator("textarea[data-composer]").fill("The long version, please [slow] (3)");
     await page.keyboard.press("Enter");
     const at = await mainId();
     await until(() => statuses(at), (all) => all.includes("in_progress"));
@@ -377,7 +377,7 @@ await goal("workstation-lab › a thread from a reply", { model: "openai/gpt-6-l
     let held = 0;
     for (let n = 1; n <= 5; n += 1) {
       const code = `${["Heron", "Petrel", "Gannet", "Osprey", "Curlew"][n - 1]}-${randomInt(100, 1_000)}`;
-      await main(page).getByRole("textbox").fill(`Give me two short ideas for the ${code} ferry launch: one on the date, one on the price. Just your own thoughts, nothing to file.`);
+      await main(page).locator("textarea[data-composer]").fill(`Give me two short ideas for the ${code} ferry launch: one on the date, one on the price. Just your own thoughts, nothing to file.`);
       await page.keyboard.press("Enter");
       await until(() => labels(page), (all) => all.at(-1) === START, { ms: 120_000 });
       await quiet();
@@ -406,7 +406,7 @@ await goal("workstation-lab › a thread from a reply", { model: "openai/gpt-6-l
     const asks = ["Say more about the first one, in one line", "Which of the two would you pick, and why?", "Make the second one shorter", "What do you mean by the first one?", "Give me a third idea"];
     let held = 0;
     for (const [n, ask] of asks.entries()) {
-      await main(page).getByRole("textbox").fill(`Give me two short ideas for a tea newsletter, issue ${randomInt(100, 1_000)}. Just your own thoughts.`);
+      await main(page).locator("textarea[data-composer]").fill(`Give me two short ideas for a tea newsletter, issue ${randomInt(100, 1_000)}. Just your own thoughts.`);
       await page.keyboard.press("Enter");
       await until(() => labels(page), (all) => all.length === n + 1 && all.at(-1) === START, { ms: 120_000 });
       await press(page, n, "Start thread");

@@ -142,7 +142,6 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
         worker={workerId}
         sessionId={sessionId}
         draftId={`threads:${replyId}`}
-        placeholder="Message in this thread…"
         empty={
           sessionId === undefined ? (
             <div className="threads-empty">
