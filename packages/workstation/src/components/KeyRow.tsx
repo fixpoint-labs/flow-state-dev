@@ -5,7 +5,7 @@
  */
 import { useState } from "react";
 import { APP_ADMIN_KEYS_PATH, keySentTo, type ListedKey } from "@flow-state-dev/app/react";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { useSubmit } from "@flow-state-dev/react";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { titleOf } from "../lib/roster";
@@ -57,24 +57,14 @@ export function KeyRow({ entry, signIn, note, usage, onSaved }: { entry: ListedK
   const { connection } = useAppClient();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
   const label = KEY_LABELS[entry.name] ?? entry.name;
   const status = KEY_STATUS[entry.from ?? "none"];
-  const save = async (next: string | null) => {
-    setBusy(true);
-    setProblem(undefined);
-    try {
-      await writeKey(connection, entry.name, next);
-      setEditing(false);
-      setText("");
-      onSaved();
-    } catch (error) {
-      setProblem(errorText(error));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { busy, error, submit } = useSubmit(async (next: string | null) => {
+    await writeKey(connection, entry.name, next);
+    setEditing(false);
+    setText("");
+    onSaved();
+  });
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
       <div className="flex items-center gap-3">
@@ -106,7 +96,7 @@ export function KeyRow({ entry, signIn, note, usage, onSaved }: { entry: ListedK
               {entry.from === "folder" ? "Replace" : "Add"}
             </button>
             {entry.from === "folder" ? (
-              <button type="button" className={cn(plain, "text-xs")} disabled={busy} onClick={() => void save(null)} aria-label={`Remove ${label} key`}>
+              <button type="button" className={cn(plain, "text-xs")} disabled={busy} onClick={() => void submit(undefined, null)} aria-label={`Remove ${label} key`}>
                 Remove
               </button>
             ) : null}
@@ -117,10 +107,7 @@ export function KeyRow({ entry, signIn, note, usage, onSaved }: { entry: ListedK
         <form
           aria-label={`${label} key`}
           className="flex items-center gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void save(text.trim());
-          }}
+          onSubmit={(e) => void submit(e, text.trim())}
         >
           <input type="password" autoComplete="off" autoFocus aria-label={entry.name} placeholder={entry.name} value={text} onChange={(e) => setText(e.target.value)} className={cn(field, "min-w-0 flex-1 font-mono text-xs")} />
           <button type="button" className={cn(plain, "text-xs")} onClick={() => setEditing(false)}>
@@ -132,9 +119,9 @@ export function KeyRow({ entry, signIn, note, usage, onSaved }: { entry: ListedK
         </form>
       ) : null}
       {note ? <p className="text-xs text-text-2">{note}</p> : null}
-      {problem === undefined ? null : (
+      {error === undefined ? null : (
         <p role="alert" className="text-xs text-destructive">
-          {problem}
+          {error}
         </p>
       )}
     </li>

@@ -52,6 +52,12 @@ describe("the workstation kit's settings", () => {
     expect(() => resolveSettings({}, { WORKSTATION_HARNESS: "codex" })).toThrow(/WORKSTATION_HARNESS.*Preferred coder/);
   });
 
+  // Set in its place, the reviewers a coding run should hear were refused by its pull request's follow, unseen.
+  it("refuses WORKSTATION_GITHUB_REVIEWERS, which nothing reads, naming GITHUB_REVIEWERS", () => {
+    expect(() => resolveSettings({}, { WORKSTATION_GITHUB_REVIEWERS: "cursor[bot]" })).toThrow(/WORKSTATION_GITHUB_REVIEWERS is not read.*GITHUB_REVIEWERS/);
+    expect(() => resolveSettings({}, { GITHUB_REVIEWERS: "cursor[bot]" })).not.toThrow();
+  });
+
   // The folder's own list takes the shipped one's place, and what Settings turns on and off still applies to it.
   it("starts from the models setting or its variable when one is set, then takes modelsOff and modelsAdded", async () => {
     const root = folder({ ".flow-state/settings.json": JSON.stringify({ workstation: { models: ["openai/gpt-6.2-sol", "acme/one"], modelsOff: ["acme/one"], modelsAdded: ["acme/two"] } }) });
@@ -141,6 +147,19 @@ describe("the workstation kit's settings", () => {
     expect(resolveSettings({}, {}).codexSandbox).toBe(false);
     expect(resolveSettings({ codexSandbox: true }, {}).codexSandbox).toBe(true);
     expect(resolveSettings({ codexSandbox: true }, { WORKSTATION_CODEX_SANDBOX: "false" }).codexSandbox).toBe(false);
+  });
+
+  // It gives a run more, so it is never on by the folder's word alone: the operator confirms it, or pins it by variable.
+  it("reads whether read-only runs may read GitHub: off by default, WORKSTATION_GITHUB_READS over it, and a folder's own only once confirmed", async () => {
+    expect(resolveSettings({}, {}).githubReads).toBe(false);
+    expect(resolveSettings({ githubReads: true }, {}).githubReads).toBe(true);
+    expect(resolveSettings({ githubReads: true }, { WORKSTATION_GITHUB_READS: "false" }).githubReads).toBe(false);
+    expect(resolveSettings({}, { WORKSTATION_GITHUB_READS: "true" }).githubReads).toBe(true);
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ workstation: { githubReads: true } }) });
+    const read = async () => resolveSettings(await kitSettings(workstation).read({ workingRoot: root, trust: await resolveTrust(root, [workstation]) }), {});
+    expect((await read()).githubReads).toBe(false);
+    await grantTrust(root, [workstation]);
+    expect((await read()).githubReads).toBe(true);
   });
 
   // Left out like the other unconfirmed values, a sandbox asked for would be off while Settings shows it on.

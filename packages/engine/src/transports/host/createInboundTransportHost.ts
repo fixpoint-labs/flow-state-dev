@@ -1,15 +1,9 @@
-// FIX-1551.
 /**
- * Construct an `InboundTransportHost` that adapters consume.
+ * The `InboundTransportHost` every transport adapter consumes: principal
+ * resolution and action dispatch. Adapters never call `runAction` directly.
  *
- * The host owns registry/stores wiring, principal resolution, and the
- * action-dispatch machinery. It is the runtime surface every adapter
- * (HTTP, MCP, webhook, scheduled, custom) sees — adapters never touch
- * `runAction` directly.
- *
- * Principal resolution is also answered here for in-process callers
- * (`resolveInProcessPrincipal`), through the same code, and this
- * module is the only place `source: "cli"` can be produced.
+ * In-process callers are resolved by the same code
+ * (`resolveInProcessPrincipal`), the only place `source: "cli"` is produced.
  */
 import {
   installBuiltIns,
@@ -101,30 +95,16 @@ import type {
   PrincipalResolver
 } from "../types";
 
-// FIX-999.
 /**
- * Fallback cadence for beating an enqueue-time registry entry while an
- * in-process queued run waits behind its concurrency key.
- *
- * Matches `runAction`'s own default so the entry's freshness cadence does not
- * change when the worker body takes over. A flow that configures
- * `request.heartbeatIntervalMs` overrides it — see `resolveQueuedHeartbeatMs`.
+ * Fallback cadence for beating a queued in-process run's registry entry. Matches
+ * `runAction`'s default, so the cadence is unchanged when the run takes over.
  */
 const DEFAULT_QUEUED_HEARTBEAT_INTERVAL_MS = 10_000;
 
 /**
- * The cadence to keep a queued entry warm at, for a given flow.
- *
- * Must track the flow's own heartbeat rather than the default: a deployment is
- * free to pair a fast heartbeat with a correspondingly tight stale threshold
- * (the liveness gate only requires `threshold >= 2 * heartbeat`), and a fixed
- * 10s beat against a 3s threshold lets the sweeper reap a request that is
- * merely waiting its turn. The queued entry would then read as not live while
- * the work is still perfectly valid — the exact false negative the queued
- * heartbeat was added to remove.
- *
- * `0` disables heartbeats for the flow, and is preserved here: the caller skips
- * the timer entirely rather than falling back to a default the flow declined.
+ * The cadence to keep a queued entry warm at. Follows the flow's own heartbeat,
+ * because a flow with a fast heartbeat may pair it with a stale threshold the
+ * default would miss. `0` means heartbeats are disabled, and is preserved.
  */
 function resolveQueuedHeartbeatMs(heartbeatIntervalMs: number | undefined): number {
   return heartbeatIntervalMs ?? DEFAULT_QUEUED_HEARTBEAT_INTERVAL_MS;
@@ -135,41 +115,28 @@ export type CreateInboundTransportHostOptions = {
   stores: StoreRegistry;
   resolvePrincipal: PrincipalResolver;
   /**
-   * Instance-level options forwarded verbatim through the execution chain.
-   * The host reads `maxResponseBufferSize` / `defaultSseHeartbeatMs` /
-   * `onBackgroundWork` for live-stream wiring, exposes the resolvers /
-   * logger on the returned host, and passes the bundle to
+   * Instance-level options, forwarded through the execution chain to
    * `runAction`. See {@link RuntimeConfig}.
    */
   runtimeConfig: RuntimeConfig;
   /**
-   * Controls where flow actions execute. Default: in-process via runAction.
-   * Set to a FlowRunner implementation to route execution to an
-   * external worker (e.g., BullMQ WorkerRunner).
+   * Where flow actions execute. Default: in this process, via `runAction`. Pass
+   * a FlowRunner to route execution to an external worker.
    */
   runner?: FlowRunner;
-  // FIX-1077; FIX-1634.
   /**
-   * Concurrency arbiter to enforce policy through. Defaults to a fresh one.
-   *
-   * Supplied when more than one host serves the same process, so a declared
-   * `queue`/`reject` policy is enforced ONCE rather than once per host — two
-   * arbiters hold two independent keyed gates, and a request admitted by one
-   * knows nothing about a key the other is holding.
-   *
-   * An arbiter over a backend shared across processes
-   * (`arbitratesAcrossProcesses`) also arbitrates work this host hands to an
-   * external runner.
+   * Concurrency arbiter to enforce policy through. Defaults to a fresh one. Share
+   * one between hosts in a process, or each enforces a key on its own. Work
+   * handed to an external runner is arbitrated only when the arbiter's backend
+   * is shared across processes (`arbitratesAcrossProcesses`).
    */
   arbiter?: ConcurrencyArbiter;
 };
 
 /**
- * Whether `error` is an admission refused before this dispatch wrote anything:
- * another flow instance's record, another principal's request, or another
- * user's or organization's session. The record under the id, if any, is not this dispatch's to
- * terminate: it belongs to someone else, or it is the caller's own earlier
- * request under an id it reused.
+ * Whether `error` is an admission refused before this dispatch wrote anything.
+ * Any record under the id is then not this dispatch's to terminate: it is
+ * someone else's, or the caller's own earlier request under a reused id.
  */
 function isRefusedAdmission(error: unknown): boolean {
   return (
@@ -182,39 +149,25 @@ function isRefusedAdmission(error: unknown): boolean {
   );
 }
 
-// FIX-1551.
 /**
- * Contexts the engine's in-process entry point built itself.
- *
- * `source: "cli"` is reserved: the host refuses it on any context that is not
- * in this set. Module-private on purpose — never exported, never keyed through
- * `Symbol.for`, never on the host adapters receive — so the only code that can
- * add to it is {@link resolveInProcessPrincipal}, which no network adapter is
- * handed. A source string alone is not enough: the host is shared and each
- * adapter builds its own resolution context, so an adapter declaring any
- * source of its own could still stamp `cli` on the context it resolves.
+ * Contexts {@link resolveInProcessPrincipal} built itself: the only ones the
+ * host accepts `source: "cli"` on. Keep it module-private. An adapter can put
+ * any source string on a context it builds, so the string alone proves nothing.
  */
 const inProcessWaits = new WeakSet<PrincipalResolutionContext>();
 
 /** An answer to "who is this caller", with whether the framework supplied it. */
 type PrincipalResolution = {
   principal: Principal;
-  /**
-   * True when the resolver that ran is the framework default, so the
-   * organization is the reserved development one rather than a verified value.
-   */
+  /** The framework default resolver ran, so the organization is the development one, not a verified value. */
   isDevelopmentDefault: boolean;
 };
 
 /**
- * Build the one place the framework decides who an inbound caller is:
- * resolver precedence, the user fallback and `requireUser`, and the
- * organization rules. Every inbound transport's host and the in-process entry
- * point call this, so a terminal and an HTTP request cannot get different
- * answers to the same question.
- *
- * `warn` reports deployment configuration once per resolution instance. The
- * in-process entry point passes none: it reports the identity it used itself.
+ * Build the one place the framework decides who an inbound caller is: resolver
+ * precedence, the user fallback, `requireUser` and the organization rules.
+ * Every transport host and the in-process entry point call it. `warn` reports
+ * deployment configuration once per resolution instance.
  */
 function createPrincipalResolution(options: {
   registry: FlowRegistry;
@@ -223,26 +176,16 @@ function createPrincipalResolution(options: {
 }): (context: PrincipalResolutionContext) => Promise<PrincipalResolution> {
   const { registry, resolvePrincipal, warn } = options;
 
-  // The warning below is once per host, not once per request. It reports a
-  // deployment's configuration — "this app has no authentication" — which is
-  // the same fact on every request, and a per-request line would bury it in the
-  // very logs an operator reads to find it.
+  // Once per host: it reports the deployment's configuration, which is the same
+  // on every request.
   let warnedDevelopmentDefault = false;
 
-  // FIX-1442.
   /**
-   * The organization this request runs under, or a refusal.
-   *
-   * The single place the framework decides an organization, for every inbound
-   * transport. Two sources and no third: a configured resolver's
-   * verified value, or — only when the app configures no authentication at all
-   * — the reserved development default.
-   *
-   * A configured resolver is held to the full contract. It cannot decline to
-   * name an organization and have the framework guess one, and it cannot claim
-   * {@link DEFAULT_ORG_ID}: that identity means "nobody authenticated here", so
-   * an authenticated principal holding it would put verified callers into the
-   * same boundary as unauthenticated ones.
+   * The organization this request runs under, or a refusal. The development
+   * default applies only when the flow authenticates nobody. A configured
+   * resolver must name an organization, and cannot claim {@link DEFAULT_ORG_ID},
+   * which would put verified callers in the same boundary as unauthenticated
+   * ones.
    */
   const resolveOrgIdentity = (
     context: PrincipalResolutionContext,
@@ -281,10 +224,8 @@ function createPrincipalResolution(options: {
   };
 
   return async (context: PrincipalResolutionContext): Promise<PrincipalResolution> => {
-    // `cli` is reserved for the in-process entry point (FIX-1551). Refused
-    // before any resolver runs, whatever source the adapter that built this
-    // context declared — a resolver branching on `source === "cli"` must never
-    // see a network request.
+    // `cli` is reserved for the in-process entry point. Refused before any
+    // resolver runs, so a resolver branching on it never sees a network request.
     if (context.source === CLI_SOURCE && !inProcessWaits.has(context)) {
       throw new PrincipalResolutionError(
         `source "${CLI_SOURCE}" is reserved for the engine's in-process entry point ` +
@@ -293,12 +234,9 @@ function createPrincipalResolution(options: {
       );
     }
 
-    // Per-flow `authentication.resolvePrincipal` wins over the host-level
-    // fallback when the flow is registered and configured. Adapters never
-    // touch this; they always call `host.resolvePrincipal` and the host
-    // routes per-flow overrides transparently. The precedence itself lives in
-    // `pickPrincipalResolver` so the route-level guard's enforce/skip decision
-    // cannot drift from the resolver actually called here.
+    // A flow's own resolver wins over the host-level one. The precedence lives
+    // in `pickPrincipalResolver`, which the route-level guard also uses, so the
+    // two cannot drift.
     const flow = registry.get(context.envelope.flowKind);
     const flowAuth = flow?.authentication;
     const resolver = pickPrincipalResolver(
@@ -309,13 +247,9 @@ function createPrincipalResolution(options: {
     const requireUser = flow?.requireUser ?? true;
     const defaultUserId = flowAuth?.defaultUserId;
 
-    // Whether the resolver that actually ran is the framework default — i.e.
-    // this flow authenticates nobody. That is the ONE case where the framework
-    // supplies the organization instead of reading a verified one, so it is
-    // decided from the resolver that ran rather than from the shape of what it
-    // returned. A configured resolver that happens to return nothing is an
-    // authentication failure, not an invitation to fall back to development
-    // identity (BR-2).
+    // Decided from the resolver that ran, not from what it returned: a
+    // configured resolver that returns nothing is an authentication failure, not
+    // a fallback to the development identity.
     const isDevelopmentDefault = isDefaultBodyUserIdPrincipalResolver(resolver);
 
     const result = await Promise.resolve(resolver(context));
@@ -340,10 +274,7 @@ function createPrincipalResolution(options: {
           { status: 401 }
         );
       }
-      // Flow opted out of user identity but the host has nowhere to route
-      // user-keyed runtime state. Authors must either return a userId from
-      // the resolver or set `authentication.defaultUserId`. Surface this as
-      // a 500 because it's a configuration mistake, not a caller error.
+      // A 500: this is a configuration mistake, not a caller error.
       throw new PrincipalResolutionError(
         `Flow "${context.envelope.flowKind}" has authentication.requireUser: false ` +
         `but no userId was resolved. Set authentication.defaultUserId or return a ` +
@@ -352,8 +283,7 @@ function createPrincipalResolution(options: {
       );
     }
 
-    // FIX-2942: the door names which resolver answered, with the settings it
-    // applied.
+    // Names which resolver answered, with the settings it applied.
     const resolvedBy = principalResolverIdentity(registry, context.envelope.flowKind, resolvePrincipal);
     return {
       principal: {
@@ -375,9 +305,8 @@ export interface InProcessPrincipalQuestion {
   /** The action input, as the resolver would see it on an HTTP request. */
   input: unknown;
   /**
-   * The user the local caller names, the way an unauthenticated HTTP caller
-   * names one in its body. A resolver that authenticates ignores it; the
-   * framework default returns it.
+   * The user the local caller names, as an unauthenticated HTTP caller names one
+   * in its body. A resolver that authenticates ignores it.
    */
   userId: string;
 }
@@ -394,19 +323,13 @@ export interface InProcessPrincipal extends Principal {
 
 /**
  * Who an in-process caller is, answered by the same resolution every inbound
- * transport's host uses: a flow's own resolver before `resolvePrincipal`, the
- * user fallback, and the organization rules. `fsdev run` and `fsdev chat` ask
- * this before they write anything.
+ * transport's host uses. `fsdev run` and `fsdev chat` ask this before they
+ * write anything.
  *
  * The resolver sees `source: "cli"`, no `request`, and `metadata.body` as an
- * HTTP action body: `{ userId, input }` from the question. The context is
- * frozen. That source is reserved: only this function can produce a
- * context the host accepts it on. Refusals are the host's own
- * `PrincipalResolutionError`s (or whatever the resolver threw), unchanged — a
- * resolver that needs a credential refuses here exactly as it refuses an HTTP
- * caller without one.
+ * HTTP action body: `{ userId, input }`. Throws the host's own
+ * `PrincipalResolutionError`s, or whatever the resolver threw.
  *
- * In-process only. No route, header, query or environment variable reaches it.
  * `FlowState.resolveInProcessPrincipal` calls it with the app's own registry
  * and host resolver; pass a bare `registry` for flows with no host resolver.
  */
@@ -418,14 +341,9 @@ export async function resolveInProcessPrincipal(
     registry: options.registry,
     resolvePrincipal: options.resolvePrincipal ?? defaultBodyUserIdPrincipalResolver
   });
-  // `metadata.body` has the shape of the JSON body an HTTP action request
-  // carries (`{ userId, input }`), so a resolver that reads the body sees the
-  // same data from a terminal as from the equivalent HTTP caller.
-  //
   // Frozen before it is marked, so a resolver that keeps the context cannot
-  // later change what a marked context says (its flow, action or named user)
-  // and pass it back through a host. The input is the caller's own object and
-  // is not frozen: it goes on to run the action.
+  // change what it says and pass it back through a host. The input is the
+  // caller's own object, goes on to run the action, and is not frozen.
   const context: PrincipalResolutionContext = Object.freeze({
     source: CLI_SOURCE,
     envelope: Object.freeze({
@@ -446,30 +364,14 @@ export async function resolveInProcessPrincipal(
 }
 
 /**
- * Build the host used by every transport adapter.
- *
- * `dispatch` resolves the flow, registers a live-stream for SSE consumers,
- * and starts `runAction` in fire-and-forget mode. The returned
- * `InboundDispatchHandle` lets the adapter consume the live stream synchronously
- * (HTTP+SSE) or await `finished` for a final result (webhook, schedule).
- */
-// FIX-2624; FIX-2886; BP-031.
-/**
  * Refuse a dispatch, from any transport, that names no session, or names a
  * write session or the default write flow, unless it is the server's own
- * resource send. The default write flow answers as an address this process
- * does not hold.
- *
- * A schedule session is admitted only from the scheduled transport, whose
- * `source` the transport sets and no caller can. Checked ahead of the
- * resource-send pass, so a resource send can't reach one either.
- *
- * An internal session is admitted only from an internal dispatch, on the same
- * terms: the dispatch seam stamps that `source`, and no caller can.
+ * resource send. Schedule and internal sessions are admitted only from their own
+ * transport, whose `source` no caller can set; both are checked before the
+ * resource-send pass, so a resource send cannot reach one either.
  */
 function refuseReservedAddress(envelope: InboundRequestEnvelope): void {
-  // Every run names its session: an envelope with none (an untyped caller) is
-  // refused by name, before anything is written or enqueued.
+  // An untyped caller can still omit the session.
   if (typeof envelope.sessionId !== "string" || envelope.sessionId.length === 0) {
     throw new SessionRequiredError(envelope.flowKind, "host.dispatch");
   }
@@ -486,14 +388,21 @@ function refuseReservedAddress(envelope: InboundRequestEnvelope): void {
   }
 }
 
+/**
+ * Build the host used by every transport adapter.
+ *
+ * `dispatch` resolves the flow, registers a live stream for SSE consumers and
+ * starts `runAction` without waiting for it. The returned
+ * `InboundDispatchHandle` lets an adapter consume the live stream, or await
+ * `finished` for the final result.
+ */
 export function createInboundTransportHost(
   options: CreateInboundTransportHostOptions
 ): InboundTransportHost {
   refuseRetiredDispatcherOption(options, "createInboundTransportHost");
   const { registry, stores, resolvePrincipal, runtimeConfig } = options;
-  // FIX-2624: the default write flow is the framework's, held from the start
-  // on every host, so a write record never depends on a first write having
-  // registered it in this process.
+  // Installed on every host from the start, so a write record never depends on a
+  // first write having registered the default write flow in this process.
   installBuiltIns(registry);
   const { onBackgroundWork, maxResponseBufferSize, maxRecordedValueBytes, defaultSseHeartbeatMs } =
     runtimeConfig;
@@ -507,66 +416,25 @@ export function createInboundTransportHost(
     options.runner ?? inProcessRunner;
   const isExternalRunner = !isInProcessRunner(effectiveRunner);
 
-  // One arbiter governs every dispatch, so an action's concurrency policy is
-  // enforced once at this shared seam (FIX-837). Work handed to an external
-  // runner (BullMQ) runs in another process, so it is arbitrated only when
-  // the arbiter's keys are shared with that process: the dispatch takes its
-  // place here, the place rides the job, and the worker waits its turn and gives
-  // it back when the run ends (FIX-1634). A `hold` job's place has its turn at
-  // once, and a `defer` job takes no place here: its worker claims the key once
-  // it is free (`leaseTurn`, FIX-1836). Over a process-local arbiter it is not
-  // arbitrated at all — releasing a key at enqueue would free a `reject` lease
+  // One arbiter governs every dispatch. Work handed to an external runner runs
+  // in another process, so it is arbitrated only when the arbiter's keys are
+  // shared with it: the dispatch takes its place here, the place rides the job,
+  // and the worker waits its turn and gives it back when the run ends. Over a
+  // process-local arbiter it is not arbitrated, because the key would be freed
   // when the job is queued rather than when the run completes.
   const arbiter = options.arbiter ?? createConcurrencyArbiter();
   const arbitratesExternalDispatch = isExternalRunner && arbiter.arbitratesAcrossProcesses;
   /**
-   * Per concurrency key, the turn of the latest dispatch to take a place there
-   * after its ownership check. A dispatch waits for the one before it on its
-   * key to take its place (or be refused, or fail ownership) before taking
-   * its own, so places are taken in dispatch order however long each
-   * ownership read takes. Removed when the last turn on a key passes.
+   * Per concurrency key, the turn of the latest dispatch on it. Each dispatch
+   * waits for the one before it to take its place or be refused, so places are
+   * taken in dispatch order however long each ownership read takes.
    */
   const admissionTurns = new Map<string, Promise<void>>();
 
-  // FIX-982, FIX-1095.
   /**
-   * Hand a STARTED run's `finished` to the adapter's keep-alive hook, containing
-   * a synchronous throw from it.
-   *
-   * Both seams that start a run — `dispatch` and `continueRequest` — call the
-   * hook last, once the run is already under way, and both are synchronous from
-   * their caller's point of view (`continueRequest` via the promise it returns).
-   * The hook is adapter-supplied and does throw in practice: Next's `after()`
-   * and `waitUntil` both raise synchronously when called outside a request
-   * scope. An escaping throw would therefore make a synchronous failure mean two
-   * different things, and each caller reads it as only one — the pre-start one:
-   * the dispatch operation reads it as "nothing was dispatched" and
-   * settles the row it handed over, and the resume route reads it as
-   * "setup failed" and reverts the suspension to `pending`, inviting a second
-   * resume against a request whose run is still going. Two writers, one row.
-   *
-   * Containing it here is what makes "a synchronous throw is pre-start" a
-   * property those callers can rely on rather than one they assume.
-   *
-   * Failing to register keep-alive is real — on a freeze-after-response platform
-   * the run can stall — but it is not a failure to start, and the handle the
-   * caller gets back is honest either way. So it is logged, not raised.
-   */
-  /**
-   * Emit a diagnostic without letting it become the failure it was describing.
-   *
-   * A `RuntimeLogger` is adapter- or app-supplied, so `warn`/`error` are
-   * arbitrary code that can throw. Both callers here are on a path where that
-   * throw would be read as something else entirely: one runs before a
-   * dispatch has materialized, where the dispatch operation reads a
-   * synchronous throw as "nothing was started" and settles the row — so a failed
-   * log line would report work as never started when the only thing that failed
-   * was the logging. The other is the containment inside
-   * `registerBackgroundWork`, where a throwing logger would escape the very
-   * helper that exists to stop a throw escaping.
-   *
-   * `console.error` deliberately, and not through the logger: the logger is what
-   * just failed.
+   * Log without letting a throwing logger escape. The logger is supplied by the
+   * app or adapter, and callers read a synchronous throw here as "nothing was
+   * started". Falls back to `console.error`, since the logger is what failed.
    */
   const logSafely = (
     logger: RuntimeConfig["logger"],
@@ -581,13 +449,17 @@ export function createInboundTransportHost(
     }
   };
 
+  /**
+   * Hand a started run's `finished` to the adapter's keep-alive hook, logging a
+   * synchronous throw from it. Hooks do throw (Next's `after()` and `waitUntil`
+   * outside a request scope), and callers of `dispatch` and `continueRequest`
+   * read a synchronous throw as "the run did not start": they would settle the
+   * row, or revert the suspension, of a run still going.
+   */
   const registerBackgroundWork = (
     finished: Promise<unknown>,
     context: { requestId: string; flowKind?: string },
-    /**
-     * The hook for THIS dispatch. Defaults to the host's, which is right for
-     * every seam that has no per-request config of its own.
-     */
+    /** The hook for this dispatch. Defaults to the host's. */
     hook: RuntimeConfig["onBackgroundWork"] = onBackgroundWork
   ): void => {
     if (hook === undefined) return;
@@ -604,18 +476,11 @@ export function createInboundTransportHost(
   };
 
   /**
-   * Refuse a dispatch addressed to one instance that names a session or
-   * request another instance owns — before any enqueue-time write, so a
-   * foreign record is never overwritten, acknowledged or heartbeated on this
-   * instance's behalf. The direct execution path repeats the same check in
-   * `runAction`, before its own registration; this is the transport half.
+   * Refuse a dispatch that names a session or request another instance or owner
+   * holds, before any enqueue-time write. A request record is fenced atomically
+   * in `materializeOwned`; this pre-read is the session half plus a fast refusal.
    *
-   * A request record is fenced atomically below (create-if-absent), so this
-   * pre-read is the session half plus the fast refusal; the CAS is what closes
-   * two concurrent admissions of one caller-supplied id.
-   *
-   * Resolves the session it read and admitted, if any, so a later write to
-   * the session goes only to that one.
+   * @returns The admitted session, if any, so a later write goes only to it.
    */
   const admitOwnership = async (
     flow: FlowInstance,
@@ -629,10 +494,9 @@ export function createInboundTransportHost(
       userId: dispatchEnvelope.userId,
       tenantId: dispatchEnvelope.tenantId
     });
-    // The organization binding the run enforces at execution, checked here
-    // too so a request from another organization is refused before it takes
-    // a place on the session's key. An unattributed session is left to the
-    // execution-time check, which names that condition itself.
+    // The binding the run enforces at execution, checked here too so another
+    // organization's request takes no place on the session's key. An unattributed
+    // session is left to the execution-time check, which names that condition.
     if (
       session !== undefined &&
       tenantMatches(session.tenantId, dispatchEnvelope.tenantId) &&
@@ -661,21 +525,14 @@ export function createInboundTransportHost(
   };
 
   /**
-   * Materialize the enqueue-time `in_progress` stub and the `activeRequests`
-   * entry, owner-fenced, and move a child session's update time so a view of
-   * its parent sees the run while it waits. The record is written
-   * create-if-absent: a lost race against a foreign owner refuses rather than
-   * overwriting, and a lost race against this same owner (a retry reusing its
-   * id) keeps the existing record and re-stamps it, which is the
-   * last-write-wins hand-off it always was.
-   * Resolves once the entry is this dispatch's to keep warm and to remove on
-   * exit.
+   * Write the `in_progress` record and the `activeRequests` entry, and move a
+   * child session's update time so a view of its parent sees the run while it
+   * waits. The record is created only if absent: a foreign owner's refuses the
+   * dispatch, and this owner's own (a retry reusing its id) is kept.
    *
-   * @param admitted The session `admitOwnership` read and admitted, if any.
-   * @param onClaimed Called with the claimed record's incarnation (a hand-off
-   *   keeps the holder's) the moment the record is claimed, before any later
-   *   await: from then on the record is visible and cancellable, so a
-   *   controller registered before it must carry the incarnation by then.
+   * @param admitted The session `admitOwnership` admitted, if any.
+   * @param onClaimed Called with the claimed record's incarnation before any
+   *   later await, since the record is visible and cancellable from then on.
    */
   const materializeOwned = async (
     flow: FlowInstance,
@@ -688,27 +545,19 @@ export function createInboundTransportHost(
       { ...dispatchEnvelope, flowKind: flow.kind, flowId: flow.id },
       entry.startedAt
     );
-    // Owner-fenced on both axes: another flow instance's or another user's
-    // record under this id is never overwritten or re-parented.
+    // Another flow instance's or user's record under this id is never
+    // overwritten or re-parented.
     const claimed = await claimRequestRecord(stores, flow, record);
     onClaimed?.(resolveRequestIncarnation(claimed));
-    // A request under a child session moves the child's update time here,
-    // where the request is first recorded as working, and not when its run
-    // starts: the run can wait behind a concurrency key, or in an external
-    // queue, for a long time before that. A live view of the parent finds runs
-    // by that time (`routes/session-changes-routes.ts`), and a child whose last
-    // run finished long ago is found no other way. After the request record,
-    // so a read that finds the moved child finds the request too. Before the
-    // entry, so a failure here leaves no entry behind.
+    // A live view of the parent finds runs by the child's update time
+    // (`routes/session-changes-routes.ts`), and the run may wait a long time
+    // before it starts, so the child moves now. Written after the request
+    // record, so a read that finds the moved child finds the request, and before
+    // the entry, so a failure here leaves no entry behind.
     //
-    // Only a child the request will be let run in: its tenant, its owner and
-    // its organization, each as `createExecutionContext` checks it later. A
-    // request that check refuses must not have moved the child first. And only
-    // the child admission read and checked as this flow instance's: one
-    // deleted and created again under the id since, by anyone and under any
-    // flow, is another session this request was never admitted to. A child
-    // created since admission found none is new, so a view of its parent finds
-    // it by its update time already.
+    // Only for a child the run will be let into, by the checks
+    // `createExecutionContext` makes later, and only the session admission read:
+    // one deleted and recreated under the id since is another session.
     if (admitted !== undefined) {
       const sessionKey = resolveSessionStorageKey(
         dispatchEnvelope.sessionId,
@@ -724,10 +573,9 @@ export function createInboundTransportHost(
         isValidOrgId(session.orgId) &&
         session.orgId === dispatchEnvelope.orgId
       ) {
-        // Written only over the version just read, and one past it, so a
-        // writer still holding the older copy conflicts rather than putting it
-        // back over this one. A write that got in first has moved the update
-        // time already, so a conflict is not an error.
+        // Versioned, so a writer holding the older copy conflicts rather than
+        // undoing this one. A conflict here means another write has already
+        // moved the update time, so it is not an error.
         await stores.session.set(
           sessionKey,
           { ...session, updatedAt: Date.now(), version: session.version + 1 },
@@ -740,9 +588,8 @@ export function createInboundTransportHost(
 
   const dispatch = (envelope: InboundRequestEnvelope): InboundDispatchHandle => {
     refuseReservedAddress(envelope);
-    // Exact instance address: a singleton's kind, or a collection member's
-    // explicit id. The address travels on `flowKind` unchanged; the records
-    // written below carry the resolved instance's actual kind and its id.
+    // A singleton's kind, or a collection member's explicit id. The records
+    // below carry the resolved instance's actual kind and its id.
     const flow = registry.get(envelope.flowKind);
     if (flow === undefined) {
       throw new UnknownFlowError(envelope.flowKind);
@@ -759,48 +606,30 @@ export function createInboundTransportHost(
       sessionId: envelope.sessionId,
       orgId: envelope.orgId ?? envelope.principal.orgId,
       tenantId: envelope.tenantId,
-      // FIX-2942: the door's principal, carried unchanged to the run.
+      // The principal resolved at the door, carried unchanged to the run.
       ...(envelope.principal.resolvedBy != null ? { resolvedBy: envelope.principal.resolvedBy } : {}),
       source: envelope.source,
-      // An adapter's envelope cannot carry a delivery origin: only one the
-      // engine built and marked keeps it (`delivery-origin.ts`, BP-031).
+      // Only an envelope the engine built and marked keeps a delivery origin
+      // (`delivery-origin.ts`).
       metadata: isFrameworkDispatch(envelope) ? envelope.metadata : withoutDeliveryOrigin(envelope.metadata),
       resolvedActionCore: envelope.resolvedActionCore,
       ...(envelope.attachments !== undefined ? { attachments: envelope.attachments } : {})
     };
 
-    // FIX-2752: a carried core (a dynamic schedule's fire) is a block made at
-    // dispatch time, which a queue job cannot carry: an external runner would
-    // drop it and run nothing. So it runs here, in this process, whatever
-    // runner is installed. Every other dispatch goes to the installed runner.
+    // A carried core (a dynamic schedule's fire) is a block made at dispatch
+    // time, which a queue job cannot carry, so it always runs in this process.
     const runner: FlowRunner | InProcessRunner =
       envelope.resolvedActionCore !== undefined ? inProcessRunner : effectiveRunner;
     const runsExternally = !isInProcessRunner(runner);
     const arbitratesThisDispatch = runsExternally && arbiter.arbitratesAcrossProcesses;
-    // The config this dispatch runs under. Normally the host's own; a detached
-    // child carries the LAUNCHING request's, because the caller may have derived
-    // one the host was never built with — `fsdev run` does, so `--model` reaches
-    // the detached child rather than silently resolving the app's default
-    // (FIX-1077). Server-set only; see `InboundRequestEnvelope.runtimeConfig`.
+    // A detached child carries the launching request's config, which the caller
+    // may have derived (`fsdev run --model` does). Server-set only; see
+    // `InboundRequestEnvelope.runtimeConfig`.
     const dispatchRuntimeConfig = envelope.runtimeConfig ?? runtimeConfig;
 
-    // Say so when a caller-derived model resolver is about to be dropped at the
-    // serialization boundary (FIX-1077).
-    //
-    // No brand and no CLI plumbing needed: the condition IS the divergence. A
-    // launching request whose config carries a different resolver from the
-    // host's is one a caller derived — `fsdev run --model` is the shipped case —
-    // and an external runner cannot carry it, because a `RuntimeConfig`
-    // holds live resolvers and providers that do not serialize. Serializing just
-    // the model id was the alternative and is worse: the worker is a different
-    // process with its own gateways and keys, so a forced id may not resolve
-    // there at all, replacing a silent wrong model with a failure surfacing
-    // where the caller cannot see it.
-    //
-    // Warned rather than refused because refusing would break a working command
-    // for a condition that may never arise in it — a queue-configured app whose
-    // flows never detach is unaffected. This fires only at the exact dispatch
-    // that loses the override.
+    // An external runner cannot carry a derived model resolver, which does not
+    // serialize, so warn when this dispatch is about to lose one. Not the model
+    // id either: the worker has its own gateways and keys and may not resolve it.
     if (
       runsExternally &&
       envelope.runtimeConfig !== undefined &&
@@ -817,10 +646,8 @@ export function createInboundTransportHost(
       );
     }
 
-    // Per-flow `voice.provider` wins over the router-level provider, mirroring
-    // the principal-resolver override pattern below. Merged once here so
-    // `runAction` receives the effective value (via `runtimeConfig.voiceProvider`)
-    // and never re-merges.
+    // A flow's `voice.provider` wins over the router-level one. Merged once here;
+    // `runAction` never re-merges.
     const effectiveVoiceProvider =
       flow.voice?.provider ?? dispatchRuntimeConfig.voiceProvider;
 
@@ -829,43 +656,29 @@ export function createInboundTransportHost(
     const sseHeartbeatMs =
       flowHeartbeatMs !== undefined ? flowHeartbeatMs : defaultSseHeartbeatMs;
 
-    // Concurrency admission. For `reject` it claims the action's key and
-    // refuses with `ConcurrencyRejectedError` when another request holds it,
-    // so a dropped caller never materializes a run; `queue` joins the key's
-    // line (the run starts in its turn); `allow` takes nothing, preserving
-    // today's timing. Only the *start* of execution is gated: the handle
-    // (requestId, liveStream, finished) is still returned synchronously, so an
-    // SSE client gets an open stream while queued. External dispatch without a
-    // shared backend skips arbitration (no key, nothing taken).
+    // Concurrency admission gates only the start of execution: the handle is
+    // returned synchronously, so an SSE client has an open stream while queued.
     //
-    // The place is taken only once `admitOwnership` has passed, on every
-    // backend (BP-031): a non-owner must not hold or stand in line on the
-    // key for that read. A `reject` refusal, and a shared backend's own
-    // errors, arrive through `accepted` / `finished`, never as a throw
-    // from `dispatch`.
-    //
-    // `hold` and `defer` cross the queue too (FIX-1836): the job carries how
-    // it reaches its turn (`leaseTurn`), and its worker carries that out.
+    // The place is taken only once `admitOwnership` has passed: a non-owner must
+    // not hold or stand in line on the key. A `reject` refusal, and a shared
+    // backend's own errors, arrive through `accepted` / `finished`, never as a
+    // throw from `dispatch`.
     const decision =
       runsExternally && !arbitratesThisDispatch
         ? { policy: "allow" as const, key: undefined }
         : arbiter.resolve(flow, envelope.action, dispatchEnvelope);
     const admitsAfterOwnership = decision.policy !== "allow" && decision.key !== undefined;
     const upFront = admitsAfterOwnership ? undefined : arbiter.admit(decision, requestId);
-    // The admission once taken. From here until a branch below hands it to its
-    // run, every failure gives it back: the synchronous setup is wrapped below,
-    // and each asynchronous chain ends in `releaseHeldAdmission`. A place nobody
-    // gives back holds its key until the process restarts.
+    // The admission once taken. Until a branch below hands it to its run, every
+    // failure must give it back, or its key is held until the process restarts.
     let held: ConcurrencyAdmission | undefined =
       upFront === undefined || isPendingAdmission(upFront) ? undefined : upFront;
-    // The incarnation of the request this dispatch claimed, once it has.
-    // Every terminal write below is for that request, not for whatever holds
-    // the id by the time the write happens.
+    // The incarnation of the request this dispatch claimed. Fences the settling
+    // writes below when no run started, since another request may take the id.
     let claimedIncarnation: string | undefined;
     /**
      * Take the admission, unless it was taken up front, and continue with it.
-     * Continues synchronously when it already is, so the in-memory default
-     * keeps today's timing to the microtask.
+     * Continues synchronously when it was.
      */
     const admitThen = <T>(next: (admitted: ConcurrencyAdmission) => T | Promise<T>): Promise<T> => {
       const taken = held;
@@ -884,12 +697,9 @@ export function createInboundTransportHost(
         });
     };
     /**
-     * Check ownership, then take the place and continue with it. On a key the
-     * place is taken in dispatch order: after this dispatch's own ownership
-     * check and after the dispatch before it on the key has taken its place,
-     * been refused, or failed its own check. A dispatch that fails ownership
-     * takes nothing and passes its turn on. Without a key to wait on, the place
-     * is taken as `admitThen` takes it.
+     * Check ownership, then take the place and continue with it. Places on a key
+     * are taken in dispatch order. A dispatch that fails ownership takes nothing
+     * and passes its turn on.
      */
     const admitOwnedThen = <T>(
       next: (session: SessionRecord | undefined, admitted: ConcurrencyAdmission) => T | Promise<T>
@@ -930,12 +740,9 @@ export function createInboundTransportHost(
     };
     /**
      * Undo a dispatch that failed after admission and before its run started,
-     * then rethrow. Gives the place back when one was taken, and terminates the
-     * `in_progress` record this dispatch may have written. A refusal found a
-     * record that is not this dispatch's (another owner's, or the caller's own
-     * earlier request under a reused id), so it terminates nothing; and a
-     * failure before the place was taken (a refusal, an unreachable backend)
-     * wrote nothing at all.
+     * then rethrow: give the place back and terminate the record it may have
+     * written. A refusal terminates nothing, since the record it found is not
+     * this dispatch's.
      */
     const releaseHeldAdmission = async (error: unknown): Promise<never> => {
       if (held === undefined) throw error;
@@ -954,29 +761,18 @@ export function createInboundTransportHost(
     let liveStream: InboundDispatchHandle["liveStream"] = null;
     let responseEmitter: InboundDispatchHandle["responseEmitter"];
     let finished: Promise<ExecutionResult>;
-    // Resolves once the request is accepted. Every branch sets it, and each
-    // means "discoverable" in the terms its own path can honour: enqueue-time
-    // store writes committed plus the job taken (external), those same writes
-    // committed (in-process `queue`), or the run's own `activeRequests`
-    // registration committed (in-process, FIX-982).
+    // Resolves once the request is discoverable: the enqueue-time writes
+    // committed (plus the job taken, for an external runner), or the run's own
+    // `activeRequests` registration committed.
     let accepted: Promise<void> | undefined;
-    // Whether the `activeRequests` entry under this id is THIS dispatch's —
-    // written by its own materialization, or by the run it started. An
-    // admission refused before either happened must leave a foreign owner's
-    // entry alone on the way out.
+    // Whether the `activeRequests` entry under this id is this dispatch's. One
+    // refused earlier must leave a foreign owner's entry alone on the way out.
     let entryOwned = false;
     try {
-      // The envelope's `responseEmitter` field is three-state:
-      //   - `undefined` (default) → host owns streaming; create a LiveRequestStream
-      //   - `null`                → explicit fire-and-forget (webhook, schedule)
-      //   - a `ResponseEmitter`   → caller is bringing its own; do not create a
-      //                             redundant live stream and waste a slot
-      //
-      // External runners (BullMQ, etc.) execute in a separate context and
-      // persist events to the shared store. The client falls back to the GET
-      // request-stream endpoint (store-driven live tail) when it receives a 202
-      // instead of an inline SSE response, so creating a live stream here would
-      // be an empty pipe that never receives events.
+      // `envelope.responseEmitter`: `undefined` means the host owns streaming,
+      // `null` means fire-and-forget, and an emitter means the caller brings its
+      // own. An external runner persists events to the shared store and the client
+      // reads them from the GET stream, so a live stream here would stay empty.
       liveStream =
         envelope.responseEmitter === undefined && !runsExternally
           ? createLiveRequestStream({
@@ -987,52 +783,38 @@ export function createInboundTransportHost(
             })
           : null;
 
-      // Pick the emitter in priority order: caller-provided emitter wins when
-      // present (skips the live-stream branch above by construction), otherwise
-      // the host's live-stream emitter, otherwise a fresh internal emitter so
-      // the runtime always has somewhere to write items. The handle exposes
-      // whichever one was used.
+      // Always an emitter, so the runtime has somewhere to write items.
       responseEmitter =
         envelope.responseEmitter ??
         liveStream?.emitter ??
         createResponseEmitter({ requestId, maxRecordedValueBytes });
 
-      // Delegate to the runner. InProcessRunner uses dispatchLocal
-      // (carries non-serializable context); external runners use the
-      // generic dispatch interface.
+      // `dispatchLocal` carries context that does not serialize.
       if ("dispatchLocal" in runner) {
-        // The in-process milestones, held here rather than read off the handle
-        // because `gateStart` owns *when* the run is started and the handle does
-        // not exist until it does (FIX-982). The `queue` branch below has its own,
-        // earlier acceptance — its enqueue-time writes — and ignores these.
+        // Held here because the admission decides when the run starts, and the
+        // run's handle does not exist until then. The waiting branch below ignores
+        // these and uses its enqueue-time writes instead.
         let markAccepted: () => void = () => {};
         let failAccepted: (error: unknown) => void = () => {};
         const inProcessAccepted = new Promise<void>((resolve, reject) => {
           markAccepted = resolve;
           failAccepted = reject;
         });
-        // Handled unconditionally: this is discarded on the `queue` path and
-        // ignored by every caller that only wants `finished`.
+        // Unused on the waiting path, and by callers that only want `finished`.
         void inProcessAccepted.catch(() => {});
 
-        // FIX-1077.
         /**
-         * `abortHandoff` is a controller the run must take over rather than
-         * merely be checked against. The queued branch holds one: an abort that
-         * lands between its pre-start check and `runAction`'s own registration
-         * would otherwise be thrown away, because `runAction` would register a
-         * fresh controller over the one that was aborted. Handing the controller
-         * itself over makes the handoff atomic, so the abort cannot fall between
-         * two registrations no matter when it lands. It is the
-         * controller and its incarnation, not its signal, so the run can still
-         * tell a cancel for another request under the id from its own.
+         * `abortHandoff` is the queued branch's controller. The run takes over
+         * the controller itself rather than check its signal, so an abort landing
+         * between the pre-start check and `runAction`'s registration is not lost.
+         * Its incarnation lets the run tell its own cancel from another request's.
          */
         const startRun = (abortHandoff?: {
           controller: AbortController;
           incarnation?: string;
         }): Promise<ExecutionResult> => {
-          // A run holding its turn on a shared backend is stopped once its
-          // place can no longer be kept: another process may take the key.
+          // Stopped once a shared backend can no longer keep the place: another
+          // process may take the key.
           const lost = held?.lost;
           const handle = (runner as InProcessRunner).dispatchLocal(
             dispatchEnvelope,
@@ -1056,49 +838,27 @@ export function createInboundTransportHost(
           return handle.finished;
         };
 
-        // A DISPATCHED request (the seam's `internal` / `task` sources) takes this
-        // branch whatever its policy, and the reason is the meaning of `accepted`
-        // rather than the concurrency queue. The seam hands back a handle the
-        // moment acceptance resolves, and a later read of that request authorizes
-        // off the provenance persisted in its record's `metadata.dispatch` — the
-        // incarnation guard reads its recipient lineage from there. On the
-        // ordinary non-queued path acceptance is `onRegistered`, fired well before
-        // the request record is written, so the sender would be handed an id whose
-        // durable stamp does not exist yet, and a failure in that window leaves an
-        // accepted but unverifiable delivery. The queued branch already resolves
-        // acceptance off its own enqueue-time writes, so the id and its stamp
-        // become durable together. Under `allow` the gate below is a passthrough,
-        // so the run still starts immediately — only what `accepted` waits for
-        // changes.
+        // A dispatched request (source `internal` or `task`) takes this branch
+        // under any policy. Its sender gets a handle once `accepted` resolves, and
+        // later reads authorize off the record's `metadata.dispatch`, so the
+        // record must be durable by then. The other branch accepts before the
+        // record is written. Under `allow` the run still starts immediately.
         const isDispatched = isFrameworkStampedSource(envelope.source);
 
-        // A `defer` run waits for its key like a `queue` run, so it needs the
-        // same discoverable stub, heartbeat and cancel watch while it waits.
+        // A `defer` run waits for its key as a `queue` run does.
         const waitsForKey =
           (decision.policy === "queue" || decision.policy === "defer") && decision.key !== undefined;
         if (isDispatched || waitsForKey) {
-          // Registered HERE rather than left to `runAction`, because between this
-          // dispatch and the run's own registration the request is real,
-          // discoverable, and cancellable by anyone reading the store — and yet
-          // has no controller for `abortRequest` to find. `runAction` takes it
-          // over when it actually starts (keeping it, or swapping it for a fresh
-          // one), the same hand-off the enqueue-time record already uses, so this
-          // adds a window rather than a second registry to keep in sync. The
-          // `finally` below removes it on every exit, started or not.
+          // Registered here because the request can be cancelled before
+          // `runAction` registers its own controller. `runAction` takes this one
+          // over when it starts, and the `finally` below removes it on every exit.
           let queuedAbort = registerAbortController(requestId);
-          // A `queue` run's start is deferred behind the key, so `dispatchLocal`
-          // (which registers `activeRequests` and writes the request record) has
-          // not run when this handle is returned. Materialize a discoverable
-          // `in_progress` record + activeRequests entry now — the same enqueue-time
-          // stub the external runner writes (FIX-828) — so the synchronously
-          // returned `requestId` resolves instead of 404ing on `.../requests/:id/
-          // stream` while queued. `runAction` adopts/overwrites the stub when the
-          // run starts (last-write-wins). If the wait budget elapses the run never
-          // starts, so flip the stub to a terminal failure rather than leaving a
-          // phantom `in_progress` the client can never resolve.
+          // The run's own writes wait behind the key, so write a discoverable
+          // `in_progress` record and entry now: the returned `requestId` must not
+          // 404 on its stream while queued. `runAction` adopts the stub. If the
+          // wait fails, the stub is settled rather than left `in_progress`.
           const ts = Date.now();
-          // Ownership first, then the place, then the writes: see the
-          // admission note above for why the place waits on ownership.
+          // Ownership first, then the place, then the writes.
           const materialized = admitOwnedThen((admitted) =>
               materializeOwned(flow, dispatchEnvelope, admitted, {
                 requestId,
@@ -1113,9 +873,8 @@ export function createInboundTransportHost(
                 startedAt: ts,
                 lastHeartbeatAt: ts
               }, (incarnation) => {
-                // Until its record is claimed this controller belongs to no known
-                // request, so an abort fenced on one does not fire it. Tagged the
-                // moment the record exists, because a cancel can land from then on.
+                // Tagged the moment the record exists, because a cancel can land
+                // from then on. Until then a fenced abort does not fire it.
                 claimedIncarnation = incarnation;
                 tagAbortController(requestId, queuedAbort, incarnation);
               })
@@ -1123,27 +882,16 @@ export function createInboundTransportHost(
             .then(() => {
               entryOwned = true;
             })
-            // Only `run` gives the place back, and it is reached only once
-            // materialization succeeds; every failure before that gives it
-            // back here.
+            // `run` gives the place back, but only once materialization succeeds.
             .catch(releaseHeldAdmission);
 
-          // This branch defers a start, so it needs the same acceptance signal the
-          // external branch has (FIX-999). Left `undefined` here, a caller that
-          // awaits "where one exists" would await nothing on the one in-process
-          // path that can defer — reporting Started before the record is
-          // discoverable, and before a failed materialization is known. Awaiting an absent promise is not a weaker guarantee, it is
-          // no guarantee.
+          // Callers await this to know the record is discoverable, or that
+          // materialization failed.
           accepted = materialized.then(() => undefined);
 
-          // Nothing heartbeats the enqueue-time entry while the run waits behind
-          // the concurrency key, so the stale sweeper reaps a perfectly valid
-          // queued request and a liveness read reports it not live. The rule this
-          // restores is "whoever owns the entry keeps it warm": the host
-          // registered it, so the host heartbeats it until the run starts and
-          // `runAction`'s own timer takes over. No sweeper exemption — an
-          // exemption for unstarted requests would reintroduce the never-reaped
-          // entry the liveness gate's sweep arm exists to prevent.
+          // The host registered the entry, so it heartbeats it until the run
+          // starts and `runAction`'s own timer takes over. Otherwise the stale
+          // sweeper reaps a valid queued request.
           let queuedHeartbeat: ReturnType<typeof setInterval> | undefined;
           const stopQueuedHeartbeat = (): void => {
             if (queuedHeartbeat !== undefined) {
@@ -1158,27 +906,20 @@ export function createInboundTransportHost(
 
           finished = materialized
             .then(() => {
-              // A flow that disables heartbeats gets no queued timer either —
-              // starting one here would keep an entry warm that the flow asked
-              // never to be kept warm.
+              // A flow that disables heartbeats gets no queued timer either.
               if (queuedHeartbeatMs > 0) {
                 queuedHeartbeat = setInterval(() => {
                   stores.activeRequests.heartbeat(requestId).catch(() => {});
                 }, queuedHeartbeatMs);
                 queuedHeartbeat.unref?.();
               }
-              // Whether the run reached its turn. A wait that fails first — the
-              // budget spent, or a shared backend unreachable mid-wait — never
-              // started it, and leaves the stub for this dispatch to settle.
+              // Whether the run reached its turn. If the wait fails first, this
+              // dispatch settles the stub.
               let started = false;
-              // A fired controller is decided once: is it a cancel of the
-              // request this dispatch claimed, or a fenced fire for that request
-              // after another request took the id? A fenced fire is for the
-              // request this dispatch claimed. If another request has taken the
-              // id since, that fire is not its cancel: the run adopts it and
-              // starts on an unfired controller, and its own start read settles
-              // any cancel recorded on it. An unfenced fire (shutdown) stops
-              // whatever holds the id.
+              // A fired controller is decided once. A fenced fire is a cancel of
+              // the request this dispatch claimed: if another request has taken
+              // the id since, the run adopts that one and starts on an unfired
+              // controller. An unfenced fire (shutdown) stops whatever holds it.
               let handoffIncarnation = claimedIncarnation;
               let cancelFence: string | undefined;
               let decided: { controller: AbortController; outcome: Promise<boolean> } | undefined;
@@ -1206,10 +947,8 @@ export function createInboundTransportHost(
                 decided = { controller: fired, outcome };
                 return outcome;
               };
-              // On a shared backend a place still in line is renewed for as
-              // long as this process waits on it, so a cancel is acted on as it
-              // lands: the wait is withdrawn, the place given back, and the stub
-              // settled below, rather than all of it waiting for the turn.
+              // On a shared backend this process renews a waiting place, so a
+              // cancel withdraws the wait as it lands instead of at its turn.
               const withdrawn = new AbortController();
               const onQueuedAbort = (): void => {
                 void isCancelled().then((cancelled) => {
@@ -1217,8 +956,8 @@ export function createInboundTransportHost(
                 });
               };
               const watchWhileQueued = (): void => {
-                // In memory the turn-time check below is the only one, as it
-                // always was: a place there is not renewed while it waits.
+                // In memory a waiting place is not renewed, so the turn-time check
+                // below is enough.
                 if (started || !arbiter.arbitratesAcrossProcesses) return;
                 if (queuedAbort.signal.aborted) onQueuedAbort();
                 else queuedAbort.signal.addEventListener("abort", onQueuedAbort, { once: true });
@@ -1234,48 +973,25 @@ export function createInboundTransportHost(
               return held!.run(async () => {
                 started = true;
                 queuedAbort.signal.removeEventListener("abort", onQueuedAbort);
-                // `runAction` re-registers and starts its own heartbeat timer from
-                // here, so the host's stewardship of the entry ends exactly here.
+                // `runAction` re-registers and starts its own heartbeat from here.
                 stopQueuedHeartbeat();
-                // Cancelled while it sat in the queue, so do not start it now.
-                //
-                // A queued run is the one dispatch that exists without an abort
-                // controller: `runAction` registers that, and `runAction` has not
-                // been called yet. So `abortRequest` finds nothing and returns
-                // false, and a cancel issued in this window — shutdown's drain is
-                // the reachable one — silently does not apply. Waking up after
-                // `dispose()` and starting a run against closed adapters is a
-                // corrupting outcome rather than an untidy one, so the wait is
-                // registered (above) and the decision is re-read here, at the last
-                // moment before anything runs (FIX-1077).
+                // Cancelled while it waited. Re-read at the last moment before
+                // anything runs: a run started after shutdown's drain would use
+                // closed adapters.
                 if (queuedAbort.signal.aborted && (await isCancelled())) {
                   return cancelledBeforeStart();
                 }
-                // The check above is not sufficient on its own and is not meant to
-                // be: an abort landing after it would be lost if `runAction`
-                // registered a fresh controller over this one. Handing the
-                // controller down is what closes that gap: the check
-                // short-circuits the run entirely when the decision is already
-                // made, and the controller carries it when it is made a moment
-                // later, along with whom it was made for.
+                // Hand the controller down as well, for an abort that lands after
+                // the check above.
                 return startRun({ controller: queuedAbort, incarnation: handoffIncarnation });
               }, withdrawn.signal).catch(async (error: unknown) => {
                 if (!started && withdrawn.signal.aborted) return cancelledBeforeStart();
-                // The stub is this dispatch's own by now — materialization
-                // succeeded before the gate opened — so a refusal raised by the
-                // RUN (the loser of a session create race, checked in
-                // `createExecutionContext`) terminates it like any other start
-                // that never happened. Left `in_progress`, it would outlive the
-                // entry the `finally` below removes and be invisible to the
-                // sweeper. Only the admission-time refusal, handled above, found
-                // a record that was never ours. A session another user created
-                // under the id while the run waited is refused the same way, and
-                // the stub it leaves is ours to settle.
-                //
-                // A wait that failed before its turn (the budget spent, a shared
-                // backend unreachable) means no run started, so it ends only the
-                // request this dispatch claimed. A binding refusal comes from the
-                // run, which adopted whatever held the id, so it ends that.
+                // The stub is this dispatch's own by now. A wait that failed
+                // before its turn started no run, so it ends only the request this
+                // dispatch claimed. A binding refusal comes from the run, which
+                // adopted whatever held the id, so it ends that; left
+                // `in_progress` it would be invisible to the sweeper once the
+                // `finally` below removes the entry.
                 if (!started) {
                   await settleUnstartedRequest(
                     stores,
@@ -1297,67 +1013,33 @@ export function createInboundTransportHost(
             })
             .finally(() => {
               stopQueuedHeartbeat();
-              // Whoever registered it removes it, on every exit — started,
-              // cancelled, or timed out — so the pre-start window cannot leak
-              // controllers into a long-lived process. Idempotent with
-              // `runAction`'s own deregistration on the path where it did start.
+              // Removed on every exit, started or not. Idempotent with
+              // `runAction`'s own deregistration.
               deregisterAbortController(requestId, queuedAbort);
             });
         } else {
-          // Nothing is written before the run here (`runAction` writes its own
-          // records), so the place waits only on ownership.
+          // `runAction` writes its own records here, so the place waits only on
+          // ownership.
           finished = admitsAfterOwnership
             ? admitOwnedThen((_session, admitted) => admitted.run(startRun))
             : admitThen((admitted) => admitted.run(startRun));
-          // A start that never happens (the gate threw on the way in) must fail
-          // acceptance rather than leave it pending forever. Once the run has
-          // registered this is already settled and both arms are no-ops.
+          // A start that never happens must fail acceptance, not leave it pending.
+          // Once the run has registered, both arms are no-ops.
           finished.then(markAccepted, failAccepted);
           accepted = inProcessAccepted;
         }
       } else {
-        // External runners (BullMQ, etc.) run in a separate process and only
-        // register the request once the worker starts `runAction`. A client GET
-        // .../stream that arrives first would find no record and 404. Materialize
-        // the activeRequests entry and an `in_progress` record here, at enqueue
-        // time, so the stream route resolves a live record and tails events
-        // immediately (FIX-828). The shared `createInitialRequestRecord` builder
-        // constructs this stub the same way the worker would, so the worker
-        // adopts it as-is and skips its own write. Gating the runner call
-        // on these writes means a store failure fails the dispatch rather than
-        // enqueueing a job with no discoverable record (no orphan). Resume and the
-        // Vercel adapter route through here too, so both inherit the fix.
+        // The worker registers the request only when it starts, so write the record
+        // and entry now: a stream GET that arrives first must not 404. The worker
+        // adopts the stub.
         //
-        // `lastHeartbeatAt` is stamped at enqueue and nothing heartbeats until
-        // the worker claims the job and re-registers (runAction), so this entry's
-        // age measures queue wait, not worker death. `queuedAt` says so on the
-        // entry itself, which is what keeps a backed-up queue from reading as a
-        // pile of dead requests (FIX-999): the liveness read reports a queued job
-        // live, and the sweeper leaves it alone until it outlives the queued
-        // grace, at which point it is reaped like anything else.
+        // Nothing heartbeats the entry until the worker claims the job, so
+        // `queuedAt` marks its age as queue wait. No timer here, unlike the branch
+        // above: this process may be frozen once it responds.
         //
-        // The in-process branch above keeps its entry warm with a timer instead,
-        // and that difference is not an inconsistency. There the host is holding
-        // the run and can honestly assert "this is still mine". Here it hands the
-        // job to another process and returns 202 — on a serverless host it may be
-        // frozen moments later. A timer here would make a queued job's survival
-        // depend on the liveness of a process that is not running it, and would
-        // beat on behalf of work it has no knowledge of.
-        // `acceptance` resolves once the request is accepted: the enqueue-time
-        // writes commit AND the runner accepts the job. The response path
-        // awaits the exposed `accepted` view before acking, so the 202 means
-        // "discoverable and enqueued" — not merely "record written". Crucially the
-        // enqueue (`runner.dispatch`) is inside this promise, so an
-        // enqueue failure rejects the ack (failing the POST / reverting the
-        // resume) rather than landing in the detached `finished` chain after a 202
-        // already went out.
-        //
-        // Arbitrated only over a shared backend (FIX-1634): the place is taken
-        // once ownership passes, before these writes, and rides the job as
-        // `leasePlace`; the
-        // worker waits its turn and gives it back when the run ends. Until the job
-        // is enqueued the place is this dispatch's, so every failure on the way
-        // gives it back. Without a shared backend nothing was taken.
+        // `acceptance` covers the writes and the enqueue, so a failed enqueue
+        // rejects the 202. Until the job is enqueued the place is this dispatch's,
+        // and every failure on the way gives it back.
         const ts = Date.now();
         const acceptance = admitOwnedThen((admitted) =>
             materializeOwned(flow, dispatchEnvelope, admitted, {
@@ -1380,8 +1062,8 @@ export function createInboundTransportHost(
           .then(async () => {
             entryOwned = true;
             const place = held?.place;
-            // A `hold` place has its turn already; a `defer` job holds no place
-            // yet and claims its key once the key is free.
+            // A `hold` place has its turn already; a `defer` job claims its key
+            // once the key is free.
             const leaseTurn: LeaseTurn | undefined =
               decision.key === undefined
                 ? undefined
@@ -1395,26 +1077,20 @@ export function createInboundTransportHost(
               ...(place !== undefined ? { leasePlace: place } : {}),
               ...(leaseTurn !== undefined ? { leaseTurn } : {})
             });
-            // Enqueued: the place is the job's now, and its worker renews it.
-            // Until here this process held it, and the admission renewed it.
+            // The place is the job's now, and its worker renews it.
             held?.handOff(handle.finished);
             return handle;
           })
-          // Materialization or the enqueue failed: the job is not running and
-          // never will. The record can land before the entry write fails, and a
-          // failed enqueue leaves a fully-written one, so it is terminated
-          // rather than left `in_progress` with nothing for the sweeper to reap
-          // (the `finally` below only deregisters the entry). The place goes
-          // back with it.
+          // The job will never run, so its record is terminated rather than left
+          // `in_progress` once the `finally` below removes the entry.
           .catch(releaseHeldAdmission);
 
         accepted = acceptance.then(() => undefined);
         finished = acceptance.then((handle) => handle.finished);
       }
     } catch (error) {
-      // A synchronous throw between admission and the hand-off to a run: give
-      // the place back before the error leaves `dispatch`. In memory the
-      // give-back is synchronous, so the key is free by the time it does.
+      // A synchronous throw before the hand-off to a run. In memory the release is
+      // synchronous, so the key is free before the error leaves `dispatch`.
       if (held !== undefined) void held.release();
       liveStream?.close();
       throw error;
@@ -1424,44 +1100,25 @@ export function createInboundTransportHost(
       if (liveStream !== null) {
         liveStream.close();
       }
-      // Safety net: deregister if runAction didn't (e.g., truly catastrophic
-      // failure) — but only an entry this dispatch owns. A dispatch refused at
-      // admission never registered, and the entry under its id, if any, is
-      // another instance's live work.
+      // Safety net for when `runAction` did not deregister. Only for an entry this
+      // dispatch owns: another one under this id is someone else's live work.
       if (entryOwned) {
         stores.activeRequests.deregister(requestId).catch(() => {});
       }
     });
 
-    // Contained by `registerBackgroundWork`, because this is the ONLY thing left
-    // in `dispatch` that can throw synchronously and the run has already been
-    // started above — see that helper for why an escaping throw is damaging.
-    //
-    // Taken from `dispatchRuntimeConfig`, not from the host's construction-time
-    // config, and on a freeze-after-response platform that distinction is the
-    // difference between the child finishing and the child stalling. The run
-    // executes under the dispatch config; the keep-alive hook is what holds the
-    // process open for it. Read the host's instead and a detached child launched
-    // by a request whose config carries its own `after()` / `waitUntil` hands
-    // `finished` to the wrong scope — or to nothing — and the platform freezes
-    // the container the moment the parent responds, with the child mid-run.
-    // Every other per-dispatch value here already resolves this way
-    // (`voiceProvider`, `logger`); this one did not.
+    // The hook comes from `dispatchRuntimeConfig`, the config the run executes
+    // under. The host's own could belong to another request scope, and a
+    // freeze-after-response platform would then stop a detached child mid-run.
     registerBackgroundWork(
       finished,
       { requestId, flowKind: dispatchEnvelope.flowKind },
       dispatchRuntimeConfig.onBackgroundWork
     );
 
-    // The HTTP 202 path awaits `accepted`, not `finished`, so a fire-and-forget
-    // external dispatch can leave `finished` unobserved. Mark it handled to
-    // avoid an unhandled rejection (e.g. an enqueue failure, which is already
-    // surfaced to the caller via `accepted`). This only registers an extra
-    // rejection handler — callers that await `finished` still observe it.
+    // A caller may await only one of these, so mark both handled. Either still
+    // rejects for a caller that awaits it.
     void finished.catch(() => {});
-    // Likewise `accepted`: a caller that awaits only `finished` (MCP does)
-    // sees the same failure there, so an unobserved `accepted` must not
-    // surface as an unhandled rejection.
     void accepted?.catch(() => {});
 
     return {
@@ -1475,13 +1132,10 @@ export function createInboundTransportHost(
 
   /**
    * Wait for this continuation's place inside `finished`, after the handle
-   * returns, so a run that continues another request in its own session is
-   * not blocked on its own place. The key is the stored record's. An external
-   * runner with no shared backend skips arbitration, as `dispatch` does.
-   * The run stops if a shared backend can no longer keep the place. A wait
-   * that ends before the run starts releases the caller's lease (`leaseId`),
-   * never one another process took after it lapsed; the answer stays on the
-   * parked request for the sweep.
+   * returns, so a run that continues another request in its own session is not
+   * blocked on its own place. A wait that ends before the run starts releases
+   * only the caller's lease (`leaseId`); the answer stays on the parked request
+   * for the sweep.
    */
   const startContinuationInTurn = async (
     { flow, record, orgId, sessionId }: { flow: FlowInstance; record: RequestRecord; orgId: string; sessionId: string },
@@ -1507,8 +1161,8 @@ export function createInboundTransportHost(
           );
     if (decision.key === undefined || decision.policy === "allow") return start();
     let started = false;
-    // The active-request entry is registered before this wait, so it is kept
-    // warm until the run's own heartbeat takes over, as a queued dispatch's is.
+    // The entry is registered before this wait, so keep it warm until the run's
+    // own heartbeat takes over.
     const heartbeatMs = resolveQueuedHeartbeatMs(flow.request?.heartbeatIntervalMs);
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     const stopHeartbeat = (): void => {
@@ -1562,24 +1216,9 @@ export function createInboundTransportHost(
       startRun: (run, start) => startContinuationInTurn(run, start, opts.leaseId)
     });
 
-    // Keep the serverless function alive until the resumed run finishes, exactly
-    // as `dispatch` does (above). The resume route returns 202 without awaiting
-    // `finished`, so on a freeze-after-response platform (Vercel: no BullMQ, the
-    // continuation runs inline via `runAction`) the inline run would stall when
-    // the response is sent and only resume when a later invocation thaws the
-    // container — the resume appears to hang for tens of seconds, the flow's
-    // remaining steps never run, and a refresh still shows `in_progress`.
-    // Registering `finished` with `onBackgroundWork` (→ Next `after()` /
-    // waitUntil) lets it run to completion. Contained by
-    // `registerBackgroundWork`: `continueRequestImpl` above has already started
-    // the run, so a throw escaping from here would reject this promise and the
-    // resume route would read that as setup having failed — reverting the
-    // suspension of a request that is still running (FIX-1095).
-    //
-    // `void .catch` marks `finished` handled: the 202 path doesn't await it, so
-    // an unobserved rejection must not surface as an unhandled rejection. It
-    // stays inside the keep-alive branch, which is the only case where nothing
-    // else is guaranteed to observe the promise.
+    // The resume route returns 202 without awaiting `finished`, so without this a
+    // freeze-after-response platform stalls an inline run when the response is
+    // sent. The `catch` marks `finished` handled for that caller.
     if (onBackgroundWork !== undefined) {
       registerBackgroundWork(result.finished, { requestId: opts.requestId });
       void result.finished.catch(() => {});
@@ -1596,24 +1235,19 @@ export function createInboundTransportHost(
     if (flow === undefined) {
       throw new UnknownFlowError(envelope.flowKind);
     }
-    // Organization identity is not a per-flow opt-in to check here
-    // (FIX-1442). Every envelope reaching dispatch carries one: `resolve`
-    // validated it for inbound callers, and a trusted direct submitter is
-    // validated at its own seam. What remains is the envelope's own
-    // completeness, checked before anything is written.
+    // `resolve` validated the organization for inbound callers; this covers a
+    // trusted direct submitter's envelope, before anything is written.
     const orgId = envelope.orgId ?? envelope.principal.orgId;
     if (!isValidOrgId(orgId)) {
       throw new OrgRequiredError(envelope.flowKind, "dispatch");
     }
-    // Before the 202. A mismatch is the same answer as an address this
-    // process does not hold, so the caller cannot probe which it was.
+    // Before the 202. Answered like an unknown address, so the caller cannot
+    // probe which it was.
     if (pinRejectsCaller(flow.ownerPin, { userId: envelope.principal.userId, orgId })) {
       throw new UnknownFlowError(envelope.flowKind);
     }
   };
 
-  // The host's resolution is the shared one, reporting configuration through
-  // this host's logger. See `createPrincipalResolution`.
   const resolution = createPrincipalResolution({
     registry,
     resolvePrincipal,
@@ -1630,9 +1264,8 @@ export function createInboundTransportHost(
     resolvers: {
       model: runtimeConfig.modelResolver,
       principal: resolvePrincipal,
-      // Router-level provider only — the per-action effective provider (which
-      // may be a per-flow override) is merged in `dispatch` and not mirrored
-      // here. This bag exists for adapter introspection.
+      // Router-level only, for adapter introspection. `dispatch` merges any
+      // per-flow override.
       voice: runtimeConfig.voiceProvider
     },
     logger: runtimeConfig.logger,

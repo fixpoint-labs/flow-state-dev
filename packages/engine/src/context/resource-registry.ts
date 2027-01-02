@@ -1,11 +1,7 @@
 /**
- * Per-scope resource registry construction and resource normalization helpers.
- *
- * `createScopeResourceRegistry` builds the `ResourceRegistry` for a single
- * scope (session/user/org), handling static resources, collection refs with
- * LRU eviction, lazy-load wrappers, and lifecycle hooks. The normalization
- * and load helpers are used by both the registry and the main execution
- * context assembly to initialize per-scope caches.
+ * Builds the `ResourceRegistry` for one scope (session, user or org): single
+ * resources, collections with eviction, lazy loading and lifecycle hooks. Also
+ * holds the normalize and load helpers that fill the per-scope caches.
  */
 
 import { readFileSync } from "node:fs";
@@ -111,29 +107,20 @@ function asJsonValue(value: unknown): JsonValue {
   return out;
 }
 
-// FIX-739.
 /**
- * The internal mutation-seam change vocabulary, also the client
- * `resource_change` wire format. Distinct from the author-facing *reactive*
- * kinds (`created` / `deleted` / `stateUpdated` / `contentUpdated`): a content
- * write fires the seam as `"updated"` with a {@link ResourceChangeDelta.contentWrite}
- * marker, and the reactive dispatcher maps it to the `contentUpdated` reactive
- * kind. Keeping this vocabulary stable means content reactions add no client
- * wire change.
+ * The change types the mutation seam reports, also the client `resource_change`
+ * wire format. A content write is an `"updated"` with
+ * {@link ResourceChangeDelta.contentWrite} set; the reactive dispatcher maps it
+ * to `contentUpdated`.
  */
 export type ResourceSeamChangeType = "created" | "updated" | "deleted";
 
-// FIX-751; FIX-843.
 /**
- * The change descriptor a mutation threads to `onResourceChanged` as
- * its 4th arg, used by the reactive dispatcher to build the reactive payload.
- * `state` is the post-mutation state (omit for `deleted`); `prevState` the
- * pre-mutation state (omit for `created`); `evicted` is `true` only for a
- * capacity-driven removal. `contentWrite` is set by `writeContent()`
- * (which carries no state delta) so the dispatcher routes to
- * `reactTo.contentUpdated` rather than `reactTo.stateUpdated`. Declared once here
- * and imported type-only by the dispatcher and the execution context so the
- * shape can't drift.
+ * What a mutation passes to `onResourceChanged` for the reactive payload.
+ * `state` is the post-mutation state (none for `deleted`) and `prevState` the
+ * pre-mutation state (none for `created`). `evicted` is `true` only for a
+ * capacity-driven removal. `contentWrite` marks a `writeContent()`, which has no
+ * state delta.
  */
 export interface ResourceChangeDelta {
   state?: JsonObject;
@@ -162,23 +149,16 @@ function updateObjectState(
   return next;
 }
 
-// --- Delta verbs (`incState` / `pushState`) -------------------------------
-//
-// Two more mutator bodies handed to the write path resources already use.
-// Nothing new sits underneath them and nothing on the store interface changes.
+// --- Delta verbs (`incState` / `pushState`) ---
 
-/**
- * What a delta mutator decided for one attempt: the state to write, or a
- * refusal that is not yet final.
- */
+/** What a delta mutator decided for one attempt: the state to write, or a refusal that is not yet final. */
 type DeltaOutcome =
   | { ok: true; next: JsonObject }
   | { ok: false; error: FlowError };
 
 /**
- * Name the kind of a stored JSON value, for the refusal message. Only ever
- * called on a value already known to be neither absent nor `null` — those are
- * a field's empty state, not a wrong kind.
+ * Name the kind of a stored JSON value, for the refusal message. Never called
+ * with an absent or `null` value: those are a field's empty state.
  */
 function describeJsonType(value: JsonValue): string {
   return Array.isArray(value) ? "array" : typeof value;
@@ -187,48 +167,32 @@ function describeJsonType(value: JsonValue): string {
 function refuseDelta(message: string): { ok: false; error: FlowError } {
   return {
     ok: false,
-    // A CONFIRMED wrong-typed refusal is a caller error that retrying cannot
-    // fix — the value's type is what it is on the row we committed against.
+    // A caller error: the stored value's type will not change on a retry.
     error: new FlowError(message, { code: "resource_delta_refused", retryable: false })
   };
 }
 
 /**
- * The refusal every `writable: false` write throws, single resource or
- * collection. Non-retryable: it is a configuration error, and a retry would
- * re-run the whole block and replay its side effects.
+ * The refusal every `writable: false` write throws. Non-retryable, because a
+ * retry would re-run the whole block and replay its side effects.
  */
 function readOnlyRefusal(message: string): FlowError {
   return new FlowError(message, { code: "resource_read_only", retryable: false });
 }
 
-// FIX-965.
 /**
- * Read a state field as an OWN property (the own-property guard, applied here).
- *
- * `current[field]` on a plain object falls through to `Object.prototype` for a
- * field the object does not own, so `constructor`, `toString`, `valueOf` and
- * `hasOwnProperty` come back as functions and `__proto__` as an object. The
- * guards below read "absent" as a field's empty state, so a bare lookup turns
- * the most ordinary write there is — a first touch — into a wrong-kind refusal.
- * State field names come from the caller (`incState({ [providerName]: 1 })`),
- * so this is reachable, not theoretical. Same shape as `ownTask` in the task
- * collection and `keyedRouter` in core.
+ * Read a state field as an own property. Field names come from the caller, and
+ * a bare lookup of `constructor` or `toString` would return the inherited member
+ * and turn a first write into a wrong-kind refusal.
  */
 function ownField(current: JsonObject, field: string): JsonValue | undefined {
   return Object.hasOwn(current, field) ? current[field] : undefined;
 }
 
 /**
- * Write a state field as an OWN property.
- *
- * `next[field] = value` is a phantom write when `field` is `"__proto__"`: it
- * sets the object's prototype instead of creating an own property, so the
- * delta reports success and stores nothing. `defineProperty` always creates or
- * updates an own data property, matching plain-object semantics for every
- * other key. (A computed key in an object literal is already safe, but relying
- * on that distinction leaves the next simplifying edit free to reintroduce the
- * bug — so both delta mutators write through here.)
+ * Write a state field as an own property. Plain assignment to `"__proto__"`
+ * sets the prototype instead, so the delta would report success and store
+ * nothing.
  */
 function setOwnField(target: JsonObject, field: string, value: JsonValue): void {
   Object.defineProperty(target, field, {
@@ -239,15 +203,10 @@ function setOwnField(target: JsonObject, field: string, value: JsonValue): void 
   });
 }
 
-// BP-023.
 /**
- * `incState`'s mutator body: add each delta to its field.
- *
- * Builds a fresh object and returns it only once every field passed, so a
- * multi-field call with one wrong-typed field applies none of it. An absent or
- * `null` field is that field's empty state (state fields are declared
- * `.nullable().default(null)`, so an untouched counter reads as `null`), not a
- * wrong kind of value — it starts from `0`.
+ * `incState`'s mutator body. Returns only once every field passed, so a call
+ * with one wrong-typed field applies none of it. An absent or `null` field
+ * starts from `0`.
  */
 function applyIncrements(
   current: JsonObject,
@@ -267,12 +226,9 @@ function applyIncrements(
     }
 
     const result = (typeof stored === "number" ? stored : 0) + delta;
-    // The check is on the RESULT, not the delta: a non-finite delta always
-    // yields a non-finite result, and only a result check catches an overflow
-    // from two finite operands (`Number.MAX_VALUE * 2`). `z.number()` accepts
-    // ±Infinity, so the write-path schema parse does not catch this — and
-    // every adapter stores state as JSON, which would write `null` in its
-    // place (FIX-1266).
+    // Checked on the result, which also catches an overflow of two finite
+    // operands. `z.number()` accepts ±Infinity, and adapters store state as
+    // JSON, which would write `null` in its place.
     if (!Number.isFinite(result)) {
       return refuseDelta(
         `Resource "${label}" incState result for "${field}" is not finite (${String(result)})`
@@ -285,10 +241,7 @@ function applyIncrements(
   return { ok: true, next };
 }
 
-/**
- * `pushState`'s mutator body: append one value to an array-valued field.
- * An absent or `null` field starts from `[]` — first touch, not a wrong type.
- */
+/** `pushState`'s mutator body: append one value. An absent or `null` field starts from `[]`. */
 function applyPush(
   current: JsonObject,
   label: string,
@@ -309,71 +262,31 @@ function applyPush(
 }
 
 /**
- * A write mutator's way of saying "store nothing" — returned in place of a next
- * state so the value reaching the CAS driver is the basis that attempt was
- * handed, byte for byte and **unparsed**.
+ * Returned by a write mutator to store nothing: the CAS driver then gets back
+ * the exact basis it handed out, unparsed.
  *
- * Returning `current` instead does not survive the persist helpers, and that is
- * the whole reason this sentinel exists. Both helpers wrap their mutator in
- * `parseResourceWriteState`, whose job on the write path is to NORMALIZE — and
- * normalizing is a rewrite. A schema that fills a `.default()` the stored row
- * lacks, strips an undeclared key, or coerces a retired value turns an
- * untouched basis into a different object, and then:
- *
- *  - the driver no longer sees a deep-equal no-op, so it persists the rewritten
- *    row and bumps the version — and only afterwards does `stateVerbs` throw
- *    the refusal. The call reports "refused" while the stored value moved.
- *  - or the parse REJECTS the cached row and throws from inside the mutator,
- *    which `runResourceCAS` calls unguarded — terminal before any conflict is
- *    observed, never refreshing, never re-running. That is the exact failure the
- *    deferred refusal exists to prevent, re-entering through the parse.
- *
- * A refusal writes nothing, so there is nothing for the schema to normalize.
- * Non-refusing writes are unaffected: what actually gets stored is still parsed.
+ * Returning `current` is not enough. The write-path parse normalizes, so it
+ * could fill a default or strip a key and make the driver persist a changed row
+ * for a refused call, or reject a stale cached row before any conflict is seen.
  */
 const WRITE_UNCHANGED: unique symbol = Symbol("resource.write.unchanged");
 type WriteUnchanged = typeof WRITE_UNCHANGED;
 
-/**
- * A write mutator handed to {@link persistResourceState} or its collection
- * twin. May decline to produce a value ({@link WRITE_UNCHANGED}); only the
- * delta verbs do.
- */
+/** A write mutator for the persist helpers. Only the delta verbs return {@link WRITE_UNCHANGED}. */
 type ResourceWriteMutator = (
   current: JsonObject
 ) => JsonObject | WriteUnchanged | Promise<JsonObject | WriteUnchanged>;
 
 /**
- * Wrap a delta mutator so a refusal becomes terminal only against a CONFIRMED
- * basis — the row the write would actually have committed against.
+ * Wrap a delta mutator so a refusal is final only against a confirmed basis: the
+ * row the write would actually have committed against.
  *
- * A refusal cannot simply throw from inside the mutator. `runResourceCAS` calls
- * the mutator UNGUARDED (`const next = await mutator(current)`) and reaches
- * `persist` only afterwards, so a throw propagates before any conflict is
- * observed: the driver never refreshes and never re-runs. A caller whose cached
- * value was replaced by another writer since would then fail terminally over a
- * value the store no longer holds.
- *
- * So a refusing attempt yields {@link WRITE_UNCHANGED}, which the persist
- * helpers turn back into the basis they were handed. The driver reads that as a
- * deep-equal no-op and *verifies* it — re-reading the live row and either
- * confirming our basis was the committed row (versions match, so the refusal
- * stands) or finding the key moved, in which case it refreshes and re-runs the
- * mutator against the winner's state with `refusal` reset for that attempt.
- * `refusal()` therefore reports the verdict of the LAST attempt only, and it is
- * set only where the driver verified the row it was judged against.
- *
- * The write-path SCHEMA parse needs the same treatment for the same reason, and
- * it is one line away from the refusal in the persist helpers. A delta computed
- * off a stale cached row can produce a result the schema rejects — `calls: 11`
- * against a `.max(10)` field — while the row it would actually commit against
- * makes the very same call valid. So the persist helpers hand a
- * {@link ValidationError} to `deferWriteError` instead of throwing it, and it
- * arrives here as one more verdict on this attempt's basis. A result that is
- * still invalid against the verified row throws exactly as before.
- *
- * Contention and deletion outcomes are unaffected: those throw from the driver
- * before this ever reports, keeping their existing retryability.
+ * A throw inside the mutator would escape `runResourceCAS` before it observes
+ * any conflict, failing the caller over a stale cached value. So a refusing
+ * attempt yields {@link WRITE_UNCHANGED}, which the driver verifies as a no-op:
+ * the refusal stands if the row has not moved, and the mutator re-runs on the
+ * fresh row if it has. `refusal()` reports the last attempt only.
+ * `deferWriteError` gives a schema rejection the same treatment.
  */
 function createDeltaMutator(apply: (current: JsonObject) => DeltaOutcome): {
   mutator: (current: JsonObject) => JsonObject | WriteUnchanged;
@@ -383,9 +296,8 @@ function createDeltaMutator(apply: (current: JsonObject) => DeltaOutcome): {
   let refusal: FlowError | undefined;
   return {
     mutator: (current) => {
-      // Reset per attempt: a retry runs against a different row, which may no
-      // longer mismatch. This runs before the persist helper's parse, so a
-      // deferred schema failure from a previous attempt is cleared too.
+      // Reset per attempt: a retry runs against a different row. This also
+      // clears a schema failure deferred by the previous attempt.
       refusal = undefined;
       const outcome = apply(current);
       if (outcome.ok) return outcome.next;
@@ -400,16 +312,10 @@ function createDeltaMutator(apply: (current: JsonObject) => DeltaOutcome): {
 }
 
 /**
- * Run one write mutator attempt and parse what it produced — the single place a
- * write result meets its `stateSchema`, shared by the single-resource and
- * collection-instance persist helpers.
- *
- * `deferWriteError` is supplied only by the delta verbs. With it, a schema
- * rejection hands the basis back untouched (the {@link WRITE_UNCHANGED} shape)
- * so the CAS driver verifies the row the result was judged against before the
- * failure becomes terminal; see {@link createDeltaMutator}. Without it — the
- * `patchState` / `setState` / `updateState` path — the parse throws exactly as
- * it always has. Nothing but a {@link ValidationError} is ever deferred.
+ * Run one write mutator attempt and parse what it produced against its
+ * `stateSchema`. With `deferWriteError` (delta verbs only) a
+ * {@link ValidationError} hands the basis back unchanged, so the driver verifies
+ * the row before the failure becomes final; see {@link createDeltaMutator}.
  */
 async function runWriteMutator(
   mutate: ResourceWriteMutator,
@@ -430,21 +336,15 @@ async function runWriteMutator(
   }
 }
 
-// FIX-1545; BP-031.
 /**
- * The `orgId` a write to a `stampOrgId` collection instance may store.
- * The organization is the server's to record, never the caller's.
+ * The state a write to a `stampOrgId` collection instance may store, with the
+ * organization the server records.
  *
- *  - **New instance** (`basis` undefined): the executing run's org. Naming it is
- *    fine; naming any other throws.
- *  - **Update of a row that stores an org:** that org, always. Omitting it
- *    carries it forward; naming the same value is fine; naming another throws —
- *    an update never moves a row to another organization.
- *  - **Update of a legacy row with no org:** stays absent unless the caller
- *    names the executing run's own org. Naming any other throws.
+ * - New instance (`basis` undefined): the executing run's org.
+ * - Row that stores an org: that org, always.
+ * - Row with no org: stays absent unless the caller names the run's own org.
  *
- * A throw happens inside the write mutator, before anything is persisted. A
- * {@link WRITE_UNCHANGED} refusal is left alone.
+ * Naming any other org throws, before anything is persisted.
  */
 function applyStampedOrgId(
   next: JsonObject | WriteUnchanged,
@@ -472,23 +372,16 @@ function applyStampedOrgId(
   return next;
 }
 
-// FIX-701.
 /**
- * Outcome of a lazy on-demand load. `fetched` is true only when a real store
- * round-trip occurred (false for a cache short-circuit); `durationMs` is the
- * wall time of that round-trip. The lazy collection accessor wrapper uses this
- * to record a resource-load (`cacheHit = !fetched`) tagged with the accessor
- * that triggered it.
+ * Outcome of a lazy on-demand load. `fetched` is false when the cache already
+ * held it; `durationMs` is the wall time of the store round-trip.
  */
 export type LazyLoadOutcome = { fetched: boolean; durationMs: number };
 
-// FIX-688.
 /**
- * On-demand loaders backing a scope's lazy collection accessors.
- * `getInstance` loads a single instance (state + content) into the per-scope
- * cache so the ref handed back reads synchronously; `getByPrefix` bulk-loads a
- * collection's prefix for `list`/`count`. Both single-flight and merge
- * cache-wins so a concurrent mutation is never clobbered by an in-flight read.
+ * On-demand loaders for a scope's lazy collections: one instance (state and
+ * content), or everything under a key prefix. Both are single-flight and never
+ * overwrite a cached entry, so a concurrent mutation survives a read in flight.
  */
 export type ScopeLazyLoad = {
   getInstance(storageKey: string): Promise<LazyLoadOutcome>;
@@ -496,13 +389,9 @@ export type ScopeLazyLoad = {
 };
 
 /**
- * The default state for a bare `stateSchema`, with no resource config around it.
- *
- * Deliberately not a wrapper over `normalizeResourceDefault`, despite the
- * similar `safeParse(undefined)` → `safeParse({})` ladder: there is no
- * `config.default` rung, the schema itself may be absent, and a rung that
- * parses to a non-object settles here (`asJsonObject` coerces to `{}`) rather
- * than falling through to the next rung as it does for a resource.
+ * The default state for a bare `stateSchema`. Differs from
+ * `normalizeResourceDefault`: there is no `config.default`, and a schema that
+ * parses to a non-object settles as `{}` instead of trying the next step.
  */
 export function normalizeStateDefault(
   stateSchema: { safeParse: (value: unknown) => { success: boolean; data?: unknown } } | undefined
@@ -583,8 +472,7 @@ export function normalizeScopeResourceContent(
 
     const contentFile = config.contentFile;
     if (typeof contentFile === "string" || isAnchoredPath(contentFile)) {
-      // Bare strings resolve from the working directory; anchored paths
-      // resolve relative to their declaring module first (see content-paths).
+      // See `resolveContentPath` for how bare and anchored paths resolve.
       const filePath = resolveContentPath(contentFile, "contentFile", accessor);
       try {
         normalized[storageKey] = readFileSync(filePath, "utf8");
@@ -611,11 +499,9 @@ export function normalizeScopeResourceContent(
 }
 
 /**
- * Resolve string and anchored-path `contentTemplate` values into parsed
- * `ResourceTemplate` objects in-place. Called once per execution context so
- * downstream code always sees a `ResourceTemplate`, never a raw path. Bare
- * strings resolve from the working directory; `AnchoredPath` values resolve
- * relative to their declaring module first (see `resolveContentPath`).
+ * Replace each path-valued `contentTemplate` with its parsed `ResourceTemplate`,
+ * in place, so downstream code never sees a raw path. Paths resolve as in
+ * `resolveContentPath`.
  */
 export function resolveStringContentTemplates(
   configs: Record<string, ResourceConfig | ResourceCollectionConfig>
@@ -637,13 +523,9 @@ export function resolveStringContentTemplates(
 }
 
 /**
- * Load only the content a scope's declared resources reference. Fixed
- * resources resolve to a single storage key (`content.get`); collections
- * resolve to their pattern prefix (`content.getByPrefix`, where an empty
- * prefix loads every instance in the scope). A scope with no declared
- * resources issues no content read at all. The merged map seeds
- * `normalizeScopeResourceContent`, so undeclared keys never enter the
- * execution context.
+ * Load only the content a scope's declared resources reference: a single
+ * resource by key, a collection by its pattern prefix. An empty prefix loads the
+ * whole scope. With no declared resources, nothing is read.
  */
 export async function loadDeclaredScopeContent(
   content: Pick<ContentStore, "get" | "getByPrefix">,
@@ -659,15 +541,11 @@ export async function loadDeclaredScopeContent(
   const collectionReads: Array<Promise<Record<string, string>>> = [];
 
   for (const [accessor, config] of accessors) {
-    // FIX-858: projected collections are read-through — they hold no content in
-    // FSD storage, so skip the getByPrefix scan (it would only scan the store
-    // for nothing and undercut the no-copy guarantee).
+    // Projected collections hold no content in storage.
     if (isProjectedResourceCollection(config)) continue;
     if (isCollectionConfig(config)) {
       const prefix = getPatternPrefix(config.pattern);
-      // A non-empty static prefix targets the collection's `prefix/...`
-      // namespace; an empty prefix (e.g. `[topic]/observations`) loads
-      // every key in the scope.
+      // An empty prefix (e.g. `[topic]/observations`) loads every key in the scope.
       const keyPrefix = prefix === "" ? "" : `${prefix}/`;
       collectionReads.push(content.getByPrefix(scopeType, scopeId, keyPrefix));
     } else {
@@ -694,17 +572,7 @@ export async function loadDeclaredScopeContent(
   return seed;
 }
 
-// FIX-689.
-/**
- * Load only the state a scope's declared resources reference, the
- * state-layer twin of `loadDeclaredScopeContent`. Fixed resources resolve to a
- * single storage key (`resourceState.get`); collections resolve to their
- * pattern prefix (`resourceState.getByPrefix`, where an empty prefix loads
- * every instance in the scope). A scope with no declared resources issues no
- * state read at all. The merged map seeds `normalizeScopeResources`, which
- * fills declared single-resource defaults and preserves loaded collection
- * instances — so undeclared keys never enter the execution context.
- */
+/** Load only the state a scope's declared resources reference; see {@link loadDeclaredScopeContent}. */
 export async function loadDeclaredResourceState(
   resourceState: ResourceStateStore,
   scopeType: StorageScopeType,
@@ -719,7 +587,7 @@ export async function loadDeclaredResourceState(
   const collectionReads: Array<Promise<Record<string, VersionedResourceState>>> = [];
 
   for (const [accessor, config] of accessors) {
-    // FIX-858: projected collections are read-through — skip the store scan.
+    // Projected collections hold no state in storage.
     if (isProjectedResourceCollection(config)) continue;
     if (isCollectionConfig(config)) {
       const prefix = getPatternPrefix(config.pattern);
@@ -750,14 +618,10 @@ export async function loadDeclaredResourceState(
   return seed;
 }
 
-// FIX-688 Wave 1.
 /**
- * Narrow a scope's declared resources to the flow-level,
- * non-lazy subset that loads at request start. Resources declared inside an
- * action's block tree load at action/block dispatch (Waves 2 & 3); lazy
- * resources load on first access. When `flowLevelKeys` covers every accessor
- * (the back-compat default), this returns the full set — preserving the
- * "load everything at request start" behaviour.
+ * The declared resources that load at request start: flow-level and not lazy.
+ * Resources declared inside an action's block tree load at action or block
+ * dispatch, and lazy ones on first access.
  */
 export function filterFlowLevelEager(
   configs: Record<string, ResourceConfig | ResourceCollectionConfig>,
@@ -773,17 +637,11 @@ export function filterFlowLevelEager(
 }
 
 /**
- * Fence owner keys on a collection handle.
- *
- * An owner-private collection sees only the session user's own rows, and an
- * owner-writes collection sees every owner's. Every other collection sees
- * none of any owner's rows, whatever this process registered. A fenced key is
- * absent for list, count and `getOptional`, and refused for `get` and every
- * write; the message does not say whether the row exists. The decision is
- * {@link ownerKeyAdmits}. Who may write an owner-writes row is judged where
- * the registry's writes meet the store, since a reader holds refs to it.
- * Every collection pattern has a wildcard or parameter segment, and so can
- * resolve onto a key with a segment beginning `~`, so every handle is wrapped.
+ * Fence owner keys on a collection handle, by {@link ownerKeyAdmits}. A fenced
+ * key is absent for list, count and `getOptional`, and refused for `get` and
+ * every write, without saying whether the row exists. Every handle is wrapped,
+ * because every collection pattern can resolve onto an owner key. Who may write
+ * an owner-writes row is judged where the registry's writes meet the store.
  */
 function fenceOwnerKeys(
   handle: ResourceCollectionRef<JsonObject>,
@@ -844,41 +702,28 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
   unfencedOptions: {
     scope: ScopeType;
     /**
-     * Identifier of the concrete scope instance — `userId` for `"user"`,
-     * `orgId` for `"org"`, `sessionId` for `"session"`. Threaded into
-     * `CollectionHookContext.scopeId` so per-instance lifecycle hooks
-     * can correlate mutations back to the owning entity.
+     * Id of the scope instance: `userId`, `orgId` or `sessionId`. Passed to
+     * lifecycle hooks as `CollectionHookContext.scopeId`.
      */
     scopeId: string;
     /**
-     * The storage cell a concrete instance key is persisted under — the same
-     * per-key ownership resolution the persisters use, so a key a narrower
-     * overlapping collection owns reports that collection's cell. Surfaced to
-     * lifecycle hooks as `CollectionHookContext.cell`, so a hook never
-     * re-derives where its rows live.
+     * The storage cell an instance key is persisted under, resolved as the
+     * persisters resolve it: a key a narrower overlapping collection owns reports
+     * that collection's cell. Passed to hooks as `CollectionHookContext.cell`.
      */
     cellOf: (storageKey: string) => string;
     configs: Record<string, ResourceConfig | ResourceCollectionConfig> | undefined;
     readResources: () => Record<string, JsonObject>;
     readResourceContent: () => Record<string, string>;
-    // FIX-992, D10; FIX-744.
     /**
-     * Drive one version-checked write to a single resource / collection-instance
-     * state key.
+     * Drive one version-checked write to a state key. Takes the mutator rather
+     * than a finished value, so a retry can re-run it. On commit the live scope
+     * cache is updated in place, never replaced, so concurrent writes to other
+     * keys survive.
      *
-     * The registry hands over the op's **real mutator** rather than a finished
-     * value, because that is the only thing a retry can usefully re-run. The
-     * provider seeds a per-key container from the version this context observed,
-     * runs the resource CAS driver, and on commit updates the live scope cache
-     * IN PLACE (`cache[key] = value`) — never snapshotting and replacing the
-     * whole map, so concurrent distinct-key writes still coexist.
-     *
-     * Resolves `committed: false` only for a **verified** no-op: the mutator's
-     * output equalled the stored value at a re-read, confirmed version. Callers
-     * gate change notifications on it.
-     *
-     * Rejects terminally — never after a silent overwrite — when the key was
-     * deleted underneath a `mutate`, or when a `create` lost its race.
+     * Resolves `committed: false` only for a verified no-op; callers gate change
+     * notifications on it. Rejects when the key was deleted under a `mutate`, or
+     * when a `create` lost its race.
      */
     mutateResourceKey: (
       key: string,
@@ -886,79 +731,58 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       opts?: {
         intent?: ResourceCASIntent;
         /**
-         * The state this context reads for the key, used to seed the mutator's
-         * first attempt. The registry supplies it because only the registry
-         * knows a resource's declared default — a key absent from the durable
-         * store still reads as its default, and a mutator handed a bare `{}`
-         * instead would drop it. Retries ignore the seed and use the refreshed
-         * store value, which needs no default.
+         * The state this context reads for the key, for the mutator's first
+         * attempt. Supplied by the registry, which knows the declared default of
+         * a key absent from the store. Retries use the refreshed store value.
          */
         seed?: JsonObject;
       }
     ) => Promise<{
       committed: boolean;
       /**
-       * The state the committed attempt ran against. Differs from what the
-       * caller read exactly when a retry happened, and it is what the change
-       * hooks must report as `prevState` — the pre-race snapshot describes a
-       * transition that never occurred.
+       * The state the committed attempt ran against, which differs from what the
+       * caller read after a retry. Hooks must report this one as `prevState`.
        */
       previousState: JsonObject;
     }>;
-    // FIX-992, D7.
     /**
-     * Remove a single state key: version-conditional durable delete plus
-     * in-place live-cache delete. Carries the version this context observed, so
-     * a delete chosen from a stale snapshot conflicts instead of tombstoning a
-     * newer generation. Rejects terminally on conflict.
+     * Remove a state key from the store and the live cache. Conditional on the
+     * version this context observed; rejects on conflict, so a stale snapshot
+     * never tombstones a newer row.
      *
-     * @returns `true` when a live row was tombstoned, `false` when there was
-     * nothing to remove. Callers gate delete hooks and change events on it.
+     * @returns `true` when a live row was tombstoned. Callers gate delete hooks
+     * and change events on it.
      */
     deleteResourceKey: (key: string) => Promise<boolean>;
-    /** Persist a single resource's content body: durable per-key write plus in-place live-cache set. */
+    /** Write a resource's content body to the store and the live cache. */
     persistResourceContentKey: (key: string, content: string) => Promise<void>;
-    /** Remove a single resource's content body: durable per-key delete plus in-place live-cache delete. */
+    /** Remove a resource's content body from the store and the live cache. */
     deleteResourceContentKey: (key: string) => Promise<void>;
-    // FIX-367.
     /** Replace a single resource's content with a file, as {@link persistResourceContentKey} does with text. */
     persistResourceFileKey: (key: string, file: ResourceFile) => Promise<void>;
     /** The file a single resource's content is in the store now, or `undefined` when it isn't one. */
     readResourceFileKey: (key: string) => Promise<ResourceFile | undefined>;
-    // FIX-739.
     /**
-     * Called after any resource mutation so the streaming layer can push change
-     * events to clients. The optional `projection` carries the mutated
-     * instance's projected `clientData` slice — populated only for resources
-     * declaring `client.live: true` — so the change event ships an inline delta
-     * the client merges without a refetch. Omitted for non-live
-     * resources (the streaming layer falls back to a batched refetch) and for
-     * `deleted` / content-only changes (nothing to project).
+     * Called after any resource mutation, so the streaming layer can push change
+     * events. `projection` carries the instance's projected client data, only for
+     * `client.live: true` resources; without it the client refetches.
      */
     onResourceChanged?: (
       resourcePath: string,
       changeType: ResourceSeamChangeType,
       projection?: { delta: JsonValue },
-      // FIX-751: change descriptor for the reactive dispatcher (see ResourceChangeDelta).
       // Awaitable so reactive blocks run inline within the mutating turn.
       change?: ResourceChangeDelta
     ) => void | Promise<void>;
-    // FIX-688.
     /**
-     * On-demand loaders for `prefetchMode: 'lazy'` collections. When
-     * present, lazy collection accessors ensure the target instance/prefix is
-     * loaded into the cache before delegating to the eager method body. Omitted
-     * for scopes/contexts that don't support lazy loading (mock registries),
-     * where a lazy collection falls back to the eager cache-only behaviour.
+     * On-demand loaders for `prefetchMode: 'lazy'` collections. When omitted (mock
+     * registries), a lazy collection reads only the cache.
      */
     lazyLoad?: ScopeLazyLoad;
-    // FIX-2532.
     /**
-     * The candidate keys for a collection's `findBy`, from the
-     * store's index (built first when the scope's index is not). A superset:
-     * every key is re-checked against its row. Resolves `undefined` when the
-     * store keeps no index entries, and is omitted for mock registries; in
-     * both cases `findBy` scans the collection the way `list()` reads it.
+     * Candidate keys for a collection's `findBy`, from the store's index. A
+     * superset: each key is re-checked against its row. When omitted, or when it
+     * resolves `undefined` (a store with no index entries), `findBy` scans.
      */
     findIndexedKeys?: (
       collection: ResourceCollectionConfig,
@@ -966,46 +790,32 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       value: string,
       page?: ResourceIndexPage
     ) => Promise<string[] | undefined>;
-    // FIX-701.
     /**
-     * Trace observability. `recordResourceLoad` pushes one load record
-     * (gating + aggregation happen in the execution context); `resolveEagerSource`
-     * tells an eager cache-hit read which wave paid for the prefetch. Both omitted
-     * in mock/unit contexts, where reads are not recorded.
+     * Trace observability. `recordResourceLoad` records one load;
+     * `resolveEagerSource` says which stage prefetched a cached read. Both omitted
+     * in mock contexts.
      */
     recordResourceLoad?: (rec: Omit<ResourceLoadRecord, "count">) => void;
     resolveEagerSource?: (keyOrPrefix: string) => ResourceLoadRecord["source"];
     /** Cross-scope template resolver, populated post-construction. */
     templateResolverRef?: { current: ((ref: string) => string | null) | null };
-    // FIX-858; BP-031.
     /**
-     * Trusted, server-derived context handed to a projected
-     * collection's `read` / `search` backing hooks. Built by
-     * `createExecutionContext` from the loaded session / scope identity
-     * (`userId`/`orgId`/`tenantId`/`flowKind`/`signal`), never from caller
-     * input. Omitted for scopes with no projected collections and for
-     * mock registries — a fallback context is synthesized from `scope`/`scopeId`
-     * when a read is attempted without one.
+     * Server-derived context for a projected collection's `read` and `search`
+     * hooks, never built from caller input. When omitted, one is synthesized from
+     * `scope` and `scopeId`.
      */
     projectedResourceContext?: ProjectedResourceContext;
-    // FIX-1442.
-    /**
-     * The organization this execution runs under, surfaced to collection
-     * lifecycle hooks as `CollectionHookContext.orgId`. Server-derived.
-     */
+    /** The organization this execution runs under, server-derived. Passed to hooks as `CollectionHookContext.orgId`. */
     orgId: string;
     /**
-     * The session's user, when this registry is built for a run. The
-     * owner-key fence uses it to serve each caller only their own owner-private
-     * rows, and to let only the owner write an owner-writes row.
+     * The session's user, when this registry is built for a run. The owner-key
+     * fence and the owner-writes rule judge against it.
      */
     actorUserId?: string;
   }
 ): ResourceRegistry<TResources> {
-  // An owner-writes row is readable by anyone the scope serves, so a reader
-  // can hold a ref to another user's row and write through it. Every write
-  // this registry makes meets the store through these callbacks, so the
-  // owner rule is judged here, whichever handle, ref or eviction asked.
+  // A reader can hold a ref to another user's owner-writes row, so the owner rule
+  // is judged here, where every write this registry makes meets the store.
   const declaredConfigs = Object.values(unfencedOptions.configs ?? {});
   const refuseOwnerWrite = (key: string): void => {
     const refusal = ownerWritesRefusalForKey(declaredConfigs, key, unfencedOptions.actorUserId);
@@ -1034,27 +844,19 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       return unfencedOptions.persistResourceFileKey(key, file);
     },
   };
-  // Null-prototype: keyed by author-supplied accessor names, and this is the
-  // map `get()` below reads. On a plain `{}` an accessor of `__proto__` would
-  // replace the map's prototype rather than add a key, and an accessor sharing
-  // a name with an `Object.prototype` member would resolve to that builtin
-  // instead of throwing "not registered".
+  // Null-prototype, because accessor names are author-supplied: on a plain `{}`,
+  // `__proto__` would replace the prototype and `toString` would resolve to the
+  // builtin instead of throwing "not registered".
   const handles = Object.create(null) as Record<
     string,
     ResourceRef<JsonObject> | ResourceCollectionRef<JsonObject>
   >;
   const configs = options.configs ?? {};
 
-  // Serialize mutating writes per storage key. A resource write is a
-  // read-modify-write (`prev = readState()` → persist the merge), and
-  // `persistResourceKey` updates the in-request cache only AFTER awaiting the
-  // store — so two concurrent writers to the SAME resource both read the
-  // pre-write cache and the second clobbers the first's fields. Chaining each
-  // mutation behind the prior one for that storage key makes every `prev` read
-  // see the committed result, so parallel writers to distinct fields compose.
-  // This is the single-resource analog of the FIX-744 distinct-key collection
-  // fix. The stored tail swallows rejections so one failed write can't wedge the
-  // chain; the caller still receives the real result/rejection.
+  // Serialize writes per storage key. The cache is updated only after the store
+  // write, so two concurrent writers in this context would otherwise start from
+  // the same pre-write state. The stored tail swallows rejections so a failed
+  // write cannot wedge the chain; the caller still gets its own result.
   const resourceWriteChains = new Map<string, Promise<unknown>>();
   function serializeResourceWrite<T>(storageKey: string, run: () => Promise<T>): Promise<T> {
     const tail = resourceWriteChains.get(storageKey) ?? Promise.resolve();
@@ -1063,18 +865,11 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     return result;
   }
 
-  // Single-flight for `getOrPatchState`: concurrent misses on the same resource
-  // field share one `compute()` rather than each firing its own (the `inflight`
-  // map the old hand-rolled tool caches used). The compute still runs outside the
-  // write lock, so distinct fields never block on each other's I/O; only an
-  // identical concurrent miss waits. Cleared when the compute settles, so a later
-  // call reads the now-stored value as a hit. Keyed by storage key + field,
-  // joined on NUL because both halves are free-form and any printable
-  // separator could appear inside one of them.
-  //
-  // The join is written as the escape sequence, never as a literal NUL byte:
-  // git sniffs a file's first 8000 bytes for one and renders the whole file as
-  // `Bin` if it finds it, which costs every reviewer the diff of this file.
+  // Single-flight for `getOrPatchState`: concurrent misses on one field share one
+  // `compute()`, which runs outside the write lock so fields never block each
+  // other. Keyed by storage key and field joined on NUL, since any printable
+  // separator could appear in either. Written as an escape: git treats a file
+  // with a literal NUL byte as binary.
   const getOrPatchInflight = new Map<string, Promise<JsonValue>>();
   function singleFlightGetOrPatch(
     storageKey: string,
@@ -1095,22 +890,14 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     return run;
   }
 
-  // FIX-739.
   /**
-   * Compute the live projection payload for a mutation, or `undefined` when the
-   * resource hasn't opted into `client.live`. Reuses `resolveClientData`
-   * so the streamed delta is byte-identical to the slice the snapshot builder
-   * would later send. A throwing `client.data` projection degrades to no delta
-   * (the mutation already committed; the client falls back to a batched
-   * refetch) rather than failing the mutation.
+   * The live projection for a mutation, or `undefined` when the resource is not
+   * `client.live`. Uses `resolveClientData`, as the snapshot does, so the two
+   * agree. A throwing projection gives no delta, since the mutation has already
+   * committed.
    *
-   * Ordering: callers `await` this between persist and emit. For the common
-   * `expose`/`exclude` projection it resolves synchronously, so emit order
-   * matches persist order. A `client.data` function may be async; the client
-   * merge is last-write-wins, so two *concurrent* mutations to the same
-   * instance whose `data()` promises resolve out of order could surface a stale
-   * delta. That requires concurrent writers on one instance — rare in practice;
-   * sequential mutations (the norm) are always ordered.
+   * With an async `client.data`, two concurrent mutations of one instance can
+   * emit out of order, and the client keeps the last one it receives.
    */
   const liveProjection = async (
     cfg: { client?: { live?: boolean }; secret?: ReadonlyArray<string> } | undefined,
@@ -1129,16 +916,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
   };
 
   /**
-   * Run a single resource's write through the CAS driver.
-   *
-   * `mutate` is the op's intent, not a finished value: it is re-run against
-   * refreshed state on every retry, which is what lets two contexts patching
-   * different fields both land instead of the second clobbering the first.
-   * Schema parse happens inside the mutator so a retry re-validates too — and
-   * only over a value the mutator actually produced. A mutator that yields
-   * {@link WRITE_UNCHANGED} gets its basis back untouched; see that symbol for
-   * what parsing an unchanged row costs. `deferWriteError` (delta verbs only)
-   * routes a schema rejection through the same verified-basis path.
+   * Run a single resource's write through the CAS driver. `mutate` is re-run, and
+   * its result re-parsed, against refreshed state on every retry.
    */
   const persistResourceState = async (
     name: string,
@@ -1159,10 +938,9 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
   };
 
   /**
-   * A stored-content ref's text and file verbs, one definition for a single
-   * resource and a collection instance (which declares no `render`). A file's
-   * bytes are never cached: `readFile` asks the store, so it answers with what
-   * the last run saved.
+   * The text and file verbs of a stored-content ref, for a single resource or a
+   * collection instance. A file's bytes are never cached: `readFile` asks the
+   * store.
    */
   const contentVerbs = (
     storageKey: string,
@@ -1206,10 +984,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         throw readOnlyRefusal(`Resource "${name}" content is read-only`);
       }
       await options.persistResourceContentKey(storageKey, content);
-      // A content write carries no state delta. Fire the seam as "updated" (so
-      // the FIX-739 client projection refreshes unchanged) with a `contentWrite`
-      // marker, which the reactive dispatcher maps to `reactTo.contentUpdated`
-      // (FIX-843). Persist runs first, so the reaction reads the fresh body.
+      // No state delta: the `contentWrite` marker routes this to
+      // `reactTo.contentUpdated`. Persisted first, so a reaction reads the new body.
       await options.onResourceChanged?.(storageKey, "updated", undefined, { contentWrite: true });
     },
     async writeFile(file: ResourceFile): Promise<void> {
@@ -1248,8 +1024,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       throw readOnlyRefusal(`Resource "${storageKey}" is read-only`);
     }
 
-    // `stampOrgId`: judged against the CAS basis (so a retry is judged against
-    // the winner's row). An update keeps the stored org and cannot name another.
+    // Judged against the CAS basis, so a retry is judged against the winner's row.
     const write: ResourceWriteMutator =
       nsConfig.stampOrgId === true
         ? async (current) =>
@@ -1269,22 +1044,17 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     storageKey: string
   ): Promise<boolean> => {
     const deleted = await options.deleteResourceKey(storageKey);
-    // Its content too, whether or not this run loaded it, and with no row
-    // left: an earlier delete can have failed between the two.
+    // Delete the content even if this run never loaded it or no row was left: an
+    // earlier delete may have failed between the two.
     await options.deleteResourceContentKey(storageKey);
     return deleted;
   };
 
   /**
-   * The state-writing verbs of a handle, a single resource's or a collection
-   * item's. Each write waits its turn for the key, persists, and notifies only
-   * after its turn is over (see each handle's `notify`).
-   *
-   * The CAS driver hands `mutate` a clone of the state it is writing against,
-   * refreshed on every retry. So an in-place mutation neither changes
-   * `previousState`, the basis the write actually landed on, nor defeats the
-   * driver's no-op comparison. The delta verbs also throw the refusal
-   * {@link createDeltaMutator} holds back until that basis is confirmed.
+   * The state-writing verbs of a single resource or a collection item. Each
+   * write waits its turn for the key, persists, and notifies only after its turn
+   * is over. The driver hands `mutate` a clone, so mutating it in place changes
+   * neither `previousState` nor the no-op comparison.
    */
   const stateVerbs = (
     storageKey: string,
@@ -1325,9 +1095,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     };
   };
 
-  /**
-   * Create a ResourceRef for a collection instance at a given storage key.
-   */
+  /** Create a ResourceRef for a collection instance at a given storage key. */
   function createNamespaceInstanceRef(
     storageKey: string,
     nsConfig: ResourceCollectionConfig,
@@ -1341,11 +1109,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       return parsed.success && isJsonObject(parsed.data) ? asJsonObject(parsed.data) : {};
     };
 
-    // Post-write side effects (instance-updated hook + change/reactive dispatch)
-    // for the three instance write ops. Runs AFTER the serialized write releases,
-    // with the `post` snapshot captured at write time — so the write lock never
-    // spans arbitrary hook/reactive execution, and a reactive block may patch this
-    // same instance without the re-entrant write deadlocking behind the in-flight one.
+    // Runs after the write lock is released, with the state captured at write
+    // time, so a reactive block may patch this same instance without deadlocking.
     const notifyInstanceChange = async (prev: JsonObject, post: JsonObject): Promise<void> => {
       if (nsConfig.onInstanceUpdated && nsHookCtx) {
         await nsConfig.onInstanceUpdated(storageKey, post, prev, nsHookCtx);
@@ -1379,8 +1144,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       ...contentVerbs(storageKey, storageKey, nsConfig, readState)
     };
 
-    // Attach the typed-edge API when the collection declared an `edges` slot,
-    // so each instance ref carries `.edges` backed by its own state.
+    // Each instance ref's `.edges` is backed by its own state.
     if (nsConfig.edges) {
       (ref as { edges?: unknown }).edges = createResourceEdgeApi(
         ref as never,
@@ -1391,19 +1155,14 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     return ref;
   }
 
-  // FIX-858: build the read-only handle for a projected resource collection.
-  // Instead of the store, `get`/`getOptional` route through the config's `read`
-  // hook, validate the result through `stateSchema`, and cache it per request
-  // (read-through memoization — no copy in FSD storage). Concurrent reads of the
-  // same key single-flight through one `read` call. The resolved instance ref is
-  // read-only: no mutators, no content-write.
+  // The read-only handle for a projected collection: `get` and `getOptional` go
+  // through the config's `read` hook, never the store.
   function createExternalCollectionHandle(
     extConfig: ProjectedResourceCollectionConfig & ResourceCollectionConfig
   ): ProjectedResourceCollectionRef<JsonObject> {
     const pattern = extConfig.pattern;
     const refScope = options.scope as ProjectedResourceContext["scope"];
-    // Per-request read-through cache + single-flight, keyed by canonical storage
-    // key. Holds only what this request read; never persisted.
+    // Per-request read cache and single-flight, keyed by storage key. Never persisted.
     const cache = new Map<string, JsonObject>();
     const inflight = new Map<string, Promise<JsonObject | undefined>>();
 
@@ -1420,9 +1179,9 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       const pending = inflight.get(storageKey);
       if (pending !== undefined) return pending;
       const run = (async (): Promise<JsonObject | undefined> => {
-        // Shared read+validate contract (throws on schema failure — §4.5). Feed
-        // the app the pattern-normalized bare topic (not the caller's raw key),
-        // so `.get("/AAPL")` and the HTTP route resolve the same record.
+        // Throws on schema failure. The app gets the normalized bare topic, not
+        // the caller's raw key, so `.get("/AAPL")` and the HTTP route resolve the
+        // same record.
         const record = await readProjectedRecord(extConfig, extractBareTopic(pattern, storageKey), externalCtx());
         if (record === undefined) return undefined;
         const state = isJsonObject(record) ? asJsonObject(record) : ({} as JsonObject);
@@ -1458,10 +1217,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       config: { llmReadable: extConfig.llmReadable, pattern, scope: refScope },
       async get(key: string): Promise<ProjectedResourceRef<JsonObject>> {
         const storageKey = resolveCollectionKey(pattern, key);
-        // Reject out-of-pattern keys before hitting the app hook — a
-        // single-level `positions/*` must not resolve `positions/AAPL/history`,
-        // matching the item route's guard (the store-backed path is gated by
-        // the prefix cache; the read-through path needs this explicit check).
+        // A single-level `positions/*` must not resolve `positions/AAPL/history`.
+        // Checked here because the app's hook would otherwise see the key.
         if (!matchesPattern(pattern, storageKey)) {
           throw new Error(
             `Key "${storageKey}" does not match projected collection pattern "${pattern}"`
@@ -1488,14 +1245,13 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       async list(
         query?: string | ResourceQuery
       ): Promise<{ items: ProjectedResourceRef<JsonObject>[]; nextCursor?: string }> {
-        // Push the query DOWN to the app's `search` (no in-memory enumeration —
-        // BP-033). A bare string is `{ search }` shorthand.
+        // The app's `search` does the filtering; nothing is listed and discarded.
+        // A bare string is `{ search }` shorthand.
         const q: ResourceQuery = typeof query === "string" ? { search: query } : query ?? {};
         const { hits, nextCursor } = await searchProjectedRecords<JsonObject>(extConfig, q, externalCtx());
         const admitted = hits.filter((hit) => ownerKeyAdmits(extConfig, hit.storageKey, options.actorUserId));
         const items = admitted.map((hit) => {
-          // Seed the per-request cache so each ref's synchronous `.state`
-          // resolves against the searched state, exactly like a read-through get.
+          // Seed the cache so the ref's synchronous `.state` resolves.
           cache.set(hit.storageKey, hit.state);
           return makeRef(hit.storageKey);
         });
@@ -1504,30 +1260,25 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     };
   }
 
-  // Storage key for each accessor. Dual-registered aliases collapse to a
-  // single canonical key so their state lives in one slot (FIX-591).
+  // Dual-registered aliases collapse to one storage key, so they share state.
   const storageKeys = resourceStorageKeys(configs);
 
   for (const [resourceName, config] of Object.entries(configs)) {
     if (isProjectedResourceCollection(config)) {
-      // --- Read-only projected collection (FIX-858): reads route through the
-      // config's `read` hook, not the store. ---
       handles[resourceName] = createExternalCollectionHandle(
         config as unknown as ProjectedResourceCollectionConfig & ResourceCollectionConfig
       ) as unknown as ResourceCollectionRef<JsonObject>;
       continue;
     }
     if (isCollectionConfig(config)) {
-      // --- Create collection ref ---
       const nsConfig = config;
-      // LRU tracking: storageKey → last access timestamp
+      // Storage key → last access timestamp, for LRU eviction.
       const lruAccess = new Map<string, number>();
 
       /** Populated hook context for a lifecycle callback on one instance key. */
       const hookCtx = (storageKey: string): CollectionHookContext => ({
         log: (_message: string) => {
-          // Hook log messages are available for debugging; runtime logger
-          // integration is handled at a higher level when available.
+          // Discarded: no logger is wired here.
         },
         scopeType: options.scope,
         scopeId: options.scopeId,
@@ -1535,13 +1286,11 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         orgId: options.orgId,
       });
 
-      // FIX-701: prefix for this collection's list/count reads (e.g. "files/").
+      // Prefix for this collection's list/count reads (e.g. "files/").
       const nsPatternPrefix = getPatternPrefix(nsConfig.pattern);
       const nsCollectionKeyPrefix = nsPatternPrefix === "" ? "" : `${nsPatternPrefix}/`;
-      // Record an eager collection read as a cache hit (the data is already in
-      // the per-scope cache). Skipped for lazy collections — their wrapper
-      // records the read itself with fetch/cache-hit detail, so recording here
-      // too would double-count. No-op when no recorder is wired (mock contexts).
+      // Record an eager collection read as a cache hit. Lazy collections are
+      // skipped because their wrapper records the read itself.
       const recordEagerRead = (
         accessor: ResourceLoadRecord["accessor"],
         storageKey: string
@@ -1551,8 +1300,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         options.recordResourceLoad?.({
           storageKey,
           scope: options.scope as ResourceLoadRecord["scope"],
-          // All instances of a collection share the wave that loaded its
-          // prefix, so resolve the source from the prefix, not the instance key.
+          // All instances share the stage that loaded their prefix.
           source: options.resolveEagerSource?.(nsCollectionKeyPrefix) ?? "action-eager",
           durationMs: 0,
           cacheHit: true,
@@ -1560,13 +1308,10 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         });
       };
 
-      // `findBy`: candidate keys from the store's index, or from a scan of the
-      // collection (`scan`, which reads what `list()` reads) when the store
-      // keeps none. Every candidate is then read the way `get` reads it and
-      // re-checked against its row, so a stale entry, a row this request
-      // changed and a key it deleted are never returned. With `page`
-      // (`findPage`), the index answers one page of keys and only those rows
-      // are read; a scan pages what it read.
+      // Candidate keys come from the store's index, or from `scan` when the store
+      // keeps none. Each is then read as `get` reads it and re-checked against its
+      // row, so a stale entry, a row this request changed and a key it deleted are
+      // never returned.
       const findRows = async (
         indexName: string,
         value: ResourceIndexValue,
@@ -1593,12 +1338,11 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         if (indexed === undefined) {
           candidates = (await scan()).map((row) => row.path);
         } else {
-          // Fence before loading: a key the owner fence refuses never reaches
-          // this request's cache, which other readers share.
+          // Fence before loading: a refused key must not reach this request's
+          // cache, which other readers share.
           candidates = indexed.filter(admits);
-          // A page the fence emptied must neither end the walk nor hand back a
-          // refused key as its cursor: read on until the page holds `limit`
-          // keys this actor may see, or the index runs out.
+          // A page the fence emptied must not end the walk or return a refused key
+          // as its cursor: read on until the page is full or the index runs out.
           let read = indexed;
           while (keyPage !== undefined && candidates.length < keyPage.limit && read.length >= keyPage.limit) {
             read = (await options.findIndexedKeys?.(nsConfig, index, wanted, { ...keyPage, after: read[read.length - 1]! })) ?? [];
@@ -1618,7 +1362,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         // The index's page is the page; a scan's hits are paged here.
         const keys = indexed === undefined ? pageOfKeys(found, keyPage) : pageOfKeys(found, { ...keyPage, after: undefined });
         // More may remain when the read filled its page, whatever the re-check
-        // dropped. The cursor is a key the fence admitted, never one it refused.
+        // dropped.
         const read = indexed === undefined ? keys : candidates;
         const next = read.length >= keyPage.limit ? read[read.length - 1] : undefined;
         return { entries: keys.map(toRef), ...(next !== undefined ? { next } : {}) };
@@ -1631,10 +1375,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
 
         async get(key: string | Record<string, string>): Promise<ResourceRef<JsonObject>> {
           const storageKey = resolveCollectionKey(nsConfig.pattern, key);
-          // A collection only addresses its own keys. The prefix cache holds
-          // every row under the static prefix, including nested keys a
-          // single-segment pattern does not match. The item route already
-          // refuses those; this is the same check on the server-side read.
+          // The prefix cache also holds nested keys that a single-segment pattern
+          // does not match.
           if (!matchesPattern(nsConfig.pattern, storageKey)) {
             throw new Error(
               `Key "${storageKey}" does not match collection pattern "${nsConfig.pattern}"`
@@ -1642,7 +1384,6 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           }
           const resources = options.readResources();
           if (!(storageKey in resources)) {
-            // Record nothing — a throwing get read no cached instance.
             throw new Error(`Resource instance "${storageKey}" not found in collection "${nsConfig.pattern}"`);
           }
           recordEagerRead("get", storageKey);
@@ -1655,7 +1396,6 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           if (!matchesPattern(nsConfig.pattern, storageKey)) return undefined;
           const resources = options.readResources();
           if (!(storageKey in resources)) {
-            // Absent instance read nothing from cache — no load record.
             return undefined;
           }
           recordEagerRead("getOptional", storageKey);
@@ -1670,7 +1410,6 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         ): Promise<ResourceRef<JsonObject>> {
           const storageKey = resolveCollectionKey(nsConfig.pattern, key);
 
-          // Validate that key matches pattern
           if (!matchesPattern(nsConfig.pattern, storageKey)) {
             throw new Error(
               `Key "${storageKey}" does not match collection pattern "${nsConfig.pattern}"`
@@ -1681,23 +1420,11 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           const exists = storageKey in resources;
           const replace = createOptions?.replace === true;
 
-          // No pre-read already-exists throw. `exists` is this context's cached
-          // view, which a concurrent creator can invalidate between the check
-          // and the write; the authoritative answer is the store's, and a
-          // non-replace create asks for it by writing at "no live row" and
-          // taking a conflict as terminal. `exists` still drives the advisory
-          // decisions below (instance cap, created-vs-updated hook).
-
-          // Check instance limits ONLY when adding a new instance. The replace
-          // branch reuses an existing storage slot, so it can't push us over
-          // maxInstances.
+          // `exists` is this context's cached view, so it drives only the cap and
+          // the hook choice below. Whether a row is live is the store's answer.
           //
-          // The hard-cap refusal is decided here, because it destroys nothing.
-          // The *eviction* is deliberately deferred until after the write
-          // commits: it tombstones a real instance, and a create that loses its
-          // race is terminal, so evicting first would leave the caller with an
-          // exception AND an unrelated instance permanently gone — a net loss
-          // from an operation that did not happen.
+          // The cap refuses here, but eviction waits until the write commits: a
+          // create that loses its race must not have removed another instance.
           let evictionNeeded: "lru" | "oldest" | undefined;
           if (!exists) {
             const currentCount = countInstances(nsConfig.pattern, resources);
@@ -1712,12 +1439,9 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
             }
           }
 
-          // Defaults declared on the schema (e.g. `.nullable().default(null)`,
-          // per BP-023) fill missing fields on both the create and replace
-          // branches, so callers only supply the non-nullable scaffold.
-          // `stampOrgId` (FIX-1545): the org is decided in the write mutator by
-          // `applyStampedOrgId`, against the row the write lands on. The named
-          // org is held out of the parse and judged there.
+          // Schema defaults fill missing fields. With `stampOrgId`, the named org
+          // is held out of the parse and judged by `applyStampedOrgId` in the
+          // mutator, against the row the write lands on.
           const stampOrg = nsConfig.stampOrgId === true;
           const { orgId: namedOrg, ...unstamped } = initial ?? {};
           const parsed = parseResourceWriteState(
@@ -1727,30 +1451,22 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           );
           let state = parsed;
 
-          // Capture (cloned) prior state for the updated-hook before
-          // persisting. Clone so hook code that caches or mutates `prev`
-          // can't observe stale store internals — matches the defensive
-          // copy on the per-instance `setState`/`patchState` paths.
+          // Cloned, so hook code that caches or mutates it cannot reach store
+          // internals.
           const prevState = exists
             ? (cloneValue(resources[storageKey] as JsonObject) as JsonObject)
             : undefined;
 
-          // `create` writes at "no live row" and is terminal on conflict, so a
-          // loser raises already-exists instead of overwriting the winner.
-          // `replace` is a deliberate unconditional overwrite — except on a
-          // writable: false collection, which stays on create-if-absent.
-          // The store, not this context's cache, decides whether a row is
-          // live: a missing key (including one this cache still holds after
-          // another context deleted it) creates, and a live row is the same
-          // read-only refusal as setState.
+          // `create` is terminal on conflict, so a loser raises already-exists
+          // instead of overwriting the winner. `replace` overwrites
+          // unconditionally, except on a `writable: false` collection, where it
+          // stays create-if-absent and a live row is a read-only refusal.
           const replaceIntent = replace && nsConfig.writable !== false;
           try {
             await options.mutateResourceKey(
               storageKey,
               (current) => {
-                // A new instance takes the creating execution's org. A replace of
-                // a live one is an update, judged against `current` (this
-                // context's view of the row it lands on).
+                // A replace of a live row is an update, judged against `current`.
                 if (stampOrg) {
                   state = applyStampedOrgId(
                     namedOrg == null ? parsed : { ...parsed, orgId: namedOrg },
@@ -1772,24 +1488,13 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
 
           lruAccess.set(storageKey, Date.now());
 
-          // Whether this was a create or an update is decided by the write, not
-          // by the pre-write cache. A non-replace create commits at "no live
-          // row", so its success PROVES none existed — even when this context
-          // still had the key cached because another context deleted it and the
-          // row it recreated is a new generation. Reading `exists` here would
-          // route that new generation through the update hooks and hand them the
-          // deleted generation's state as `prevState`: a create reported as an
-          // update, with a previous state that is no longer anyone's.
-          //
-          // `replace` on a writable collection is the one case the write cannot
-          // answer — it commits at `"any"` precisely to opt out of version
-          // checks — so it keeps the cached view. A writable: false replace
-          // uses create intent, so success already proved the key was absent.
+          // A create-if-absent write that succeeded proves no row existed, even
+          // when this context still had a deleted one cached. Only an unconditional
+          // replace has to rely on the cached view.
           const wasUpdate = replaceIntent && exists;
 
-          // Now that the instance really exists, make room for it. Read the
-          // resource map fresh — it gained this key — and the just-created key
-          // is the most recently accessed, so neither policy selects it.
+          // The new key is the most recently accessed and the last inserted, so
+          // neither policy selects it.
           if (evictionNeeded !== undefined) {
             try {
               await evictInstance(
@@ -1802,18 +1507,9 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
                 options.onResourceChanged
               );
             } catch (err) {
-              // The victim was replaced by another context, so the
-              // version-checked delete refused. The create itself already
-              // committed and is what the caller asked for, so failing here
-              // would report a create that demonstrably happened as a failure
-              // AND still leave the row behind. Eviction is best-effort
-              // capacity management over a cap this design states it does not
-              // close — two concurrent creates of different keys can exceed it
-              // regardless — so the honest outcome is a successful create over
-              // a soft cap, which is the already-documented behaviour. Anything
-              // else (rolling the create back, or hunting another victim)
-              // destroys a legitimate row or loops to enforce an invariant
-              // per-key CAS cannot hold.
+              // Another context replaced or deleted the victim. The create has
+              // already committed, so this is not its failure: eviction is best
+              // effort, and concurrent creates can exceed the cap anyway.
               if (
                 !(err instanceof ConcurrentModificationError) &&
                 !(err instanceof ResourceDeletedError)
@@ -1856,13 +1552,9 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           try {
             return await nsHandle.create(key, initial);
           } catch (err) {
-            // The presence check above is this context's cached view, so a
-            // concurrent creator — or a row this context simply never loaded —
-            // turns the create into a terminal already-exists. For
-            // `getOrCreate` that is the "or get" half of its own contract, not
-            // an error: the instance exists, which is all the caller asked for.
-            // The provider has already folded the winner's state into the cache
-            // off the conflict, so the ref below reads the real instance.
+            // Another context created the instance, or this one never loaded it,
+            // so take the "get" half. The conflict already put the winner's state
+            // in the cache.
             if (!(err instanceof ResourceAlreadyExistsError)) throw err;
             lruAccess.set(storageKey, Date.now());
             return createNamespaceInstanceRef(storageKey, nsConfig, hookCtx(storageKey));
@@ -1876,41 +1568,24 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         ): Promise<ResourceRef<JsonObject>> {
           const storageKey = resolveCollectionKey(nsConfig.pattern, key);
 
-          // Validate that key matches pattern. We do this here so the
-          // create-branch error (from nsHandle.create) and the patch-branch
-          // path produce equivalent diagnostics.
           if (!matchesPattern(nsConfig.pattern, storageKey)) {
             throw new Error(
               `Key "${storageKey}" does not match collection pattern "${nsConfig.pattern}"`
             );
           }
 
-          // Patch branch: merge `update` over existing state, then persist.
-          // Persist is the one write parse — an invalid or unstable merge is
-          // refused there, in the same words as every other resource write.
-          //
-          // The merge runs INSIDE the mutator so a CAS retry re-merges
-          // `update` over the winner's state rather than re-applying a merge
-          // computed against this context's pre-race snapshot.
+          // The merge runs inside the mutator, so a CAS retry re-merges `update`
+          // over the winner's state.
           const patchExisting = async (): Promise<ResourceRef<JsonObject>> => {
             let committed = false;
             let reported!: JsonObject;
             let postState: JsonObject = {};
 
-            // Enter this key's write chain, like the three per-instance write
-            // ops do. Without it, N concurrent `upsert`s of one key inside a
-            // single context all start from the same cached version, only one
-            // wins per retry round, and a caller can exhaust the retry budget
-            // and surface `ConcurrentModificationError` — raised by writers
-            // this queue exists precisely to stop from contending. The write
-            // is a read-modify-write, so the seed is read INSIDE the chain:
-            // reading it outside would hand the mutator a value from before
-            // the prior write in the queue committed.
-            //
-            // Only the persist is inside. Hooks fire after the slot releases,
-            // matching every other write op here — a reactive block that
-            // patches this same key re-enters `serializeResourceWrite`, and a
-            // chain slot taken while we still hold one could never resolve.
+            // Enter this key's write chain, or concurrent upserts in this context
+            // contend and can exhaust the retry budget. The seed is read inside it,
+            // after the prior write committed. Hooks fire after the slot is
+            // released: a reactive block that patches this key would otherwise
+            // deadlock.
             await serializeResourceWrite(storageKey, async () => {
               const seed = (options.readResources()[storageKey] ?? {}) as JsonObject;
               const result = await persistNamespaceInstanceState(
@@ -1920,9 +1595,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
                 seed
               );
               committed = result.committed;
-              // The basis the write landed on, which differs from what this
-              // caller read whenever a retry happened. Cloned because hook code
-              // may cache or mutate it.
+              // The basis the write landed on, which differs from what this caller
+              // read after a retry. Cloned because hook code may mutate it.
               reported = cloneValue(result.previousState) as JsonObject;
               postState = (options.readResources()[storageKey] as JsonObject | undefined) ?? {};
             });
@@ -1942,21 +1616,14 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
             return patchExisting();
           }
 
-          // Create branch: delegate to `create`. Merge `update` over
-          // `createOnly` so update wins on overlapping keys (the delta is
-          // the "what I'm trying to express now"; createOnly is the
-          // scaffold that only matters at first creation).
+          // `update` wins over `createOnly` on overlapping keys.
           const initial = { ...(createOnly ?? {}), ...update };
           try {
             return await nsHandle.create(key, initial);
           } catch (err) {
-            // The absence check above is this context's cached view. A
-            // concurrent creator makes the create terminal, but `upsert`
-            // promised to apply `update` either way — so the loser becomes the
-            // patch it would have been had it seen the row. `createOnly` is
-            // correctly dropped: the instance was not created by this call.
-            // The provider folded the winner's state into the cache off the
-            // conflict, so the merge below runs against the real instance.
+            // Another context created the instance, so apply `update` as a patch.
+            // `createOnly` is dropped: this call did not create it. The conflict
+            // already put the winner's state in the cache.
             if (!(err instanceof ResourceAlreadyExistsError)) throw err;
             return patchExisting();
           }
@@ -2000,19 +1667,14 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           }
           const resources = options.readResources();
 
-          // Capture the about-to-be-deleted state before the per-key delete so
-          // the reactive `deleted` payload can carry it as `prevState`.
+          // The reactive `deleted` payload carries this as `prevState`.
           const deletedPrevState = cloneValue(
             (resources[storageKey] ?? {}) as JsonObject
           ) as JsonObject;
 
-          // The durable delete is version-conditional and terminal on conflict,
-          // so a delete chosen from this context's snapshot cannot tombstone a
-          // generation that replaced it. `deleted` is false when there was no
-          // row to remove — the idempotent case the old cached
-          // `!(storageKey in resources)` guard was standing in for, now answered
-          // by the store rather than by a cache that a concurrent writer can
-          // invalidate.
+          // Terminal on conflict, so a delete chosen from a stale snapshot cannot
+          // tombstone the row that replaced it. `deleted` is false when there was
+          // no row to remove.
           const deleted = await deleteNamespaceInstance(storageKey);
           if (!deleted) return;
           lruAccess.delete(storageKey);
@@ -2021,10 +1683,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
             await nsConfig.onInstanceDeleted(storageKey, hookCtx(storageKey));
           }
 
-          // A live collection streams deletes too (delta `null`) so the client
-          // tombstones the item mid-stream without a refetch; the collection's
-          // count / list membership reconcile on the next snapshot. Non-live
-          // deletes carry no delta and fall through to the batched-refetch path.
+          // A live collection streams the delete with a `null` delta, so the client
+          // drops the item without a refetch.
           await options.onResourceChanged?.(
             storageKey,
             "deleted",
@@ -2040,10 +1700,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         }
       };
 
-      // FIX-688/FIX-700: lazy collections hold only a partial cache and need
-      // to load instances on demand before reads. The eager nsHandle already
-      // has async reads (FIX-700), so we only need to inject the load-first
-      // wrapper for lazy collections — the API contract is the same either way.
+      // A lazy collection holds only a partial cache, so load before each read.
       if (nsConfig.prefetchMode === "lazy" && options.lazyLoad !== undefined) {
         const lazyLoad = options.lazyLoad;
         const nsPrefix = getPatternPrefix(nsConfig.pattern);
@@ -2054,10 +1711,7 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
         // never pulls its siblings' rows and content into memory.
         const ensurePrefix = (prefix?: string): Promise<LazyLoadOutcome> =>
           lazyLoad.getByPrefix(`${collectionKeyPrefix}${prefix ?? ""}`);
-        // FIX-701: record a lazy read — `cacheHit = !fetched` (true when the
-        // ensure short-circuited on an already-loaded key/prefix), with the
-        // store round-trip's wall time. The accessor that triggered it is the
-        // label; the eager nsHandle delegate below suppresses its own record.
+        // `nsHandle` records nothing for a lazy collection, so record here.
         const recordLazyRead = (
           accessor: ResourceLoadRecord["accessor"],
           keyOrPrefix: string,
@@ -2149,9 +1803,9 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       continue;
     }
 
-    // --- Static resource ---
-    // Storage key may differ from the accessor name when this ref is
-    // dual-registered under a different alias elsewhere in the flow.
+    // --- Single resource ---
+    // The storage key may differ from the accessor when the ref is also
+    // registered under another alias.
     const storageKey = storageKeys[resourceName] ?? resourceName;
 
     const readState = (): JsonObject =>
@@ -2160,28 +1814,11 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
           normalizeResourceDefault(config)
       );
 
-    // Static single resources don't emit resource_change on state mutation by
-    // default (only collections do). A `client.live: true` single resource opts
-    // into emission so its projected delta merges into the client snapshot
-    // mid-stream (FIX-739); non-live singles stay silent on the streaming side.
-    //
-    // FIX-751: a single with `reactTo` also needs the seam to fire so its
-    // reactive block runs, even when it isn't live. So we fire whenever the
-    // resource is live OR declares `reactTo`. The live `projection` stays gated
-    // on `client.live` (only live resources compute a delta); the `change`
-    // delta carries `{ state, prevState }` so the dispatcher can build the
-    // payload. `prev` is the pre-mutation state, captured by the caller.
-    // Fire AFTER the serialized write releases — never inside the per-key write
-    // lock. The payload + projection use the `post` snapshot captured at write
-    // time (so they stay consistent under concurrent writes), and dispatching
-    // outside the lock lets a reactive `reactTo` block legally patch this same
-    // resource: the re-entrant write acquires a fresh chain slot instead of
-    // chaining behind — and deadlocking on — the write that is awaiting it.
+    // Runs after the write lock is released, with the state captured at write
+    // time, so a `reactTo` block may patch this same resource without
+    // deadlocking. Every committed change reaches the seam, and the handler
+    // decides who hears it; only a `client.live` resource computes a delta.
     const notifySingleChange = async (prev: JsonObject, post: JsonObject): Promise<void> => {
-      // Every committed change reaches the seam (FIX-1506): the handler
-      // decides what each opt-in gets. The writer's own stream still hears
-      // only live singles, `reactTo` still runs only where bound, and a
-      // change another session's view may read publishes its notice.
       const projection =
         config.client?.live === true
           ? await liveProjection(config, post)
@@ -2215,9 +1852,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       ...contentVerbs(storageKey, resourceName, config, readState)
     };
 
-    // Attach the typed-edge API when the resource declared an `edges` slot.
-    // It reads/writes through this ref's own state via `updateState`, so edge
-    // writes persist and emit `onResourceChanged` like any other state write.
+    // Edge writes go through this ref's own state, so they persist and notify
+    // like any other state write.
     if (config.edges) {
       (handles[resourceName] as { edges?: unknown }).edges = createResourceEdgeApi(
         handles[resourceName] as never,
@@ -2243,9 +1879,8 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
 }
 
 /**
- * How many instances of `pattern` a scope holds: every key that matches,
- * whoever owns it. A collection's cap counts these, on a run's create and on
- * the default write flow's (`default-write-flow.ts`).
+ * How many instances of `pattern` a scope holds, whoever owns them. A
+ * collection's `maxInstances` cap counts these.
  */
 export function countInstances(
   pattern: string,
@@ -2265,9 +1900,8 @@ async function evictInstance(
   lruAccess: Map<string, number>,
   deleteInstance: (key: string) => Promise<boolean>,
   hookCtx: (storageKey: string) => CollectionHookContext,
-  // FIX-751: fired after the per-key delete with `evicted: true` so a reactive
-  // `deleted` binding can distinguish a capacity eviction from an explicit
-  // delete. Omitted by callers that don't wire the seam (mock registries).
+  // Called with `evicted: true`, so a reactive `deleted` binding can tell an
+  // eviction from an explicit delete.
   onResourceChanged?: (
     resourcePath: string,
     changeType: ResourceSeamChangeType,
@@ -2283,26 +1917,21 @@ async function evictInstance(
 
   let evictKey: string;
   if (policy === "lru") {
-    // Evict least-recently-used (lowest timestamp in lruAccess)
     evictKey = keys.reduce((oldest, key) => {
       const oldestTime = lruAccess.get(oldest) ?? 0;
       const keyTime = lruAccess.get(key) ?? 0;
       return keyTime < oldestTime ? key : oldest;
     }, keys[0]!);
   } else {
-    // "oldest" — evict first key (insertion order)
+    // First key in insertion order.
     evictKey = keys[0]!;
   }
 
-  // Capture the evicted state before the delete so the reactive `deleted`
-  // payload can carry it as `prevState`.
+  // The reactive `deleted` payload carries this as `prevState`.
   const evictedPrevState = cloneValue(resources[evictKey] as JsonObject) as JsonObject;
 
-  // Per-key delete: removes evictKey and its content from the durable store and
-  // the live cache in place, leaving sibling instances untouched. The eviction target is
-  // chosen from this context's cache, so the delete is version-conditional and
-  // terminal on conflict — an eviction decided from a stale snapshot must not
-  // tombstone the generation that replaced it.
+  // The victim was chosen from this context's cache, so the delete is version
+  // conditional: a stale choice must not tombstone the row that replaced it.
   const deleted = await deleteInstance(evictKey);
   if (!deleted) return;
   lruAccess.delete(evictKey);
@@ -2311,8 +1940,7 @@ async function evictInstance(
     await nsConfig.onInstanceDeleted(evictKey, hookCtx(evictKey));
   }
 
-  // A live collection streams evictions too (delta `null`) so the client
-  // tombstones the item mid-stream, matching the explicit `delete()` path.
+  // A live collection streams evictions like an explicit `delete()`.
   await onResourceChanged?.(
     evictKey,
     "deleted",

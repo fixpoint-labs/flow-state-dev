@@ -77,7 +77,7 @@ function stubHarness(script: Script, started: () => void, reported: () => void) 
     }) as unknown as HarnessBlock;
 }
 
-function host(script: Script, options: { instructions?: (run: { workspacePath: string }) => Promise<void> } = {}) {
+function host(script: Script, options: { instructions?: (run: { workspacePath: string }) => Promise<void>; checking?: Promise<void> } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "harness-manager-progress-"));
   dirs.push(dir);
   const sourceRepo = join(dir, "repo");
@@ -99,7 +99,12 @@ function host(script: Script, options: { instructions?: (run: { workspacePath: s
         await options.instructions?.(run);
         return `Work on ${run.issue}.`;
       },
-      doneWhen: { check: async () => true },
+      doneWhen: {
+        check: async () => {
+          await options.checking;
+          return true;
+        },
+      },
     },
     workspace: localRepoWorkspaceHost({ root: join(dir, "checkouts"), repo: sourceRepo, baseRef: "main", provisionTimeoutMs: 10_000 }),
     runTimeoutMs: 20_000,
@@ -231,16 +236,20 @@ describe("a running coding task says how it's doing", () => {
   }, 60_000);
 
   it("says only the phases it went through when the harness reports no activity", async () => {
-    const h = host({ activity: [] });
+    // The check waits until its note is seen, or a poll could miss it.
+    const seen = gate();
+    const h = host({ activity: [] }, { checking: seen.promise });
     try {
       await h.act("seed");
-      await h.act("drain");
+      void h.act("drain");
       // `quiet`: nothing made up for the run, only the manager's own phases.
       await h.until((t) => t.statusNote === "Checking the work…", "the completion check's phase note");
+      seen.open();
       const done = await h.until((t) => t.status === "done", "the run to complete");
       // Ended: the phase note goes with the run.
       expect(done.statusNote).toBeUndefined();
     } finally {
+      seen.open();
       await h.dispose();
     }
   }, 60_000);

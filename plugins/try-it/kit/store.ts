@@ -9,7 +9,7 @@ export const setupSchema = z.object({ install: z.string().max(500), start: z.str
 const keptSchema = z.object({ projects: z.record(setupSchema) });
 type Kept = z.infer<typeof keptSchema>;
 
-export const resources = { tryIt: defineResource({ scope: "user", flowIsolation: false, stateSchema: keptSchema, default: { projects: {} } as Kept }) } as const;
+export const resources = { tryIt: defineResource({ ref: "try-it/projects", scope: "user", flowIsolation: false, stateSchema: keptSchema, default: { projects: {} } as Kept }) } as const;
 const ref = (ctx: BlockContext) => (ctx.resources as unknown as { tryIt: { readonly state: Kept } }).tryIt;
 
 export const readSetup = (ctx: BlockContext, folder: string): Setup | null => {

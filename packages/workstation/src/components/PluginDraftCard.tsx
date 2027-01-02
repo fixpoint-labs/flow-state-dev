@@ -18,6 +18,7 @@ import { useRef, useState, type ReactNode } from "react";
 import type { DataItem } from "@flow-state-dev/core/items";
 import { PluginApproval, useAppSettings, usePluginChanges, type PluginChange, type PluginChangeSteps } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { useSubmit } from "@flow-state-dev/react";
 import { useAppClient } from "../app/provider";
 import { adminSettingsView } from "../../server/admin-ref.ts";
 import { pluginPreviewAddress } from "../lib/address";
@@ -40,16 +41,21 @@ const appliedKey = (item: DataItem) => `workstation.pluginDraftApplied:${item.re
 
 /** What `item`'s card applied before the page's reload, `undefined` for nothing. */
 export function readApplied(item: DataItem): AppliedRecord | undefined {
+  return readKept<AppliedRecord>(appliedKey(item));
+}
+
+/** What a card kept under `key` for this page's session, `undefined` for nothing readable. */
+export function readKept<T>(key: string): T | undefined {
   try {
-    const kept = window.sessionStorage.getItem(appliedKey(item));
-    return kept === null ? undefined : (JSON.parse(kept) as AppliedRecord);
+    const kept = window.sessionStorage.getItem(key);
+    return kept === null ? undefined : (JSON.parse(kept) as T);
   } catch {
     return undefined;
   }
 }
 
-/** The card's look: a bordered card in the conversation's width. */
-const CARD = "w-full overflow-hidden rounded-lg border border-border bg-card px-4 py-3 text-sm shadow-(--shadow-card)";
+/** A plugin card's look: a bordered card in the conversation's width. */
+export const CARD = "w-full overflow-hidden rounded-lg border border-border bg-card px-4 py-3 text-sm shadow-(--shadow-card)";
 
 /**
  * The draft card for `item`. `offers` is whether it offers anything: off in a popup, where a line
@@ -90,6 +96,43 @@ export function PluginDraftCard({ item, offers }: { item: DataItem; offers: bool
 }
 
 /**
+ * One change's Approve, then the restart `finish` does, holding the card while either runs. Once the
+ * change is `done` ("made", "saved") but its restart failed, only the restart is left to offer
+ * (`restartOnly`): a second Approve finds nothing to change.
+ */
+export function useApproveThenRestart(finish: () => Promise<void>, done: string) {
+  const [restartOnly, setRestartOnly] = useState(false);
+  const steps = usePluginChanges(finish);
+  const { busy, error: problem, submit } = useSubmit((action: () => Promise<void>) => action());
+  const run = (action: () => Promise<void>) => submit(undefined, action);
+  const approve = (change: PluginChange, onDone?: () => void) =>
+    run(async () => {
+      const ended = await steps.approve([change]);
+      if (ended.left.length === 0) onDone?.();
+      setRestartOnly(ended.left.length === 0 && ended.restartNeeded);
+      if (ended.problem !== undefined) throw new Error(ended.problem);
+    });
+  const retryRestart = () =>
+    run(() =>
+      finish().catch((error: unknown) => {
+        throw new Error(`The change is ${done}, but the restart failed: ${errorText(error)}.`);
+      }),
+    );
+  return { steps, busy, problem, restartOnly, run, approve, retryRestart };
+}
+
+/** The restart alone, for a change whose own restart failed. */
+export function RestartButton({ busy, onPress }: { busy: boolean; onPress: () => Promise<void> }) {
+  return (
+    <div>
+      <button type="button" data-restart="" disabled={busy} onClick={() => void onPress()} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-surface-raised disabled:opacity-60">
+        {busy ? "Restarting…" : "Restart Workstation"}
+      </button>
+    </div>
+  );
+}
+
+/**
  * *Show the change*, then the approve view of what `show` answers, Apply and the restart. `show`
  * runs only on the operator's press, and changes nothing that runs.
  */
@@ -97,10 +140,6 @@ export function ShownSteps({ item, show, onApplied }: { item: DataItem; show: (s
   const { client } = useAppClient();
   const restart = useRestart();
   const [shown, setShown] = useState<ShownChange>();
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  // Applied, but its restart failed: the card offers the restart alone, since a second Apply finds nothing staged.
-  const [restartOnly, setRestartOnly] = useState(false);
   // The change Apply took, read by the restart that follows it, whatever render that runs in.
   const applying = useRef<ShownChange>(undefined);
   const finish = async () => {
@@ -112,65 +151,27 @@ export function ShownSteps({ item, show, onApplied }: { item: DataItem; show: (s
     await restart();
     onApplied(record);
   };
-  const steps = usePluginChanges(finish);
+  const { steps, busy, problem, restartOnly, run, approve, retryRestart } = useApproveThenRestart(finish, "saved");
 
-  const showIt = async () => {
-    setProblem(undefined);
-    setBusy(true);
-    try {
-      setShown(await show(steps));
-    } catch (error) {
-      setProblem(errorText(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const approve = async () => {
-    if (shown === undefined) return;
-    setProblem(undefined);
-    setBusy(true);
-    applying.current = shown;
-    try {
-      const ended = await steps.approve([shown]);
-      // A refused Apply (the slot changed since this preview, say) keeps the view; an Apply whose restart failed offers the restart alone.
-      if (ended.left.length === 0) setShown(undefined);
-      setRestartOnly(ended.left.length === 0 && ended.restartNeeded);
-      setProblem(ended.problem);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const retryRestart = async () => {
-    setProblem(undefined);
-    setBusy(true);
-    try {
-      await finish();
-    } catch (error) {
-      setProblem(`The change is saved, but the restart failed: ${errorText(error)}.`);
-    } finally {
-      setBusy(false);
-    }
+  const approveShown = async (change: ShownChange) => {
+    applying.current = change;
+    // A refused Apply (the slot changed since this preview, say) keeps the view; an Apply whose restart failed offers the restart alone.
+    await approve(change, () => setShown(undefined));
   };
 
   return (
     <div className="mt-2 flex flex-col gap-3">
       {restartOnly ? (
-        <div>
-          <button type="button" data-restart="" disabled={busy} onClick={() => void retryRestart()} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-surface-raised disabled:opacity-60">
-            {busy ? "Restarting…" : "Restart Workstation"}
-          </button>
-        </div>
+        <RestartButton busy={busy} onPress={retryRestart} />
       ) : shown === undefined ? (
         <div>
-          <button type="button" disabled={busy} onClick={() => void showIt()} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-surface-raised disabled:opacity-60">
+          <button type="button" disabled={busy} onClick={() => void run(async () => setShown(await show(steps)))} className="rounded-md border border-border px-3 py-1.5 font-medium hover:bg-surface-raised disabled:opacity-60">
             {busy ? "Showing the change…" : "Show the change"}
           </button>
         </div>
       ) : (
         <>
-          <PluginApproval changes={[shown]} busy={busy} restarts appName="Workstation" onApprove={() => void approve()} onDiscard={() => setShown(undefined)} onChange={(changed) => changed.kind === "install" && setShown(changed)} />
+          <PluginApproval changes={[shown]} busy={busy} restarts appName="Workstation" onApprove={() => void approveShown(shown)} onDiscard={() => setShown(undefined)} onChange={(changed) => changed.kind === "install" && setShown(changed)} />
           {shown.kind === "on" ? null : (
             <a href={pluginPreviewAddress(window.location.href)} className="text-xs text-text-2 underline">
               Open this change on the Plugins screen
