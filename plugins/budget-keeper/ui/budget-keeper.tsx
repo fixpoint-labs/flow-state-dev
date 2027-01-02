@@ -13,7 +13,7 @@ const MODELS = "models";
 type Opened = { readonly item?: string; readonly onOpen: (item?: string) => void };
 
 export function BudgetKeeper({ openTask, ...opened }: Pick<WorkstationLinks, "openTask"> & Opened) {
-  const { books, failed, refresh } = useBooks();
+  const { books, answered, failed, refresh } = useBooks();
   const [hidden, setHidden] = useKept("budget-keeper.sample", "shown");
   const [peek, setPeek] = useState(false);
   const fresh = books !== undefined && books.usage.month.length === 0 && books.usage.week.length === 0;
@@ -27,6 +27,8 @@ export function BudgetKeeper({ openTask, ...opened }: Pick<WorkstationLinks, "op
     opened.onOpen(next);
   };
   const sample = !early && (peek || (fresh && hidden === "shown"));
+  // That nobody has worked is only said once it was read anew: an old answer could take a press meant for the real page.
+  const waiting = fresh && !early && !peek && !answered;
   return (
     <Screen accent="mint" className="bk-root">
       {failed === undefined ? null : <Problem onRetry={refresh}>{books === undefined ? "The numbers didn't load." : "This may be out of date. Workstation isn't answering."}</Problem>}
@@ -34,6 +36,8 @@ export function BudgetKeeper({ openTask, ...opened }: Pick<WorkstationLinks, "op
         failed === undefined ? (
           <Loading label="Loading what your team costs" />
         ) : null
+      ) : waiting ? (
+        <Loading label="Loading what your team costs" />
       ) : sample ? (
         <Sample onHide={() => (peek ? setPeek(false) : setHidden("hidden"))} back={peek} {...opened} />
       ) : fresh && !early ? (

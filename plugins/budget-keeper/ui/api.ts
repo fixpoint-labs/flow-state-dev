@@ -143,11 +143,14 @@ function useRecord() {
   const list = fetched.value?.list ?? LISTED;
   const own = shown?.own ?? EMPTY.own;
   const prices = useMemo(() => pricesOf(own, list), [own, list]);
-  return { shown, setAnswered, list, prices, failed: show.failed ?? fetched.failed, refresh: () => (show.refresh(), fetched.refresh()) };
+  return { shown, setAnswered, list, prices, failed: show.failed ?? fetched.failed, answered: show.answered, refresh: () => (show.refresh(), fetched.refresh()) };
 }
 
-/** The user's own numbers. `books` is undefined until everything it needs was read once. */
-export function useBooks(): { readonly books: Books | undefined; readonly failed: string | undefined; readonly refresh: () => void } {
+/**
+ * The user's own numbers. `books` is undefined until everything it needs was read once. Opened again, it starts
+ * from the last answers: until `answered`, who worked and what was compared may be from before.
+ */
+export function useBooks(): { readonly books: Books | undefined; readonly answered: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
   const client = useClient();
   const run = useRun("budget-keeper");
   const runRoster = useRun(ROSTER);
@@ -255,7 +258,7 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
       },
     };
   }, [shown, today, roster.value, context.value, daily.value, inbox.value, settings.value, prices, list, says, run, runRoster, client]);
-  return { books, failed, refresh };
+  return { books, answered: record.answered && roster.answered && daily.answered, failed, refresh };
 }
 
 /** What models can do. Read from the public list when the screen opens and the last read is over a day old, or on `again`. */
