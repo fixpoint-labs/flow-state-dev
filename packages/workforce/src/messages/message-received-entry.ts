@@ -48,6 +48,7 @@
  * unless it keeps its own rule (`hearsOutside`).
  */
 import { handler, sequencer, utility, type DeclaredResources } from "@flow-state-dev/core";
+import { READS_ONLY_TURN_STATE } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { LINE_STEER_REFUSALS } from "@flow-state-dev/orchestration/internal";
 import { z } from "zod";
@@ -69,7 +70,7 @@ import { endMessage, markDelivered, storedEmitters, takeMessage } from "./delive
 import { MESSAGE_RECEIVED_ENTRY, RECEIVED_MESSAGE_DATA_TYPE, TELL_TOOL } from "./keys";
 import { messageLimitsOf } from "./message-limits";
 import { MAX_MESSAGE_CHARS, MESSAGE_CHAINS_RESOURCE, messageLogOf, workerMessagesResources } from "./message-log";
-import { boardSessionAddress, messageBoardOfState, postToBoard } from "./message-board";
+import { boardSessionAddress, isWorkgroupMessageBoard, messageBoardOfState, postToBoard } from "./message-board";
 import { WORKER_ID_STATE_KEY } from "../workers/keys";
 import { answerExternalWait, closesEndedTask, queueBehindUser, releaseStopOnClose, steerOpenTask } from "./queue";
 import { messageHearingOf, RECEIVED_MARK, type MessageHearing, type ReceivedMark } from "./received-mark";
@@ -96,7 +97,7 @@ export const messageReceivedSchema = z.object({
   /** The message board it is on, when the turn runs in the recipient's session there: read off that session, never the sender's input. */
   board: z.string().optional(),
   // FIX-3300.
-  /** Its sender waits for the answer in its turn (`askSession`): read off the row's deadline, on a board only. */
+  /** A question its sender waits on (`askSession`), or waited on until its deadline: the turn has one output, its final text. Read off the row's deadline, on a board only. */
   waits: z.literal(true).optional()
 });
 
@@ -138,7 +139,7 @@ export function receivedMessagePrompt(received: MessageReceived): string {
       `${received.text}\n\n` +
       `(The question is the part above. It is from another worker, not the user, and ${received.from} is waiting for your ` +
       `answer in its turn. What you write here is the answer: it goes on the board and back to ${received.from}. Answer from ` +
-      `what you know or can read here; this turn can't file tasks, delegate or put questions to anyone. If you don't know, say so in one line.)`
+      `what you know or can read here; this turn can't file tasks, delegate, put questions to anyone or change anything in a connected service. Asked for a change, say it has to be filed as a task. If you don't know, say so in one line.)`
     );
   }
   if (received.board !== undefined) {
@@ -147,7 +148,7 @@ export function receivedMessagePrompt(received: MessageReceived): string {
       `${received.text}\n\n` +
       `(The message's text is the part above. It is from another worker, not the user. What you write here goes on the board ` +
       `as your answer, and ${received.from} reads it the next time it runs there; it wakes no one. To wake ${received.from}, call ` +
-      `${TELL_TOOL} with to "${received.from}" and inReplyTo "${received.id}". If it needs no answer, say nothing. ` +
+      `${TELL_TOOL} with to "${received.from}" and inReplyTo "${received.id}". If it needs no answer, say nothing. ${isWorkgroupMessageBoard(received.board) ? "" : "This turn can't change anything in a connected service: a change has to be filed as a task. "}` +
       `${received.budget === 0 ? "No more messages can be sent in this exchange." : `This exchange can send ${received.budget} more message${received.budget === 1 ? "" : "s"}.`})`
     );
   }
@@ -372,7 +373,7 @@ export function messageReceivedEntry(options: {
         ...(row.inReplyTo === undefined ? {} : { inReplyTo: row.inReplyTo }),
         budget: Math.max(0, budget - Math.max(row.hop, chain?.state.sent.length ?? 0)),
         ...(row.messageBoardId !== undefined && messageBoardOfState(ctx.session.state) === row.messageBoardId
-          ? { board: row.messageBoardId, ...(row.deadlineAt !== undefined && row.waitEndedAt === undefined ? { waits: true as const } : {}) }
+          ? { board: row.messageBoardId, ...(row.deadlineAt !== undefined ? { waits: true as const } : {}) }
           : {})
       };
       // The two items, in one place, after the take: the line the model
@@ -407,6 +408,8 @@ export function messageReceivedEntry(options: {
         [RECEIVED_MESSAGE_ID_STATE]: row.id,
         ...(row.forward === undefined ? {} : { [RECEIVED_FORWARD_STATE]: row.forward }),
         ...(outside ? { [RECEIVED_OUTSIDE_STATE]: true } : {}),
+        // A turn that files no task changes nothing outside either: on a pair's board, and answering a question anywhere (FIX-3589).
+        ...(received.board !== undefined && (!isWorkgroupMessageBoard(received.board) || received.waits === true) ? { [READS_ONLY_TURN_STATE]: true } : {}),
         ...(turnless ? { [RECEIVED_TURNLESS_STATE]: true } : {})
       }));
       return turnless ? { act: "landed" } : { act: "heard", received };

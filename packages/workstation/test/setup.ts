@@ -14,6 +14,6 @@ process.env.TMPDIR = realpathSync(tmpdir());
 // Only with a DOM: loaded without one, React and this library never use one a test makes later (`example-plugin-dom.ts`).
 if (typeof document !== "undefined") (await import("@testing-library/react")).configure({ asyncUtilTimeout: 5_000 });
 
-vi.mock("../../app/src/react/load-fill.ts", () => ({ importFill: importTestFill, fillHref: (url: string) => url }));
+vi.mock("../../app/src/react/load-fill.ts", () => ({ importFill: importTestFill, fillHref: (url: string) => url, loadFillStylesheet: async () => {} }));
 
 afterEach(() => setUiFills());

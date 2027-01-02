@@ -71,8 +71,10 @@ You say the time. Call sayTime and answer with what it returns, in one line.
   coordinator read to decide when to hand this teammate work: say what it does, not who it is.
 - `userSession:` says which of the sidebar's lists it is in, so always state it: `ongoing` for
   *Direct Reports*, a teammate the user talks to all the time, `as-needed` for *Sessions*, one they
-  turn to for a piece of work, or `none` for one that only other teammates hand work to, which is
-  in neither. When unsure, `as-needed`.
+  turn to for a piece of work, or `none` for one in neither: only
+  other teammates hand it work, or the user talks with it on this plugin's page. With `none`,
+  `openTeammate` opens that page, and its tab counts what waits on the user with the teammate.
+  When unsure, `as-needed`.
 - `tools:` is a list, in brackets even for one, of exactly the tools it may call: this plugin's
   tools by their `handler` name, or Workstation's own. A name no plugin provides fails the start.
 - `mixins:` picks a mixin by name and the presets it wants: `[tools]` for its tools, a context

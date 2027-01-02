@@ -35,7 +35,7 @@ import {
   type WorkerInstallation
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
-import { SUBSCRIPTION_POLLS_PATTERN, workerRoutineVerbs } from "@flow-state-dev/workforce/internal";
+import { SUBSCRIPTION_POLLS_PATTERN, workerRoutineActions } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
 import { silentLogger, workforceTree, workforceFolders } from "../../lib/index.mts";
 import { type ModulePatch } from "../../lib/module-patch.mts";
@@ -252,7 +252,6 @@ async function boot(options: BootOptions) {
   const follower = workerFlow(
     (installation) => {
       // The worker verbs as actions, called as a model would; their providers and polling come from the kit's routines.
-      const tools = workerRoutineVerbs(installation);
       return defineFlow({
         kind: "follower",
         configSchema: workerConfigSchema(),
@@ -260,7 +259,7 @@ async function boot(options: BootOptions) {
         resources: { ...installation.resources, ...workerMessagesResources, ...subscriptionResources },
         actions: {
           respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message },
-          ...Object.fromEntries([tools.listRoutines, tools.saveRoutine, tools.pauseRoutine, tools.deleteRoutine].map((block) => [block.name, { inputSchema: block.inputSchema, block }]))
+          ...workerRoutineActions(installation).actions
         },
         internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "follower" }) } },
         task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }

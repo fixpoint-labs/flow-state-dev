@@ -2419,6 +2419,9 @@ importers:
       '@flow-state-dev/node':
         specifier: workspace:*
         version: link:../node
+      '@flow-state-dev/orchestration':
+        specifier: workspace:*
+        version: link:../orchestration
       '@flow-state-dev/projects':
         specifier: workspace:*
         version: link:../projects
@@ -2453,9 +2456,6 @@ importers:
       '@flow-state-dev/devtool':
         specifier: workspace:*
         version: link:../devtool
-      '@flow-state-dev/orchestration':
-        specifier: workspace:*
-        version: link:../orchestration
       '@flow-state-dev/react':
         specifier: workspace:*
         version: link:../react

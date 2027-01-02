@@ -22,6 +22,7 @@ kit/index.ts    the kit: the mixin into workforce.uses, the flow into install, t
 import { defineResource } from "@flow-state-dev/core";
 
 export const notesResource = defineResource({
+  ref: "my-plugin/notes", // where it is stored: the plugin's name, then what it holds
   scope: "user",          // one per user; "session" for one conversation's
   flowIsolation: false,   // the same data in the flow and in every worker's turn
   stateSchema: notesStateSchema,
@@ -30,6 +31,10 @@ export const notesResource = defineResource({
 export const notesResources = { notes: notesResource } as const;
 ```
 
+- Start every stored name with the plugin's name. A single record says `ref: "my-plugin/notes"`; a
+  `defineResourceCollection` says `pattern: "my-plugin/notes/*"`, never `my-plugin/*`, whose list
+  would hold the plugin's single records too. Without it, two plugins that both store `notes`
+  write over each other. Once someone uses the plugin, keep the name: a new one starts empty.
 - Declare `notesResources` as `resources:` on **every** block, mixin and view that touches it. A
   block reaches it as `ctx.resources.notes`: read `.state`, change it with
   `await .updateState((current) => next)`. Never mutate `.state`.
