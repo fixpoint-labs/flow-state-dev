@@ -212,8 +212,8 @@ describe("reviewers the list doesn't name", () => {
       await host.route(event({ kind: "comment", threads: ["github:acme/api", "github:acme/api#412"], object: { id: "issue_comment:1", version: 1 }, text: "Preview ready", sender: { id: "vercel", name: "vercel", role: "bot" } }));
       await host.route(review("mallory", "outsider", ""));
       await host.route(review("mallory", "outsider", "Try a set"));
-      const row = (await host.subscriptionRows("alice")).find(({ worker }) => worker === WATCHER)!;
-      await host.unsubscribe("alice", main, row.id);
+      const theirs = (await host.subscriptionRows("alice")).find(({ worker }) => worker === WATCHER)!;
+      await host.unsubscribe("alice", main, theirs.id);
       // A later run of the task follows the pull request again.
       await open();
       await host.route(review("mallory", "outsider", "Use a map here"));
