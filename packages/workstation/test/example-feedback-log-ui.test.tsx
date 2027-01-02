@@ -184,6 +184,60 @@ describe("feedback-log screens", () => {
     expect(await screen.findByRole("table")).toBeTruthy();
   }, 30_000);
 
+  it("doesn't act on what a linked task was the last time the screen was open", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string; openPage: OpenPage }>(SLUG, "main-page.tsx")]);
+    const task = { id: "t1", ownerSessionId: "s1", title: "Build the export", status: "done" };
+    let tasks = [task];
+    let read = Promise.resolve();
+    const fetcher: typeof app.fetcher = async (input, init) => {
+      if (!String(input instanceof Request ? input.url : input).includes("/workforce-roster/views/inbox")) return app.fetcher(input, init);
+      await read;
+      return Response.json({ output: { tasks }, topics: [] });
+    };
+    let goTo: (item: string | undefined) => void;
+    let theme: string | undefined;
+    const Host = () => {
+      const [item, setItem] = useState<string>();
+      goTo = setItem;
+      return <Page item={item} openPage={(_key, next) => ((theme = next), setItem(next))} />;
+    };
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        <Host />
+      </FlowProvider>,
+    );
+    /** Leave the theme, let the tasks become `next`, and open it again while the new read is still on its way. */
+    const reopened = async (next: typeof tasks) => {
+      goTo(undefined);
+      await screen.findByRole("table");
+      let land = () => {};
+      read = new Promise((done) => (land = done));
+      tasks = next;
+      goTo(theme);
+      await screen.findByText("Build the export", {}, later);
+      return land;
+    };
+    const ship = () => screen.queryByRole<HTMLButtonElement>("button", { name: /^The task is done/ });
+
+    await press("Show me a sample");
+    await press("Export invoices to CSV");
+    await press(/^(Link a task|Change link)$/);
+    fireEvent.change(await screen.findByLabelText(/Pick one of the team/, {}, later), { target: { value: "t1" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Link" })[0]!);
+    await waitFor(() => expect(ship()?.disabled).toBe(false), later);
+
+    // It was done, and is gone now: nothing ships on the old answer.
+    const gone = await reopened([]);
+    expect(ship()?.disabled).toBe(true);
+    gone();
+    expect(await screen.findByText("No longer there", {}, later)).toBeTruthy();
+    // It is back: the old answer doesn't say it's gone.
+    const back = await reopened([task]);
+    expect(screen.queryByText("No longer there")).toBeNull();
+    back();
+    await waitFor(() => expect(ship()?.disabled).toBe(false), later);
+  }, 30_000);
+
   it("adds a teammate's reply once, and then leads to it", async () => {
     const { AddReply, page } = await open();
     const openPage = vi.fn();

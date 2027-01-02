@@ -135,8 +135,11 @@ export interface TeamTask {
   readonly title: string;
   readonly status: string;
 }
-/** The team's tasks, newest first. */
-export const useTeamTasks = (): readonly TeamTask[] | undefined => useLive<{ tasks: (TeamTask & { createdAt?: number })[] }>("workforce-roster", "inbox", { done: true }).value?.tasks;
+/** The team's tasks, newest first. Until `answered`, they are as they were when a screen last read them. */
+export function useTeamTasks(): { readonly tasks: readonly TeamTask[] | undefined; readonly answered: boolean } {
+  const { value, answered } = useLive<{ tasks: (TeamTask & { createdAt?: number })[] }>("workforce-roster", "inbox", { done: true });
+  return { tasks: value?.tasks, answered };
+}
 /** The name a teammate goes by. */
 export function useNameOf() {
   const client = useClient();

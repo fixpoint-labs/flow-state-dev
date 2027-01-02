@@ -189,7 +189,7 @@ function EditForm({ title: was, about: had, onSave }: { title: string; about: st
 /** The theme's task, and whether it is done. */
 function TaskLine({ theme, open, onEdit }: { theme: ThemePage["theme"]; open: boolean; onEdit: () => void }) {
   const { act, busy } = useLog();
-  const tasks = useTeamTasks();
+  const { tasks, answered } = useTeamTasks();
   const { link } = theme;
   const task = link?.task == null ? undefined : tasks?.find((one) => one.id === link.task!.taskId && one.ownerSessionId === link.task!.sessionId);
   const done = task?.status === "done";
@@ -206,13 +206,13 @@ function TaskLine({ theme, open, onEdit }: { theme: ThemePage["theme"]; open: bo
           <>
             {link.title}
             <span className="fl-chip" data-tone={done ? "done" : undefined}>
-              {tasks === undefined ? "Team task" : task === undefined ? "No longer there" : done ? "Done" : task.status === "failed" ? "Failed" : "Not done yet"}
+              {task === undefined ? (answered && tasks !== undefined ? "No longer there" : "Team task") : done ? "Done" : task.status === "failed" ? "Failed" : "Not done yet"}
             </span>
           </>
         )}
       </span>
       {done && theme.state !== "shipped" ? (
-        <Button disabled={busy} onClick={() => void act({ do: "ship", id: theme.id, on: today() }, "Marked as shipped.")}>
+        <Button disabled={busy || !answered} onClick={() => void act({ do: "ship", id: theme.id, on: today() }, "Marked as shipped.")}>
           The task is done. Mark as shipped
         </Button>
       ) : null}
@@ -224,7 +224,7 @@ function TaskLine({ theme, open, onEdit }: { theme: ThemePage["theme"]; open: bo
 }
 function LinkForm({ link, onSave }: { link: Link | null; onSave: (link: Link | null) => void }) {
   const { busy } = useLog();
-  const tasks = useTeamTasks();
+  const { tasks } = useTeamTasks();
   const [url, setUrl] = useState(link?.url ?? "");
   const [title, setTitle] = useState(link?.url == null ? "" : link.title);
   const address = url.trim();
