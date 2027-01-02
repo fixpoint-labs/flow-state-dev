@@ -20,7 +20,7 @@ import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { testFlow } from "@flow-state-dev/testing";
 import type { CursorSdkMessage, ResolveCursorClient } from "@flow-state-dev/cursor";
 
-import { cursorSessionFlow } from "@/lib/cursor-mode";
+import { CURSOR_DEFAULT_MODEL, cursorSessionFlow } from "@/lib/cursor-mode";
 
 let scratch: string;
 let repo: string;
@@ -123,6 +123,7 @@ async function turn(sessionId: string, control = "") {
     sessionId,
     input: { prompt: "open a pull request" },
     stores,
+    seed: { session: { state: { model: CURSOR_DEFAULT_MODEL } } },
   });
   return { result, rows: await rowsOf(stores, sessionId), seenMidTurn: cursor.seenMidTurn };
 }

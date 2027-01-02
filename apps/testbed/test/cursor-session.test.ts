@@ -102,6 +102,7 @@ async function turn(stores: Stores, recorder: Recorder, sessionId: string, promp
     sessionId,
     input: { prompt },
     stores,
+    seed: { session: { state: { model: CURSOR_DEFAULT_MODEL } } },
   });
 }
 
@@ -326,6 +327,7 @@ describe("what Testbed hands the Cursor block (S5, BR-19, BR-23)", () => {
       sessionId: "s-caller",
       input: { prompt: "hello", cwd: repo, resume: "attacker", agent: { model: { id: "other" } } },
       stores,
+      seed: { session: {} },
     });
     expect(recorder.opens[0]).toMatchObject({ resumed: null });
     expect(recorder.opens[0]!.cwd).not.toBe(repo);

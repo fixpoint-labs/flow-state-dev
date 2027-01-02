@@ -107,6 +107,7 @@ async function turn(stores: Stores, recorder: Recorder, sessionId: string, promp
     sessionId,
     input: { prompt },
     stores,
+    seed: { session: { state: { model: "scripted-codex" } } },
   });
 }
 
@@ -380,6 +381,7 @@ describe("what Testbed hands the Codex block (S1, BR-10, BR-12)", () => {
       sessionId: "s-caller",
       input: { prompt: "hello", cwd: repo, resume: "attacker", thread: { sandboxMode: "danger-full-access" } },
       stores,
+      seed: { session: { state: { model: "scripted-codex" } } },
     });
     expect(recorder.opens[0]).toMatchObject({ resumed: null });
     expect(recorder.opens[0]!.options.workingDirectory).not.toBe(repo);
