@@ -12,7 +12,7 @@ export default function GamesPage({ item, openPage }: { item?: string; openPage:
     </Screen>
   ) : (
     <Screen accent="iris" className="gd-root gd-page">
-      <OneGame key={item} id={item} onLeave={() => openPage(PAGE)} />
+      <OneGame key={item} id={item} openPage={openPage} />
     </Screen>
   );
 }

@@ -3,12 +3,15 @@ import { createContext, runInContext } from "node:vm";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { boxed, SANDBOX, standalone } from "../../../plugins/game-design/ui/frame";
-import { aheadOf, apply, type Built, carriedBy, type Game, notesFor, playedWith, Refused, tallyOf, unitless, wordsOf, wrongWith } from "../../../plugins/game-design/ui/rules";
+import { aheadOf, apply, chatOf, type Built, carriedBy, type Game, notesFor, pastOf, playedWith, Refused, tallyOf, unitless, wordsOf, wrongWith } from "../../../plugins/game-design/ui/rules";
 import { sample } from "../../../plugins/game-design/kit/sample";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "game-design";
 const MAKER = "game-design.maker";
+/** The game `g1` and its own conversation, as the page names it. */
+const SECRET = "0123456789abcdef";
+const CHAT = chatOf("g1", SECRET);
 const CODE = "let x = 0; game.start({ reset() { x = 0 }, update(dt) { x += tune.speed * dt; if (x > 800) game.over({ won: true }) }, draw(g) { g.fillRect(x, 0, 9, 9) } });";
 const SPEED = { key: "speed", name: "Speed", unit: "px/s", min: 0, max: 400, step: 10, values: [100], labels: [], round: false };
 const handIn = (over: Record<string, unknown> = {}) => ({ name: "Runner", title: "First version", controls: "It runs by itself.", document: [{ title: "Goal", text: "Run at {speed} to the far side." }], numbers: [SPEED], code: CODE, dropped: [], ...over });
@@ -23,11 +26,11 @@ const run = async <T>(client: Client, action: string, input: Record<string, unkn
   return result.output as T;
 };
 const gameOf = async (app: App, id: string, user?: string) => ((await app.client(user).view(viewRef(SLUG, "game"), { id } as never)).value as { game: Game | null }).game;
-/** What the page does to have a version built: a conversation of its own with Game Maker. */
+/** What the page does when something is said to Game Maker: it opens the conversation, unless it is there. */
 const ask = async (app: App, conversation: string, message: string, worker = MAKER) => {
   const roster = (await app.client().view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
   const flow = app.client().flow(roster.find((one) => one.id === worker)!.flow);
-  await flow.createSession({ sessionId: conversation, state: { workerId: worker } });
+  await flow.createSession({ sessionId: conversation, state: { workerId: worker } }).catch((error: { status?: number }) => (error.status === 409 ? undefined : Promise.reject(error)));
   return (await flow.send("respond", { message }, { sessionId: conversation })).result({ pollMs: 20 });
 };
 
@@ -49,15 +52,18 @@ describe("game-design plugin", () => {
       say("Done."),
     ]);
     let app = await openPlugin(SLUG, { model: resolver });
-    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", conversation: "c1" } });
+    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", secret: SECRET } });
     expect((await gameOf(app, "g1"))!.versions[0]).toMatchObject({ state: "building", number: 1 });
-    await ask(app, "c1", "Build version v1 of game g1.");
+    await ask(app, CHAT, "Build version v1 of game g1.");
     expect((await gameOf(app, "g1"))!).toMatchObject({ title: "Runner", versions: [{ state: "ready", title: "First version" }] });
 
     await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [240] } }] });
     await run(app.client(), "edit", { game: "g1", edits: [{ do: "note", id: "n1", version: "v1", text: "Too fast at the end", values: {}, seconds: 12 }] });
-    await run(app.client(), "edit", { game: "g1", edits: [{ do: "build", id: "v2", from: "v1", ask: "Start slower", conversation: "c2" }] });
-    await ask(app, "c2", "Build version v2 of game g1.");
+    await run(app.client(), "edit", { game: "g1", edits: [{ do: "build", id: "v2", from: "v1", ask: "Start slower" }] });
+    await ask(app, CHAT, "Build version v2 of game g1.");
+    // Both in the one conversation, each with its card.
+    const { items } = await app.client().sessions.state(CHAT, { includeItems: true });
+    expect(items!.flatMap((item) => ((item as { dataType?: string }).dataType === "game-design:game" ? [(item as unknown as { value: { version: string } }).value.version] : []))).toEqual(["v1", "v2"]);
     // The brief carries what was asked, the user's note, and the number they set.
     const brief = calls.at(-1)!.prompt;
     for (const part of ["Start slower", "Too fast at the end", "speed 240 px/s"]) expect(brief).toContain(part);
@@ -82,10 +88,10 @@ describe("game-design plugin", () => {
       say("Done."),
     ]);
     const app = await openPlugin(SLUG, { model: resolver });
-    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", conversation: "c1" } });
-    await ask(app, "c1", "Build version v1 of game g1.");
-    await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [900] } }, { do: "save", version: "v1", id: "v2", title: "" }, { do: "build", id: "v3", from: "v2", ask: "Add a jump", conversation: "c3" }] });
-    await ask(app, "c3", "Build version v3 of game g1.");
+    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", secret: SECRET } });
+    await ask(app, CHAT, "Build version v1 of game g1.");
+    await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [900] } }, { do: "save", version: "v1", id: "v2", title: "" }, { do: "build", id: "v3", from: "v2", ask: "Add a jump" }] });
+    await ask(app, CHAT, "Build version v3 of game g1.");
     expect(calls.at(-1)!.prompt).toContain("is ready to play");
     expect((await gameOf(app, "g1"))!.versions.at(-1)).toMatchObject({ state: "ready", dials: [{ values: [900], max: 400 }] });
   });
@@ -96,10 +102,10 @@ describe("game-design plugin", () => {
     const twice = { ...callTool("a", {}), toolCalls: ["A", "B"].map((title) => ({ toolCallId: title, toolName: "buildGameDesign", args: { game: "g1", version: "v2", ...handIn({ title, code: `${CODE} // ${title}` }) } })) } as ReturnType<typeof callTool>;
     const { resolver, calls } = scriptedModel([callTool("buildGameDesign", { game: "g1", version: "v1", ...handIn() }), say("."), callTool("buildGameDesign", { game: "g1", version: "v2", ...without }), twice, say(".")]);
     const app = await openPlugin(SLUG, { model: resolver });
-    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", conversation: "c1" } });
-    await ask(app, "c1", "Build it");
-    await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [240] } }, { do: "build", id: "v2", from: "v1", ask: "Fall instead", conversation: "c2" }] });
-    await ask(app, "c2", "Build it");
+    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", secret: SECRET } });
+    await ask(app, CHAT, "Build it");
+    await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [240] } }, { do: "build", id: "v2", from: "v1", ask: "Fall instead" }] });
+    await ask(app, CHAT, "Build it");
     expect(calls[3]!.prompt).toContain("Keep the number speed");
     const done = (await gameOf(app, "g1"))!.versions[1]!;
     const { code } = (await app.client().view(viewRef(SLUG, "code"), { id: done.code } as never)).value as { code: string };
@@ -111,10 +117,10 @@ describe("game-design plugin", () => {
     const to = { game: "g1", version: "v3" };
     const { resolver, calls } = scriptedModel([callTool("buildGameDesign", { game: "g1", version: "v1", ...handIn() }), say("."), callTool("buildGameDesign", { ...to, ...handIn({ numbers: [at(300)] }) }), callTool("buildGameDesign", { ...to, ...handIn({ numbers: [at(300)], dropped: ["speed"] }) }), say(".")]);
     const app = await openPlugin(SLUG, { model: resolver });
-    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", conversation: "c1" } });
-    await ask(app, "c1", "Build it");
-    await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [240] } }, { do: "save", version: "v1", id: "v2", title: "" }, { do: "build", id: "v3", from: "v2", ask: "Make it faster", conversation: "c2" }] });
-    await ask(app, "c2", "Build it");
+    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", secret: SECRET } });
+    await ask(app, CHAT, "Build it");
+    await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [240] } }, { do: "save", version: "v1", id: "v2", title: "" }, { do: "build", id: "v3", from: "v2", ask: "Make it faster" }] });
+    await ask(app, CHAT, "Build it");
     expect(calls[3]!.prompt).toContain("set Speed to 240");
     expect((await gameOf(app, "g1"))!.versions[2]!.dials[0]!.values).toEqual([300]);
   });
@@ -131,10 +137,34 @@ describe("game-design plugin", () => {
     expect((await gameOf(app, games[0]!.id))!.versions[0]).toMatchObject({ state: "failed" });
   });
 
+  it("tells Game Maker how the game stands, and starts a change from the version the user has open", async () => {
+    const { resolver, calls } = scriptedModel([callTool("buildGameDesign", { game: "g1", version: "v1", ...handIn() }), say("."), callTool("changeGameDesign", { game: "g1", from: "", change: "Add a jump" }), say("I couldn't."), say("Hello.")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", secret: SECRET } });
+    await ask(app, CHAT, "A runner");
+    expect(calls[0]!.prompt).toContain("Waiting for you to build here: version 1 (id v1)");
+    await run(app.client(), "edit", { game: "g1", edits: [{ do: "tune", version: "v1", values: { speed: [240] } }, { do: "save", version: "v1", id: "v2", title: "Fast" }, { do: "look", version: "v1" }] });
+    await ask(app, CHAT, "Add a jump");
+    expect(calls[2]!.prompt).toContain("The user has version 1 open");
+    expect((await gameOf(app, "g1"))!.versions[2]).toMatchObject({ from: "v1", ask: "Add a jump", state: "failed" });
+    await ask(app, CHAT, "And now?");
+    expect(calls.at(-1)!.prompt).toContain("Nothing came of it");
+    // Another conversation is told nothing of it, even one named like the game's.
+    const other = chatOf("g1", "ffffffffffffffff");
+    await ask(app, other, "Hi");
+    expect(calls.at(-1)!.prompt).not.toContain("The user has version");
+  });
+
+  it("isn't on the list of teammates", async () => {
+    const app = await openPlugin(SLUG);
+    const roster = (await app.client().view(viewRef("workforce-roster", "roster"))).value as { id: string; userSession?: string }[];
+    expect(roster.find((one) => one.id === MAKER)).toMatchObject({ userSession: "none" });
+  });
+
   it("gives its tools to nobody else, and refuses a build that isn't this conversation's", async () => {
     const { resolver, calls } = scriptedModel([say("Hello."), callTool("buildGameDesign", { game: "g1", version: "v1", ...handIn() }), say("No.")]);
     const app = await openPlugin(SLUG, { model: resolver });
-    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", conversation: "c1" } });
+    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", secret: SECRET } });
     await ask(app, "w", "Hi", "teammates.writer");
     expect(calls[0]!.tools.filter((name) => /GameDesign/.test(name))).toEqual([]);
     await ask(app, "elsewhere", "Build it");
@@ -144,7 +174,7 @@ describe("game-design plugin", () => {
 
   it("doesn't let a screen finish a build", async () => {
     const app = await openPlugin(SLUG);
-    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", conversation: "c1" } });
+    await run(app.client(), "start", { id: "g1", idea: "A runner", version: { id: "v1", secret: SECRET } });
     await expect(run(app.client(), "edit", { game: "g1", edits: [{ do: "land", id: "v1", turn: { conversation: "c1", request: "r" }, built: built(), dropped: [] }] })).rejects.toThrow();
   });
 
@@ -233,10 +263,21 @@ describe("versions", () => {
     expect([draft(landed), draft(apply(landed, [tune(210)], 2))]).toEqual(["next", undefined]);
   });
   it("lets a build fail as unreached only while nobody has read it", () => {
-    const waiting = apply(game, [{ do: "build", id: "next", from: last.id, ask: "Bears", conversation: "c" }], 1);
-    const unreached = { do: "unreached", id: "next", conversation: "c" } as const;
-    const read = apply(waiting, [{ do: "claim", id: "next", turn: { conversation: "c", request: "r" } }], 2);
+    const waiting = apply(game, [{ do: "talk", secret: SECRET }, { do: "build", id: "next", from: last.id, ask: "Bears" }], 1);
+    const unreached = { do: "unreached", id: "next" } as const;
+    const read = apply(waiting, [{ do: "claim", id: "next", turn: { conversation: waiting.chat!, request: "r" } }], 2);
     expect([waiting, read].map((now) => apply(now, [unreached], 3).versions.at(-1)!.state)).toEqual(["failed", "building"]);
+  });
+  it("keeps the first name its conversation gets, and the older conversations of versions built before it had one", () => {
+    const old = apply(game, [{ do: "build", id: "next", from: last.id, ask: "Bears", conversation: "old" }], 1);
+    const now = apply(old, [{ do: "talk", secret: SECRET }, { do: "talk", secret: "ffffffffffffffff" }], 2);
+    expect(now.chat).toBe(chatOf(game.id, SECRET));
+    expect(pastOf(now, now.versions.at(-1)!)).toBe("old");
+    // The user can stop what is built beside the game. What another conversation builds is that one's.
+    expect(apply(now, [{ do: "stopped", id: "next" }], 3).versions.at(-1)!.state).toBe("building");
+    const here = apply(now, [{ do: "build", id: "b", from: last.id, ask: "Owls" }], 3);
+    expect(pastOf(here, here.versions.at(-1)!)).toBeUndefined();
+    expect(apply(here, [{ do: "stopped", id: "b" }], 4).versions.at(-1)!.state).toBe("failed");
   });
   it("takes a draft's rounds and its notes along when it is saved, and starts the notes afresh after a build", () => {
     const key = last.dials[0]!.key;

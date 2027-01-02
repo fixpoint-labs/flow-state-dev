@@ -3,13 +3,13 @@ import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import { begin, Refused, type Game } from "../ui/rules";
 import { sample } from "./sample";
-import { addGame, dropCode, dropGame, editGame, editSchema, gameSchema, id, listGames, readCode, readGame, resources, writeCode } from "./store";
+import { addGame, dropCode, dropGame, editGame, editSchema, gameSchema, id, listGames, readCode, readGame, resources, secret, writeCode } from "./store";
 
 const answer = z.object({ game: gameSchema.nullable(), refused: z.string().optional() });
 
 const start = handler({
   name: "start",
-  inputSchema: z.object({ id, idea: z.string(), version: z.object({ id, conversation: id }) }),
+  inputSchema: z.object({ id, idea: z.string(), version: z.object({ id, secret }) }),
   outputSchema: answer,
   resources,
   execute: async (input, ctx) => added(ctx, () => begin(input.id, input.idea, input.version, Date.now())),

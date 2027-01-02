@@ -1,6 +1,7 @@
 /** Games as the screens hold them: the stored one with changes not yet answered on top. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Client, viewRef } from "@flow-state-dev/client";
+import { type Client, ClientHttpError, viewRef } from "@flow-state-dev/client";
+import type { FileContent } from "@flow-state-dev/core/items";
 import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { useClient } from "@flow-state-dev/react";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -43,15 +44,16 @@ export function useShelf(refresh: () => void) {
   };
   const start = (idea: string) =>
     act(async () => {
-      const version = { id: newId("v"), conversation: newId("game") };
-      const id = took(await run<Answer>("start", { id: newId("g"), idea, version }));
+      const version = { id: newId("v"), secret: newSecret() };
+      const { game, refused } = await run<Answer>("start", { id: newId("g"), idea, version });
+      if (game === null) throw new Error(refused);
       try {
-        await putToWork(client, run, id, version.id, version.conversation, "First version");
+        begun.set(game.id, await tell(client, game, idea, { fresh: true }));
       } catch {
         // The game is there, and its version says what went wrong and offers another try.
-        await run("edit", { game: id, edits: [{ do: "unreached", id: version.id, conversation: version.conversation }] });
+        await run("edit", { game: game.id, edits: [{ do: "unreached", id: version.id }] });
       }
-      return id;
+      return game.id;
     });
   const sample = () => act(async () => took(await run<Answer>("loadSample")));
   const remove = (game: string) =>
@@ -62,13 +64,33 @@ export function useShelf(refresh: () => void) {
   return { start, sample, remove, busy, problem };
 }
 
-/** Give Game Maker one version to build, in a conversation of its own. */
-async function putToWork(client: Client, run: ReturnType<typeof useRun>, game: string, version: string, sessionId: string, title: string): Promise<void> {
+/** Replies that began before their game's page was open, for that page to show as they are written. */
+export const begun = new Map<string, Response>();
+const newSecret = () => newId("k").slice(2);
+
+/** Say `text` to Game Maker in the game's own conversation, which is opened when it is `fresh` or the user has deleted it. Answers the reply as it comes. */
+async function tell(client: Client, game: Pick<Game, "chat" | "title">, text: string, { fresh, files = [], onOpening }: { fresh: boolean; files?: readonly FileContent[]; onOpening?: (opening: boolean) => void }): Promise<Response> {
   const workforce = createWorkforceClient(client);
-  const found = (await workforce.roster()).find((one) => one.id === MAKER);
-  if (found === undefined) throw new Error("Game Maker isn’t on your team any more.");
-  await client.flow(found.flow).createSession({ sessionId, title: `Game: ${title}`.slice(0, 80), state: { workerId: MAKER } });
-  await workforce.send(sessionId, `Build version ${version} of game ${game}. Read it with readGameDesign first, then hand it in with buildGameDesign.`);
+  const sessionId = game.chat!;
+  const send = () => workforce.send(sessionId, text, { stream: true, attachments: files });
+  const open = async () => {
+    onOpening?.(true);
+    try {
+      const found = (await workforce.roster()).find((one) => one.id === MAKER);
+      if (found === undefined) throw new Error("Game Maker isn’t on your team any more.");
+      await client.flow(found.flow).createSession({ sessionId, title: game.title, state: { workerId: MAKER } }).catch((error: unknown) => {
+        if (!(error instanceof ClientHttpError) || error.status !== 409) throw error; // 409: another window opened it.
+      });
+      return await send();
+    } finally {
+      onOpening?.(false);
+    }
+  };
+  if (fresh) return open();
+  return send().catch((error: unknown) => {
+    if (!(error instanceof ClientHttpError) || error.status !== 404) throw error;
+    return open();
+  });
 }
 
 export interface Held {
@@ -84,6 +106,14 @@ export interface Held {
   /** Have a version built from another. Resolves false when that wasn't stored. */
   readonly build: (from: string, ask: string) => Promise<boolean>;
   readonly retry: (version: Version) => void;
+  /** Say something to Game Maker about the game, with this version open. Throws what went wrong. */
+  readonly say: (version: string, text: string, files: readonly FileContent[]) => Promise<Response>;
+  /** The reply to what the page itself said there last, as it is written. */
+  readonly reply: Response | undefined;
+  /** Have a reply shown that didn't come from that conversation's own box. */
+  readonly show: (reply: Response) => void;
+  /** The conversation has a name, but isn't there yet. */
+  readonly opening: boolean;
   readonly problem: string | undefined;
   /** Put away what went wrong, or the offer to undo. */
   readonly dismiss: () => void;
@@ -136,8 +166,8 @@ export function useGame(id: string): { readonly held: Held | undefined; readonly
   const [undo, setUndo] = useState<Undo>();
   const send = useCallback(
     (edits: readonly Edit[], back?: Undo): Promise<boolean> => {
-      // A round that ends by itself, or an error it hits, leaves the offer standing.
-      if (edits.some((one) => one.do !== "play" && one.do !== "trouble")) setUndo(back);
+      // A round that ends by itself, an error it hits, or a word to Game Maker leaves the offer standing.
+      if (edits.some((one) => !["play", "trouble", "talk", "look"].includes(one.do))) setUndo(back);
       const at = clock();
       try {
         drawn.current = apply(drawn.current!, edits, at);
@@ -154,6 +184,8 @@ export function useGame(id: string): { readonly held: Held | undefined; readonly
         let stored = false;
         try {
           const answer = await run<Answer>("edit", { game: id, edits });
+          // What comes next in line may need it before the next draw.
+          if (answer.game !== null) drawn.current = over(answer.game, queue.current.filter((one) => one !== entry));
           if (answer.game !== null) setAnswered((now) => (now === undefined || answer.game!.rev >= now.rev ? answer.game! : now));
           stored = answer.refused === undefined;
           if (!stored) setProblem(answer.refused);
@@ -203,38 +235,55 @@ export function useGame(id: string): { readonly held: Held | undefined; readonly
     [send, settle],
   );
 
-  const work = useCallback(
-    async (version: string, conversation: string, title: string) => {
+  const [opening, setOpening] = useState(false);
+  const [reply, setReply] = useState(() => begun.get(id));
+  useEffect(() => void begun.delete(id), [id]);
+  /** Store `edits`, then say `text` in the game's conversation, which gets its name with them when it has none. */
+  const talk = useCallback(
+    async (edits: readonly Edit[], text: string, files?: readonly FileContent[]): Promise<Response | undefined> => {
+      const fresh = drawn.current!.chat === undefined;
+      if (fresh) setOpening(true);
       try {
-        await putToWork(client, run, id, version, conversation, title);
-      } catch (error) {
-        await send([{ do: "unreached", id: version, conversation }]);
-        setProblem(`Game Maker didn’t get this. ${errorText(error)}`);
+        const all: readonly Edit[] = [...(fresh ? [{ do: "talk", secret: newSecret() } as const] : []), ...edits];
+        if (all.length > 0 && !(await send(all))) return undefined;
+        return await tell(client, drawn.current!, text, { fresh, files, onOpening: setOpening });
+      } finally {
+        setOpening(false);
       }
     },
-    [client, run, id, send],
+    [client, send],
   );
-  const build = useCallback<Held["build"]>(
-    (from, ask) => {
-      const version = { id: newId("v"), conversation: newId("game") };
+  /** The same, for a version the page opens by itself. Resolves false when that wasn't stored. */
+  const order = useCallback(
+    async (edit: Extract<Edit, { do: "build" | "retry" }>, words: string): Promise<boolean> => {
       settle();
-      const stored = send([{ do: "build", ...version, from, ask }]);
-      void stored.then((held) => (held ? work(version.id, version.conversation, ask || "Follow the document") : undefined));
-      return stored;
+      try {
+        const answer = await talk([edit], words);
+        if (answer !== undefined) setReply(answer);
+        return answer !== undefined;
+      } catch (error) {
+        await send([{ do: "unreached", id: edit.id }]);
+        setProblem(`Game Maker didn’t get this. ${errorText(error)}`);
+        return true;
+      }
     },
-    [send, settle, work],
+    [send, settle, talk],
   );
-  const retry = useCallback<Held["retry"]>(
-    (version) => {
-      const conversation = newId("game");
-      void send([{ do: "retry", id: version.id, conversation }]).then((held) => (held ? work(version.id, conversation, version.ask || "Try again") : undefined));
+  const build = useCallback<Held["build"]>((from, ask) => order({ do: "build", id: newId("v"), from, ask }, ask || "Build the next version from the rules I changed."), [order]);
+  const retry = useCallback<Held["retry"]>((version) => void order({ do: "retry", id: version.id }, `Try version ${version.number} again.`), [order]);
+  const say = useCallback<Held["say"]>(
+    async (version, text, files) => {
+      settle();
+      const answer = await talk(drawn.current!.open === version ? [] : [{ do: "look", version }], text, files);
+      if (answer === undefined) throw new Error("It wasn’t sent. Try again.");
+      return answer;
     },
-    [send, work],
+    [settle, talk],
   );
 
   const now = useMemo(() => (game === undefined || moving === undefined ? game : over(game, [{ edits: [{ do: "tune", ...moving }], at: game.at }])), [game, moving]);
   const dismiss = useCallback(() => (setProblem(undefined), setUndo(undefined)), []);
-  const held = useMemo(() => (now === undefined ? undefined : { game: now, clock, edit, undo, tune, build, retry, problem, dismiss }), [now, clock, edit, undo, tune, build, retry, problem, dismiss]);
+  const held = useMemo(() => (now === undefined ? undefined : { game: now, clock, edit, undo, tune, build, retry, say, reply, show: setReply, opening, problem, dismiss }), [now, clock, edit, undo, tune, build, retry, say, reply, opening, problem, dismiss]);
   return { held, gone: value !== undefined && value.game === null, failed, refresh };
 }
 
@@ -296,11 +345,6 @@ export function useDraft(key: string): [string, (value: string) => void] {
   );
   return [draft, keep];
 }
-/** Which version of a game is open in this window, so a reload brings the user back to it. */
-export const place = {
-  read: (key: string): string | undefined => sessionStorage.getItem(`game-design.${key}`) ?? undefined,
-  keep: (key: string, value: string): void => sessionStorage.setItem(`game-design.${key}`, value),
-};
 export const own = (version: Version | undefined): Values => (version?.changes ?? NOTHING).values;
 
 /** Hand the browser a file to save. */

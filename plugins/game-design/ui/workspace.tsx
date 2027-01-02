@@ -1,23 +1,31 @@
-/** One game, everything about it: its versions on top, the document, the game and its numbers next to each other. Fills the space it is given. */
+/** One game: its versions on top, the game, and its numbers, document and notes under it. Beside them the conversation with Game Maker. */
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Announce, Button, Loading, Problem, newId } from "@flow-state-dev/workstation/plugin-ui";
-import { download, fileName, type Held, own, place, useCode, useGame, useTick } from "./api";
+import { Announce, Button, Loading, Problem, Split, SplitToggle, newId, useSplit } from "@flow-state-dev/workstation/plugin-ui";
+import { download, fileName, type Held, own, PAGE, useCode, useGame, useTick } from "./api";
+import { Chat } from "./chat";
 import { Compare, type Pick } from "./compare";
+import { OnPage } from "./game-card";
 import { History } from "./history";
-import { type Dial, documentOf, type Game, goesWith, isChanged, isLate, numbersOf, playedWith, seconds, settingsOf, tallyOf, tallyWords, type Values, type Version, aheadOf, carriedBy, changedWords, LONGEST } from "./rules";
+import { type Dial, documentOf, type Game, goesWith, isChanged, isLate, numbersOf, playedWith, seconds, settingsOf, tallyOf, tallyWords, type Values, type Version, aheadOf, carriedBy, changedWords, isIn, LONGEST, pastOf } from "./rules";
 import { Dials, type Tuning, useShown } from "./dials";
 import { Document } from "./document";
 import { type Ending, standalone } from "./frame";
-import { Ask, Notes } from "./notes";
+import { Notes } from "./notes";
+import { newest, openNextOn, placeIn } from "./place";
 import { Controls, Stage, type StageHandle } from "./stage";
 import { useTable } from "./table";
 import "./game-design.css";
 
-/** One stored game, by its id. `onLeave` goes back to the list. */
-export function OneGame({ id, onLeave }: { id: string; onLeave: () => void }) {
+type OpenPage = (key: string, item?: string) => void;
+/** One stored game, by its id. */
+export function OneGame({ id, openPage }: { id: string; openPage: OpenPage }) {
   const { held, gone, failed, refresh } = useGame(id);
-  const list = <Button onClick={onLeave}>All games</Button>;
-  if (held !== undefined && !gone) return <Workspace held={held} failed={failed} onRetry={refresh} list={list} />;
+  const list = (
+    <Button look="quiet" className="gd-back" onClick={() => openPage(PAGE)}>
+      <span aria-hidden="true">‹</span> All games
+    </Button>
+  );
+  if (held !== undefined && !gone) return <Workspace held={held} failed={failed} onRetry={refresh} list={list} openPage={openPage} />;
   if (!gone && failed === undefined) return <Loading label="Loading the game" />;
   return (
     <>
@@ -27,21 +35,17 @@ export function OneGame({ id, onLeave }: { id: string; onLeave: () => void }) {
   );
 }
 
-const newest = (game: Game): Version => [...game.versions].reverse().find((one) => one.state === "ready") ?? game.versions.at(-1)!;
-
-/** The version last looked at in this window, unless a newer one is done since. */
-const placeIn = (game: Game): string | undefined => {
-  const [at, last] = place.read(`at.${game.id}`)?.split(" ") ?? [];
-  return last === newest(game).id && game.versions.some((one) => one.id === at) ? at : undefined;
-};
-/** Have the game open on this version next. */
-export const openNextOn = (game: Game, version: string): void => place.keep(`at.${game.id}`, `${version} ${newest(game).id}`);
-
-export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?: string; onRetry: () => void; list: ReactNode }) {
+function Workspace({ held, failed, onRetry, list, openPage }: { held: Held; failed?: string; onRetry: () => void; list: ReactNode; openPage: OpenPage }) {
   const { game } = held;
   const [picked, setPicked] = useState(() => placeIn(game) ?? newest(game).id);
   const [sides, setSides] = useState<readonly [Pick, Pick]>();
   const [listed, setListed] = useState(false);
+  const split = useSplit("game-design");
+  /** The version whose older conversation is open in place of the game's own. */
+  const [past, setPast] = useState<string>();
+  /** The version to start playing as soon as it is on screen. */
+  const [start, setStart] = useState<string>();
+  const [talking, setTalking] = useState(false);
   const version = game.versions.find((one) => one.id === picked) ?? newest(game);
   const ready = game.versions.filter((one) => one.state === "ready");
 
@@ -83,6 +87,26 @@ export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?
     setListed(false);
     setLanded((now) => (now === id ? undefined : now));
   }, []);
+  const { showMain } = split;
+  const openPlaying = (id: string, play: boolean) => {
+    open(id);
+    setStart(play ? id : undefined);
+    showMain();
+  };
+  // A turn that ends by itself settles its version. One the user stopped doesn't.
+  const left = talking ? undefined : game.versions.find((one) => one.state === "building" && isIn(game, one))?.id;
+  const answered = useRef(false);
+  const { edit } = held;
+  useEffect(() => {
+    if (talking || left === undefined) answered.current = talking;
+    if (left === undefined || !answered.current) return;
+    const timer = setTimeout(() => void edit([{ do: "stopped", id: left }]), 2_500);
+    return () => clearTimeout(timer);
+  }, [talking, left, edit]);
+  const older = game.versions.find((one) => one.id === past && pastOf(game, one) !== undefined);
+  const building = game.versions.find((one) => one.state === "building" && !isLate(one, held.clock()));
+  /** Why Game Maker can't begin another build now: a game has one conversation, and builds there one at a time. */
+  const wait = building !== undefined ? `Version ${building.number} is being built. This can be built after it.` : talking ? "Game Maker is answering. This can be built after that." : undefined;
   const lost = !game.versions.some((one) => one.id === picked);
   const drop = (gone: Version) => {
     const next = game.versions.find((one) => one.id === gone.from) ?? newest({ ...game, versions: game.versions.filter((one) => one.id !== gone.id) });
@@ -119,7 +143,7 @@ export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?
         </Button>
       </div>
     ) : news === undefined ? null : (
-      <div className="wsp-note gd-news" role="status">
+      <div className="wsp-note gd-news" role="status" data-said={isIn(game, news) || undefined}>
         <span>
           <strong>Version {news.number}</strong> {news.state === "ready" ? `is ready: ${news.title}.` : `didn’t work. ${news.why}`}
         </span>
@@ -141,12 +165,17 @@ export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?
       </div>
     );
 
-  return (
+  const work = (
     <div className="gd-workspace">
       <header className="gd-line">
         {list}
-        <h2>{game.title}</h2>
+        <h2>
+          {game.title}, version {version.number}
+        </h2>
         {game.sample ? <small>Sample</small> : null}
+        <span className="gd-end">
+          <SplitToggle split={split}>Game Maker</SplitToggle>
+        </span>
       </header>
       <nav className="gd-versions" aria-label="Versions">
         <ol ref={strip} onKeyDown={along}>
@@ -177,7 +206,7 @@ export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?
         notice
       ) : (
         <div className="gd-top">
-          <About key={`about ${version.id}`} held={held} version={version} onDrop={() => drop(version)} />
+          <About key={`about ${version.id}`} held={held} version={version} onDrop={() => drop(version)} onRead={() => (setPast(version.id), split.showSide())} />
           {notice}
         </div>
       )}
@@ -193,24 +222,41 @@ export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?
       ) : sides !== undefined && ready.length > 0 ? (
         <Compare held={held} sides={sides} onSides={setSides} onPlayed={played} onBroken={broken} />
       ) : version.state === "ready" ? (
-        <Bench key={version.id} held={held} version={version} onOpen={open} onPlayed={played} onBroken={broken} />
+        <Bench key={version.id} held={held} version={version} wait={wait} start={start === version.id} onStarted={() => setStart(undefined)} onOpen={open} onPlayed={played} onBroken={broken} />
       ) : (
-        <Unfinished held={held} version={version} />
+        <Unfinished held={held} version={version} wait={wait} />
       )}
     </div>
+  );
+  const title =
+    older === undefined ? (
+      <strong>Game Maker</strong>
+    ) : (
+      <>
+        <strong>How version {older.number} was built</strong>
+        <Button look="quiet" className="gd-end" onClick={() => setPast(undefined)}>
+          Close
+        </Button>
+      </>
+    );
+  return (
+    <OnPage.Provider value={{ game, onOpen: openPlaying, openPage }}>
+      <Split split={split} label="Conversation" title={title} back="Game" side={<Chat held={held} version={version} past={older} onSaid={() => setPast(undefined)} onBusy={setTalking} />}>
+        {work}
+      </Split>
+    </OnPage.Provider>
   );
 }
 
 const TABS = [
-  ["document", "Design"],
   ["numbers", "Numbers"],
-  ["next", "Next version"],
+  ["document", "Design"],
   ["notes", "Notes"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
 /** A finished version, being played and tuned. */
-function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; version: Version; onOpen: (id: string) => void; onPlayed: (version: Version, values: Values, ending: Ending) => void; onBroken: (version: Version, error: string) => void }) {
+function Bench({ held, version, wait, start, onStarted, onOpen, onPlayed, onBroken }: { held: Held; version: Version; wait: string | undefined; /** Begin a round as soon as the game is there. */ start: boolean; onStarted: () => void; onOpen: (id: string) => void; onPlayed: (version: Version, values: Values, ending: Ending) => void; onBroken: (version: Version, error: string) => void }) {
   const { game } = held;
   const code = useCode(version.code);
   const values = own(version);
@@ -228,11 +274,6 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
   const [ask, setAsk] = useState<{ key: string }>();
   useShown(ask, root);
 
-  const next = () => {
-    setTab("next");
-    setLarge(false);
-    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-part="next"] textarea')?.focus());
-  };
   const playing = useRef(table.playing);
   playing.current = table.playing;
   const { tune } = held;
@@ -259,6 +300,15 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
     begun.current = values;
     table.play([0]);
   };
+  const begin = useRef(play);
+  begin.current = play;
+  useEffect(() => {
+    if (!start || phase.at === "loading") return;
+    onStarted();
+    if (phase.at !== "waiting" && phase.at !== "over") return;
+    begin.current();
+    stage.current?.focus();
+  }, [start, phase.at, onStarted]);
   const moment = () => (phase.at === "playing" || phase.at === "paused" || phase.at === "over" ? { seconds: table.seconds(0), values: playedWith(version, begun.current) } : { seconds: null, values });
 
   return (
@@ -273,7 +323,7 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
           label={`${game.title}, version ${version.number}`}
           onPlay={play}
           whenBroken={
-            <Button look="primary" onClick={() => void held.build(version.id, "It breaks when it runs. Fix that and keep the rest.")}>
+            <Button look="primary" disabled={wait !== undefined} title={wait} onClick={() => void held.build(version.id, "It breaks when it runs. Fix that and keep the rest.")}>
               Ask for a fix
             </Button>
           }
@@ -289,7 +339,7 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
             {mixed && table.phases[0]!.at === "over" ? ". You moved a number, so this round isn’t counted" : ""}
           </small>
         </Controls>
-        <Changes held={held} version={version} onOpen={onOpen} onNext={next} />
+        <Changes held={held} version={version} wait={wait} onOpen={onOpen} />
       </div>
       <div className="gd-tabs" role="group" aria-label="Show">
         {TABS.map(([key, words]) => (
@@ -298,15 +348,12 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
           </button>
         ))}
       </div>
-      <Part name="document" title="Design">
-        <Document held={held} version={version} tuning={tuning} />
-      </Part>
       <Part name="numbers" title="Numbers">
         <p className="gd-quiet">Move one while you play. Those marked “next round” wait for it.</p>
         <Dials tuning={tuning} />
       </Part>
-      <Part name="next" title="Next version">
-        <Ask held={held} version={version} />
+      <Part name="document" title="Design">
+        <Document held={held} version={version} tuning={tuning} />
       </Part>
       <Part name="notes" title="Playtest notes">
         <Notes held={held} version={version} moment={moment} onWrite={table.pause} onOpen={onOpen} />
@@ -316,13 +363,12 @@ function Bench({ held, version, onOpen, onPlayed, onBroken }: { held: Held; vers
 }
 const Part = ({ name, title, children }: { name: Tab; title: string; children: ReactNode }) => (
   <section className="gd-part" data-part={name} aria-label={title}>
-    <h3>{title}</h3>
     {children}
   </section>
 );
 
 /** What isn't saved yet, and what to do with it. */
-function Changes({ held, version, onOpen, onNext }: { held: Held; version: Version; onOpen: (id: string) => void; onNext: () => void }) {
+function Changes({ held, version, wait, onOpen }: { held: Held; version: Version; wait: string | undefined; onOpen: (id: string) => void }) {
   const [title, setTitle] = useState("");
   if (!isChanged(version)) return null;
   const carried = carriedBy(held.game, version);
@@ -365,16 +411,16 @@ function Changes({ held, version, onOpen, onNext }: { held: Held; version: Versi
           Draft of version {version.number}: {[numbers > 0 ? `${numbers} ${numbers === 1 ? "number" : "numbers"} changed` : "", version.changes.sections === null ? "" : "document changed"].filter(Boolean).join(", ")}.
         </strong>{" "}
         {ahead > 0 ? (
-          <>
-            The game doesn’t follow the document yet.{" "}
-            <button type="button" className="gd-link" onClick={onNext}>
-              Go to the next version
-            </button>
-          </>
+          wait ?? "The game doesn’t follow the document yet."
         ) : (
           `Version ${version.number} itself isn’t touched.`
         )}
       </p>
+      {ahead > 0 ? (
+        <Button look="primary" disabled={wait !== undefined} onClick={() => void held.build(version.id, "")}>
+          Build version {next}
+        </Button>
+      ) : null}
       <input className="gd-field-text" aria-label="Name for the new version" value={title} maxLength={48} placeholder={changedWords(version)} onChange={(event) => setTitle(event.target.value)} />
       <Button type="submit" look={ahead > 0 ? undefined : "primary"}>
         Save as version {next}
@@ -387,7 +433,7 @@ function Changes({ held, version, onOpen, onNext }: { held: Held; version: Versi
 }
 
 /** A version that is being built, or whose build failed. */
-function Unfinished({ held, version }: { held: Held; version: Version }) {
+function Unfinished({ held, version, wait }: { held: Held; version: Version; wait: string | undefined }) {
   const now = useTick(held.clock, version.state === "building");
   const late = isLate(version, now);
   const from = held.game.versions.find((one) => one.id === version.from);
@@ -408,10 +454,9 @@ function Unfinished({ held, version }: { held: Held; version: Version }) {
       <blockquote>{version.ask || (from === undefined ? held.game.idea : "Follow the rules you rewrote.")}</blockquote>
       {version.state === "failed" || late ? (
         <div className="gd-line">
-          <Button look="primary" onClick={() => held.retry(version)}>
+          <Button look="primary" disabled={wait !== undefined} title={wait} onClick={() => held.retry(version)}>
             Try again
           </Button>
-          
         </div>
       ) : null}
     </div>
@@ -471,7 +516,7 @@ function More({ held, version }: { held: Held; version: Version }) {
 }
 
 /** Where a version came from, and its name. Both names are the user's to change. */
-function About({ held, version, onDrop }: { held: Held; version: Version; onDrop: () => void }) {
+function About({ held, version, onDrop, onRead }: { held: Held; version: Version; onDrop: () => void; /** Read the older conversation it was built in. */ onRead: () => void }) {
   const [doing, setDoing] = useState<"rename" | "delete">();
   const { game } = held;
   const [names, setNames] = useState({ game: game.title, version: version.title });
@@ -516,6 +561,11 @@ function About({ held, version, onDrop }: { held: Held; version: Version; onDrop
           Rename
         </button>
       ) : null}
+      {pastOf(game, version) === undefined ? null : (
+        <button type="button" className="gd-link" onClick={onRead}>
+          Read its conversation
+        </button>
+      )}
       {game.versions.length < 2 || version.state === "building" ? null : doing === "delete" ? (
         <>
           <Button look="danger" autoFocus onClick={onDrop}>

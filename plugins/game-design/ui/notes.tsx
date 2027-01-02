@@ -1,40 +1,8 @@
-/** Below the game: ask for the next version, and what you noticed while playing. */
-import { type FormEvent, useId, useRef, useState } from "react";
+/** What the user noticed while playing. */
+import { useId, useRef, useState } from "react";
 import { Button, newId } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, useDraft } from "./api";
-import { aheadOf, LONGEST, madeOn, type Note, notesFor, NOTHING, underway, type Version } from "./rules";
-
-export function Ask({ held, version }: { held: Held; version: Version }) {
-  const [draft, setDraft] = useDraft(`ask.${held.game.id}`);
-  const field = useId();
-  const words = useRef<HTMLTextAreaElement>(null);
-  const ahead = aheadOf(version).length;
-  const notes = notesFor(held.game, version).length;
-  // Pressed twice, the same rules would be built twice.
-  const twin = draft.trim() === "" ? underway(held.game, version, "") : undefined;
-  const numbers = Object.keys(version.changes.values).length;
-  const uses = [ahead > 0 ? `the ${ahead === 1 ? "rule" : `${ahead} rules`} you changed` : "", numbers > 0 ? `the ${numbers === 1 ? "number" : `${numbers} numbers`} you set` : "", notes > 0 ? "your notes" : ""].filter((one) => one !== "");
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (twin !== undefined || (draft.trim() === "" && ahead === 0)) return words.current?.focus();
-    void held.build(version.id, draft).then((stored) => stored || setDraft(draft));
-    setDraft("");
-  };
-  return (
-    <form className="gd-ask" onSubmit={submit}>
-      <label htmlFor={field}>What should the game do differently?</label>
-      <textarea ref={words} id={field} className="gd-field-text" rows={2} required={ahead === 0} maxLength={LONGEST.ask} value={draft} placeholder="Add a second kind of enemy that throws things" onChange={(event) => setDraft(event.target.value)} />
-      <div className="gd-line">
-        <Button type="submit" disabled={twin !== undefined} look={ahead > 0 || draft.trim() !== "" ? "primary" : undefined}>
-          Build the next version
-        </Button>
-        <small>
-          {twin !== undefined ? `Version ${twin.number} is being built from this.` : `From version ${version.number}${uses.length === 0 ? "" : `, with ${uses.join(" and ")}`}. Takes about a minute.`}
-        </small>
-      </div>
-    </form>
-  );
-}
+import { LONGEST, madeOn, type Note, NOTHING, type Version } from "./rules";
 
 export function Notes({ held, version, moment, onWrite, onOpen }: { held: Held; version: Version; /** How far into a round the player is, when there is one, and the numbers it is played with. */ moment: () => Pick<Note, "seconds" | "values">; onWrite: () => void; onOpen: (version: string) => void }) {
   const [draft, setDraft] = useDraft(`note.${held.game.id}`);

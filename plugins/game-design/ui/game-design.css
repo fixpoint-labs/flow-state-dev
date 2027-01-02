@@ -31,7 +31,8 @@ textarea.gd-field-text {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
-.gd-root small,
+/* Never by the page's root: the conversation beside the game stands in it too. */
+:is(.gd-shelf, .gd-workspace, .gd-card) small,
 .gd-quiet {
   font-size: 12.5px;
   color: var(--ink3);
@@ -48,7 +49,7 @@ textarea.gd-field-text {
 .gd-link:hover {
   text-decoration: underline;
 }
-.gd-root .wsp-btn[aria-pressed="true"] {
+.gd-workspace .wsp-btn[aria-pressed="true"]:not(.wsp-if-wide) {
   border-color: var(--blue);
   background: var(--bluebg);
   color: var(--blue);
@@ -103,10 +104,14 @@ textarea.gd-field-text {
   display: flex;
   flex-direction: column;
   gap: var(--s3);
-  padding-top: var(--s4);
-  border-top: 1px solid var(--line);
+  padding-bottom: var(--s5);
 }
-.gd-new h2 {
+.gd-shelf section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.gd-shelf h2 {
   font-size: 15px;
   font-weight: 600;
 }
@@ -156,17 +161,32 @@ textarea.gd-field-text {
 }
 
 /* The workspace */
-.gd-workspace header h2 {
+.gd-workspace > header {
+  flex-wrap: nowrap;
+}
+.gd-workspace > header h2 {
+  min-width: 0;
+  overflow: hidden;
   font-size: 17px;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gd-back {
+  flex: none;
+  margin-left: calc(-1 * var(--s3));
 }
 .gd-workspace {
   display: flex;
-  flex: 1;
+  flex: 1 0 auto;
   flex-direction: column;
   gap: var(--s3);
-  min-height: 0;
   container: gd / inline-size;
+}
+/* The game keeps its place, and what is under it scrolls by itself, where the window is high enough for both. */
+.gd-workspace:has(> .gd-bench) {
+  flex: 1 0 580px;
+  height: 0;
 }
 .gd-versions {
   display: flex;
@@ -322,66 +342,44 @@ textarea.gd-field-text {
   padding: 4px 6px 4px var(--s3);
 }
 
-/* Wide: the document and the numbers stand beside the game, each scrolling by itself. */
+/* The game, and under it one place for its numbers, its document and its notes. */
 .gd-bench {
-  display: grid;
+  display: flex;
   flex: 1;
-  grid-template:
-    "document middle middle numbers" auto
-    "document next notes numbers" minmax(190px, 1fr) / clamp(230px, 24cqw, 330px) minmax(0, 1fr) minmax(0, 1fr) clamp(220px, 21cqw, 310px);
-  gap: var(--s4) clamp(var(--s3), 1.6cqw, var(--s5));
+  flex-direction: column;
+  gap: var(--s3);
   min-height: 0;
 }
 .gd-middle {
-  grid-area: middle;
-}
-.gd-part {
-  overflow-y: auto;
-}
-.gd-part[data-part="document"] {
-  grid-area: document;
-  padding-right: var(--s4);
-  border-right: 1px solid var(--line);
-}
-.gd-part[data-part="numbers"] {
-  grid-area: numbers;
-  padding: 0 var(--s2) 0 var(--s4);
-  border-left: 1px solid var(--line);
-}
-.gd-part[data-part="next"] {
-  grid-area: next;
-}
-.gd-part[data-part="notes"] {
-  grid-area: notes;
-}
-.gd-bench > .gd-tabs {
-  display: none;
-}
-.gd-middle {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: var(--s2);
   min-width: 0;
 }
 .gd-part {
-  display: flex;
+  display: none;
+  flex: 1;
   flex-direction: column;
   gap: var(--s3);
   min-width: 0;
+  min-height: 200px;
+  overflow-y: auto;
 }
-.gd-part > h3 {
-  font-size: 15px;
-  font-weight: 600;
+.gd-bench[data-tab="document"] > [data-part="document"],
+.gd-bench[data-tab="numbers"] > [data-part="numbers"],
+.gd-bench[data-tab="notes"] > [data-part="notes"] {
+  display: flex;
 }
-/* Their fields say the same. */
-.gd-page :is([data-part="next"], [data-part="notes"]) > h3 {
-  display: none;
+.gd-part > :is(.gd-document, .gd-notes) {
+  width: 100%;
+  max-width: 74ch;
 }
 
 /* The game */
 .gd-stage {
   width: 100%;
-  max-width: max(320px, calc((100dvh - 440px) * 1.6));
+  max-width: max(360px, calc((100dvh - 560px) * 1.6));
   margin: 0 auto;
 }
 .gd-screen {
@@ -591,9 +589,9 @@ button.gd-chip {
 /* The numbers */
 .gd-dials {
   --gd-fill: color-mix(in srgb, var(--accent) 50%, var(--ink));
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 2px var(--s4);
   margin: 0 calc(-1 * var(--s2));
   padding: 0;
   list-style: none;
@@ -760,7 +758,7 @@ button.gd-chip {
   border-left: 2px solid var(--accent);
 }
 
-/* Tabs, where there is no width for three columns */
+/* What stands under the game */
 .gd-tabs {
   display: flex;
   flex: none;
@@ -902,6 +900,7 @@ button.gd-chip {
 
 /* The card in a conversation */
 .gd-card {
+  display: flex;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
@@ -920,41 +919,17 @@ button.gd-chip {
   color: var(--ink3);
 }
 
-/* Middling: the game beside one column of tabs. */
-@container gd (max-width: 999.98px) {
-  .gd-bench {
-    display: grid;
-    grid-template:
-      "middle middle tabs" auto
-      "middle middle part" auto
-      "next notes part" minmax(190px, 1fr) / minmax(0, 1fr) minmax(0, 1fr) 320px;
-    gap: var(--s3) var(--s4);
+/* Narrow, as below: everything scrolls with the page. */
+@container wsp-split-main (max-width: 648px) {
+  .gd-workspace:has(> .gd-bench) {
+    flex: 1 0 auto;
+    height: auto;
   }
-  .gd-middle {
-    grid-area: middle;
-  }
-  .gd-bench > .gd-tabs {
-    display: flex;
-    grid-area: tabs;
-  }
-  .gd-stage {
-    max-width: max(320px, calc((100dvh - 300px) * 1.6));
-  }
-  .gd-bench > :is([data-part="document"], [data-part="numbers"]) {
+}
+/* The conversation beside the game says it already. */
+@container wsp-split (width >= 900px) {
+  [data-side="open"] .gd-news[data-said] {
     display: none;
-    grid-area: part;
-    padding: 0 var(--s2);
-    border: 0;
-  }
-  .gd-tabs :is([data-for="next"], [data-for="notes"]) {
-    display: none;
-  }
-  .gd-page :is([data-part="document"], [data-part="numbers"]) > h3 {
-    display: none;
-  }
-  .gd-bench[data-tab="document"] > [data-part="document"],
-  .gd-bench:not([data-tab="document"]) > [data-part="numbers"] {
-    display: flex;
   }
 }
 /* Larger: the game by itself. */
@@ -968,7 +943,7 @@ button.gd-chip {
   max-width: calc((100dvh - 230px) * 1.6);
 }
 /* Narrow: the game stays on top while its numbers move beneath. */
-@container gd (max-width: 760px) {
+@container gd (max-width: 600px) {
   .gd-top {
     display: contents;
   }
@@ -1002,34 +977,20 @@ button.gd-chip {
   .gd-versions ol {
     flex-basis: 100%;
   }
-  .gd-bench {
-    display: flex;
-    flex-direction: column;
+  .gd-workspace > header {
+    flex-wrap: wrap;
   }
   .gd-middle {
     display: contents;
   }
   .gd-middle > .gd-stage {
     position: sticky;
-    top: calc(-1 * var(--s4));
+    top: -20px;
     z-index: 2;
   }
-  .gd-tabs button {
-    display: block !important;
-  }
-  .gd-bench[data-tab] > .gd-part {
-    display: none;
+  .gd-bench > .gd-part {
     flex: none;
     overflow: visible;
-  }
-  .gd-bench > .gd-part > h3 {
-    display: none;
-  }
-  .gd-bench[data-tab="document"] > [data-part="document"],
-  .gd-bench[data-tab="numbers"] > [data-part="numbers"],
-  .gd-bench[data-tab="next"] > [data-part="next"],
-  .gd-bench[data-tab="notes"] > [data-part="notes"] {
-    display: flex;
   }
   .gd-two {
     grid-template-columns: 1fr;
@@ -1037,6 +998,12 @@ button.gd-chip {
   .gd-larger {
     display: none;
   }
+}
+.gd-empty {
+  max-width: 34ch;
+}
+.gd-empty strong {
+  color: var(--ink);
 }
 @keyframes gd-breathe {
   50% {

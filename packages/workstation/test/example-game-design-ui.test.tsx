@@ -7,7 +7,7 @@ import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
 import { FlowProvider } from "@flow-state-dev/react";
 import type { Game } from "../../../plugins/game-design/ui/rules";
-import { closePlugins, loadScreen, type OpenedPlugin, openPlugin } from "./example-plugin-host";
+import { callTool, closePlugins, loadScreen, type OpenedPlugin, openPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "game-design";
 beforeAll(() => provideHostLibraries({}));
@@ -30,8 +30,8 @@ const draw = (app: OpenedPlugin, children: ReactNode) =>
       {children}
     </FlowProvider>,
   );
-async function openPage() {
-  const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<PageProps>(SLUG, "games-page.tsx")]);
+async function openPage(options: Parameters<typeof openPlugin>[1] = {}) {
+  const [app, Page] = await Promise.all([openPlugin(SLUG, options), loadScreen<PageProps>(SLUG, "games-page.tsx")]);
   draw(app, <Opened Page={Page} />);
   const stored = async () => ((await app.client().view(viewRef(SLUG, "game"), { id: "sample" } as never)).value as { game: Game }).game;
   return { app, stored };
@@ -66,7 +66,8 @@ describe("game-design page", () => {
     fireEvent.change(field, { target: { value: "Keep the fire burning for two nights." } });
     fireEvent.click(within(design).getByRole("button", { name: "Done" }));
     expect(await within(design).findByText(/Not in the game yet/)).toBeTruthy();
-    expect(await screen.findByText(/with the rule you changed/)).toBeTruthy();
+    expect(await screen.findByText(/with your rule/)).toBeTruthy();
+    expect(await button("Build version 4")).toBeTruthy();
     // The game stands in the frame that gives it nothing.
     await waitFor(() => expect(document.querySelector("iframe")!.getAttribute("sandbox")).toBe("allow-scripts"));
   });
@@ -115,6 +116,23 @@ describe("game-design page", () => {
     expect(await screen.findByText(/didn’t confirm that change/, undefined, { timeout: 5_000 })).toBeTruthy();
     await waitFor(() => expect(note.value).toBe("Too dark"));
     app.fetcher = real;
+  });
+
+  it("asks Game Maker beside the game for the next version, and opens it from its card", async () => {
+    const { resolver, calls } = scriptedModel([callTool("changeGameDesign", { game: "sample", from: "", change: "Add owls" }), say("That didn't work out.")]);
+    const { stored } = await openPage({ model: resolver });
+    fireEvent.click(await button("Try a sample game first"));
+    await slider();
+    const box = (await screen.findByPlaceholderText("What should it do differently?")) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Add owls" } });
+    fireEvent.click(await button("Send"));
+    const card = await screen.findByRole("region", { name: "Version 4" }, { timeout: 10_000 });
+    expect(await within(card).findByText("Version 4 didn’t work", undefined, { timeout: 10_000 })).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "See it" }));
+    expect(await screen.findByRole("heading", { name: "Last Light, version 4" })).toBeTruthy();
+    const game = await stored();
+    expect(game.chat).toMatch(/^game-design-maker_sample_/);
+    expect(calls[0]!.prompt).toContain("Add owls");
   });
 
   it("removes the sample in one press", async () => {

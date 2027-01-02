@@ -93,13 +93,17 @@ export interface Game {
   readonly versions: readonly Version[];
   readonly notes: readonly Note[];
   readonly plays: readonly Play[];
+  /** The session of its conversation with Game Maker. Absent until the first message there. */
+  readonly chat?: string;
+  /** The version the user has open, which a change asked for in the conversation starts from. */
+  readonly open?: string;
   readonly at: number;
   /** Goes up with every change, so the newer of two reads is known. */
   readonly rev: number;
 }
 
 /** The most characters each text may have. A longer one is refused, never cut. `code` is a whole game's script. */
-export const LONGEST = { idea: 6_000, ask: 600, title: 48, controls: 140, section: 700, heading: 48, name: 28, note: 400, code: 18_000 } as const;
+export const LONGEST = { idea: 6_000, ask: 2_000, title: 48, controls: 140, section: 700, heading: 48, name: 28, note: 400, code: 18_000 } as const;
 /** The most of each that is kept: games per user; versions, notes and plays per game; sections and dials per version; `list` is the values in one dial. */
 export const MOST = { games: 24, versions: 60, sections: 8, dials: 14, list: 12, notes: 100, plays: 300 } as const;
 /** How long a build may take before the screen offers to try again. */
@@ -118,16 +122,22 @@ export type Edit =
   /** One rule: `next` in its place, or last when it is new, or gone when `next` is null. `was` are the words it takes the place of, so another window's aren't lost unseen. */
   | { readonly do: "rule"; readonly version: string; readonly id: string; readonly next: Section | null; readonly was: string | null }
   | { readonly do: "save"; readonly version: string; readonly id: string; readonly title: string }
-  | { readonly do: "build"; readonly id: string; readonly from: string | null; readonly ask: string; readonly conversation: string }
-  | { readonly do: "retry"; readonly id: string; readonly conversation: string }
+  /** Name its conversation, unless it has one: the first window wins. */
+  | { readonly do: "talk"; readonly secret: string }
+  | { readonly do: "look"; readonly version: string }
+  /** Without a `conversation`, it is built in the game's own. */
+  | { readonly do: "build"; readonly id: string; readonly from: string | null; readonly ask: string; readonly conversation?: string }
+  | { readonly do: "retry"; readonly id: string }
   | { readonly do: "drop"; readonly id: string }
   | { readonly do: "note"; readonly id: string; readonly version: string; readonly text: string; readonly values: Values; readonly seconds: number | null }
   | { readonly do: "unnote"; readonly id: string }
   | { readonly do: "play"; readonly version: string; readonly seconds: number; readonly won: boolean; readonly score: number | null; readonly values: Values }
   | { readonly do: "trouble"; readonly version: string; readonly text: string }
   | { readonly do: "rename"; readonly title: string; readonly version: string; readonly name: string }
-  /** The maker never got it. Only while it waits in `conversation`, unread. */
-  | { readonly do: "unreached"; readonly id: string; readonly conversation: string }
+  /** The maker never got it. Only while it waits in the game's conversation, unread. */
+  | { readonly do: "unreached"; readonly id: string }
+  /** The user stopped the turn that was building it. The server isn't told, so the page says it. */
+  | { readonly do: "stopped"; readonly id: string }
   // The maker's, never a screen's.
   | { readonly do: "claim"; readonly id: string; readonly turn: Turn }
   | { readonly do: "land"; readonly id: string; readonly turn: Turn; readonly built: Built; /** Keys of numbers the user set, that what they asked for changes or takes out. */ readonly dropped: readonly string[] }
@@ -152,6 +162,29 @@ export const turnOf = ({ conversation, request }: Turn): string => `${conversati
 /** A build belongs to the conversation it was opened for, and to one turn there once its maker has read it. */
 export const mayBuild = ({ state, conversation }: Version, turn: Turn): boolean => state === "building" && (conversation === turn.conversation || conversation === turnOf(turn));
 export const isLate = ({ state, since }: Version, now: number): boolean => state === "building" && now - since > PATIENCE;
+
+/**
+ * A game's conversation is an ordinary session, and those are named for everyone on a Workstation, so the name
+ * ends in something nobody can guess. The game's id in it is how Game Maker knows what the conversation is about.
+ */
+export const chatOf = (game: string, secret: string): string => `game-design-maker_${game}_${secret}`;
+export const aboutIn = (session: string): string | undefined => /^game-design-maker_([^_]+)_\w+$/.exec(session)?.[1];
+/** The version a change starts from: the one the user has open, or else the newest that is finished. */
+export function openIn(game: Game): Version | undefined {
+  const ready = game.versions.filter((one) => one.state === "ready");
+  return ready.find((one) => one.id === game.open) ?? ready.at(-1);
+}
+/** The older conversation a version was built in, when that isn't the game's own. */
+export function pastOf(game: Game, { conversation }: Version): string | undefined {
+  const session = conversation.split("/")[0]!;
+  return session === "" || session === game.chat ? undefined : session;
+}
+/** Whether it was built in the game's own conversation, or is being built there. */
+export const isIn = (game: Game, { conversation }: Version): boolean => game.chat !== undefined && conversation.split("/")[0] === game.chat;
+const chatIn = (game: Game): string => {
+  if (game.chat === undefined) throw new Refused("This game has no conversation yet.");
+  return game.chat;
+};
 
 /** `text` as one line. Refused when it is empty or longer than `most`: never cut. */
 export function line(text: string, what: string, most: number): string {
@@ -322,6 +355,10 @@ function one(game: Game, edit: Edit, now: number): Game {
       // Rounds played with these very numbers are rounds of the version they are now.
       return moved.length === 0 ? after : { ...after, plays: after.plays.map((play) => (play.version === version.id && sameValues(play.values, version.changes.values) ? { ...play, version: saved.id, values: {} } : play)) };
     }
+    case "talk":
+      return game.chat === undefined ? { ...game, chat: chatOf(game.id, edit.secret) } : game;
+    case "look":
+      return game.open === edit.version ? game : { ...game, open: find(game, edit.version).id };
     case "build": {
       const from = edit.from === null ? undefined : finished(game, edit.from);
       if (from === undefined && game.versions.length > 0) throw new Refused("This game has a first version. Start from one of its versions.");
@@ -330,13 +367,13 @@ function one(game: Game, edit: Edit, now: number): Game {
       const twin = from === undefined ? undefined : underway(game, from, ask);
       if (twin !== undefined) throw new Refused(`Version ${twin.number} is being built from exactly that.`);
       if (from !== undefined && ask === "" && aheadOf(from).length === 0) throw new Refused("Say what to change.");
-      return add(game, { id: edit.id, number: next(game), from: edit.from, ask, state: "building", title: "", code: "", controls: "", sections: [], dials: [], changes: NOTHING, brief, byHand: [], trouble: "", why: "", conversation: edit.conversation, since: now });
+      return add(game, { id: edit.id, number: next(game), from: edit.from, ask, state: "building", title: "", code: "", controls: "", sections: [], dials: [], changes: NOTHING, brief, byHand: [], trouble: "", why: "", conversation: edit.conversation ?? chatIn(game), since: now });
     }
     case "retry": {
       const version = find(game, edit.id);
       if (version.state === "ready") throw new Refused("That version is finished.");
       if (version.state === "building" && !isLate(version, now)) throw new Refused("That version is still being built.");
-      return swap(game, { ...version, state: "building", why: "", since: now, conversation: edit.conversation });
+      return swap(game, { ...version, state: "building", why: "", since: now, conversation: chatIn(game) });
     }
     case "drop": {
       const version = find(game, edit.id);
@@ -371,7 +408,11 @@ function one(game: Game, edit: Edit, now: number): Game {
       return swap({ ...game, title: line(edit.title, "The game's name", LONGEST.title) }, { ...find(game, edit.version), title: line(edit.name, "The version's name", LONGEST.title) });
     case "unreached": {
       const version = find(game, edit.id);
-      return version.state === "building" && version.conversation === edit.conversation ? swap(game, { ...version, state: "failed", why: "Game Maker couldn't be reached." }) : game;
+      return version.state === "building" && version.conversation === game.chat ? swap(game, { ...version, state: "failed", why: "Game Maker couldn't be reached." }) : game;
+    }
+    case "stopped": {
+      const version = find(game, edit.id);
+      return version.state === "building" && isIn(game, version) ? swap(game, { ...version, state: "failed", why: "It was stopped before it was finished." }) : game;
     }
     case "claim": {
       const version = find(game, edit.id);
@@ -421,12 +462,13 @@ export function apply(game: Game, edits: readonly Edit[], now: number): Game {
   const after = edits.reduce((so, edit) => one(so, edit, now), game);
   return after === game ? game : { ...after, at: now, rev: game.rev + 1 };
 }
-/** A new game with its first version waiting to be built. */
-export function begin(id: string, idea: string, version: { readonly id: string; readonly conversation: string }, now: number): Game {
+/** A new game with its first version waiting to be built: in `conversation`, or with a `secret` in one of the game's own. */
+export function begin(id: string, idea: string, version: { readonly id: string } & ({ readonly conversation: string } | { readonly secret: string }), now: number): Game {
   const words = fits(idea.trim(), "The idea", LONGEST.idea);
   const short = words.split(/\n/)[0]!.trim();
   const empty: Game = { id, title: short.length > LONGEST.title ? `${short.slice(0, LONGEST.title - 1).trimEnd()}…` : short, idea: words, sample: false, versions: [], notes: [], plays: [], at: now, rev: 0 };
-  return apply(empty, [{ do: "build", from: null, ask: "", ...version }], now);
+  const first = { do: "build", id: version.id, from: null, ask: "" } as const;
+  return apply(empty, "secret" in version ? [{ do: "talk", secret: version.secret }, first] : [{ ...first, conversation: version.conversation }], now);
 }
 
 /** What changed on top of a version, in a few words: a name for it when it is saved. */

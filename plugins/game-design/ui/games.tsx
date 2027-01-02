@@ -39,11 +39,6 @@ export function Games({ onOpen }: { onOpen: (id: string) => void }) {
         </Welcome>
       ) : (
         <>
-          <ul className="gd-games">
-            {games.map((game) => (
-              <Entry key={game.id} game={game} busy={shelf.busy} onOpen={() => onOpen(game.id)} onRemove={() => void shelf.remove(game.id)} />
-            ))}
-          </ul>
           <section className="gd-new">
             <h2>New game</h2>
             <NewGame busy={shelf.busy} onStart={start} />
@@ -52,6 +47,14 @@ export function Games({ onOpen }: { onOpen: (id: string) => void }) {
                 Open the sample game
               </Button>
             )}
+          </section>
+          <section>
+            <h2>Your games</h2>
+            <ul className="gd-games">
+              {games.map((game) => (
+                <Entry key={game.id} game={game} busy={shelf.busy} onOpen={() => onOpen(game.id)} onRemove={() => void shelf.remove(game.id)} />
+              ))}
+            </ul>
           </section>
         </>
       )}
