@@ -148,6 +148,9 @@ const split = useSplit("notes");
 - A conversation of its own for each note: leave `sessionId` out until the first message. `onSend` then
   makes it with `createWorkforceClient(client).startSession(worker)`, keeps its id in your data, and
   returns what `.send(id, text, { stream: true })` answers, so the reply shows as it is written.
+- To keep a picture the user sends, take `onSend`'s third argument, `originals`: the files as picked. The
+  message's own `files` are smaller copies, and can't be read until the message is sent. If your chat takes
+  no files, say `files={false}`, so the box doesn't offer them.
 - `cards` draws your own data items, by `dataType`. `readSent` takes off what you put before the
   user's words. Keep both outside the component, or in `useMemo`.
 - Several teammates in one chat: give `people`. The box offers them after an `@`, and `<ChatSpeaker who
@@ -160,6 +163,13 @@ const split = useSplit("notes");
 - `Split` shows both sides from 900px wide, and one at a time below that. `split.showSide()` brings the
   chat up from a button on the page. Put it straight into the `Screen`, which it fills.
   An element of yours around that `Screen` needs `height: 100%`.
+
+## Use an item in a conversation
+
+On the page of one item the plugin offers to `mentions` (plugin-kit), put
+`<UseInConversation mention="notes" item={note.id} title={note.title} />`, `mention` being the fill's key.
+The user picks a recent conversation or a teammate, and it opens with the item attached in the message box.
+Nothing is sent until they send it. Never build a picker of your own, or paste an item's text into a message.
 
 ## Lists in a panel tab
 

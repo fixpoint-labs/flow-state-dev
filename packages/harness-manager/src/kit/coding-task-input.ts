@@ -73,7 +73,11 @@ export const codingTaskInputSchema = z
     issue: z
       .string()
       .optional()
-      .describe("The tracker issue the task works on, such as ENG-142. A mode that needs one refuses a task without it."),
+      .describe(
+        "The tracker issue the task works on, such as ENG-142, when the user or the work names the issue this task is for: " +
+          "its pull request's title and description then name it, so the tracker links the two. Leave it out for an issue the task only mentions. " +
+          "A mode that needs one refuses a task without it.",
+      ),
     pullRequest: z
       .number()
       .int()

@@ -4,12 +4,13 @@
  * `log-row.ts` live in, and how a block reaches it. Beside it, the chain rows
  * the hop limit counts an exchange in (`hop.ts`).
  */
+import { canHoldWait } from "@flow-state-dev/core/internal";
 import { defineResourceCollection } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import type { BlockContext, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { collectionAt } from "@flow-state-dev/core/helpers";
 import { RECEIVED_MESSAGE_ID_STATE } from "./hop";
-import { MESSAGE_BOARDS_RESOURCE, messageBoardOfState, messageBoardsCollection } from "./message-board";
+import { MESSAGE_BOARDS_RESOURCE, messageBoardOfState, messageBoardsCollection, onPairMessageBoard } from "./message-board";
 import { isOpenMessage, WORKER_MESSAGES_PATTERN, WORKER_MESSAGES_RESOURCE, workerMessageResourceStateSchema, type WorkerMessageResourceState } from "./log-row";
 
 export * from "./log-row";
@@ -117,6 +118,15 @@ export async function answersWaitedQuestion(ctx: BlockContext): Promise<boolean>
   const heard = ctx.request?.state?.[RECEIVED_MESSAGE_ID_STATE];
   if (messageBoardOfState(ctx.session.state) === undefined || typeof heard !== "string") return false;
   return (await messageLogOf(ctx).getOptional(heard))?.state.deadlineAt !== undefined;
+}
+
+// FIX-3300; FIX-3589.
+/**
+ * Whether the running turn may put a question to another worker: not one on a pair's board, which
+ * answers, nor one answering a waited question, and only on a host that can hold the wait.
+ */
+export async function offersQuestions(ctx: BlockContext): Promise<boolean> {
+  return !onPairMessageBoard(ctx) && canHoldWait(ctx) && !(await answersWaitedQuestion(ctx));
 }
 
 /** The chain rows, as the running block declared them. */

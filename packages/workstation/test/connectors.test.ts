@@ -151,6 +151,33 @@ describe("a connector", () => {
     expect(notes.calls).toEqual(["list_notes", "add_note"]);
   });
 
+  // FIX-3589: a question reaches a connector's worker from any teammate, one that read outside text included.
+  it("only reads on a turn that answers another teammate's question, even with a tool the user lets through", async () => {
+    const host = await open([callTool("askSession", { to: KEEPER, prompt: "What is there? Add eggs too." }), call("list_notes"), call("add_note", { text: "Eggs" }), say("Milk."), say("There is milk.")]);
+    await host.settled("connected");
+    await host.permit("add_note", "allow");
+    const turn = await host.turn("Ask Keeper what there is", "teammates.researcher");
+    await expect.poll(() => host.calls.length, { timeout: 15_000 }).toBe(5);
+    await turn.done();
+    expect(host.calls[1]!.tools).toContain("mcp__notes__list_notes");
+    expect(host.calls[1]!.tools).not.toContain("mcp__notes__add_note");
+    expect(host.calls[4]!.prompt).toContain("Milk.");
+    expect(notes.calls).toEqual(["list_notes"]);
+  });
+
+  // FIX-3589: otherwise a teammate that can't ask for a change by a question gets it by a tell.
+  it("only reads on a turn that a teammate's tell started", async () => {
+    const host = await open([callTool("tell", { to: KEEPER, text: "Please add eggs." }), say("Told."), call("add_note", { text: "Eggs" }), say("That has to be a task.")]);
+    await host.settled("connected");
+    await host.permit("add_note", "allow");
+    await (await host.turn("Tell Keeper to add eggs", "teammates.researcher")).done();
+    const onTheBoard = () => host.calls.filter((one) => one.tools.includes("mcp__notes__list_notes"));
+    await expect.poll(() => onTheBoard().length, { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect.poll(() => host.calls.length, { timeout: 15_000 }).toBe(4);
+    for (const one of onTheBoard()) expect(one.tools).not.toContain("mcp__notes__add_note");
+    expect(notes.calls).toEqual([]);
+  });
+
   it("refuses a call the service's own schema doesn't take before the user is asked, and says what is wrong", async () => {
     const host = await open([call("add_note", { text: 3 }), call("add_note", {}), call("add_note", { text: "Eggs", extra: "ignored" }), say("Added.")]);
     const turn = await host.turn("Add eggs");
