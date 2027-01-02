@@ -6,7 +6,7 @@ import { viewRef, type Client, type ViewRef } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition, ViewDefinition } from "@flow-state-dev/core/types";
 import type { ZodType } from "zod";
-import { ITEM_TASKS_VIEW, LISTED_ITEMS_VIEW, LOOK_ACTION, NAMED_ITEMS_VIEW, NEEDS_YOU_COUNT_VIEW, NEEDS_YOU_VIEW, CONVERSATION_VIEW, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
+import { ITEM_TASKS_VIEW, LISTED_ITEMS_VIEW, LOOK_ACTION, NAMED_ITEMS_VIEW, NEEDS_YOU_VIEW, CONVERSATION_VIEW, WORK_ITEM_FLOW, WORK_ITEM_VIEW } from "./names";
 import type { WorkItem, WorkItemRef } from "./record";
 import type { WorkItemViews } from "./views";
 
